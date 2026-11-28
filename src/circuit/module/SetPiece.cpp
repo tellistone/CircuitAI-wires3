@@ -24,7 +24,9 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include "AIColor.h"
 #include "Drawer.h"
+#include "Game.h"
 #include "Log.h"
 
 #include <algorithm>
@@ -276,21 +278,21 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 	}
 	// Parked: at its members' mean velocity (elmos a frame) the centre moves under PARKED_DIST in PARKED_FRAMES
 	s.isParked = ((vel / weight).Length2D() * PARKED_FRAMES < PARKED_DIST);
-	// T: sized as the rallies size a blob, and the armed enemies outside it that join its fight: turrets that reach
-	// its centre, mobiles within MERGE_DIST (an army parked just off our ground). The outside turrets near its reach
-	// are kept for the staging points
+	// T: sized as the rallies size a blob, and the armed enemies outside it whose weapons reach into R of its edge,
+	// where our groups judge with the wave's strength (GetBoost): an army parked just off our ground, the turrets
+	// covering the fight. The outside turrets near its reach are kept for the staging points
 	s.danger = s.threat * circuit->GetThreatMap()->GetCountMod(s.count);
+	const float radius = s.GetRadius();
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		SMember m;
 		if ((list.find(kv.first) != list.end()) || !GetMemberInfo(kv.second, frame, m)) {
 			continue;
 		}
 		const AIFloat3& ePos = kv.second->GetPos();
-		const float dist = ePos.distance2D(s.centre);
-		if (dist < (m.isTurret ? m.range : MERGE_DIST)) {
+		if (s.GetEdgeDist(ePos) < radius + m.range) {
 			s.danger += m.threat;
 		}
-		if (m.isTurret && (dist < s.reach + m.range + STAGE_REACH)) {
+		if (m.isTurret && (ePos.distance2D(s.centre) < s.reach + m.range + STAGE_REACH)) {
 			s.turrets.emplace_back(ePos, m.range);
 		}
 	}
@@ -1103,9 +1105,14 @@ void CSetPiece::SetLabel(float power, float etaSec)
 {
 	ClearLabel();
 	if (cfg.isLabel) {
-		char text[128];
-		snprintf(text, sizeof(text), "Set piece attack. Power: %.0f. Threat: %.0f. Estimated arrival: %.0f s", power,
-				shape.danger, etaSec);
+		// The engine sends an AI's map points as the player hosting it (a spectator: white), so the text says whose it
+		// is: our team's number, in its colour (a colour code; no byte 0, which would end the text)
+		const int teamId = circuit->GetTeamId();
+		const springai::AIColor color = circuit->GetGame()->GetTeamColor(teamId);
+		auto code = [](unsigned char c) { return static_cast<char>(std::max<unsigned char>(c, 1)); };
+		char text[160];
+		snprintf(text, sizeof(text), "\xFF%c%c%cTeam %i: set piece attack. Power: %.0f. Threat: %.0f. Estimated arrival:"
+				" %.0f s", code(color.r), code(color.g), code(color.b), teamId, power, shape.danger, etaSec);
 		labelPos = shape.centre;
 		circuit->GetDrawer()->AddPoint(labelPos, text);
 	}

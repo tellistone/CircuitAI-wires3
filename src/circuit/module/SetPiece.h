@@ -34,8 +34,9 @@ class ISquadTask;
  *    (CEnemyManager::MakeBlobs, at most 8) within 1600 elmos of each other are one target. Skipped: one sharing half
  *    its threat with a target on cooldown, or half its members with an answerable raid incident (quota.raid_defence),
  *    or one some group's own pick would take (its allowance, ally cover included). T: its threat with the count
- *    bonus, plus the enemy turrets outside it whose reach covers its centre and the armed mobiles outside it within
- *    1600 elmos (an army parked just off our ground). T under min_threat: no set piece.
+ *    bonus, plus the armed enemies outside it (mobiles and turrets) whose weapons reach into R of its edge, where our
+ *    groups judge with the wave's strength (step 4): an army parked just off our ground, the turrets covering the
+ *    fight. T under min_threat: no set piece.
  * 2. Groups: attack and raid groups that can reach it (gunships if they hit ground), anti-heavy squads, our
  *    commanders (the commander attack's gates, CBuilderManager::IsSetPieceFree), and (scouts) our armed ground scouts
  *    that aren't fleeing (CScoutTask::GetSetPieceUnit), each a raid group of its own once committed: a raid stint,
