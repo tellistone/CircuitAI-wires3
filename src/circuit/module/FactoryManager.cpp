@@ -1888,7 +1888,7 @@ void CFactoryManager::UpdateFactory()
 		if (task->IsDead()) {
 			updateTasks[updateIterator] = updateTasks.back();
 			updateTasks.pop_back();
-			task->ClearRelease();  // delete task;
+			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
 			int frame = task->GetLastTouched();
 			int timeout = task->GetTimeout();

@@ -1586,9 +1586,10 @@ void CMilitaryManager::Init()
 		if (protect->IsEnabled()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateProtect, this), FRAMES_PER_SEC, offset + 2);
 		}
-		// After the protect, whose takes it reverts, and before the rallies, which leave its groups out
+		// Half a second off the busy frames (every module's updates sit at its offset + 0..7; offset + 2 is the busiest),
+		// after the protect, whose takes it reverts; the rallies leave its groups out from their next update
 		if (setPiece->IsEnabled()) {
-			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateSetPiece, this), FRAMES_PER_SEC, offset + 2);
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateSetPiece, this), FRAMES_PER_SEC, offset + 15);
 			scheduler->RunOnRelease(std::make_shared<CGameTask>(&CSetPiece::ClearLabel, setPiece.get()));
 		}
 		if (attackRally.cfg.IsOn()) {
@@ -5280,7 +5281,7 @@ void CMilitaryManager::UpdateFight()
 		if (task->IsDead()) {
 			fightUpdates[fightIterator] = fightUpdates.back();
 			fightUpdates.pop_back();
-			task->ClearRelease();  // delete task;
+			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
 			task->Update();
 			if (!task->IsDead()) {

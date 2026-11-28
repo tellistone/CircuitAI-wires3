@@ -4277,7 +4277,7 @@ void CBuilderManager::UpdateBuild()
 		if (task->IsDead()) {
 			buildUpdates[buildIterator] = buildUpdates.back();
 			buildUpdates.pop_back();
-			task->ClearRelease();  // delete task;
+			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
 			int frame = task->GetLastTouched();
 			int timeout = task->GetTimeout();

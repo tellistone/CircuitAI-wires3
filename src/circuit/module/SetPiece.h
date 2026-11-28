@@ -59,18 +59,25 @@ class ISquadTask;
  *    target's edge + the longer range of the two: it shoots, or is shot at, from there); to a staging point, the
  *    route there less the rest of it. A target that passes on straight lines (a route is never shorter) asks for its
  *    maps and starts once they are ready and it still passes; maps are kept while a scan reads them (4 targets at
- *    most), and the running one's are made again every 5 s or once its centre moved 200 elmos.
+ *    most), and the running one's are made again every 5 s or once its centre moved 200 elmos, while staging and
+ *    till every timed group has arrived.
  * 3. Staged, for a parked target (its members' mean velocity under 200 elmos in 5 s; turrets are parked) whose range
  *    + 200 is within stage_dist, outside the base defence radius: each group walks at its own strength to its staging
  *    point and waits there: on its side, 200 elmos outside both the target's reach and its own range of the target's
  *    edge (it opens no fight from there), out of every other enemy turret's range + 200, safe for its own strength (a
- *    scout: its scout task's danger test). Go once the staged groups (within 200 elmos of their points) pass the
- *    start test alone; abandoned if not by 1.5x the slowest walk + 10 s after the start. At the go each staged group
- *    is released at arrive - its walk (to contact), arrive = now + the longest walk + 1 s, ground raid groups
- *    (raiders, scouts) 2 s later when any other ground group is staged, gunships 3 s later; the rest are
- *    reinforcements and go at once. Contact (a member's weapons reach a group, or a group fights one), or a parked
- *    target on the move for 2 s, releases everyone. Any other target goes straight in, timed the same way from the
- *    start: each group waits where it stands till its time; contact releases everyone.
+ *    scout: its scout task's danger test). Go once every group is at its point (within 200 elmos) and the staged
+ *    groups pass the start test; at 1.5x the slowest walk + 10 s after the start the groups not there yet are let go
+ *    and the rest go if they pass it, else it is abandoned. A parked target on the move for 2 s: the go at once. At the
+ *    go each group is released at arrive - its walk to contact from where it stands, arrive = now + the longest walk +
+ *    1 s, ground raid groups (raiders, scouts) 2 s later when any other ground group is in it, gunships 3 s later;
+ *    till then it waits where it stands. Any other target goes straight in, timed the same way from the start.
+ *    On the way: a timed group that can't make its planned arrival by 3 s or more (its route, from where it is) moves
+ *    the whole plan back by its delay, up to 30 s in all: the others leave later, and those on their way stop where
+ *    they stand till their new time. Contact (a member's weapons reach a group, or a group fights one) before any
+ *    group is there, and before the go or 3 s or more before its plan, is early: the group steps back out of reach
+ *    on its side (as a staging point) and comes back in with the rest (staging: it stages again; else at its time, no
+ *    sooner than its walk back + 2 s, which may move the plan back). Twice per group at most: an early contact with no
+ *    step back left (or no point to step back to) starts the fight, and everyone still waiting goes.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(1000,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
@@ -81,8 +88,8 @@ class ISquadTask;
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go.
  * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); no member seen for 10 s; no
- *    group left; nothing fought or approached for stall_sec (after the go, or from the start straight in); the target 1500
- *    elmos from its start (a home one: and off our ground). Its groups go back to their own decisions, its commanders
+ *    group left; nothing fought or approached for stall_sec, with no group waiting for its time (after the go, or from
+ *    the start straight in); the target 1500 elmos from its start (a home one: and off our ground). Its groups go back to their own decisions, its commanders
  *    to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each abandon, no
  *    go or stall in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a kill.
  * Members are kept by id: an armed enemy within 800 elmos of the centre joins (at the scan too, so the start sees the
@@ -188,6 +195,8 @@ private:
 		bool isRaid = false;  // a ground raid group: 2 s after the rest of the ground wave
 		bool isScout = false;  // a scout's raid group (on a raid stint): no pick revert, its stint sees to danger
 		bool isAntiHeavy = false;
+		int steps = 0;  // its step backs (early contacts)
+		int stepFrame = -1;  // its last: walking back, its contacts don't count till at its point (up to STEP_GRACE)
 	};
 	struct SCandidate {  // a group (or a commander, or a scout) that may join
 		ISquadTask* task;  // nullptr: a commander not yet in a commander attack, or a scout not yet in a raid group
@@ -222,13 +231,20 @@ private:
 	void AddJoiners(Members& list, const springai::AIFloat3& centre, int frame) const;
 	// isHomeOnly: our ground only (while an away set piece stages: a home target takes over)
 	void Scan(int frame, bool isHomeOnly);
+	// A joiner that adds to P (no anti-heavy squad), as the scan's cheap bound sees it
+	struct SJoiner {
+		springai::AIFloat3 pos;  // its leader's
+		float base;  // GetJoinerBase
+		size_t count;
+		bool isComm;
+	};
 	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 1600 elmos are one target
-	void AddTargets(bool isHome, const std::vector<springai::AIFloat3>& ours, int frame,
-			std::vector<Members>& outTargets) const;
+	void AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame, std::vector<Members>& outTargets) const;
 	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups (task),
 	// our commanders (lead), our scouts that may (lead, scout)
 	template<typename F> void ForEachJoiner(int frame, F&& fn) const;
-	float GetMaxPower(int frame) const;  // every group, commander and scout together: P never passes it
+	// The joiners in reach of s (commanders: comm_reach, home only) together, one count bonus: P never passes it
+	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
 	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a raid incident's
 	// The groups that can join a target, and P. false: none, or one would take it alone
 	bool CollectCandidates(const Members& list, const SShape& s, bool isStagedPick, int frame,
@@ -262,10 +278,17 @@ private:
 	// P (all committed groups), and each released group's boost: the wave there, with one count bonus
 	float UpdateBoosts(int frame);
 	void Release(SCommit& c, int frame);  // it may go: off at once, not at its next decision
-	// Each waiting group's release, so the wave arrives together (at the go; straight in, at the start): the staged
-	// ones timed, the rest (all on isAll) at once. Returns the timed count
-	int Time(bool isAll, int frame);
-	void Go(const char* reason, bool isAll, int frame);
+	// Its walk to contact from a point (its route, at its pace), and to its point (staging, hold) from where it stands
+	int GetWalkFrames(const SCommit& c, const springai::AIFloat3& from) const;
+	int GetBackFrames(const SCommit& c, int frame) const;
+	// Each group's release, so the wave arrives together (at the go; straight in, at the start), timed from where it
+	// stands; isNow: all at once. Returns the staged count
+	int Time(bool isNow, int frame);
+	void Go(const char* reason, bool isNow, int frame);
+	// Contact before any group is there: out of reach on its side, back in with the rest; false: none left or no point
+	bool StepBack(SCommit& c, int frame);
+	// A timed group behind the plan moves the wave's plan back by its delay: the others wait for it
+	void Retime(int frame);
 	void Revert(const IFighterTask* task, const char* reason, int frame);
 	void End(const char* reason, EndKind kind, int frame);
 	void LetGo(ISquadTask* task, int frame);  // it decides again at once; a commander attack's commander to its jobs
@@ -292,6 +315,7 @@ private:
 	int minLate = 0;  // the timed groups' first contacts off their plans: the arrival spread
 	int maxLate = 0;
 	int timedArrivals = 0;
+	int slipFrames = 0;  // the plan moved back this much in all (Retime)
 	float startPower = 0.f;
 	float lastPower = 0.f;  // P at the last update
 	int lowFrame = -1;  // P under abandon_ratio x T since then (an abandon after ABANDON_GRACE)
@@ -315,6 +339,8 @@ private:
 		int abandons = 0;
 		int others = 0;
 		int arrivals = 0;
+		int steps = 0;  // step backs
+		int slips = 0;  // plans moved back
 		int spreads = 0;  // staged ends with 2+ arrivals
 		float spreadSum = 0.f;
 		float spreadMax = 0.f;
