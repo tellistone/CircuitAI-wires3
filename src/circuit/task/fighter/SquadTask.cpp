@@ -58,6 +58,9 @@ ISquadTask::~ISquadTask()
 void ISquadTask::AssignTo(CCircuitUnit* unit)
 {
 	IFighterTask::AssignTo(unit);
+	if (isHoldFire) {
+		SetUnitFire(unit, true);  // joins a group waiting for its set piece release
+	}
 	if (isNewcomerOn && (leader != nullptr)) {
 		joinFrames[unit] = manager->GetCircuit()->GetLastFrame();  // joins a group that has units already
 	}
@@ -87,6 +90,9 @@ void ISquadTask::RemoveAssignee(CCircuitUnit* unit)
 	if (scoots.erase(unit) > 0) {
 		SetScootHold(unit, false);  // leaves the squad mid-scoot (retreat, reassign): its move state back
 	}
+	if (isHoldFire) {
+		SetUnitFire(unit, false);  // ... or while its fire is held: its own fire state back
+	}
 	leader = nullptr;
 	lowestRange = lowestSpeed = std::numeric_limits<float>::max();
 	highestRange = highestSpeed = .0f;
@@ -103,6 +109,7 @@ void ISquadTask::Stop(bool done)
 		SetScootHold(kv.first, false);
 	}
 	scoots.clear();
+	SetHoldFire(false);
 	IFighterTask::Stop(done);
 }
 
@@ -124,6 +131,9 @@ void ISquadTask::Merge(ISquadTask* task)
 		if (isNewcomerOn) {
 			joinFrames[unit] = frame;
 		}
+		if (isHoldFire != task->isHoldFire) {
+			SetUnitFire(unit, isHoldFire);  // our fire hold, not theirs
+		}
 		unit->GetTravelAct()->SetPath(lPath);
 		unit->GetTravelAct()->SetState(state);
 	}
@@ -137,6 +147,7 @@ void ISquadTask::Merge(ISquadTask* task)
 	shields.insert(sh.begin(), sh.end());
 
 	FindLeader(rookies.begin(), rookies.end());
+	task->isHoldFire = false;  // its units are ours now
 	task->leader = nullptr;  // its units are ours now, and it is aborted: no pointer left to one that may die first
 	manager->GetCircuit()->GetMilitaryManager()->GetProtect()->Transfer(task, this);  // quota.protect: its commit too
 }
@@ -168,6 +179,25 @@ AIFloat3 ISquadTask::GetCommitGoal() const
 	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	return setPiece->Has(this) ? setPiece->GetGoal(this) : militaryMgr->GetProtect()->GetGoal(this);
+}
+
+void ISquadTask::SetHoldFire(bool isOn)
+{
+	if (isHoldFire == isOn) {
+		return;
+	}
+	isHoldFire = isOn;
+	for (CCircuitUnit* unit : units) {
+		SetUnitFire(unit, isOn);
+	}
+}
+
+void ISquadTask::SetUnitFire(CCircuitUnit* unit, bool isHeld) const
+{
+	const int own = unit->GetCircuitDef()->GetFireState();
+	TRY_UNIT(manager->GetCircuit(), unit,
+		unit->GetUnit()->SetFireState(isHeld ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own);
+	)
 }
 
 bool ISquadTask::IsRejectedAt(const AIFloat3& pos, float strength) const

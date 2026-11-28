@@ -519,9 +519,10 @@ void CAttackTask::Decide(int frame, bool isReuse)
 	}
 
 	// quota.protect, gathering for a raid incident, or quota.set_piece, waiting for its release: fight back on the way,
-	// else walk to where it waits (no hunt: the group counts towards the go only once it is there)
+	// else walk to where it waits (no hunt: the group counts towards the go only once it is there). Stepping back from
+	// an early contact (set piece): no fight, straight back
 	if (utils::is_valid(GetWaitPos())) {
-		if (!EngageInRange(frame, true)) {
+		if (militaryMgr->GetSetPiece()->IsSteppingBack(this) || !EngageInRange(frame, true)) {
 			WalkToProtect(frame, isReuse);
 		}
 		return;
@@ -2311,8 +2312,8 @@ bool CAttackTask::FindTarget()
 		}
 		float contactSqDist;
 		const bool isContact = IsInContact(enemy, isPrev, frame, &contactSqDist);
-		if ((isProtect || isSetPiece) && !isZone && !isContact) {
-			continue;
+		if ((isProtect || isSetPiece) && !isZone && (!isContact || (isSetPiece && setPiece->IsHeldFire(this, enemy, pos)))) {
+			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
 		}
 		// In contact: already fighting us. It needs no route, so a rejected route doesn't matter, and another group's
 		// claim doesn't take it: a claim stops us heading for an enemy, not shooting one we reach (the current target

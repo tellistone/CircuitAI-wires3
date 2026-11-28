@@ -44,11 +44,15 @@ static constexpr float MERGE_DIST = 1600.f;  // blobs with seeds this close are 
 static constexpr float JOIN_DIST = 800.f;  // an armed enemy this near the centre joins the target
 static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons
 static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of T
-static constexpr float STAGE_MARGIN = 200.f;  // staging points stand this far outside the target's reach
-static constexpr float STAGE_REACH = 2000.f;  // staging points stand within this past the target's reach
+static constexpr float STAGE_MARGIN = 300.f;  // the staging distance off the target's edge: its range + this (stage_dist at most)
+static constexpr float STAGE_HOLD = 200.f;  // a group nearer waits where it stands, out of every member's range + this
+static constexpr float STAGE_APART = 300.f;  // the groups' staging points this far apart, where they can be
+static constexpr float TURRET_MARGIN = 200.f;  // staging points and holds out of the outside turrets' range + this ...
+static constexpr float STAGE_REACH = 2000.f;  // ... those within this past the target's reach
 static constexpr float STAGE_WALK_MOD = 1.5f;  // a staged set piece not gone by this x the slowest walk ...
 static constexpr int STAGE_SLACK = FRAMES_PER_SEC * 10;  // ... + this is abandoned (paths run past the straight line)
-static constexpr float STAGED_DIST = 200.f;  // a group this near its staging point has staged
+static constexpr float STAGED_DIST = 200.f;  // a group this near its point has staged (a big one: 64 x the root of its size) ...
+static constexpr float STAGED_PER_UNIT = 64.f;  // ... and stays staged till twice that away (jostled off it, it still is)
 static constexpr float PARKED_DIST = 200.f;  // a target that moves less than this ...
 static constexpr int PARKED_FRAMES = FRAMES_PER_SEC * 5;  // ... in this long is parked
 static constexpr int MOVED_FRAMES = FRAMES_PER_SEC * 2;  // a parked target on the move this long: the go (staging)
@@ -63,7 +67,8 @@ static constexpr int EARLY_FRAMES = FRAMES_PER_SEC * 3;  // a contact this long 
 static constexpr int MAX_STEPS = 2;  // step backs per group (early contacts); the next early contact starts the fight
 static constexpr int STEP_PAUSE = FRAMES_PER_SEC * 2;  // a group stepping back waits at least this at its new point
 static constexpr int STEP_GRACE = FRAMES_PER_SEC * 10;  // its contacts on the way back don't count, up to this long
-static constexpr int SLIP_FRAMES = FRAMES_PER_SEC * 3;  // a timed group this far behind the plan moves the wave's ...
+static constexpr int SLIP_FRAMES = FRAMES_PER_SEC * 3;  // a timed group this far behind the plan ...
+static constexpr float SLIP_SHARE = 0.15f;  // ... or this share of its walk left, the longer, moves the wave's plan ...
 static constexpr int MAX_SLIP = FRAMES_PER_SEC * 30;  // ... by its delay, up to this in all
 static constexpr float CONTACT_SLACK = 100.f;  // contact: within the longer range of the two + this
 static constexpr float PICK_REACH = 200.f;  // the outside enemies around a group: within its range + this
@@ -114,6 +119,12 @@ static void ForceUpdate(ISquadTask* task, int frame)
 	}
 }
 
+// Its pace: elmos a second
+static float GetPace(const ISquadTask* task)
+{
+	return std::max(task->GetLowestSpeed(), 1.f);
+}
+
 float CSetPiece::SShape::GetRadius() const
 {
 	return std::max(MIN_RADIUS, range + RADIUS_MARGIN);
@@ -143,9 +154,9 @@ void CSetPiece::ForEachJoiner(int frame, F&& fn) const
 			}
 		}
 	}
-	for (const auto& kv : circuit->GetTeamUnits()) {
-		if (kv.second->GetCircuitDef()->IsRoleComm() && !kv.second->IsDead()) {
-			fn(static_cast<ISquadTask*>(nullptr), kv.second, static_cast<CScoutTask*>(nullptr));
+	for (const auto& kv : circuit->GetBuilderManager()->GetComms()) {  // a commander needs its state to join
+		if (kv.first->GetCircuitDef()->IsRoleComm() && !kv.first->IsDead()) {
+			fn(static_cast<ISquadTask*>(nullptr), kv.first, static_cast<CScoutTask*>(nullptr));
 		}
 	}
 	if (cfg.isScouts) {  // each a raid group of its own once committed
@@ -195,11 +206,36 @@ void CSetPiece::Update()
 AIFloat3 CSetPiece::GetWait(const IFighterTask* task) const
 {
 	auto it = commits.find(task);
-	if (it == commits.end()) {
-		return -RgtVector;
+	return ((it != commits.end()) && IsWaiting(it->second, circuit->GetLastFrame())) ? it->second.stage
+			: AIFloat3(-RgtVector);
+}
+
+bool CSetPiece::IsSteppingBack(const IFighterTask* task) const
+{
+	auto it = commits.find(task);
+	return (it != commits.end()) && IsSteppingBack(it->second, circuit->GetLastFrame());
+}
+
+bool CSetPiece::IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy, const AIFloat3& pos) const
+{
+	// A member whose weapons don't reach it (+ slack: IsInContact's measure), while it waits
+	auto mit = members.find(enemy->GetId());
+	if (mit == members.end()) {
+		return false;
 	}
-	const bool isWaiting = (phase == Phase::STAGE) || (circuit->GetLastFrame() < it->second.releaseFrame);
-	return isWaiting ? it->second.stage : AIFloat3(-RgtVector);
+	auto it = commits.find(task);
+	return (it != commits.end()) && IsWaiting(it->second, circuit->GetLastFrame())
+			&& (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK));
+}
+
+bool CSetPiece::IsWaiting(const SCommit& c, int frame) const
+{
+	return (phase == Phase::STAGE) || (frame < c.releaseFrame);
+}
+
+bool CSetPiece::IsSteppingBack(const SCommit& c, int frame) const
+{
+	return (c.stepFrame >= 0) && !c.isStaged && (frame - c.stepFrame < STEP_GRACE) && IsWaiting(c, frame);
 }
 
 AIFloat3 CSetPiece::GetGoal(const IFighterTask* task) const
@@ -209,7 +245,11 @@ AIFloat3 CSetPiece::GetGoal(const IFighterTask* task) const
 
 bool CSetPiece::IsTargetMember(const IFighterTask* task, const CEnemyInfo* enemy) const
 {
-	return IsMember(enemy->GetId()) && Has(task) && !utils::is_valid(GetWait(task));
+	if (!IsMember(enemy->GetId())) {
+		return false;
+	}
+	auto it = commits.find(task);
+	return (it != commits.end()) && !IsWaiting(it->second, circuit->GetLastFrame());
 }
 
 float CSetPiece::GetPresentStrength(const IFighterTask* task) const
@@ -420,8 +460,6 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 	std::sort(picks.begin(), picks.end(), [](const auto& a, const auto& b) {
 		return (a.second.isHome != b.second.isHome) ? a.second.isHome : (a.second.danger > b.second.danger);
 	});
-	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
-	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	std::vector<SCandidate> groups;
 	for (const auto& p : picks) {
 		const Members& list = *p.first;
@@ -432,8 +470,7 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 		{
 			continue;
 		}
-		const bool isStagedPick = s.isParked && (s.range + STAGE_MARGIN <= cfg.stageDist)
-				&& (s.centre.SqDistance2D(basePos) > SQUARE(baseRange));
+		const bool isStagedPick = IsStagedPick(s);
 		TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
 		float power;
 		if (!CollectCandidates(list, s, isStagedPick, frame, groups, power)) {
@@ -575,12 +612,14 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, bool isS
 {
 	out.clear();
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
+	std::vector<AIFloat3> taken;  // the points so far: the next keep off them (FindStage)
 	ForEachJoiner(frame, [&](ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout) {
 		SCandidate c;
-		if (MakeCandidate(task, lead, scout, list, s, isStagedPick, frame, c)
+		if (MakeCandidate(task, lead, scout, list, s, isStagedPick, taken, frame, c)
 			&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead)))  // commanders: through the
 		{                                                                                    // commander attack's gates
 			out.push_back(c);
+			taken.push_back(c.stage);
 		}
 	});
 	// Some group's own pick would take it: not a set piece. P: one count bonus for all their units
@@ -605,7 +644,7 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, bool isS
 }
 
 bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list,
-		const SShape& s, bool isStagedPick, int frame, SCandidate& out) const
+		const SShape& s, bool isStagedPick, const std::vector<AIFloat3>& taken, int frame, SCandidate& out) const
 {
 	if (lead == nullptr) {
 		return false;
@@ -640,25 +679,23 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	if (isAntiHeavy ? (hitShare <= 0.f) : (hitShare < SHARE)) {
 		return false;
 	}
-	// Its point within gather_sec at its pace: its staging point (a commander's within comm_reach too: its leash), else
-	// contact (GetContactSec)
-	const float speed = std::max(isUnit ? cdef->GetSpeed() : task->GetLowestSpeed(), 1.f);
-	const float range = cdef->GetMaxRange();
-	out.stage = -RgtVector;
+	// Staged: its staging point (FindStage; a commander's within comm_reach too: its leash) within gather_sec at its
+	// pace. Straight in: its point is where it stands, and contact from there within gather_sec
+	const float speed = isUnit ? std::max(cdef->GetSpeed(), 1.f) : GetPace(task);
 	if (isStagedPick) {
-		out.stage = FindStage(task, scout, lead, isUnit ? range : task->GetHighestRange(), s, frame);
+		out.stage = FindStage(task, scout, lead, list, s, taken, frame);
 		if (!utils::is_valid(out.stage) || (isComm && (s.GetEdgeDist(out.stage) > cfg.commReach))) {
 			return false;
 		}
-		// Both off its route to the centre (the staging point is on its side): to the point, the route there less the
-		// rest of it; from there to contact
+		// Off its route to the centre (the staging point is on its side): the route there less the rest of it
 		const float stageSec = GetCentreSec(s, lead, out.stage, speed);
 		out.walkSec = std::max(GetCentreSec(s, lead, pos, speed) - stageSec, pos.distance2D(out.stage) / speed);
-		out.goSec = GetContactSec(s, lead, out.stage, speed);
 	} else {
-		out.walkSec = out.goSec = GetContactSec(s, lead, pos, speed);
+		out.stage = pos;
+		out.walkSec = 0.f;
 	}
-	if (out.walkSec > cfg.gatherSec) {
+	out.goSec = GetContactSec(s, lead, out.stage, speed);
+	if ((isStagedPick ? out.walkSec : out.goSec) > cfg.gatherSec) {
 		return false;
 	}
 	out.task = task;
@@ -672,35 +709,88 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	return true;
 }
 
-AIFloat3 CSetPiece::FindStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, float range,
-		const SShape& s, int frame) const
+bool CSetPiece::IsStagedPick(const SShape& s) const
 {
-	// On its side, STAGE_MARGIN outside both the target's reach and its own range of the target's edge (it opens no
-	// fight from there), else up to ~60 degrees round either way: a spot it can stand on, out of every outside enemy
-	// turret's range + STAGE_MARGIN, and safe for its own strength (a scout: its scout task's danger test; a
-	// commander: its commander attack's gates)
+	// Parked, its staging distance under the cap (out of the target's reach), outside the base defence radius
+	return s.isParked && (s.range + STAGE_MARGIN <= cfg.stageDist)
+			&& (s.centre.SqDistance2D(circuit->GetSetupManager()->GetBasePos())
+				> SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange()));
+}
+
+float CSetPiece::GetStageDist(const SShape& s) const
+{
+	return std::min(s.range + STAGE_MARGIN, cfg.stageDist);
+}
+
+AIFloat3 CSetPiece::FindStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const Members& list,
+		const SShape& s, const std::vector<AIFloat3>& taken, int frame) const
+{
+	// Nearer than the staging distance and out of every member's range + STAGE_HOLD: where it stands (it waits there
+	// rather than walk away). Else on its side at the staging distance off the target's edge, else up to ~60 degrees
+	// round either way, STAGE_APART off the other groups' points where it can be, out of the members' reach (a capped
+	// distance may not be). Each safe (IsSafeStage)
 	const AIFloat3& pos = lead->GetPos(frame);
-	const float dist = std::max(pos.distance2D(s.centre), 1.f);
-	const float stageDist = std::max(s.reach, s.spread + range) + STAGE_MARGIN;
-	const float dx = (pos.x - s.centre.x) / dist;
-	const float dz = (pos.z - s.centre.z) / dist;
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const float dist = pos.distance2D(s.centre);
+	const float stageDist = s.spread + GetStageDist(s);
+	if ((dist < stageDist) && !IsInMemberReach(list, pos, STAGE_HOLD) && IsSafeStage(task, scout, lead, s, pos)) {
+		return pos;
+	}
+	const float dx = (pos.x - s.centre.x) / std::max(dist, 1.f);
+	const float dz = (pos.z - s.centre.z) / std::max(dist, 1.f);
+	AIFloat3 crowded = -RgtVector;  // the first that is near another group's point: if none is apart
 	for (float angle : {0.f, 0.5f, -0.5f, 1.f, -1.f}) {
 		const float c = cosf(angle);
 		const float sn = sinf(angle);
 		AIFloat3 p(s.centre.x + (dx * c - dz * sn) * stageDist, s.centre.y, s.centre.z + (dx * sn + dz * c) * stageDist);
 		CTerrainManager::CorrectPosition(p);
-		const bool isCovered = std::any_of(s.turrets.begin(), s.turrets.end(), [&p](const auto& t) {
-			return p.SqDistance2D(t.first) < SQUARE(t.second + STAGE_MARGIN);
-		});
-		if (!isCovered && terrainMgr->CanMoveToPos(lead->GetArea(), p)
-			&& ((task == nullptr) || !task->IsRejectedAt(p, task->GetSafeThreat()))
-			&& ((scout == nullptr) || !scout->IsInDanger(lead, p)))
-		{
+		if (IsInMemberReach(list, p, CONTACT_SLACK) || !IsSafeStage(task, scout, lead, s, p)) {
+			continue;
+		}
+		if (std::none_of(taken.begin(), taken.end(), [&p](const AIFloat3& t) {
+			return p.SqDistance2D(t) < SQUARE(STAGE_APART);
+		})) {
 			return p;
 		}
+		if (!utils::is_valid(crowded)) {
+			crowded = p;
+		}
 	}
-	return -RgtVector;
+	return crowded;
+}
+
+bool CSetPiece::IsSafeStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const SShape& s,
+		const AIFloat3& p) const
+{
+	// Out of every outside enemy turret's range + TURRET_MARGIN, a spot it can stand on, and safe for its own strength
+	// (a scout: its scout task's danger test; a commander: its commander attack's gates)
+	const bool isCovered = std::any_of(s.turrets.begin(), s.turrets.end(), [&p](const auto& t) {
+		return p.SqDistance2D(t.first) < SQUARE(t.second + TURRET_MARGIN);
+	});
+	return !isCovered && circuit->GetTerrainManager()->CanMoveToPos(lead->GetArea(), p)
+			&& ((task == nullptr) || !task->IsRejectedAt(p, task->GetSafeThreat()))
+			&& ((scout == nullptr) || !scout->IsInDanger(lead, p));
+}
+
+bool CSetPiece::IsInMemberReach(const Members& list, const AIFloat3& pos, float slack) const
+{
+	for (const auto& kv : list) {
+		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
+		if ((e != nullptr) && (pos.SqDistance2D(e->GetPos()) < SQUARE(kv.second.range + slack))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+std::vector<AIFloat3> CSetPiece::GetStages(const IFighterTask* except) const
+{
+	std::vector<AIFloat3> out;
+	for (const auto& kv : commits) {
+		if ((kv.first != except) && utils::is_valid(kv.second.stage)) {
+			out.push_back(kv.second.stage);
+		}
+	}
+	return out;
 }
 
 const CTravelMap* CSetPiece::GetMap(const AIFloat3& centre, const CCircuitUnit* lead) const
@@ -806,13 +896,14 @@ bool CSetPiece::IsStrongEnough(float power, const SShape& s, const ISquadTask* s
 void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, std::vector<SCandidate>& groups,
 		float power, int frame)
 {
+	// Staged or straight in, one path: straight in, each group's point is where it stands, so all are staged at once
+	// and the go (Time) comes at the next update
 	members = list;
 	shape = s;
 	startCentre = s.centre;
-	isStaged = isStagedPick;
-	phase = isStaged ? Phase::STAGE : Phase::GO;
+	phase = Phase::STAGE;
 	startFrame = frame;
-	goFrame = isStaged ? -1 : frame;
+	goFrame = -1;
 	stallFrame = frame;
 	movedFrame = -1;
 	minLate = maxLate = 0;
@@ -832,25 +923,22 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 		goSec = std::max(goSec, c.goSec);
 		scouts += (c.scout != nullptr) ? 1 : 0;
 	}
-	// The wave's arrival: staged, the last to its point then the longest walk in; straight in, the longest walk in
-	const float etaSec = (isStaged ? walkSec + goSec : walkSec) + float(ARRIVE_SLACK) / FRAMES_PER_SEC;
+	// The wave's arrival: the last to its point, then the longest walk in
+	const float etaSec = walkSec + goSec + float(ARRIVE_SLACK) / FRAMES_PER_SEC;
 	arriveFrame = frame + static_cast<int>(etaSec * FRAMES_PER_SEC);
 	stageEndFrame = frame + static_cast<int>(STAGE_WALK_MOD * walkSec * FRAMES_PER_SEC) + STAGE_SLACK;
 	++stats.starts;
-	if (isStaged) {
+	if (isStagedPick) {
 		++stats.staged;
 	}
 	circuit->LOG("SETPIECE start%s: %s, %s, P %.1f vs T %.1f (x%.2f), %i groups (%i scouts), %i members (range %.0f,"
 			" %s) at (%.0f, %.0f), arrival in %.0f s", cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away",
-			isStaged ? "staged" : "straight in", power, s.danger, GetStartRatio(s), static_cast<int>(groups.size()),
+			isStagedPick ? "staged" : "straight in", power, s.danger, GetStartRatio(s), static_cast<int>(groups.size()),
 			scouts, static_cast<int>(members.size()), s.range, s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
 			etaSec);
 	if (IsLive()) {
 		for (const SCandidate& c : groups) {
 			Commit(c, frame);
-		}
-		if (!isStaged) {
-			Time(false, frame);  // the nearer groups wait where they stand, so the wave arrives together
 		}
 	}
 	SetLabel();
@@ -870,14 +958,14 @@ void CSetPiece::Commit(const SCandidate& c, int frame)
 	SCommit& commit = commits[task];
 	commit = SCommit();
 	commit.task = task;
-	commit.stage = isStaged ? c.stage : c.lead->GetPos(frame);  // straight in: it waits where it stands till its time
-	commit.isStaged = !isStaged;
+	commit.stage = c.stage;
 	commit.lastDist = c.lead->GetPos(frame).distance2D(shape.centre);
 	commit.isGunship = c.isGunship;
 	commit.isRaid = !c.isGunship && (task->GetFightType() == IFighterTask::FightType::RAID);
 	commit.isScout = commit.isRaid && circuit->GetMilitaryManager()->IsScoutStint(task->GetLeader());
 	commit.isAntiHeavy = c.isAntiHeavy;
-	ForceUpdate(task, frame);  // its next decision is the set piece's: to its staging point, or wait for its time
+	task->SetHoldFire(!c.isAntiHeavy);  // waiting: it opens no fight (anti-heavy squads keep their own fire rules)
+	ForceUpdate(task, frame);  // its next decision is the set piece's: to its point, and wait there
 }
 
 void CSetPiece::UpdateTarget(int frame)
@@ -923,78 +1011,7 @@ void CSetPiece::UpdateGroups(int frame)
 	if (phase == Phase::GO) {
 		Retime(frame);
 	}
-	// Each group: the protect took it, or its pick pulls it away (before its first contact); its contact (early, while
-	// no group is there yet: it steps back), staging, release and presence
-	static std::vector<std::pair<const IFighterTask*, const char*>> gone;  // NOTE: micro-opt
-	gone.clear();
-	const bool isAnyArrived = std::any_of(commits.begin(), commits.end(), [](const auto& kv) {
-		return kv.second.arriveFrame >= 0;
-	});
-	bool isContact = false;
-	bool isFightOn = false;  // an early contact that can't step back: the fight starts, everyone goes
-	bool isApproach = false;
-	bool isPending = false;  // a timed group waiting for its time (held, or back from a step back)
-	for (auto& kv : commits) {
-		SCommit& c = kv.second;
-		ISquadTask* task = c.task;
-		CCircuitUnit* lead = task->GetLeader();
-		if (lead == nullptr) {
-			continue;  // aborting
-		}
-		if (task->IsProtecting() || task->IsGathering()) {
-			gone.emplace_back(task, "protect");
-			continue;
-		}
-		bool isTouch = IsInContact(task, frame);
-		if ((c.arriveFrame < 0) && !isTouch && !c.isAntiHeavy && !c.isScout && IsPulledAway(task, frame)) {
-			gone.emplace_back(task, "pick");
-			continue;
-		}
-		if (isTouch && (c.stepFrame >= 0) && !c.isStaged && (frame - c.stepFrame < STEP_GRACE)) {
-			isTouch = false;  // stepping back: still leaving the contact it stepped back from
-		}
-		if (isTouch && (c.arriveFrame < 0) && !isAnyArrived
-			&& ((phase == Phase::STAGE) || (c.isTimed && (frame < c.planFrame - EARLY_FRAMES))))
-		{
-			if (StepBack(c, frame)) {
-				isTouch = false;  // not the fight's start: it comes back in with the rest
-			} else {
-				isFightOn = true;
-			}
-		}
-		if (isTouch && (phase == Phase::GO) && (frame < c.releaseFrame)) {
-			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
-		}
-		const bool isWaiting = (phase == Phase::STAGE) || (frame < c.releaseFrame);
-		if (!isWaiting && !c.isReleased) {
-			Release(c, frame);  // a timed one, at its time
-		}
-		if (isTouch && !isWaiting && (c.arriveFrame < 0)) {
-			c.arriveFrame = frame;
-			++stats.arrivals;
-			const int late = frame - ((c.planFrame >= 0) ? c.planFrame : arriveFrame);
-			if (c.isTimed) {
-				minLate = (timedArrivals == 0) ? late : std::min(minLate, late);
-				maxLate = (timedArrivals == 0) ? late : std::max(maxLate, late);
-				++timedArrivals;
-			}
-			circuit->LOG("SETPIECE arrive%s: a group of %i (%.1f) after %.1f s, %+.1f s from the plan",
-					(c.isTimed && (late > LATE_FRAMES)) ? " late" : "", static_cast<int>(task->GetAssignees().size()),
-					task->GetRallyStrength(), float(frame - startFrame) / FRAMES_PER_SEC, float(late) / FRAMES_PER_SEC);
-		}
-		const AIFloat3& pos = lead->GetPos(frame);
-		const float dist = pos.distance2D(shape.centre);
-		c.isStaged = utils::is_valid(c.stage) && (pos.SqDistance2D(c.stage) < SQUARE(STAGED_DIST));
-		c.isPresent = !isWaiting && !task->IsFleeing(frame)
-				&& shape.IsInZone(pos, c.isPresent ? RADIUS_MARGIN : 0.f);
-		isPending |= (phase == Phase::GO) && isWaiting && c.isTimed;
-		isContact |= isTouch;
-		isApproach |= !isWaiting && (isTouch || (dist < c.lastDist - APPROACH_DIST));
-		c.lastDist = dist;
-	}
-	for (const auto& g : gone) {
-		Revert(g.first, g.second, frame);
-	}
+	const SFlags flags = UpdateCommits(frame);
 	if (commits.empty()) {
 		End("no groups", EndKind::OTHER, frame);
 		return;
@@ -1004,7 +1021,7 @@ void CSetPiece::UpdateGroups(int frame)
 	std::vector<CCircuitUnit*> leads;
 	for (const auto& kv : commits) {
 		const SCommit& c = kv.second;
-		if ((c.task->GetLeader() != nullptr) && ((phase == Phase::STAGE) || (c.isTimed && (c.arriveFrame < 0)))) {
+		if ((c.task->GetLeader() != nullptr) && ((phase == Phase::STAGE) || ((c.planFrame >= 0) && (c.arriveFrame < 0)))) {
 			leads.push_back(c.task->GetLeader());
 		}
 	}
@@ -1022,94 +1039,160 @@ void CSetPiece::UpdateGroups(int frame)
 		End("abandon", EndKind::ABANDON, frame);
 		return;
 	}
-
 	if (phase == Phase::STAGE) {
-		// A group reverted once may come back, before the go
-		for (auto it = rejoins.begin(); it != rejoins.end();) {
-			ISquadTask* task = it->second;
-			SCandidate c;
-			if (!MakeCandidate(task, task->GetLeader(), nullptr, members, shape, true, frame, c)) {
-				++it;
-				continue;
-			}
-			Commit(c, frame);
-			commits[task].isRejoined = true;
-			circuit->LOG("SETPIECE rejoin: a group of %i (%.1f)", static_cast<int>(task->GetAssignees().size()),
-					task->GetRallyStrength());
-			it = rejoins.erase(it);
+		UpdateStage(flags.isFightOn, frame);
+	} else {
+		UpdateGo(flags, frame);
+	}
+}
+
+CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
+{
+	// Each group: the protect took it, or its pick pulls it away (before its first contact); its contact (early, while
+	// no group is there yet: it steps back), release, fire hold, staging and presence
+	static std::vector<std::pair<const IFighterTask*, const char*>> gone;  // NOTE: micro-opt
+	gone.clear();
+	const bool isAnyArrived = std::any_of(commits.begin(), commits.end(), [](const auto& kv) {
+		return kv.second.arriveFrame >= 0;
+	});
+	SFlags flags;
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		ISquadTask* task = c.task;
+		CCircuitUnit* lead = task->GetLeader();
+		if (lead == nullptr) {
+			continue;  // aborting
 		}
-		// An early contact that can't step back starts the fight: everyone goes at once
-		if (isFightOn) {
-			Go("contact", true, frame);
-			return;
+		if (task->IsProtecting() || task->IsGathering()) {
+			gone.emplace_back(task, "protect");
+			continue;
 		}
-		// A parked target on the move for MOVED_FRAMES: the plan's points are off, so all go now, timed from where they
-		// stand
-		if (!shape.isParked) {
-			if (movedFrame < 0) {
-				movedFrame = frame;
-			} else if (frame - movedFrame >= MOVED_FRAMES) {
-				Go("moved", false, frame);
-				return;
-			}
-		} else {
-			movedFrame = -1;
+		bool isTouch = IsInContact(task, frame);
+		if ((c.arriveFrame < 0) && !isTouch && !c.isAntiHeavy && !c.isScout && IsPulledAway(task, frame)) {
+			gone.emplace_back(task, "pick");
+			continue;
 		}
-		// The go: every group at its staging point, and the staged groups pass the start test. At stage end the groups
-		// not there yet are let go, and the rest go if they pass it, else no go
-		const bool isStageEnd = (frame >= stageEndFrame);
-		std::vector<const IFighterTask*> late;
-		CThreatMap* threatMap = circuit->GetThreatMap();
-		float stagedBase = 0.f;
-		size_t stagedCount = 0;
-		const ISquadTask* strongest = nullptr;
-		for (const auto& kv : commits) {
-			const SCommit& c = kv.second;
-			if (!c.isStaged) {
-				late.push_back(kv.first);
-				continue;
-			}
-			if (c.isAntiHeavy || c.task->IsFleeing(frame)) {
-				continue;
-			}
-			stagedBase += GetBase(c.task);
-			stagedCount += c.task->GetAssignees().size();
-			if ((GetCommAttack(c.task) == nullptr) && ((strongest == nullptr) || (GetBase(c.task) > GetBase(strongest)))) {
-				strongest = c.task;
+		if (isTouch && IsSteppingBack(c, frame)) {
+			isTouch = false;  // still leaving the contact it stepped back from
+		}
+		if (isTouch && (c.arriveFrame < 0) && !isAnyArrived
+			&& ((phase == Phase::STAGE) || ((c.planFrame >= 0) && (frame < c.planFrame - EARLY_FRAMES))))
+		{
+			if (StepBack(c, frame)) {
+				isTouch = false;  // not the fight's start: it comes back in with the rest
+			} else {
+				flags.isFightOn = true;
 			}
 		}
-		if (!late.empty() && !isStageEnd) {
-			return;  // waiting for the rest
+		if (isTouch && (phase == Phase::GO) && (frame < c.releaseFrame)) {
+			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
 		}
-		for (const IFighterTask* task : late) {
-			Revert(task, "late", frame);
+		const bool isWaiting = IsWaiting(c, frame);
+		if (!isWaiting && !c.isReleased) {
+			Release(c, frame);  // at its time
 		}
-		if (commits.empty()) {
-			End("no groups", EndKind::OTHER, frame);
-		} else if (IsStrongEnough(stagedBase * threatMap->GetCountMod(stagedCount), shape, strongest)) {
-			Go(late.empty() ? "ready" : "ready, late ones let go", false, frame);
-		} else if (isStageEnd) {
-			End("no go", EndKind::ABANDON, frame);
+		task->SetHoldFire(isWaiting && !c.isAntiHeavy);  // a step back or a hold since (Commit, Release: at once)
+		if (isTouch && !isWaiting && (c.arriveFrame < 0)) {
+			c.arriveFrame = frame;
+			++stats.arrivals;
+			const bool isTimed = (c.planFrame >= 0);
+			const int late = frame - (isTimed ? c.planFrame : arriveFrame);
+			if (isTimed) {
+				minLate = (timedArrivals == 0) ? late : std::min(minLate, late);
+				maxLate = (timedArrivals == 0) ? late : std::max(maxLate, late);
+				++timedArrivals;
+			}
+			circuit->LOG("SETPIECE arrive%s: a group of %i (%.1f) after %.1f s, %+.1f s from the plan",
+					(isTimed && (late > LATE_FRAMES)) ? " late" : "", static_cast<int>(task->GetAssignees().size()),
+					task->GetRallyStrength(), float(frame - startFrame) / FRAMES_PER_SEC, float(late) / FRAMES_PER_SEC);
 		}
+		const AIFloat3& pos = lead->GetPos(frame);
+		const float dist = pos.distance2D(shape.centre);
+		const float stagedDist = std::max(STAGED_DIST, STAGED_PER_UNIT * sqrtf(float(task->GetAssignees().size())))
+				* (c.isStaged ? 2.f : 1.f);
+		c.isStaged = utils::is_valid(c.stage) && (pos.SqDistance2D(c.stage) < SQUARE(stagedDist));
+		c.isPresent = !isWaiting && !task->IsFleeing(frame)
+				&& shape.IsInZone(pos, c.isPresent ? RADIUS_MARGIN : 0.f);
+		flags.isPending |= (phase == Phase::GO) && isWaiting;
+		flags.isContact |= isTouch;
+		flags.isApproach |= !isWaiting && (isTouch || (dist < c.lastDist - APPROACH_DIST));
+		c.lastDist = dist;
+	}
+	for (const auto& g : gone) {
+		Revert(g.first, g.second, frame);
+	}
+	return flags;
+}
+
+void CSetPiece::UpdateStage(bool isFightOn, int frame)
+{
+	// A group reverted once may come back, before the go
+	for (auto it = rejoins.begin(); it != rejoins.end();) {
+		ISquadTask* task = it->second;
+		SCandidate c;
+		if (!MakeCandidate(task, task->GetLeader(), nullptr, members, shape, IsStagedPick(shape), GetStages(nullptr),
+			frame, c))
+		{
+			++it;
+			continue;
+		}
+		Commit(c, frame);
+		commits[task].isRejoined = true;
+		circuit->LOG("SETPIECE rejoin: a group of %i (%.1f)", static_cast<int>(task->GetAssignees().size()),
+				task->GetRallyStrength());
+		it = rejoins.erase(it);
+	}
+	// An early contact that can't step back starts the fight: everyone goes at once
+	if (isFightOn) {
+		Go("contact", frame);
+		FightOn(frame);
 		return;
 	}
-
-	if (isFightOn) {  // an early contact that can't step back: the fight is on, everyone still waiting goes
-		int sent = 0;
-		for (auto& kv : commits) {
-			SCommit& c = kv.second;
-			if (!c.isReleased) {
-				c.releaseFrame = frame;
-				Release(c, frame);
-				++sent;
-			}
+	// A parked target on the move for MOVED_FRAMES: the plan's points are off, so all go now, timed from where they
+	// stand
+	if (!shape.isParked) {
+		if (movedFrame < 0) {
+			movedFrame = frame;
+		} else if (frame - movedFrame >= MOVED_FRAMES) {
+			Go("moved", frame);
+			return;
 		}
-		circuit->LOG("SETPIECE fight on: an early contact with no step back left, %i waiting groups sent in", sent);
-		UpdateBoosts(frame);
+	} else {
+		movedFrame = -1;
+	}
+	// The go: every group at its point (a fleeing one doesn't hold it: it isn't on its way, Time leaves it out of the
+	// walks), and the staged groups pass the start test. At stage end the groups not there yet are let go, and the rest
+	// go if they pass it, else no go
+	const bool isStageEnd = (frame >= stageEndFrame);
+	std::vector<const IFighterTask*> late;
+	for (const auto& kv : commits) {
+		if (!kv.second.isStaged && !kv.second.task->IsFleeing(frame)) {
+			late.push_back(kv.first);
+		}
+	}
+	if (!late.empty() && !isStageEnd) {
+		return;  // waiting for the rest
+	}
+	for (const IFighterTask* task : late) {
+		Revert(task, "late", frame);
+	}
+	if (commits.empty()) {
+		End("no groups", EndKind::OTHER, frame);
+	} else if (IsWaveStrong(frame, true, nullptr)) {
+		Go(late.empty() ? "ready" : "ready, late ones let go", frame);
+	} else if (isStageEnd) {
+		End("no go", EndKind::ABANDON, frame);
+	}
+}
+
+void CSetPiece::UpdateGo(const SFlags& flags, int frame)
+{
+	if (flags.isFightOn) {
+		FightOn(frame);
 	}
 	// The fight: some group in contact or walking in, or one waiting for its time; else a stall (a failed plan, as an
 	// abandon)
-	if (isContact || isApproach || isPending) {
+	if (flags.isContact || flags.isApproach || flags.isPending) {
 		stallFrame = frame;
 	} else if (frame - stallFrame >= cfg.stallFrames) {
 		End("stall", EndKind::ABANDON, frame);
@@ -1120,13 +1203,34 @@ void CSetPiece::UpdateGroups(int frame)
 	}
 }
 
+bool CSetPiece::IsWaveStrong(int frame, bool isStagedOnly, const IFighterTask* except) const
+{
+	// The start test (IsStrongEnough) on the committed groups (the staged ones: isStagedOnly) but except; anti-heavy
+	// squads and fleeing groups add nothing. The strongest: a group that isn't a commander attack
+	float base = 0.f;
+	size_t count = 0;
+	const ISquadTask* strongest = nullptr;
+	for (const auto& kv : commits) {
+		const SCommit& c = kv.second;
+		if ((kv.first == except) || (isStagedOnly && !c.isStaged) || c.isAntiHeavy || c.task->IsFleeing(frame)) {
+			continue;
+		}
+		base += GetBase(c.task);
+		count += c.task->GetAssignees().size();
+		if ((GetCommAttack(c.task) == nullptr) && ((strongest == nullptr) || (GetBase(c.task) > GetBase(strongest)))) {
+			strongest = c.task;
+		}
+	}
+	return IsStrongEnough(base * circuit->GetThreatMap()->GetCountMod(count), shape, strongest);
+}
+
 float CSetPiece::UpdateBoosts(int frame)
 {
 	// P: every committed group (anti-heavy squads add none), one stepping back too: its escape is brief, and an abandon
 	// on that dip would rout the rest. The wave: the released groups present and, from the go, the timed ones on their
 	// way, so the first one released (the farthest) doesn't judge the target alone; gunships count gunships only
 	auto isWave = [frame](const SCommit& c) {
-		return c.isPresent || (c.isTimed && !c.task->IsFleeing(frame));
+		return c.isPresent || ((c.planFrame >= 0) && !c.task->IsFleeing(frame));
 	};
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	float base = 0.f, waveBase = 0.f, airBase = 0.f;
@@ -1169,14 +1273,13 @@ float CSetPiece::UpdateBoosts(int frame)
 void CSetPiece::Release(SCommit& c, int frame)
 {
 	c.isReleased = true;
+	c.task->SetHoldFire(false);
 	ForceUpdate(c.task, frame);
 }
 
 int CSetPiece::GetWalkFrames(const SCommit& c, const AIFloat3& from) const
 {
-	CCircuitUnit* lead = c.task->GetLeader();
-	const float speed = std::max(c.task->GetLowestSpeed(), 1.f);
-	return static_cast<int>(GetContactSec(shape, lead, from, speed) * FRAMES_PER_SEC);
+	return static_cast<int>(GetContactSec(shape, c.task->GetLeader(), from, GetPace(c.task)) * FRAMES_PER_SEC);
 }
 
 int CSetPiece::GetBackFrames(const SCommit& c, int frame) const
@@ -1184,15 +1287,14 @@ int CSetPiece::GetBackFrames(const SCommit& c, int frame) const
 	if (c.isStaged) {
 		return 0;
 	}
-	const float speed = std::max(c.task->GetLowestSpeed(), 1.f);
-	return static_cast<int>(c.task->GetLeader()->GetPos(frame).distance2D(c.stage) / speed * FRAMES_PER_SEC);
+	return static_cast<int>(c.task->GetLeader()->GetPos(frame).distance2D(c.stage) / GetPace(c.task) * FRAMES_PER_SEC);
 }
 
-int CSetPiece::Time(bool isNow, int frame)
+int CSetPiece::Time(int frame)
 {
-	// Each group's walk to contact from where it stands (its route, at its pace; staged: from its staging point): all
-	// arrive after the longest + 1 s, ground raid groups 2 s after the rest of the ground wave (if any), gunships 3 s
-	// after it. isNow: all go at once
+	// Each group's walk to contact from where it stands (its route, at its pace): all arrive after the longest + 1 s,
+	// ground raid groups 2 s after the rest of the ground wave (if any), gunships 3 s after it; till its time each
+	// waits where it stands. Returns the staged count
 	int longest = -1;
 	int longestAir = -1;
 	int staged = 0;
@@ -1214,11 +1316,11 @@ int CSetPiece::Time(bool isNow, int frame)
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
 		CCircuitUnit* lead = c.task->GetLeader();
-		c.isTimed = !isNow && (lead != nullptr);
 		c.planFrame = c.isGunship ? airArrive : c.isRaid ? raidArrive : arriveFrame;
-		c.releaseFrame = c.isTimed ? std::max(c.planFrame - GetWalkFrames(c, lead->GetPos(frame)), frame) : frame;
-		if (c.isTimed) {
-			c.stage = lead->GetPos(frame);  // till its time it waits where it stands
+		c.releaseFrame = frame;
+		if (lead != nullptr) {
+			c.releaseFrame = std::max(c.planFrame - GetWalkFrames(c, lead->GetPos(frame)), frame);
+			c.stage = lead->GetPos(frame);
 		}
 		if (c.releaseFrame <= frame) {
 			Release(c, frame);
@@ -1228,30 +1330,48 @@ int CSetPiece::Time(bool isNow, int frame)
 	return staged;
 }
 
-void CSetPiece::Go(const char* reason, bool isNow, int frame)
+void CSetPiece::Go(const char* reason, int frame)
 {
-	const int staged = Time(isNow, frame);
 	phase = Phase::GO;
 	goFrame = stallFrame = frame;
 	++stats.goes;
-	const float etaSec = float(arriveFrame - frame) / FRAMES_PER_SEC;
-	circuit->LOG("SETPIECE go (%s) after %.1f s: %i staged of %i groups, T %.1f, %s %.1f s", reason,
+	rejoins.clear();  // a group reverted before the go doesn't come back after it
+	const int staged = Time(frame);
+	circuit->LOG("SETPIECE go (%s) after %.1f s: %i staged of %i groups, T %.1f, arrival in %.1f s", reason,
 			float(frame - startFrame) / FRAMES_PER_SEC, staged, static_cast<int>(commits.size()), shape.danger,
-			isNow ? "all at once, contact in" : "arrival in", etaSec);
+			float(arriveFrame - frame) / FRAMES_PER_SEC);
 	SetLabel();
+}
+
+void CSetPiece::FightOn(int frame)
+{
+	// An early contact that can't step back: the fight is on, every group goes now, off the plan (none is early)
+	int sent = 0;
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		c.planFrame = -1;
+		c.releaseFrame = frame;
+		if (!c.isReleased) {
+			Release(c, frame);
+			++sent;
+		}
+	}
+	UpdateBoosts(frame);
+	circuit->LOG("SETPIECE fight on: an early contact with no step back left, %i waiting groups sent in", sent);
 }
 
 bool CSetPiece::StepBack(SCommit& c, int frame)
 {
-	// Out of the target's reach on its side (FindStage), to come back in with the rest: at the go (staging), else at
-	// its time, no sooner than its walk back + STEP_PAUSE (its later arrival then moves the wave's plan: Retime). Up
-	// to MAX_STEPS; a commander attack's point within comm_reach
+	// Out of the target's reach (FindStage: where it stands if that is, else on its side), to come back in with the
+	// rest: at the go (staging: which waits for it, stage end too), else at its time, no sooner than its walk back +
+	// STEP_PAUSE (its later arrival then moves the wave's plan: Retime). It fights nothing on the way (IsSteppingBack).
+	// Up to MAX_STEPS; a commander attack's point within comm_reach
 	if (c.steps >= MAX_STEPS) {
 		return false;
 	}
 	ISquadTask* task = c.task;
 	CCircuitUnit* lead = task->GetLeader();
-	const AIFloat3 stage = FindStage(task, nullptr, lead, task->GetHighestRange(), shape, frame);
+	const AIFloat3 stage = FindStage(task, nullptr, lead, members, shape, GetStages(task), frame);
 	if (!utils::is_valid(stage) || ((GetCommAttack(task) != nullptr) && (shape.GetEdgeDist(stage) > cfg.commReach))) {
 		return false;
 	}
@@ -1261,9 +1381,11 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 	c.stage = stage;
 	c.isStaged = false;
 	char when[48] = "before the go";
-	if (phase == Phase::GO) {
+	if (phase == Phase::STAGE) {  // the go waits for it: time to get there
+		stageEndFrame = std::max(stageEndFrame,
+				frame + static_cast<int>(STAGE_WALK_MOD * GetBackFrames(c, frame)) + STAGE_SLACK);
+	} else {
 		snprintf(when, sizeof(when), "%.1f s early", float(c.planFrame - frame) / FRAMES_PER_SEC);
-		c.isTimed = true;
 		c.isReleased = false;
 		c.releaseFrame = std::max(c.planFrame - GetWalkFrames(c, stage), frame + GetBackFrames(c, frame) + STEP_PAUSE);
 	}
@@ -1275,41 +1397,54 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 
 void CSetPiece::Retime(int frame)
 {
-	// A timed group on its way (or waiting) that can't make its planned arrival by SLIP_FRAMES or more moves the
-	// whole wave's plan back by its delay: the ones waiting leave later, and the ones on their way now early stop where
-	// they stand till their new time. Up to MAX_SLIP in all; fleeing groups don't count (they aren't on their way)
-	if (slipFrames >= MAX_SLIP) {
-		return;
-	}
+	// A timed group on its way (or waiting) that can't make its planned arrival moves the whole wave's plan back by its
+	// delay: the ones waiting leave later, and those on their way now early stop where they stand till their new time
+	// (once each, and only where that is safe: no stop-start). Late: by SLIP_FRAMES, or SLIP_SHARE of its walk left if
+	// longer (a long walk's estimate runs further off). Up to MAX_SLIP in all: a group whose delay would pass it is let
+	// go instead while the rest still pass the start test. Fleeing groups don't count (they aren't on their way)
 	int slip = 0;
-	const SCommit* worst = nullptr;
+	const IFighterTask* worst = nullptr;
 	for (const auto& kv : commits) {
 		const SCommit& c = kv.second;
 		CCircuitUnit* lead = c.task->GetLeader();
-		if (!c.isTimed || (c.arriveFrame >= 0) || (lead == nullptr) || c.task->IsFleeing(frame)) {
+		if ((c.planFrame < 0) || (c.arriveFrame >= 0) || (lead == nullptr) || c.task->IsFleeing(frame)) {
 			continue;
 		}
-		const int eta = c.isReleased ? (frame + GetWalkFrames(c, lead->GetPos(frame)))
-				: (std::max(c.releaseFrame, frame + GetBackFrames(c, frame)) + GetWalkFrames(c, c.stage));
-		if (eta - c.planFrame > slip) {
-			slip = eta - c.planFrame;
-			worst = &c;
+		const int walk = GetWalkFrames(c, c.isReleased ? lead->GetPos(frame) : c.stage);
+		const int eta = (c.isReleased ? frame : std::max(c.releaseFrame, frame + GetBackFrames(c, frame))) + walk;
+		const int late = eta - c.planFrame;
+		if ((late > slip) && (late >= std::max(SLIP_FRAMES, static_cast<int>(SLIP_SHARE * walk)))) {
+			slip = late;
+			worst = kv.first;
 		}
 	}
-	if ((worst == nullptr) || (slip < SLIP_FRAMES)) {
+	if (worst == nullptr) {
 		return;
 	}
-	slip = std::min(slip, MAX_SLIP - slipFrames);
+	const ISquadTask* worstTask = commits.find(worst)->second.task;
+	const int worstSize = static_cast<int>(worstTask->GetAssignees().size());  // copied: a revert below erases it
+	const float worstStrength = worstTask->GetRallyStrength();
+	if (slipFrames + slip > MAX_SLIP) {
+		if (IsWaveStrong(frame, false, worst)) {
+			circuit->LOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, past the %.0f s cap: let go, the"
+					" rest keep their time", worstSize, worstStrength, float(slip) / FRAMES_PER_SEC,
+					float(MAX_SLIP) / FRAMES_PER_SEC);
+			Revert(worst, "late", frame);
+			return;
+		}
+		slip = MAX_SLIP - slipFrames;
+		if (slip <= 0) {
+			return;
+		}
+	}
 	slipFrames += slip;
 	arriveFrame += slip;
 	++stats.slips;
-	const int worstSize = static_cast<int>(worst->task->GetAssignees().size());
-	const float worstStrength = worst->task->GetRallyStrength();
 	int held = 0;
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
 		CCircuitUnit* lead = c.task->GetLeader();
-		if (!c.isTimed || (c.arriveFrame >= 0) || (lead == nullptr)) {
+		if ((c.planFrame < 0) || (c.arriveFrame >= 0) || (lead == nullptr)) {
 			continue;
 		}
 		c.planFrame += slip;
@@ -1317,10 +1452,12 @@ void CSetPiece::Retime(int frame)
 			c.releaseFrame = std::max(c.planFrame - GetWalkFrames(c, c.stage), frame + GetBackFrames(c, frame));
 			continue;
 		}
-		// On its way: early now; it stops where it stands till its new time, if that's worth a stop
+		// On its way: early now. It stops where it stands till its new time, if that's worth a stop, it wasn't held
+		// before, and it is safe there (IsSafeStage); else it walks on
 		const AIFloat3& pos = lead->GetPos(frame);
 		const int release = c.planFrame - GetWalkFrames(c, pos);
-		if (release - frame >= SLIP_FRAMES) {
+		if (!c.isHeld && (release - frame >= SLIP_FRAMES) && IsSafeStage(c.task, nullptr, lead, shape, pos)) {
+			c.isHeld = true;
 			c.stage = pos;
 			c.isReleased = false;
 			c.releaseFrame = release;
@@ -1352,6 +1489,7 @@ void CSetPiece::Revert(const IFighterTask* task, const char* reason, int frame)
 
 void CSetPiece::LetGo(ISquadTask* task, int frame)
 {
+	task->SetHoldFire(false);
 	CAttackTask* attack = GetCommAttack(task);
 	if (attack != nullptr) {
 		attack->EndComm(CommEnd::SET_PIECE);  // the commander back to its jobs (at its next update)
@@ -1423,20 +1561,13 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 
 bool CSetPiece::IsInContact(const ISquadTask* task, int frame) const
 {
-	// Fighting a member, or a member's weapons reach the leader (+ slack). Not our reach of it: a waiting group that
-	// outranges the target stages beyond its own range (FindStage), and opens no fight
+	// Fighting a member, or a member's weapons reach the leader (+ slack). Not our reach of it: a waiting group holds
+	// its fire on members out of theirs (IsHeldFire, and its units return fire only), and opens no fight
 	const CEnemyInfo* target = task->GetTarget();
 	if ((target != nullptr) && IsMember(target->GetId()) && task->IsFighting()) {
 		return true;
 	}
-	const AIFloat3& pos = task->GetLeader()->GetPos(frame);
-	for (const auto& kv : members) {
-		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
-		if ((e != nullptr) && (pos.SqDistance2D(e->GetPos()) < SQUARE(kv.second.range + CONTACT_SLACK))) {
-			return true;
-		}
-	}
-	return false;
+	return IsInMemberReach(members, task->GetLeader()->GetPos(frame), CONTACT_SLACK);
 }
 
 bool CSetPiece::IsPulledAway(const ISquadTask* task, int frame) const

@@ -792,7 +792,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.startRatio = num("start_ratio", 1.1f, 0.5f, 5.f);
 			cfg.awayRatio = num("away_start_ratio", 1.5f, 0.5f, 5.f);
 			cfg.abandonRatio = std::min(num("abandon_ratio", 0.75f, 0.f, 5.f), cfg.startRatio);  // or it ends as it starts
-			cfg.stageDist = num("stage_dist", 1000.f, 0.f, 5000.f);
+			cfg.stageDist = num("stage_dist", 1200.f, 0.f, 5000.f);
 			cfg.gatherSec = num("gather_sec", 45.f, 5.f, 300.f);
 			cfg.stallFrames = static_cast<int>(num("stall_sec", 15.f, 1.f, 120.f) * FRAMES_PER_SEC);
 			cfg.passShare = num("pass_share", 0.25f, 0.f, 10.f);

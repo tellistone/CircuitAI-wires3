@@ -89,6 +89,14 @@ public:
 	bool IsCommitted() const { return IsProtecting() || IsGathering() || IsInSetPiece(); }
 	// Would its own pick reject an enemy at pos with this strength (its allowance there, ally cover included)?
 	bool IsRejectedAt(const springai::AIFloat3& pos, float strength) const;
+	// Waiting for its set piece release: its units return fire only (never more than their own fire state), so a
+	// group standing within its own range of the target opens no fight. Kept for units that join, given back to those
+	// that leave
+	void SetHoldFire(bool isOn);
+private:
+	void SetUnitFire(CCircuitUnit* unit, bool isHeld) const;
+	bool isHoldFire = false;
+public:
 
 	/*
 	 * Support units' speed: support units always attach to a group, whatever the speeds (a group walks at its slowest

@@ -30,8 +30,8 @@ class ISquadTask;
 /*
  * Set piece attack (quota.set_piece): one planned attack, by every group in reach at once, on an enemy force that no
  * group would take alone, on our ground or (at a higher start ratio) anywhere else. Updated once a second, after the
- * protect. It never orders units: it latches groups, and their tasks ask it what to do (Has, GetWait, GetGoal,
- * IsTargetMember, GetBoost). One at a time.
+ * protect. It never orders units: it latches groups (and holds their fire while they wait: SetHoldFire), and their
+ * tasks ask it what to do (Has, GetWait, IsSteppingBack, IsHeldFire, GetGoal, IsTargetMember, GetBoost). One at a time.
  * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets. A target is home
  *    when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested with our
  *    buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Two passes, so the
@@ -61,23 +61,29 @@ class ISquadTask;
  *    maps and starts once they are ready and it still passes; maps are kept while a scan reads them (4 targets at
  *    most), and the running one's are made again every 5 s or once its centre moved 200 elmos, while staging and
  *    till every timed group has arrived.
- * 3. Staged, for a parked target (its members' mean velocity under 200 elmos in 5 s; turrets are parked) whose range
- *    + 200 is within stage_dist, outside the base defence radius: each group walks at its own strength to its staging
- *    point and waits there: on its side, 200 elmos outside both the target's reach and its own range of the target's
- *    edge (it opens no fight from there), out of every other enemy turret's range + 200, safe for its own strength (a
- *    scout: its scout task's danger test). Go once every group is at its point (within 200 elmos) and the staged
- *    groups pass the start test; at 1.5x the slowest walk + 10 s after the start the groups not there yet are let go
- *    and the rest go if they pass it, else it is abandoned. A parked target on the move for 2 s: the go at once. At the
- *    go each group is released at arrive - its walk to contact from where it stands, arrive = now + the longest walk +
- *    1 s, ground raid groups (raiders, scouts) 2 s later when any other ground group is in it, gunships 3 s later;
- *    till then it waits where it stands. Any other target goes straight in, timed the same way from the start.
- *    On the way: a timed group that can't make its planned arrival by 3 s or more (its route, from where it is) moves
- *    the whole plan back by its delay, up to 30 s in all: the others leave later, and those on their way stop where
- *    they stand till their new time. Contact (a member's weapons reach a group, or a group fights one) before any
- *    group is there, and before the go or 3 s or more before its plan, is early: the group steps back out of reach
- *    on its side (as a staging point) and comes back in with the rest (staging: it stages again; else at its time, no
- *    sooner than its walk back + 2 s, which may move the plan back). Twice per group at most: an early contact with no
- *    step back left (or no point to step back to) starts the fight, and everyone still waiting goes.
+ * 3. Staged, for a parked target (its members' mean velocity under 200 elmos in 5 s; turrets are parked) whose
+ *    staging distance (its longest range + 300 off its edge) is within stage_dist, outside the base defence radius:
+ *    each group waits at its point, at its own strength. Nearer than the staging distance and out of every member's
+ *    range + 200: where it stands. Else on its side at that distance, or up to ~60 degrees round, 300 elmos off the
+ *    other groups' points where it can be. Each out of every other enemy turret's range + 200 and safe for its own
+ *    strength (a scout: its scout task's danger test). Waiting, its units return fire only, and its task takes no
+ *    member whose weapons don't reach it: a group that outranges the target stands within its own range and opens no
+ *    fight. Go once every group is at its point (within 200 elmos, or 64 x the root of its size; kept till twice that
+ *    away; a fleeing group doesn't hold it) and the staged groups pass the start test; at 1.5x the slowest walk + 10 s
+ *    after the start the groups not there yet are let go and the rest go if they pass it, else it is abandoned. A
+ *    parked target on the move for 2 s: the go at once. Any other target goes straight in the same way: each group's
+ *    point is where it stands, so the go comes a second after the start. At the go each group is released at arrive -
+ *    its walk to contact from where it stands, arrive = now + the longest walk + 1 s, ground raid groups (raiders,
+ *    scouts) 2 s later when any other ground group is in it, gunships 3 s later; till then it waits where it stands.
+ *    On the way: a timed group that can't make its planned arrival by 3 s or 15% of its walk left (the longer; its
+ *    route, from where it is) moves the whole plan back by its delay, up to 30 s in all (a group whose delay would pass
+ *    that is let go instead while the rest pass the start test): the others leave later, and those on their way stop
+ *    where they stand till their new time (once each, where they are safe). Contact (a member's weapons reach a group,
+ *    or a group fights one) before any group is there, and before the go or 3 s or more before its plan, is early: the
+ *    group steps back out of reach (as a staging point: where it stands if that is out of reach) fighting nothing on
+ *    the way, and comes back in with the rest (staging: it stages again; else at its time, no sooner than its walk
+ *    back + 2 s, which may move the plan back). Twice per group at most: an early contact with no step back left (or
+ *    no point to step back to) starts the fight, and everyone still waiting goes, off the plan.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(1000,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
@@ -88,10 +94,11 @@ class ISquadTask;
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go.
  * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); no member seen for 10 s; no
- *    group left; nothing fought or approached for stall_sec, with no group waiting for its time (after the go, or from
- *    the start straight in); the target 1500 elmos from its start (a home one: and off our ground). Its groups go back to their own decisions, its commanders
- *    to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each abandon, no
- *    go or stall in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a kill.
+ *    group left; nothing fought or approached for stall_sec after the go, with no group waiting for its time; the
+ *    target 1500 elmos from its start (a home one: and off our ground). Its groups go back to their own decisions
+ *    (their own fire states), its commanders to their jobs (CommEnd::SET_PIECE), and its members get a cooldown:
+ *    cooldown_sec, doubled after each abandon, no go or stall in a row on that target (up to 4x, away 8x; kept 5
+ *    minutes past its end), reset by a kill.
  * Members are kept by id: an armed enemy within 800 elmos of the centre joins (at the scan too, so the start sees the
  *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
  *    but don't walk it into the army behind.
@@ -110,7 +117,7 @@ public:
 		float startRatio = 1.1f;  // a target on our ground
 		float awayRatio = 1.5f;  // ... anywhere else (neutral, enemy or contested ground)
 		float abandonRatio = 0.75f;
-		float stageDist = 1000.f;  // staged only when the target's range + 200 is within this
+		float stageDist = 1200.f;  // the staging distance's cap (the target's range + 300); staged only when under it
 		float gatherSec = 45.f;  // a group gets to its point within this (its route)
 		int stallFrames = FRAMES_PER_SEC * 15;
 		float passShare = 0.25f;
@@ -132,6 +139,10 @@ public:
 	}
 	// Where a committed group waits for its release: its staging point; invalid once it may go, or not committed
 	springai::AIFloat3 GetWait(const IFighterTask* task) const;
+	// Walking back from an early contact to its new point: it fights nothing on the way
+	bool IsSteppingBack(const IFighterTask* task) const;
+	// Waiting, it holds its fire on this member: its weapons don't reach pos (the fight starts together)
+	bool IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy, const springai::AIFloat3& pos) const;
 	// The target's centre for a committed group; invalid otherwise
 	springai::AIFloat3 GetGoal(const IFighterTask* task) const;
 	// One of the target's members, for a committed group that may go
@@ -180,16 +191,16 @@ private:
 	};
 	struct SCommit {
 		ISquadTask* task;
-		springai::AIFloat3 stage = -RgtVector;  // its staging point (straight in: where it stood at the start)
+		springai::AIFloat3 stage = -RgtVector;  // its point (staging; straight in, or after the go: where it stood)
 		int releaseFrame = -1;  // it may go from then; -1: at the go
-		int planFrame = -1;  // its planned first contact (Time)
+		int planFrame = -1;  // its planned first contact (Time); -1: none (before the go, or the fight on)
 		int arriveFrame = -1;  // its first contact with a member
 		float lastDist = 0.f;  // its leader's distance to the centre at the last update
 		float boost = 1.f;  // GetBoost's value this second
-		bool isStaged = false;  // at its staging point
+		bool isStaged = false;  // at its point (within its radius; kept till twice that away)
 		bool isPresent = false;
 		bool isReleased = false;
-		bool isTimed = false;  // released at its time (Time: waiting then)
+		bool isHeld = false;  // stopped on its way once by a slip: not again
 		bool isRejoined = false;  // reverted once and back: no more rejoins
 		bool isGunship = false;
 		bool isRaid = false;  // a ground raid group: 2 s after the rest of the ground wave
@@ -204,9 +215,9 @@ private:
 		CCircuitUnit* lead;
 		float base;  // its strength x powerMod, no count bonus (GetJointSafeThreat's measure)
 		size_t count;
-		springai::AIFloat3 stage;
-		float walkSec;  // to its staging point (staged), else to contact
-		float goSec;  // from its staging point to contact (staged), else walkSec
+		springai::AIFloat3 stage;  // its point: staging, or (straight in) where it stands
+		float walkSec;  // to its point
+		float goSec;  // from its point to contact
 		bool isGunship;
 		bool isAntiHeavy;
 		bool isRouted;  // its walks are route times (a flyer: straight)
@@ -249,12 +260,22 @@ private:
 	// The groups that can join a target, and P. false: none, or one would take it alone
 	bool CollectCandidates(const Members& list, const SShape& s, bool isStagedPick, int frame,
 			std::vector<SCandidate>& out, float& outP) const;
-	// task nullptr: lead is a commander, or a scout (scout: its task)
+	// task nullptr: lead is a commander, or a scout (scout: its task). taken: the other groups' points
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
-			bool isStagedPick, int frame, SCandidate& out) const;
-	// A safe spot for it outside the target's reach and its own range of it, on its side; invalid: none
-	springai::AIFloat3 FindStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, float range,
-			const SShape& s, int frame) const;
+			bool isStagedPick, const std::vector<springai::AIFloat3>& taken, int frame, SCandidate& out) const;
+	// Parked, its staging distance under stage_dist, outside the base defence radius
+	bool IsStagedPick(const SShape& s) const;
+	float GetStageDist(const SShape& s) const;  // off the target's edge: its range + 300, stage_dist at most
+	// Its point out of the members' reach: where it stands, if nearer than the staging distance and safe, else a safe
+	// spot at that distance on its side; invalid: none
+	springai::AIFloat3 FindStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const Members& list,
+			const SShape& s, const std::vector<springai::AIFloat3>& taken, int frame) const;
+	// Out of the outside turrets' range, a spot it can stand on, safe for its own strength
+	bool IsSafeStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const SShape& s,
+			const springai::AIFloat3& p) const;
+	// Some member's weapons reach pos (+ slack)
+	bool IsInMemberReach(const Members& list, const springai::AIFloat3& pos, float slack) const;
+	std::vector<springai::AIFloat3> GetStages(const IFighterTask* except) const;  // the committed groups' points
 	float GetHitShare(const CCircuitUnit* lead, const Members& list) const;  // of the members' threat it can hit
 	// Its travel map from the target's centre, ready and made near it; nullptr: none (a flyer, or not yet)
 	const CTravelMap* GetMap(const springai::AIFloat3& centre, const CCircuitUnit* lead) const;
@@ -275,16 +296,29 @@ private:
 	void Commit(const SCandidate& c, int frame);
 	void UpdateTarget(int frame);  // members, shape; ends when all are gone
 	void UpdateGroups(int frame);
+	struct SFlags {
+		bool isContact = false;  // some group in contact
+		bool isApproach = false;  // ... or released and walking in
+		bool isPending = false;  // ... or waiting for its time (after the go)
+		bool isFightOn = false;  // an early contact that can't step back
+	};
+	SFlags UpdateCommits(int frame);  // each group: reverts, contact, step backs, release, staging, presence
+	void UpdateStage(bool isFightOn, int frame);  // rejoins, the go
+	void UpdateGo(const SFlags& flags, int frame);  // fight on, stall, left
+	// The start test on the committed groups (the staged ones only: isStagedOnly) but except
+	bool IsWaveStrong(int frame, bool isStagedOnly, const IFighterTask* except) const;
+	bool IsWaiting(const SCommit& c, int frame) const;  // staging, or before its release
+	bool IsSteppingBack(const SCommit& c, int frame) const;  // waiting, on its way back from an early contact
 	// P (all committed groups), and each released group's boost: the wave there, with one count bonus
 	float UpdateBoosts(int frame);
 	void Release(SCommit& c, int frame);  // it may go: off at once, not at its next decision
 	// Its walk to contact from a point (its route, at its pace), and to its point (staging, hold) from where it stands
 	int GetWalkFrames(const SCommit& c, const springai::AIFloat3& from) const;
 	int GetBackFrames(const SCommit& c, int frame) const;
-	// Each group's release, so the wave arrives together (at the go; straight in, at the start), timed from where it
-	// stands; isNow: all at once. Returns the staged count
-	int Time(bool isNow, int frame);
-	void Go(const char* reason, bool isNow, int frame);
+	// Each group's release, so the wave arrives together, timed from where it stands. Returns the staged count
+	int Time(int frame);
+	void Go(const char* reason, int frame);
+	void FightOn(int frame);  // every group goes now, off the plan
 	// Contact before any group is there: out of reach on its side, back in with the rest; false: none left or no point
 	bool StepBack(SCommit& c, int frame);
 	// A timed group behind the plan moves the wave's plan back by its delay: the others wait for it
@@ -304,7 +338,6 @@ private:
 	SConfig cfg;
 
 	Phase phase = Phase::OFF;
-	bool isStaged = false;
 	bool isNotReadyLogged = false;
 	int startFrame = -1;
 	int goFrame = -1;

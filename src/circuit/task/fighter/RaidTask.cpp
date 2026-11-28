@@ -348,6 +348,14 @@ void CRaidTask::Update()
 	}
 	lastTouched = frame;
 
+	// quota.set_piece: stepping back from an early contact, it fights nothing on the way: straight back to its point
+	if (GetMilitaryMgr()->GetSetPiece()->IsSteppingBack(this)) {
+		SetTarget(nullptr);
+		state = State::ROAM;
+		WaitAt(frame, GetWaitPos());
+		return;
+	}
+
 	/*
 	 * Update target
 	 */
@@ -571,8 +579,10 @@ bool CRaidTask::FindTarget()
 		CEnemyInfo* enemy = kv.second;
 		const bool isZone = (isProtect && protect->IsZoneEnemy(this, enemy))
 				|| (isSetPiece && setPiece->IsTargetMember(this, enemy));
-		if ((isProtect || isSetPiece) && !isZone && (pos.SqDistance2D(enemy->GetPos()) > SQUARE(range))) {
-			continue;
+		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > SQUARE(range))
+			|| (isSetPiece && setPiece->IsHeldFire(this, enemy, pos))))
+		{
+			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
 		}
 		// Not one another raid group already targets from clearly nearer, unless within our fire range + 64 elmos
 		// (IsClaimedByNearer)

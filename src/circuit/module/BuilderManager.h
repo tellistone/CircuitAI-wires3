@@ -768,6 +768,8 @@ private:
 
 public:
 	void UpdateAreaUsers();
+	// The builders with the flee on (commanders among them, the only ones that may join a set piece: CSetPiece)
+	const std::map<CCircuitUnit*, SCommState>& GetComms() const { return comms; }
 private:
 	std::unordered_set<STerrainMapMobileType::Id> workerMobileTypes;
 	std::unordered_set<CCircuitDef*> workerDefs;
