@@ -21,6 +21,7 @@ namespace circuit {
 class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
+class CScoutTask;
 class IFighterTask;
 class ISquadTask;
 
@@ -35,12 +36,15 @@ class ISquadTask;
  *    or one some group's own pick would take (its allowance, ally cover included). T: its threat with the count
  *    bonus, plus the enemy turrets outside it whose reach covers its centre and the armed mobiles outside it within
  *    1600 elmos (an army parked just off our ground). T under min_threat: no set piece.
- * 2. Groups: attack and raid groups that can reach it (gunships if they hit ground), anti-heavy squads, and our
- *    commanders (the commander attack's gates, CBuilderManager::IsSetPieceFree). Each needs its leader within reach
- *    elmos of the target's edge (commanders comm_reach, their staging point too), to be calm (no fight, or one with
- *    the target), not protecting, gathering or a rally's host, to hit half of T, and to get to its staging or hold
- *    point within gather_sec (straight line at its pace). P: their strength with one count bonus for all their units
- *    (anti-heavy squads add none).
+ * 2. Groups: attack and raid groups that can reach it (gunships if they hit ground), anti-heavy squads, our
+ *    commanders (the commander attack's gates, CBuilderManager::IsSetPieceFree), and (scouts) our armed ground scouts
+ *    that aren't fleeing (CScoutTask::GetSetPieceUnit), each a raid group of its own once committed: a raid stint,
+ *    held until the set piece lets it go, so it still counts as a scout and goes back to scouting after. Each needs
+ *    its leader within reach elmos of the target's edge (commanders comm_reach, their staging point too), to be calm
+ *    (no fight, or one with the target), not protecting, gathering or a rally's host, to hit half of T, and to get to
+ *    its staging or hold point within gather_sec (straight line at its pace). P: their strength with one count bonus
+ *    for all their units (anti-heavy squads add none). A set piece needs one group at least: scouts and commanders
+ *    alone start none.
  *    Start: P > start_ratio x T, and the strongest group's allowance at P / start_ratio passes the centre.
  * 3. Staged, for a parked target (its members' mean velocity under 200 elmos in 5 s; turrets are parked) whose range
  *    + 200 is within stage_dist, outside the base defence radius: each group walks at its own strength to its staging
@@ -48,8 +52,8 @@ class ISquadTask;
  *    edge (it opens no fight from there), out of every other enemy turret's range + 200, safe for its own strength.
  *    Go once the staged groups (within 200 elmos of their points) pass the start test alone; abandoned if not by
  *    1.5x the slowest walk + 10 s after the start. At the go each staged group is released at arrive - its walk (to
- *    contact, at its pace), arrive = now + the longest walk + 1 s, gunships 3 s later; the rest are reinforcements and
- *    go at once. Contact (a member's weapons reach a group, or a group fights one), or a parked target on the move for
+ *    contact, at its pace), arrive = now + the longest walk + 1 s, ground raid groups (raiders, scouts) 2 s later when
+ *    any other ground group is staged, gunships 3 s later; the rest are reinforcements and go at once. Contact (a member's weapons reach a group, or a group fights one), or a parked target on the move for
  *    2 s, releases everyone. Any other target: all go in at once from the start.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(1000,
@@ -75,6 +79,7 @@ public:
 		bool isLogOnly = false;
 		bool isLabel = true;  // the map label at its target
 		float minThreat = 30.f;  // T under this: no set piece
+		bool isScouts = true;  // our armed ground scouts join too
 		float reach = 3000.f;  // a group's leader within this of the target's edge
 		float commReach = 1000.f;  // ... a commander's
 		float startRatio = 1.1f;
@@ -149,6 +154,7 @@ private:
 		ISquadTask* task;
 		springai::AIFloat3 stage = -RgtVector;  // its staging point; invalid: straight in
 		int releaseFrame = -1;  // it may go from then; -1: at the go
+		int planFrame = -1;  // its planned first contact (set at the go); -1: the start's plan
 		int arriveFrame = -1;  // its first contact with a member
 		float lastDist = 0.f;  // its leader's distance to the centre at the last update
 		float boost = 1.f;  // GetBoost's value this second
@@ -158,10 +164,12 @@ private:
 		bool isTimed = false;  // released at its time at the go (staged then)
 		bool isRejoined = false;  // reverted once and back: no more rejoins
 		bool isGunship = false;
+		bool isRaid = false;  // a ground raid group: 2 s after the rest of the ground wave
 		bool isAntiHeavy = false;
 	};
-	struct SCandidate {  // a group (or a commander) that may join
-		ISquadTask* task;  // nullptr: a commander not yet in a commander attack
+	struct SCandidate {  // a group (or a commander, or a scout) that may join
+		ISquadTask* task;  // nullptr: a commander not yet in a commander attack, or a scout not yet in a raid group
+		CScoutTask* scout = nullptr;  // the scout's own task
 		CCircuitUnit* lead;
 		float base;  // its strength x powerMod, no count bonus (GetJointSafeThreat's measure)
 		size_t count;
@@ -182,12 +190,12 @@ private:
 	bool GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) const;
 	SShape MakeShape(const Members& list, int frame) const;
 	void Scan(int frame);
-	float GetMaxPower() const;  // every group and commander together: P never passes it
+	float GetMaxPower(int frame) const;  // every group, commander and scout together: P never passes it
 	bool IsSkipped(const Members& list, float threat) const;  // on cooldown, or a raid incident's
 	// The groups that can join a target, and P. false: none, or one would take it alone
 	bool CollectCandidates(const Members& list, const SShape& s, bool isStagedPick, int frame,
 			std::vector<SCandidate>& out, float& outP) const;
-	// task nullptr: lead is a commander
+	// task nullptr: lead is a commander or a scout
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, const Members& list, const SShape& s, bool isStagedPick,
 			int frame, SCandidate& out) const;
 	// A safe spot for it outside the target's reach and its own range of it, on its side; invalid: none
@@ -227,8 +235,8 @@ private:
 	int stageEndFrame = -1;  // a staged set piece that hasn't gone by then is abandoned
 	int stallFrame = -1;  // last fight or approach
 	int movedFrame = -1;  // a parked target on the move since then
-	int firstArrive = -1;  // the timed groups' first contacts: the arrival spread
-	int lastArrive = -1;
+	int minLate = 0;  // the timed groups' first contacts off their plans: the arrival spread
+	int maxLate = 0;
 	int timedArrivals = 0;
 	float startPower = 0.f;
 	int kills = 0;

@@ -483,7 +483,8 @@ bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 	}
 	static std::vector<CCircuitUnit*> leaving;  // NOTE: micro-opt
 	leaving.clear();
-	const bool isIdle = (target == nullptr) && (frame >= fleeFrame);
+	// A set piece's group keeps its scouts until it lets the group go (it waits at its staging point with no target)
+	const bool isIdle = !IsInSetPiece() && (target == nullptr) && (frame >= fleeFrame);
 	for (CCircuitUnit* unit : units) {
 		const int endFrame = militaryMgr->GetScoutStintEnd(unit);
 		if ((endFrame >= 0) && (isInDanger || (isIdle && (frame >= endFrame)))) {

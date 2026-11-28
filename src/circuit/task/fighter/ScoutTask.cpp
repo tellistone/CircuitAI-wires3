@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/ScoutTask.h"
+#include "task/fighter/SquadTask.h"
 #include "task/TaskManager.h"
 #include "map/MapManager.h"
 #include "map/ThreatMap.h"
@@ -460,25 +461,38 @@ void CScoutTask::DelayRaidStint()
 	raidAllowedFrame = manager->GetCircuit()->GetLastFrame() + RAID_DELAY_FRAMES;
 }
 
+// A raid stint's gate: armed, on the ground
+static bool IsRaidCapable(const CCircuitDef* cdef)
+{
+	return !cdef->IsAbleToFly() && cdef->IsAttacker();
+}
+
 void CScoutTask::OnNoSafeRoute(CCircuitUnit* unit)
 {
-	CCircuitDef* cdef = unit->GetCircuitDef();
-	if (!cdef->IsAbleToFly() && cdef->IsAttacker() && (manager->GetCircuit()->GetLastFrame() >= raidAllowedFrame)) {
+	if (IsRaidCapable(unit->GetCircuitDef()) && (manager->GetCircuit()->GetLastFrame() >= raidAllowedFrame)) {
 		isRaidPending = true;
 		return;
 	}
 	ExploreNear(unit);
 }
 
-void CScoutTask::StartRaidStint(CCircuitUnit* unit)
+CCircuitUnit* CScoutTask::GetSetPieceUnit(int frame) const
+{
+	CCircuitUnit* unit = units.empty() ? nullptr : *units.begin();
+	return ((unit != nullptr) && IsRaidCapable(unit->GetCircuitDef()) && !IsFleeing(frame) && (frame >= raidAllowedFrame))
+			? unit : nullptr;
+}
+
+ISquadTask* CScoutTask::StartRaidStint(CCircuitUnit* unit)
 {
 	// A raid group of its own (which may merge, rally and take joiners as any) until it looks again: its raid group
 	// hands the unit back to a new scout task, which picks a spot (the one we just gave up on is blocked for a while)
 	CCircuitAI* circuit = manager->GetCircuit();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	IFighterTask* task = militaryMgr->EnqueueTask(FightType::RAID);
+	ISquadTask* task = static_cast<ISquadTask*>(militaryMgr->EnqueueTask(FightType::RAID));
 	manager->AssignTask(unit, task);  // the unit leaves: this task aborts
 	militaryMgr->SetScoutStint(unit, circuit->GetLastFrame() + RAID_STINT_FRAMES);
+	return task;
 }
 
 float CScoutTask::GetSafeThreat(CCircuitUnit* unit) const
