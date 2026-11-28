@@ -8,11 +8,13 @@
 #ifndef SRC_CIRCUIT_MODULE_SETPIECE_H_
 #define SRC_CIRCUIT_MODULE_SETPIECE_H_
 
+#include "terrain/path/TravelMap.h"
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
 
 #include "AIFloat3.h"
 
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -43,19 +45,23 @@ class ISquadTask;
  *    held until the set piece lets it go, so it still counts as a scout and goes back to scouting after. Each needs
  *    its leader within reach elmos of the target's edge (commanders comm_reach, their staging point too), to be calm
  *    (no fight, or one with the target), not protecting, gathering or a rally's host, to hit half of T, and to get to
- *    its staging or hold point within gather_sec (straight line at its pace). P: their strength with one count bonus
- *    for all their units (anti-heavy squads add none). A set piece needs one group at least: scouts and commanders
- *    alone start none.
+ *    its staging or hold point within gather_sec. P: their strength with one count bonus for all their units
+ *    (anti-heavy squads add none). A set piece needs one group at least: scouts and commanders alone start none.
  *    Start: P > start_ratio x T, and the strongest group's allowance at P / start_ratio passes the centre.
+ *    Walks: each group's threat-aware route to the target's centre at its pace (CTravelMap, the raid view's squad
+ *    threat as a cost, per movement type; gunships fly straight), less its last straight stretch to contact; to a
+ *    staging point, the route there less the rest of it. A target that passes on straight lines (a route is never
+ *    shorter) asks for its maps and starts once they are ready and it still passes; the running one's are made
+ *    again every 5 s or once its centre moved 200 elmos.
  * 3. Staged, for a parked target (its members' mean velocity under 200 elmos in 5 s; turrets are parked) whose range
  *    + 200 is within stage_dist, outside the base defence radius: each group walks at its own strength to its staging
  *    point and waits there: on its side, 200 elmos outside both the target's reach and its own range of the target's
  *    edge (it opens no fight from there), out of every other enemy turret's range + 200, safe for its own strength.
  *    Go once the staged groups (within 200 elmos of their points) pass the start test alone; abandoned if not by
  *    1.5x the slowest walk + 10 s after the start. At the go each staged group is released at arrive - its walk (to
- *    contact, at its pace), arrive = now + the longest walk + 1 s, ground raid groups (raiders, scouts) 2 s later when
- *    any other ground group is staged, gunships 3 s later; the rest are reinforcements and go at once. Contact (a member's weapons reach a group, or a group fights one), or a parked target on the move for
- *    2 s, releases everyone. Any other target: all go in at once from the start.
+ *    contact), arrive = now + the longest walk + 1 s, ground raid groups (raiders, scouts) 2 s later when any other
+ *    ground group is staged, gunships 3 s later; the rest are reinforcements and go at once. Contact (a member's
+ *    weapons reach a group, or a group fights one), or a parked target on the move for 2 s, releases everyone. Any other target: all go in at once from the start.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(1000,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
@@ -86,7 +92,7 @@ public:
 		float startRatio = 1.1f;
 		float abandonRatio = 0.75f;
 		float stageDist = 1000.f;  // staged only when the target's range + 200 is within this
-		float gatherSec = 45.f;  // a group gets to its point within this (straight line)
+		float gatherSec = 45.f;  // a group gets to its point within this (its route)
 		int stallFrames = FRAMES_PER_SEC * 15;
 		float passShare = 0.25f;
 		int heldFrames = FRAMES_PER_SEC * 60;  // our ground: regions held within this
@@ -148,8 +154,6 @@ private:
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
 		float GetRadius() const;  // R, from the edge
 		float GetEdgeDist(const springai::AIFloat3& pos) const;
-		// Seconds to contact from pos (its range off the edge) at speed (elmos a second)
-		float GetWalkSec(const springai::AIFloat3& pos, float range, float speed) const;
 	};
 	struct SCommit {
 		ISquadTask* task;
@@ -179,6 +183,12 @@ private:
 		float goSec;  // from its staging point to contact (staged), else walkSec
 		bool isGunship;
 		bool isAntiHeavy;
+		bool isRouted;  // its walks are route times (a flyer: straight)
+	};
+	struct SRoutes {  // threat-aware travel maps from a target's centre, per movement type
+		springai::AIFloat3 centre;
+		int useFrame;
+		std::map<int, CTravelMap> maps;
 	};
 	struct SCooldown {
 		std::unordered_map<ICoreUnit::Id, float> threats;  // its members'
@@ -203,6 +213,16 @@ private:
 	springai::AIFloat3 FindStage(const ISquadTask* task, CCircuitUnit* lead, float range, const SShape& s,
 			int frame) const;
 	float GetHitShare(const CCircuitUnit* lead, const Members& list) const;  // of the members' threat it can hit
+	// Its travel map from the target's centre, ready and made near it; nullptr: none (a flyer, or not yet)
+	const CTravelMap* GetMap(const springai::AIFloat3& centre, const CCircuitUnit* lead) const;
+	// Seconds from pos to the target's centre at speed: its route where its map is ready (never under the straight
+	// line), else the straight line
+	float GetCentreSec(const SShape& s, const CCircuitUnit* lead, const springai::AIFloat3& pos, float speed) const;
+	// ... to contact (range off the edge): the route less its last straight stretch
+	float GetContactSec(const SShape& s, const CCircuitUnit* lead, const springai::AIFloat3& pos, float range,
+			float speed) const;
+	// Asks for the leaders' movement types' maps from the centre (made again every 5 s, or once it moved 200 elmos)
+	void RefreshRoutes(const springai::AIFloat3& centre, const std::vector<CCircuitUnit*>& leads, int frame);
 	// P over start_ratio x T, and the strongest group's allowance at P / start_ratio passes the centre
 	bool IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const;
 	void Start(const Members& list, const SShape& s, bool isStagedPick, std::vector<SCandidate>& groups, float power,
@@ -221,7 +241,7 @@ private:
 	// Its pick is an armed enemy outside the target and those around it are pass_share of its strength or more
 	bool IsPulledAway(const ISquadTask* task, int frame) const;
 	float GetGoBoost(const IFighterTask* task, const springai::AIFloat3& pos) const;
-	void SetLabel(float power, float etaSec);
+	void SetLabel(float power);  // the planned arrival as game time
 	void LogMinute();
 
 	CCircuitAI* circuit;
@@ -248,6 +268,7 @@ private:
 	std::unordered_map<const IFighterTask*, SCommit> commits;
 	std::unordered_map<const IFighterTask*, ISquadTask*> rejoins;  // reverted once before the go: may come back
 	std::vector<SCooldown> cooldowns;
+	std::vector<SRoutes> routes;  // per target that passed on straight lines lately, the running one's kept fresh
 	int abandons = 0;  // in a row, at most 2: the cooldown's shift
 	std::vector<int> heldFrames;  // per choke-map region: last frame we held it
 	springai::AIFloat3 labelPos = -RgtVector;

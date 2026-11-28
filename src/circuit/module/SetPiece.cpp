@@ -61,6 +61,10 @@ static constexpr int LATE_FRAMES = FRAMES_PER_SEC * 5;  // an arrival this late 
 static constexpr float CONTACT_SLACK = 100.f;  // contact: within the longer range of the two + this
 static constexpr float PICK_REACH = 200.f;  // the outside enemies around a group: within its range + this
 static constexpr float APPROACH_DIST = 16.f;  // a released group this much nearer than a second ago approaches
+static constexpr int ROUTE_FRAMES = FRAMES_PER_SEC * 5;  // a target's travel maps are made again this often ...
+static constexpr float ROUTE_MOVE = 200.f;  // ... or once its centre moved this far
+static constexpr float ROUTE_DIST = 500.f;  // a map made this near a target's centre is its
+static constexpr int ROUTE_KEEP = FRAMES_PER_SEC * 10;  // a target's maps unused this long are dropped
 
 // The commander attack a committed task is, while its commander is in it
 static CAttackTask* GetCommAttack(ISquadTask* task)
@@ -102,10 +106,6 @@ float CSetPiece::SShape::GetEdgeDist(const AIFloat3& pos) const
 	return std::max(pos.distance2D(centre) - spread, 0.f);
 }
 
-float CSetPiece::SShape::GetWalkSec(const AIFloat3& pos, float range, float speed) const
-{
-	return std::max(GetEdgeDist(pos) - range, 0.f) / std::max(speed, 1.f);
-}
 
 CSetPiece::CSetPiece(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
@@ -307,6 +307,14 @@ void CSetPiece::Scan(int frame)
 	for (auto it = cooldowns.begin(); it != cooldowns.end();) {
 		it = (frame >= it->until) ? cooldowns.erase(it) : std::next(it);
 	}
+	for (auto it = routes.begin(); it != routes.end();) {
+		it = (frame - it->useFrame >= ROUTE_KEEP) ? routes.erase(it) : std::next(it);
+	}
+	for (SRoutes& r : routes) {
+		for (auto& kv : r.maps) {
+			kv.second.Poll();
+		}
+	}
 
 	// Candidates on our ground as blobs; blobs whose seeds are within MERGE_DIST are one target
 	static std::vector<CEnemyManager::SBlobMember> units;  // NOTE: micro-opt
@@ -386,10 +394,20 @@ void CSetPiece::Scan(int frame)
 				strongest = &c;
 			}
 		}
-		if (IsStrongEnough(power, s, (strongest != nullptr) ? strongest->task : nullptr)) {
-			Start(list, s, isStagedPick, groups, power, frame);
-			return;
+		if (!IsStrongEnough(power, s, (strongest != nullptr) ? strongest->task : nullptr)) {
+			continue;  // a route is never shorter than the straight line: the route times would fail it too
 		}
+		// It starts on route times: the first passes (straight lines) ask for the maps
+		if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
+			Start(list, s, isStagedPick, groups, power, frame);
+		} else {
+			std::vector<CCircuitUnit*> leads;
+			for (const SCandidate& c : groups) {
+				leads.push_back(c.lead);
+			}
+			RefreshRoutes(s.centre, leads, frame);
+		}
+		return;
 	}
 }
 
@@ -563,10 +581,13 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, const Member
 		if (!utils::is_valid(out.stage) || (isComm && (s.GetEdgeDist(out.stage) > cfg.commReach))) {
 			return false;
 		}
-		out.walkSec = pos.distance2D(out.stage) / speed;
-		out.goSec = s.GetWalkSec(out.stage, range, speed);
+		// Both off its route to the centre (the staging point is on its side): to the point, the route there less the
+		// rest of it; from there to contact
+		const float stageSec = GetCentreSec(s, lead, out.stage, speed);
+		out.walkSec = std::max(GetCentreSec(s, lead, pos, speed) - stageSec, pos.distance2D(out.stage) / speed);
+		out.goSec = std::max(stageSec - (s.spread + range) / speed, 0.f);
 	} else {
-		out.walkSec = out.goSec = s.GetWalkSec(pos, range, speed);
+		out.walkSec = out.goSec = GetContactSec(s, lead, pos, range, speed);
 	}
 	if (out.walkSec > cfg.gatherSec) {
 		return false;
@@ -577,6 +598,7 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, const Member
 	out.count = isUnit ? 1 : task->GetAssignees().size();
 	out.isGunship = isGunship;
 	out.isAntiHeavy = isAntiHeavy;
+	out.isRouted = isGunship || (GetMap(s.centre, lead) != nullptr);
 	return true;
 }
 
@@ -607,6 +629,66 @@ AIFloat3 CSetPiece::FindStage(const ISquadTask* task, CCircuitUnit* lead, float 
 		}
 	}
 	return -RgtVector;
+}
+
+const CTravelMap* CSetPiece::GetMap(const AIFloat3& centre, const CCircuitUnit* lead) const
+{
+	const CCircuitDef* cdef = lead->GetCircuitDef();
+	if (cdef->IsAbleToFly()) {
+		return nullptr;
+	}
+	for (const SRoutes& r : routes) {
+		if (r.centre.SqDistance2D(centre) >= SQUARE(ROUTE_DIST)) {
+			continue;
+		}
+		auto it = r.maps.find(cdef->GetMobileId());
+		const bool isOk = (it != r.maps.end()) && it->second.IsReady()
+				&& (it->second.GetStart().SqDistance2D(centre) < SQUARE(ROUTE_DIST));
+		return isOk ? &it->second : nullptr;
+	}
+	return nullptr;
+}
+
+float CSetPiece::GetCentreSec(const SShape& s, const CCircuitUnit* lead, const AIFloat3& pos, float speed) const
+{
+	const float lineSec = pos.distance2D(s.centre) / speed;
+	const CTravelMap* map = GetMap(s.centre, lead);
+	return (map != nullptr) ? std::max(map->GetSec(pos, speed), lineSec) : lineSec;  // GetSec < 0: can't read it
+}
+
+float CSetPiece::GetContactSec(const SShape& s, const CCircuitUnit* lead, const AIFloat3& pos, float range,
+		float speed) const
+{
+	return std::max(GetCentreSec(s, lead, pos, speed) - (s.spread + range) / speed, 0.f);
+}
+
+void CSetPiece::RefreshRoutes(const AIFloat3& centre, const std::vector<CCircuitUnit*>& leads, int frame)
+{
+	// The target's entry (the one made near it, else a new one in place of the least used), its maps for the leaders'
+	// movement types (CTravelMap: the raid view's squad threat as a cost)
+	SRoutes* entry = nullptr;
+	for (SRoutes& r : routes) {
+		if (r.centre.SqDistance2D(centre) < SQUARE(ROUTE_DIST)) {
+			entry = &r;
+			break;
+		}
+	}
+	if (entry == nullptr) {
+		if (routes.size() >= MAX_BLOBS) {
+			routes.erase(std::min_element(routes.begin(), routes.end(), [](const SRoutes& a, const SRoutes& b) {
+				return a.useFrame < b.useFrame;
+			}));
+		}
+		routes.emplace_back();
+		entry = &routes.back();
+	}
+	entry->centre = centre;
+	entry->useFrame = frame;
+	for (CCircuitUnit* lead : leads) {
+		if (!lead->GetCircuitDef()->IsAbleToFly()) {
+			entry->maps[lead->GetCircuitDef()->GetMobileId()].Refresh(circuit, lead, centre, ROUTE_FRAMES, ROUTE_MOVE);
+		}
+	}
 }
 
 float CSetPiece::GetHitShare(const CCircuitUnit* lead, const Members& list) const
@@ -681,7 +763,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 			Commit(c, frame);
 		}
 	}
-	SetLabel(power, etaSec);
+	SetLabel(power);
 }
 
 void CSetPiece::Commit(const SCandidate& c, int frame)
@@ -812,6 +894,13 @@ void CSetPiece::UpdateGroups(int frame)
 		End("no groups", EndKind::OTHER, frame);
 		return;
 	}
+	std::vector<CCircuitUnit*> leads;  // the go's timing reads their routes
+	for (const auto& kv : commits) {
+		if (kv.second.task->GetLeader() != nullptr) {
+			leads.push_back(kv.second.task->GetLeader());
+		}
+	}
+	RefreshRoutes(shape.centre, leads, frame);
 	if (UpdateBoosts(frame) < cfg.abandonRatio * shape.danger) {
 		End("abandon", EndKind::ABANDON, frame);
 		return;
@@ -948,12 +1037,13 @@ void CSetPiece::Release(SCommit& c, int frame)
 
 void CSetPiece::Go(const char* reason, bool isAll, int frame)
 {
-	// Each staged group's walk to contact (straight, at its pace): all arrive after the longest + 1 s, ground raid groups
+	// Each staged group's walk to contact (its route, at its pace): all arrive after the longest + 1 s, ground raid groups
 	// 2 s after the rest of the ground wave (if any), gunships 3 s after it. The rest (all of them on isAll) go at once
 	auto walkFrames = [this, frame](const SCommit& c) {
 		CCircuitUnit* lead = c.task->GetLeader();
 		const float range = lead->GetCircuitDef()->GetMaxRange();
-		return static_cast<int>(shape.GetWalkSec(lead->GetPos(frame), range, c.task->GetLowestSpeed()) * FRAMES_PER_SEC);
+		const float speed = std::max(c.task->GetLowestSpeed(), 1.f);
+		return static_cast<int>(GetContactSec(shape, lead, lead->GetPos(frame), range, speed) * FRAMES_PER_SEC);
 	};
 	int longest = -1;
 	int longestAir = -1;
@@ -987,7 +1077,7 @@ void CSetPiece::Go(const char* reason, bool isAll, int frame)
 	const float etaSec = float(arriveFrame - frame) / FRAMES_PER_SEC;
 	circuit->LOG("SETPIECE go (%s) after %.1f s: %i staged of %i groups, T %.1f, arrival in %.1f s", reason,
 			float(frame - startFrame) / FRAMES_PER_SEC, staged, static_cast<int>(commits.size()), shape.danger, etaSec);
-	SetLabel(startPower, etaSec);
+	SetLabel(startPower);
 }
 
 void CSetPiece::Revert(const IFighterTask* task, const char* reason, int frame)
@@ -1101,7 +1191,7 @@ float CSetPiece::GetGoBoost(const IFighterTask* task, const AIFloat3& pos) const
 	return (shape.GetEdgeDist(pos) <= radius) ? it->second.boost : 1.f;
 }
 
-void CSetPiece::SetLabel(float power, float etaSec)
+void CSetPiece::SetLabel(float power)
 {
 	ClearLabel();
 	if (cfg.isLabel) {
@@ -1110,9 +1200,11 @@ void CSetPiece::SetLabel(float power, float etaSec)
 		const int teamId = circuit->GetTeamId();
 		const springai::AIColor color = circuit->GetGame()->GetTeamColor(teamId);
 		auto code = [](unsigned char c) { return static_cast<char>(std::max<unsigned char>(c, 1)); };
+		// The arrival as game time (the clock's), so it reads right later too
+		const int sec = arriveFrame / FRAMES_PER_SEC;
 		char text[160];
 		snprintf(text, sizeof(text), "\xFF%c%c%cTeam %i: set piece attack. Power: %.0f. Threat: %.0f. Estimated arrival:"
-				" %.0f s", code(color.r), code(color.g), code(color.b), teamId, power, shape.danger, etaSec);
+				" %i:%02i", code(color.r), code(color.g), code(color.b), teamId, power, shape.danger, sec / 60, sec % 60);
 		labelPos = shape.centre;
 		circuit->GetDrawer()->AddPoint(labelPos, text);
 	}
