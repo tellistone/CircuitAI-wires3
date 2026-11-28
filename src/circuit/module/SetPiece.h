@@ -28,11 +28,12 @@ class IFighterTask;
 class ISquadTask;
 
 /*
- * Set piece attack (quota.set_piece): one planned attack, by every group in reach at once, on an enemy force on our
- * ground that no group would take alone. Updated once a second, after the protect. It never orders units: it latches
+ * Set piece attack (quota.set_piece): one planned attack, by every group in reach at once, on an enemy force that no
+ * group would take alone, on our ground or (at a higher start ratio) anywhere else. Updated once a second, after the protect. It never orders units: it latches
  * groups, and their tasks ask it what to do (Has, GetWait, GetGoal, IsTargetMember, GetBoost). One at a time.
- * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets, in choke-map
- *    regions we held in the last held_sec (settled ours, or contested with our buildings in it). Blobs
+ * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets, anywhere. A
+ *    target is home when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested
+ *    with our buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Blobs
  *    (CEnemyManager::MakeBlobs, at most 8) within 1600 elmos of each other are one target. Skipped: one sharing half
  *    its threat with a target on cooldown, or half its members with an answerable raid incident (quota.raid_defence),
  *    or one some group's own pick would take (its allowance, ally cover included). T: its threat with the count
@@ -47,7 +48,8 @@ class ISquadTask;
  *    (no fight, or one with the target), not protecting, gathering or a rally's host, to hit half of T, and to get to
  *    its staging or hold point within gather_sec. P: their strength with one count bonus for all their units
  *    (anti-heavy squads add none). A set piece needs one group at least: scouts and commanders alone start none.
- *    Start: P > start_ratio x T, and the strongest group's allowance at P / start_ratio passes the centre.
+ *    Start: P > ratio x T, and the strongest group's allowance at P / ratio passes the centre; ratio: start_ratio
+ *    for a home target, away_start_ratio for an away one (the staged go too; kept from the start).
  *    Walks: each group's threat-aware route to the target's centre at its pace (CTravelMap, the raid view's squad
  *    threat as a cost, per movement type; gunships fly straight), less its last straight stretch to contact; to a
  *    staging point, the route there less the rest of it. A target that passes on straight lines (a route is never
@@ -73,7 +75,7 @@ class ISquadTask;
  *    the protect takes. It may rejoin once, before the go.
  * 6. End: P / T under abandon_ratio (a group stepping back still counts in P); no member seen for 10 s; no group
  *    left; nothing fought or approached for stall_sec (after the go, or from the start straight in); the target 1500
- *    elmos from its start and off our ground. Its groups go back to their own decisions, its commanders to their jobs
+ *    elmos from its start (a home one: and off our ground). Its groups go back to their own decisions, its commanders to their jobs
  *    (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each abandon, no go or stall in
  *    a row (up to 4x), reset by a kill.
  * Members are kept by id: an armed enemy within 800 elmos of the centre joins, one unseen for 10 s drops out.
@@ -89,7 +91,8 @@ public:
 		bool isScouts = true;  // our armed ground scouts join too
 		float reach = 3000.f;  // a group's leader within this of the target's edge
 		float commReach = 1000.f;  // ... a commander's
-		float startRatio = 1.1f;
+		float startRatio = 1.1f;  // a target on our ground
+		float awayRatio = 1.5f;  // ... anywhere else (neutral, enemy or contested ground)
 		float abandonRatio = 0.75f;
 		float stageDist = 1000.f;  // staged only when the target's range + 200 is within this
 		float gatherSec = 45.f;  // a group gets to its point within this (its route)
@@ -151,6 +154,7 @@ private:
 		float count = 0.f;  // their count weight
 		float danger = 0.f;  // T: threat x count bonus + the outside turrets that reach its centre and mobiles near it
 		bool isParked = true;
+		bool isHome = true;  // its centre on our ground (a set piece keeps its start's)
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
 		float GetRadius() const;  // R, from the edge
 		float GetEdgeDist(const springai::AIFloat3& pos) const;
@@ -223,7 +227,8 @@ private:
 			float speed) const;
 	// Asks for the leaders' movement types' maps from the centre (made again every 5 s, or once it moved 200 elmos)
 	void RefreshRoutes(const springai::AIFloat3& centre, const std::vector<CCircuitUnit*>& leads, int frame);
-	// P over start_ratio x T, and the strongest group's allowance at P / start_ratio passes the centre
+	float GetStartRatio(const SShape& s) const { return s.isHome ? cfg.startRatio : cfg.awayRatio; }
+	// P over its start ratio x T, and the strongest group's allowance at P / that ratio passes the centre
 	bool IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const;
 	void Start(const Members& list, const SShape& s, bool isStagedPick, std::vector<SCandidate>& groups, float power,
 			int frame);

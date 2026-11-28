@@ -51,7 +51,7 @@ static constexpr float STAGED_DIST = 200.f;  // a group this near its staging po
 static constexpr float PARKED_DIST = 200.f;  // a target that moves less than this ...
 static constexpr int PARKED_FRAMES = FRAMES_PER_SEC * 5;  // ... in this long is parked
 static constexpr int MOVED_FRAMES = FRAMES_PER_SEC * 2;  // a parked target on the move this long releases everyone
-static constexpr float LEFT_DIST = 1500.f;  // it ends once this far from its start and off our ground
+static constexpr float LEFT_DIST = 1500.f;  // it ends once this far from its start (one on our ground: and off it)
 static constexpr float MIN_RADIUS = 1000.f;  // R from the target's edge: at least this ...
 static constexpr float RADIUS_MARGIN = 250.f;  // ... and its range + this; a present group keeps R + this
 static constexpr int ARRIVE_SLACK = FRAMES_PER_SEC;  // the planned arrival: after the longest walk + this
@@ -278,6 +278,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 	}
 	// Parked: at its members' mean velocity (elmos a frame) the centre moves under PARKED_DIST in PARKED_FRAMES
 	s.isParked = ((vel / weight).Length2D() * PARKED_FRAMES < PARKED_DIST);
+	s.isHome = IsHeldAt(s.centre);
 	// T: sized as the rallies size a blob, and the armed enemies outside it whose weapons reach into R of its edge,
 	// where our groups judge with the wave's strength (GetBoost): an army parked just off our ground, the turrets
 	// covering the fight. The outside turrets near its reach are kept for the staging points
@@ -316,7 +317,7 @@ void CSetPiece::Scan(int frame)
 		}
 	}
 
-	// Candidates on our ground as blobs; blobs whose seeds are within MERGE_DIST are one target
+	// Candidates anywhere as blobs; blobs whose seeds are within MERGE_DIST are one target
 	static std::vector<CEnemyManager::SBlobMember> units;  // NOTE: micro-opt
 	static std::vector<CEnemyManager::SEnemyBlob> blobs;  // NOTE: micro-opt
 	static std::vector<std::pair<ICoreUnit::Id, SMember>> infos;  // NOTE: micro-opt
@@ -324,7 +325,7 @@ void CSetPiece::Scan(int frame)
 	infos.clear();
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		SMember m;
-		if (!GetMemberInfo(kv.second, frame, m) || !IsHeldAt(kv.second->GetPos())) {
+		if (!GetMemberInfo(kv.second, frame, m)) {
 			continue;
 		}
 		CEnemyManager::SBlobMember u;
@@ -377,7 +378,7 @@ void CSetPiece::Scan(int frame)
 		const Members& list = *p.first;
 		const SShape& s = p.second;
 		// Too small to bother, or more than all of us together could start on (before the candidate pass)
-		if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat) || (cfg.startRatio * s.danger >= maxPower)
+		if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat) || (GetStartRatio(s) * s.danger >= maxPower)
 			|| IsSkipped(list, s.threat))
 		{
 			continue;
@@ -716,8 +717,8 @@ float CSetPiece::GetHitShare(const CCircuitUnit* lead, const Members& list) cons
 bool CSetPiece::IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const
 {
 	// Power over T, and the threat at the centre under what that power allows there (the strongest group's measure)
-	return (strongest != nullptr) && (power > cfg.startRatio * s.danger)
-			&& !strongest->IsRejectedAt(s.centre, power / cfg.startRatio);
+	const float ratio = GetStartRatio(s);
+	return (strongest != nullptr) && (power > ratio * s.danger) && !strongest->IsRejectedAt(s.centre, power / ratio);
 }
 
 void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, std::vector<SCandidate>& groups,
@@ -754,10 +755,11 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	if (isStaged) {
 		++stats.staged;
 	}
-	circuit->LOG("SETPIECE start%s: %s, P %.1f vs T %.1f, %i groups (%i scouts), %i members (range %.0f, %s) at"
-			" (%.0f, %.0f), arrival in %.0f s", cfg.isLogOnly ? " (log only)" : "", isStaged ? "staged" : "straight in",
-			power, s.danger, static_cast<int>(groups.size()), scouts, static_cast<int>(members.size()), s.range,
-			s.isParked ? "parked" : "moving", s.centre.x, s.centre.z, etaSec);
+	circuit->LOG("SETPIECE start%s: %s, %s, P %.1f vs T %.1f (x%.2f), %i groups (%i scouts), %i members (range %.0f,"
+			" %s) at (%.0f, %.0f), arrival in %.0f s", cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away",
+			isStaged ? "staged" : "straight in", power, s.danger, GetStartRatio(s), static_cast<int>(groups.size()),
+			scouts, static_cast<int>(members.size()), s.range, s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
+			etaSec);
 	if (IsLive()) {
 		for (const SCandidate& c : groups) {
 			Commit(c, frame);
@@ -827,7 +829,9 @@ void CSetPiece::UpdateTarget(int frame)
 	for (const auto& kv : members) {
 		seenThreats[kv.first] = kv.second.threat;
 	}
+	const bool isHome = shape.isHome;  // its start's: its ratios don't change on the way
 	shape = MakeShape(members, frame);
+	shape.isHome = isHome;
 }
 
 void CSetPiece::UpdateGroups(int frame)
@@ -978,7 +982,7 @@ void CSetPiece::UpdateGroups(int frame)
 		End("stall", EndKind::ABANDON, frame);
 		return;
 	}
-	if ((shape.centre.SqDistance2D(startCentre) > SQUARE(LEFT_DIST)) && !IsHeldAt(shape.centre)) {
+	if ((shape.centre.SqDistance2D(startCentre) > SQUARE(LEFT_DIST)) && (!shape.isHome || !IsHeldAt(shape.centre))) {
 		End("left", EndKind::OTHER, frame);
 	}
 }

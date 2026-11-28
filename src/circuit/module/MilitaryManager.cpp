@@ -749,8 +749,8 @@ void CMilitaryManager::ReadConfig()
 		protect = std::make_unique<CProtect>(circuit, cfg);
 	}
 	{
-		// quota.set_piece: {enable, log_only, label, min_threat, scouts, reach, comm_reach, start_ratio, abandon_ratio,
-		// stage_dist, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as quota.protect's;
+		// quota.set_piece: {enable, log_only, label, min_threat, scouts, reach, comm_reach, start_ratio, away_start_ratio,
+		// abandon_ratio, stage_dist, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as quota.protect's;
 		// a flag that isn't true or false logs and uses its default
 		const Json::Value& q = quotas["set_piece"];
 		if (!q.isNull() && !q.isObject()) {
@@ -790,6 +790,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.reach = num("reach", 3000.f, 500.f, 10000.f);
 			cfg.commReach = num("comm_reach", 1000.f, 0.f, 5000.f);
 			cfg.startRatio = num("start_ratio", 1.1f, 0.5f, 5.f);
+			cfg.awayRatio = num("away_start_ratio", 1.5f, 0.5f, 5.f);
 			cfg.abandonRatio = std::min(num("abandon_ratio", 0.75f, 0.f, 5.f), cfg.startRatio);  // or it ends as it starts
 			cfg.stageDist = num("stage_dist", 1000.f, 0.f, 5000.f);
 			cfg.gatherSec = num("gather_sec", 45.f, 5.f, 300.f);
