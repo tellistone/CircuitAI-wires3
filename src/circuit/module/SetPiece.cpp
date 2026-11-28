@@ -42,6 +42,7 @@ static constexpr int SEEN_FRAMES = FRAMES_PER_SEC * 10;  // a mobile counts seen
 static constexpr size_t MAX_BLOBS = 8;
 static constexpr float MERGE_DIST = 1600.f;  // blobs with seeds this close are one target
 static constexpr float JOIN_DIST = 800.f;  // an armed enemy this near the centre joins the target
+static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons
 static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of T
 static constexpr float STAGE_MARGIN = 200.f;  // staging points stand this far outside the target's reach
 static constexpr float STAGE_REACH = 2000.f;  // staging points stand within this past the target's reach
@@ -296,27 +297,32 @@ bool CSetPiece::GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) 
 
 CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 {
+	// The centre and pace: the first members' (threat-weighted), so joiners don't walk it into the army behind (all
+	// members' once none of those is left)
 	SShape s;
-	AIFloat3 sum = ZeroVector;
-	AIFloat3 vel = ZeroVector;
-	float weight = 0.f;
+	AIFloat3 sum[2] = {ZeroVector, ZeroVector};  // [isJoiner]
+	AIFloat3 vel[2] = {ZeroVector, ZeroVector};
+	float weight[2] = {0.f, 0.f};
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
 		if (e == nullptr) {
 			continue;
 		}
 		const float w = std::max(kv.second.threat, 1e-3f);
-		sum += e->GetPos() * w;
-		vel += e->GetVel() * w;  // turrets stand still
-		weight += w;
+		const int j = kv.second.isJoiner ? 1 : 0;
+		sum[j] += e->GetPos() * w;
+		vel[j] += e->GetVel() * w;  // turrets stand still
+		weight[j] += w;
 		s.threat += kv.second.threat;
 		s.count += e->GetData()->GetCountWeight();
 		s.range = std::max(s.range, kv.second.range);
 	}
-	if (weight <= 0.f) {
+	const bool isFirst = (weight[0] > 0.f);
+	const float w = isFirst ? weight[0] : weight[1];
+	if (w <= 0.f) {
 		return s;
 	}
-	s.centre = sum / weight;
+	s.centre = (isFirst ? sum[0] : sum[1]) / w;
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
 		if (e != nullptr) {
@@ -326,7 +332,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 		}
 	}
 	// Parked: at its members' mean velocity (elmos a frame) the centre moves under PARKED_DIST in PARKED_FRAMES
-	s.isParked = ((vel / weight).Length2D() * PARKED_FRAMES < PARKED_DIST);
+	s.isParked = (((isFirst ? vel[0] : vel[1]) / w).Length2D() * PARKED_FRAMES < PARKED_DIST);
 	// T: sized as the rallies size a blob, and the armed enemies outside it whose weapons reach into R of its edge,
 	// where our groups judge with the wave's strength (GetBoost): an army parked just off our ground, the turrets
 	// covering the fight. The outside turrets near its reach are kept for the staging points
@@ -345,6 +351,22 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 		}
 	}
 	return s;
+}
+
+void CSetPiece::AddJoiners(Members& list, const AIFloat3& centre, int frame) const
+{
+	if (!utils::is_valid(centre)) {
+		return;
+	}
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		SMember m;
+		if ((list.find(kv.first) == list.end()) && (kv.second->GetPos().SqDistance2D(centre) < SQUARE(JOIN_DIST))
+			&& GetMemberInfo(kv.second, frame, m))
+		{
+			m.isJoiner = true;
+			list.emplace(kv.first, m);
+		}
+	}
 }
 
 void CSetPiece::Scan(int frame, bool isHomeOnly)
@@ -382,6 +404,7 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 	std::vector<std::pair<const Members*, SShape>> picks;
 	for (size_t i = 0; i < targets.size(); ++i) {
 		if (!targets[i].empty()) {
+			AddJoiners(targets[i], MakeShape(targets[i], frame).centre, frame);  // as the first second of its run would
 			picks.emplace_back(&targets[i], MakeShape(targets[i], frame));
 			picks.back().second.isHome = (i < homeCount);
 		}
@@ -787,7 +810,8 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	movedFrame = -1;
 	minLate = maxLate = 0;
 	timedArrivals = kills = 0;
-	startPower = power;
+	startPower = lastPower = power;
+	lowFrame = -1;
 	seenThreats.clear();
 	for (const auto& kv : members) {
 		seenThreats[kv.first] = kv.second.threat;
@@ -870,15 +894,7 @@ void CSetPiece::UpdateTarget(int frame)
 		}
 		return;
 	}
-	// Joiners: armed enemies near the centre
-	for (const auto& kv : circuit->GetEnemyInfos()) {
-		SMember m;
-		if (!IsMember(kv.first) && (kv.second->GetPos().SqDistance2D(shape.centre) < SQUARE(JOIN_DIST))
-			&& GetMemberInfo(kv.second, frame, m))
-		{
-			members.emplace(kv.first, m);
-		}
-	}
+	AddJoiners(members, shape.centre, frame);
 	for (const auto& kv : members) {
 		seenThreats[kv.first] = kv.second.threat;
 	}
@@ -957,7 +973,14 @@ void CSetPiece::UpdateGroups(int frame)
 		}
 	}
 	RefreshRoutes(shape.centre, leads, frame);
-	if (UpdateBoosts(frame) < cfg.abandonRatio * shape.danger) {
+	// Abandon: P under abandon_ratio x T for ABANDON_GRACE (a one-second spike, a unit seen and gone, is no plan
+	// failing)
+	lastPower = UpdateBoosts(frame);
+	if (lastPower >= cfg.abandonRatio * shape.danger) {
+		lowFrame = -1;
+	} else if (lowFrame < 0) {
+		lowFrame = frame;
+	} else if (frame - lowFrame >= ABANDON_GRACE) {
 		End("abandon", EndKind::ABANDON, frame);
 		return;
 	}
@@ -1209,10 +1232,10 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 	if (timedArrivals > 1) {
 		snprintf(spreadText, sizeof(spreadText), ", arrival spread %.1f s", spread);
 	}
-	circuit->LOG("SETPIECE end (%s) after %.1f s: %s, %i groups left, %i members left (T %.1f), %i killed%s; cooldown"
-			" %.0f s", reason, float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
-			static_cast<int>(commits.size()), static_cast<int>(members.size()), shape.danger, kills, spreadText,
-			float(cooldown) / FRAMES_PER_SEC);
+	circuit->LOG("SETPIECE end (%s) after %.1f s: %s, %i groups left, %i members left (P %.1f vs T %.1f), %i killed%s;"
+			" cooldown %.0f s", reason, float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
+			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, kills,
+			spreadText, float(cooldown) / FRAMES_PER_SEC);
 	// Its groups decide again at once; its commanders go back to their jobs
 	for (const auto& kv : commits) {
 		LetGo(kv.second.task, frame);

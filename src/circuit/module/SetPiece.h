@@ -80,12 +80,14 @@ class ISquadTask;
  * 5. Revert: before its first contact, a group whose pick is an armed enemy outside the target leaves (unless the
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go.
- * 6. End: P / T under abandon_ratio (a group stepping back still counts in P); no member seen for 10 s; no group
- *    left; nothing fought or approached for stall_sec (after the go, or from the start straight in); the target 1500
+ * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); no member seen for 10 s; no
+ *    group left; nothing fought or approached for stall_sec (after the go, or from the start straight in); the target 1500
  *    elmos from its start (a home one: and off our ground). Its groups go back to their own decisions, its commanders
  *    to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each abandon, no
  *    go or stall in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a kill.
- * Members are kept by id: an armed enemy within 800 elmos of the centre joins, one unseen for 10 s drops out.
+ * Members are kept by id: an armed enemy within 800 elmos of the centre joins (at the scan too, so the start sees the
+ *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
+ *    but don't walk it into the army behind.
  * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary.
  */
 class CSetPiece {
@@ -149,6 +151,7 @@ private:
 		float threat;
 		float range;  // its ground weapon range
 		bool isTurret;
+		bool isJoiner = false;  // joined near the centre (AddJoiners): in T, but the centre follows the others
 	};
 	using Members = std::unordered_map<ICoreUnit::Id, SMember>;
 	// The geometry and size of a set of members (MakeShape)
@@ -215,6 +218,8 @@ private:
 	// An armed enemy we may count (seen within 10 s, or a finished turret): its threat and range. false: not one
 	bool GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) const;
 	SShape MakeShape(const Members& list, int frame) const;
+	// Armed enemies within 800 elmos of the centre join: at the scan as each second after, so the start's T is the run's
+	void AddJoiners(Members& list, const springai::AIFloat3& centre, int frame) const;
 	// isHomeOnly: our ground only (while an away set piece stages: a home target takes over)
 	void Scan(int frame, bool isHomeOnly);
 	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 1600 elmos are one target
@@ -288,6 +293,8 @@ private:
 	int maxLate = 0;
 	int timedArrivals = 0;
 	float startPower = 0.f;
+	float lastPower = 0.f;  // P at the last update
+	int lowFrame = -1;  // P under abandon_ratio x T since then (an abandon after ABANDON_GRACE)
 	int kills = 0;
 	Members members;
 	std::unordered_map<ICoreUnit::Id, float> seenThreats;  // every member it had: the cooldown's
