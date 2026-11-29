@@ -85,6 +85,7 @@ static constexpr int HOLD_MIN_FRAMES = FRAMES_PER_SEC * 8;  // the ring: a waiti
                                                             // contact at least, against a target on the move ...
 static constexpr int SHIFT_FRAMES = FRAMES_PER_SEC * 3;  // ... and moves its point (or stops on its way) once per this
 static constexpr float CONTACT_SLACK = 100.f;  // contact: a member's range + this off a group's front
+static constexpr float CORE_SHARE = 0.75f;  // the core: the shortest-ranged members holding this share of the threat
 static constexpr float PICK_REACH = 200.f;  // the outside enemies around a group: within its range + this
 static constexpr float APPROACH_DIST = 16.f;  // a released group this much nearer than a second ago approaches
 static constexpr int ROUTE_FRAMES = FRAMES_PER_SEC * 5;  // a target's travel maps are made again this often ...
@@ -215,6 +216,18 @@ bool CSetPiece::SShape::IsInZone(const AIFloat3& pos, float margin) const
 	return GetEdgeDist(pos) <= GetRadius() + margin;
 }
 
+static bool IsInDiscs(const std::vector<std::pair<AIFloat3, float>>& discs, const AIFloat3& pos, float slack)
+{
+	return std::any_of(discs.begin(), discs.end(), [&pos, slack](const auto& d) {
+		return pos.SqDistance2D(d.first) < SQUARE(d.second + slack);
+	});
+}
+
+bool CSetPiece::SShape::IsInOutlierReach(const AIFloat3& pos, float slack) const
+{
+	return IsInDiscs(outliers, pos, slack);
+}
+
 template<typename F>
 void CSetPiece::ForEachJoiner(int frame, F&& fn) const
 {
@@ -259,7 +272,7 @@ void CSetPiece::ForEachCandidate(const Members& list, const SShape& s, int frame
 		SCandidate c;
 		const bool isCandidate = MakeCandidate(task, lead, scout, list, s, frame, c)
 				&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead));
-		isDone = !fn(isContact, isCandidate ? &c : nullptr);
+		isDone = !fn(isContact, task != nullptr, isCandidate ? &c : nullptr);
 	});
 }
 
@@ -327,14 +340,15 @@ bool CSetPiece::IsSteppingBack(const IFighterTask* task) const
 
 bool CSetPiece::IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy) const
 {
-	// A member whose weapons don't reach its front (+ slack: IsInContact's measure), while it waits
+	// A member whose weapons don't reach its front (+ slack: IsInContact's measure), or an outlier (it makes no
+	// contact), while it waits
 	auto mit = members.find(enemy->GetId());
 	if (mit == members.end()) {
 		return false;
 	}
 	const SCommit* c = FindCommit(task);
-	return (c != nullptr) && IsWaiting(*c, circuit->GetLastFrame())
-			&& (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK));
+	return (c != nullptr) && IsWaiting(*c, circuit->GetLastFrame()) && (shape.IsOutlier(mit->second)
+			|| (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK)));
 }
 
 const CSetPiece::SCommit* CSetPiece::FindCommit(const IFighterTask* task) const
@@ -578,6 +592,32 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 			return s;
 		}
 	}
+	// The core: the shortest-ranged members holding CORE_SHARE of the threat, every turret among them. A mobile one
+	// that outranges them (a lone artillery unit in a raider blob) is an outlier: in T and R, not in contact (the
+	// timing, the gate, the start's veto), so the wave lands together where the fight is
+	std::vector<std::pair<float, float>> mobiles;  // range, threat
+	float total = 0.f;
+	float covered = 0.f;
+	for (const auto& kv : list) {
+		if (kv.second.isShield || (circuit->GetEnemyInfo(kv.first) == nullptr)) {
+			continue;
+		}
+		total += kv.second.threat;
+		if (kv.second.isTurret) {
+			covered += kv.second.threat;
+			s.coreRange = std::max(s.coreRange, kv.second.range);
+		} else {
+			mobiles.emplace_back(kv.second.range, kv.second.threat);
+		}
+	}
+	std::sort(mobiles.begin(), mobiles.end());
+	for (const auto& m : mobiles) {
+		if (covered >= CORE_SHARE * total) {
+			break;
+		}
+		covered += m.second;
+		s.coreRange = std::max(s.coreRange, m.first);
+	}
 	float count = 0.f;  // the count weight
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = kv.second.isShield ? nullptr : circuit->GetEnemyInfo(kv.first);
@@ -589,6 +629,10 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		count += e->GetData()->GetCountWeight();
 		s.range = std::max(s.range, kv.second.range);
 		s.spread = std::max(s.spread, dist);
+		if (s.IsOutlier(kv.second)) {
+			s.outliers.emplace_back(e->GetPos(), kv.second.range);
+			continue;
+		}
 		s.reach = std::max(s.reach, dist + kv.second.range);
 		s.discs.emplace_back(e->GetPos(), kv.second.range);
 	}
@@ -851,14 +895,18 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
 		std::vector<CArtilleryTask*>& outArty, float& outP, bool& outContact) const
 {
-	// Already in a fight with us: a set piece would pull its groups out of it (step backs, caught ones let go) and fall
-	// apart before the wave lands; the groups fight it as they would without one
+	// Already in a fight with a group of ours: a set piece would pull its groups out of it (step backs, caught ones let
+	// go) and fall apart before the wave lands; the groups fight it as they would without one. A commander or a scout
+	// in contact neither stops it nor joins (the commander defends itself; the scout's stint sees to danger)
 	out.clear();
 	outContact = false;
-	ForEachCandidate(list, s, frame, [&](bool isContact, const SCandidate* c) {
-		if (isContact) {
+	ForEachCandidate(list, s, frame, [&](bool isContact, bool isGroup, const SCandidate* c) {
+		if (isContact && isGroup) {
 			outContact = true;
 			return false;
+		}
+		if (isContact) {
+			return true;
 		}
 		if (c != nullptr) {
 			out.push_back(*c);
@@ -868,7 +916,8 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 	if (outContact) {
 		return false;
 	}
-	// Some group's own pick would take it: not a set piece. P: one count bonus for all their units
+	// A group that would take it alone and is on it, or has no pick yet: its own pick sees to it, not a set piece (one
+	// busy elsewhere joins instead). P: one count bonus for all their units
 	SPower p;
 	bool isAnyGroup = false;
 	for (const SCandidate& c : out) {
@@ -877,7 +926,10 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 		}
 		p.Add(c.base, c.count);
 		if (c.task != nullptr) {
-			if (!c.task->IsRejectedAt(s.centre, c.task->GetSafeThreat())) {
+			const CEnemyInfo* pick = c.task->GetTarget();
+			if (((pick == nullptr) || (list.find(pick->GetId()) != list.end()))
+				&& !c.task->IsRejectedAt(s.centre, c.task->GetSafeThreat()))
+			{
 				return false;
 			}
 			isAnyGroup = true;
@@ -991,13 +1043,11 @@ bool CSetPiece::IsSafePoint(const ISquadTask* task, const AIFloat3& p) const
 
 bool CSetPiece::IsInMemberReach(const SShape& s, const AIFloat3& pos, float slack)
 {
-	// Beyond the reach from the centre (its farthest member's distance + range, + slack): none's (+ 1 for rounding)
+	// Beyond the reach from the centre (its farthest core member's distance + range, + slack): none's (+ 1: rounding)
 	if (pos.SqDistance2D(s.centre) >= SQUARE(s.reach + slack + 1.f)) {
 		return false;
 	}
-	return std::any_of(s.discs.begin(), s.discs.end(), [&pos, slack](const auto& d) {
-		return pos.SqDistance2D(d.first) < SQUARE(d.second + slack);
-	});
+	return IsInDiscs(s.discs, pos, slack);
 }
 
 AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, float dist, bool isWide) const
@@ -1068,8 +1118,8 @@ float CSetPiece::GetCentreSec(const SShape& s, const CCircuitUnit* lead, const A
 
 float CSetPiece::GetContactSec(const SShape& s, const CCircuitUnit* lead, const AIFloat3& pos, float speed) const
 {
-	// Contact: the target's edge + the longer range of the two (it shoots, or is shot at, from there)
-	const float contact = s.spread + std::max(lead->GetCircuitDef()->GetMaxRange(), s.range);
+	// Contact: the target's edge + the longer of its range and the core's (it shoots, or is shot at, from there)
+	const float contact = s.spread + std::max(lead->GetCircuitDef()->GetMaxRange(), s.coreRange);
 	return std::max(GetCentreSec(s, lead, pos, speed) - contact / speed, 0.f);
 }
 
@@ -1236,10 +1286,12 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	arriveFrame = frame + static_cast<int>(goSec * FRAMES_PER_SEC) + ARRIVE_SLACK;  // log only: the label's
 	++stats.starts;
 	circuit->LOG("SETPIECE start%s: %s, P %.1f vs T %.1f (x%.2f; %.1f of it from %i enemies around it), %i groups"
-			" (%i scouts; %i candidates), %i members (range %.0f, %s) at (%.0f, %.0f), arrival in %.0f s",
+			" (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f, %.0f), arrival"
+			" in %.0f s",
 			cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away", startPower, s.danger, GetStartRatio(s),
 			s.outside, s.outsideCount, static_cast<int>(groups.size()), scouts, static_cast<int>(candidates),
-			static_cast<int>(members.size()), s.range, s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
+			static_cast<int>(members.size()), s.range, s.coreRange, static_cast<int>(s.outliers.size()),
+			s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
 			float(arriveFrame - frame) / FRAMES_PER_SEC);
 	if (IsLive()) {
 		for (const SCandidate& c : groups) {
@@ -1436,9 +1488,11 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
 		}
 		const bool isWaiting = IsWaiting(c, frame);
-		// Waiting out of the target's weapons and of any outside armed enemy's: its escape judges with P (GetHoldMod),
-		// so it doesn't run from the target's fringe on the threat map (threat runs past weapon range) while it waits
-		c.isHold = isWaiting && !isMemberContact && !outside().isInReach;
+		// Waiting out of the target's weapons (an outlier's too) and of any outside armed enemy's: its escape judges
+		// with P (GetHoldMod), so it doesn't run from the target's fringe on the threat map (threat runs past weapon
+		// range) while it waits
+		c.isHold = isWaiting && !isMemberContact && !shape.IsInOutlierReach(c.front, CONTACT_SLACK)
+				&& !outside().isInReach;
 		if (!isWaiting && !c.isReleased) {
 			Release(c, frame);  // at its time
 		}
@@ -1521,14 +1575,14 @@ void CSetPiece::UpdateGo(const SFlags& flags, int frame)
 
 bool CSetPiece::IsWaveStrong(int frame, const IFighterTask* except) const
 {
-	// The start test (IsStrongEnough) on the committed groups but except; anti-heavy squads and fleeing groups add
-	// nothing. The strongest: a group that isn't a commander attack
+	// The start test (IsStrongEnough) on the committed groups but except; anti-heavy squads, fleeing and aborting
+	// groups add nothing. The strongest: a group that isn't a commander attack
 	SPower p;
 	const ISquadTask* strongest = nullptr;
 	for (const auto& kv : commits) {
 		const SCommit& c = kv.second;
-		if ((kv.first == except) || c.isAntiHeavy || c.task->IsFleeing(frame)) {
-			continue;
+		if ((kv.first == except) || c.isAntiHeavy || (c.task->GetLeader() == nullptr) || c.task->IsFleeing(frame)) {
+			continue;  // an aborting one (no leader) has no allowance to judge with
 		}
 		p.Add(c.task);
 		if (!IsCommAttack(c.task) && ((strongest == nullptr) || (GetBase(c.task) > GetBase(strongest)))) {
@@ -1994,7 +2048,7 @@ void CSetPiece::Join(int frame)
 	static std::vector<CCircuitUnit*> unrouted;
 	joins.clear();
 	unrouted.clear();
-	ForEachCandidate(members, shape, frame, [&](bool isContact, const SCandidate* c) {
+	ForEachCandidate(members, shape, frame, [&](bool isContact, bool, const SCandidate* c) {
 		if ((c == nullptr) || (isContact && (goFrame < 0))
 			|| ((c->task != nullptr) && !c->isAntiHeavy && IsOutsidePick(c->task)
 				&& IsPulledAway(c->task, c->lead, GetOutside(c->task, c->lead, frame))))

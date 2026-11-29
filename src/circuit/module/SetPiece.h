@@ -45,12 +45,17 @@ class IUnitTask;
  *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 800 elmos
  *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, then the hottest. Skipped: one sharing half its threat with a target on
- *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one some group's own
- *    pick would take (its allowance, ally cover included), or one that any group, commander or scout of ours is in
- *    contact with already (fighting a member, or a member's weapons reach its front + 100): a plan would pull groups
- *    out of a fight that is on. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and
- *    turrets) whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an
- *    army parked just off our ground, the turrets covering the fight. T under min_threat: no set piece.
+ *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one a group would take
+ *    alone (its allowance, ally cover included) that is on it or has no pick yet (one busy elsewhere joins instead),
+ *    or one that any group of ours is in contact with already (fighting a member, or a core member's weapons reach
+ *    its front + 100): a plan would pull groups out of a fight that is on. A commander or scout in contact neither
+ *    stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and turrets)
+ *    whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an army parked
+ *    just off our ground, the turrets covering the fight. T under min_threat: no set piece.
+ *    Its core: the shortest-ranged members holding 75% of its threat, every turret among them. A mobile member that
+ *    outranges the core (a lone artillery unit in a raider blob) is an outlier: in T and R, but it makes no contact
+ *    (the start's veto, the timing, the gate, early contact, the step back's clearance), so the wave lands together
+ *    where the fight is rather than at the outlier's range, and each group then reaches its own range at once.
  * 2. Groups: attack and raid groups that can reach it (gunships if they hit ground), anti-heavy squads, our
  *    commanders on our ground only (the commander attack's gates, CBuilderManager::IsSetPieceFree), and (scouts) our
  *    armed ground scouts that aren't fleeing (CScoutTask::GetSetPieceUnit), each a raid group of its own once
@@ -72,10 +77,10 @@ class IUnitTask;
  *    stay free (if those fail the start test, all are taken).
  *    Walks: each group's threat-aware route to the target's centre at its pace (CTravelMap, the raid view's squad
  *    threat as a cost, per movement type; gunships fly straight), less its last straight stretch to contact (the
- *    target's edge + the longer range of the two: it shoots, or is shot at, from there). A target that passes on
- *    straight lines (a route is never shorter) asks for its maps and starts once they are ready and it still passes;
- *    maps are kept while a scan reads them (4 targets at most), and the running one's are made again every 5 s or
- *    once its centre moved 400 elmos, while a timed group of that movement type waits. A map made for an earlier
+ *    target's edge + the longer of its range and the core's: it shoots, or is shot at, from there). A target that
+ *    passes on straight lines (a route is never shorter) asks for its maps and starts once they are ready and it still
+ *    passes; maps are kept while a scan reads them (4 targets at most), and the running one's are made again every 5 s
+ *    or once its centre moved 400 elmos, while a timed group of that movement type waits. A map made for an earlier
  *    centre is read with the change in straight-line distance from there added (never under the straight line).
  * 3. Timing, at the start: each group's point is where it stands. Arrival: now + the longest walk + 1 s, ground raid
  *    groups (raiders, scouts) 2 s later when any other ground group is in it, gunships 3 s later when any ground group
@@ -86,12 +91,13 @@ class IUnitTask;
  *    The main wave's walk errs (regroups, formation), and by the clock alone the fast ones ran in first and died
  *    alone. Held, the ring keeps them their lag (2 s, 3 s) or more out; their contact is early (a step back) and
  *    moves no plan. They go by their clock once no group ahead of them is left on its way, or 15 s past their plan.
- *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front: a group
- *    that outranges the target stands within its own range and opens no fight (anti-heavy squads keep their own fire
- *    rules). Waiting out of every member's range + 100 and of every outside armed enemy's, its escape judges with P
- *    (GetHoldMod): threat on the map runs past weapon range, and the target's fringe there would send it running from
- *    the point it waits at. It walks to a new point on a route capped for its own strength; when none gets there, on
- *    one with threat as a cost only, else straight.
+ *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front, nor an
+ *    outlier: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
+ *    their own fire rules). Waiting out of every member's range + 100 (outliers too: in one's reach it judges its
+ *    escape alone, as near an outside enemy) and of every outside armed enemy's, its escape judges with P (GetHoldMod):
+ *    threat on the map runs past weapon range, and the target's fringe there would send it running from the point it
+ *    waits at. It walks to a new point on a route capped for its own strength; when none gets there, on one with threat
+ *    as a cost only, else straight.
  *    The closing ring: each timed group holds its time to contact at the plan's clock (its planned contact - now) or
  *    its hold (its walk at its timing; 8 s at least against a target on the move), the less. It keeps its distance,
  *    in time, as the target moves, till the clock comes down to it, then closes with the slowest group: waiting, it
@@ -111,14 +117,14 @@ class IUnitTask;
  *    or two of each other however their walks erred; or 5 s past the plan, the late ones on their way still (the
  *    slips have moved the plan for them up to their caps). Every group goes at the go (the following ones: at the
  *    first contact after it, see Follow).
- *    Early contact (a member's weapons reach a group's front, or a group fights one) before the go, with no margin,
- *    whether the group walked in or the enemy came to it: it steps back out of reach on its side (its front 250 past
- *    every member's range, no nearer than it stands; up to ~60 degrees round), fighting nothing on the way, and comes
- *    back in at its time, no sooner than its walk back + 2 s (which may move the plan back). Twice per group at most,
- *    and none at our base. Caught (no step back left or no point to step back to, at our base, or a contact still on it
- *    3 s into its step back): the target came at it faster than it could back off. One with a quarter of P or more, or
- *    at our base: the fight is coming to us, so every group goes now on its own walk (a rush: no more ring or slips); a
- *    smaller one leaves the set piece and fights on its own, and the plan stands.
+ *    Early contact (a core member's weapons reach a group's front, or a group fights a member) before the go, with no
+ *    margin, whether the group walked in or the enemy came to it: it steps back out of reach on its side (its front 250
+ *    past every core member's range, no nearer than it stands; up to ~60 degrees round), fighting nothing on the way,
+ *    and comes back in at its time, no sooner than its walk back + 2 s (which may move the plan back). Twice per group
+ *    at most, and none at our base. Caught (no step back left or no point to step back to, at our base, or a contact
+ *    still on it 3 s into its step back): the target came at it faster than it could back off. One with a quarter of P
+ *    or more, or at our base: the fight is coming to us, so every group goes now on its own walk (a rush: no more ring
+ *    or slips); a smaller one leaves the set piece and fights on its own, and the plan stands.
  *    Late joins: a group that has become a candidate since the start (step 2's tests, and its own pick doesn't pull it
  *    away) joins, once per run; with enough_ratio, only while P is under enough_ratio x ratio x T, nearest first. One
  *    that can make the planned arrival within the slip margin, before the go, is timed into the ring; else it walks
@@ -244,8 +250,9 @@ private:
 	struct SShape {
 		springai::AIFloat3 centre = -RgtVector;  // the target's own units', threat-weighted
 		float spread = 0.f;  // its farthest member from the centre: the target's edge
-		float range = 0.f;  // its longest weapon range
-		float reach = 0.f;  // from the centre: its farthest member's distance + range
+		float range = 0.f;  // its longest weapon range (R)
+		float coreRange = 0.f;  // its core's longest (contact; MakeShape)
+		float reach = 0.f;  // from the centre: its farthest core member's distance + range
 		float threat = 0.f;  // its members' summed
 		float danger = 0.f;  // T: threat x count bonus + the outside enemies whose weapons reach into its zone
 		float outside = 0.f;  // ... that last part (the log's and chat's)
@@ -253,11 +260,15 @@ private:
 		bool isParked = true;
 		bool isHome = true;  // on our ground (its blob pass's; a set piece keeps its start's)
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
-		std::vector<std::pair<springai::AIFloat3, float>> discs;  // its members: pos, range
+		std::vector<std::pair<springai::AIFloat3, float>> discs;  // its core members: pos, range
+		std::vector<std::pair<springai::AIFloat3, float>> outliers;  // the rest: pos, range
 		float GetRadius() const;  // R, from the edge
 		float GetEdgeDist(const springai::AIFloat3& pos) const;
 		// Its zone: within R (+ margin) of its edge, where the wave judges together (T, GetBoost, presence, rallies)
 		bool IsInZone(const springai::AIFloat3& pos, float margin = 0.f) const;
+		// A mobile member that outranges the core: it makes no contact
+		bool IsOutlier(const SMember& m) const { return !m.isTurret && (m.range > coreRange); }
+		bool IsInOutlierReach(const springai::AIFloat3& pos, float slack) const;
 	};
 	struct SCommit {
 		ISquadTask* task;
@@ -356,8 +367,8 @@ private:
 	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups (task),
 	// our commanders (lead), our scouts that may (lead, scout)
 	template<typename F> void ForEachJoiner(int frame, F&& fn) const;
-	// Each joiner not in it (nor let go from it): fn(its contact with s, its candidate or nullptr); fn returns false to
-	// stop
+	// Each joiner not in it (nor let go from it): fn(its contact with s, whether it is a group (else a commander or a
+	// scout), its candidate or nullptr); fn returns false to stop
 	template<typename F> void ForEachCandidate(const Members& list, const SShape& s, int frame, F&& fn) const;
 	void PruneCaches(int frame);  // the cooldowns' history, the unused routes; polls the rest
 	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P
@@ -368,8 +379,8 @@ private:
 	// The joiners in reach of s (IsInReach) together, one count bonus: P never passes it
 	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
 	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a raid incident's
-	// The groups that can join a target, and P. false: none, one would take it alone, or (outContact) one of ours is
-	// in contact with it already: a plan would pull groups out of a fight that is on
+	// The groups that can join a target, and P. false: none, one on it (or with no pick) would take it alone, or
+	// (outContact) a group of ours is in contact with it already: a plan would pull groups out of a fight that is on
 	bool CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
 			std::vector<CArtilleryTask*>& outArty, float& outP, bool& outContact) const;
 	bool IsArtyWanted(const Members& list) const;  // turrets or shielded units among them (and arty on)
@@ -404,9 +415,9 @@ private:
 			int frame) const;
 	// Out of the outside turrets' range, a spot its leader can stand on, safe for its own strength
 	bool IsSafePoint(const ISquadTask* task, const springai::AIFloat3& p) const;
-	// Some member's weapons reach pos (+ slack)
+	// Some core member's weapons reach pos (+ slack)
 	static bool IsInMemberReach(const SShape& s, const springai::AIFloat3& pos, float slack);
-	// Along the ray from its centre (unit ux, uz): the distance past every member's range + slack
+	// Along the ray from its centre (unit ux, uz): the distance past every core member's range + slack
 	static float GetClearDist(const SShape& s, float ux, float uz, float slack);
 	// A committed group's new point dist off the centre, on the line through from (isWide: up to ~60 degrees round,
 	// else ~30): out of the members' reach, safe, a commander's within comm_reach. Invalid: none
@@ -421,7 +432,7 @@ private:
 	// Seconds from pos to the target's centre at speed: its route where it has a map (one made for an earlier centre:
 	// + the change in straight-line distance; never under the straight line), else the straight line
 	float GetCentreSec(const SShape& s, const CCircuitUnit* lead, const springai::AIFloat3& pos, float speed) const;
-	// ... to contact (the longer of its range and the target's off the edge: IsInContact's measure), the route less its
+	// ... to contact (the longer of its range and the core's off the edge: IsInContact's measure), the route less its
 	// last straight stretch
 	float GetContactSec(const SShape& s, const CCircuitUnit* lead, const springai::AIFloat3& pos, float speed) const;
 	// Asks for the leaders' movement types' maps from the centre (made again every 5 s, or once it moved 400 elmos)
@@ -479,8 +490,8 @@ private:
 	EndWhy GetClearedWhy() const;  // cleared once the kills come to half of the start's threat, else lost
 	void ChatEnd(EndWhy why, int frame) const;  // its outcome in public chat: success or why not
 	void LetGo(ISquadTask* task, int frame);  // it decides again at once; a commander attack's commander to its jobs
-	// It fights a member of list, or a member's weapons reach its front (+ 100); task nullptr: a commander or a scout
-	// in no group yet (its front: its own position)
+	// It fights a member of list, or a core member's weapons reach its front (+ 100); task nullptr: a commander or a
+	// scout in no group yet (its front: its own position)
 	bool IsInContact(const ISquadTask* task, const springai::AIFloat3& front, const Members& list,
 			const SShape& s) const;
 	SOutside GetOutside(const ISquadTask* task, CCircuitUnit* lead, int frame) const;
