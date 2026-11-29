@@ -97,17 +97,27 @@ class ISquadTask;
  *    to contact from where it stands, arrive = now + the longest walk + 1 s, ground raid groups (raiders, scouts) 2 s
  *    later when any other ground group is in it, gunships 3 s later; till then it waits where it stands. A fleeing
  *    group has no plan: it goes when its flee ends.
- *    On the way: a timed group that can't make its planned arrival by 3 s or 15% of its walk left (the longer; its
- *    route, from where it is) moves the whole plan back by its delay, up to 30 s in all (past that it is late; one
- *    stuck 10 s past it is let go while the rest pass the start test): the others leave later, and those on their way
- *    stop where they stand till their new time (once each, where they are safe). Contact (a member's weapons reach a
+ *    The closing ring, from the go: each timed group holds its time to contact at the plan's clock (its planned
+ *    contact - now) or its hold (its walk at the go, 8 s at least), the less. It keeps its distance, in time, as the
+ *    target moves, till the clock comes down to it, then closes with the slowest group: waiting, it leaves once its
+ *    walk from where it stands reaches the clock (sooner when the target moved off it); its point, off its hold by 3 s
+ *    or 15% of its walk (the longer), moves back (the target came to it) or in (it moved off) by the difference, along
+ *    the line from the centre (~30 degrees round where that isn't safe or is in the members' reach); a group on its
+ *    way that is early by that much stops where it stands (where safe) and waits again. Once per 3 s a group at most,
+ *    and not one fleeing, stepping back or in contact. A nearer group doesn't walk out to the slowest one's distance
+ *    first: walking away only to walk back would gain nothing.
+ *    On the way: a timed group that can't make its planned arrival even if it goes now, by 3 s or 15% of its walk
+ *    (the longer; its route, from where it stands), moves the whole plan back by its delay, up to 30 s in all (past
+ *    that it is late; one stuck 10 s past it is let go while the rest pass the start test): the others wait longer,
+ *    and the ring stops those on their way now early. Contact (a member's weapons reach a
  *    group's front, or a group fights one) before any group is there, and before the go or ahead of its plan by 3 s or
  *    15% of its walk, is early, whether the group walked in or the enemy came to it: it steps back out of reach (as a
  *    staging point: where it stands if that is out of reach) fighting nothing on the way, and comes back in with the
  *    rest (staging: it stages again; else at its time, no sooner than its walk back + 2 s, which may move the plan
  *    back). Twice per group at most, and none at our base. Caught (no step back left or no point to step back to, at
  *    our base, or a contact still on it 3 s into its step back): before the go it leaves the set piece and fights on
- *    its own (it may rejoin once); after it, it joins the fight alone, and the rest keep their time.
+ *    its own (it may rejoin once); after it, the target came at it faster than it could back off (or it had no way
+ *    out): the fight is coming to us, so every group goes now on its own walk (a rush: no more ring or slips).
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(800,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
@@ -236,7 +246,7 @@ private:
 		springai::AIFloat3 stage = -RgtVector;  // its point (staging; straight in, or after the go: where it stood)
 		springai::AIFloat3 front = -RgtVector;  // its unit nearest the target's centre (this second's)
 		int releaseFrame = -1;  // it may go from then; -1: at the go
-		int planFrame = -1;  // its planned first contact (Time); -1: none (before the go, untimed, or joined early)
+		int planFrame = -1;  // its planned first contact (Time; a rush: its own walk); -1: none (before the go, untimed)
 		int arriveFrame = -1;  // its first contact with a member
 		float lastDist = 0.f;  // its leader's distance to the centre at the last update
 		float boost = 1.f;  // GetBoost's value this second
@@ -244,7 +254,6 @@ private:
 		bool isHold = false;  // waiting, out of the members' weapons and any outside armed enemy's (GetHoldMod)
 		bool isPresent = false;
 		bool isReleased = false;
-		bool isHeld = false;  // stopped on its way once by a slip: not again
 		bool isRejoined = false;  // reverted once and back: no more rejoins
 		bool isGunship = false;
 		bool isRaid = false;  // a ground raid group: 2 s after the rest of the ground wave
@@ -252,6 +261,8 @@ private:
 		bool isAntiHeavy = false;
 		int steps = 0;  // its step backs (early contacts)
 		int stepFrame = -1;  // its last: walking back, its contacts don't count till at its point (up to STEP_GRACE)
+		int holdFrames = 0;  // the ring's hold: its walk at the go, HOLD_MIN_FRAMES at least (Close)
+		int shiftFrame = -1;  // its point last moved (or it stopped on its way) by the ring
 	};
 	struct SCandidate {  // a group (or a commander, or a scout) that may join
 		ISquadTask* task;  // nullptr: a commander not yet in a commander attack, or a scout not yet in a raid group
@@ -390,6 +401,10 @@ private:
 	bool StepBack(SCommit& c, int frame);
 	// A timed group behind the plan moves the wave's plan back by its delay: the others wait for it
 	void Retime(int frame);
+	// The closing ring: each timed group holds its time to contact at the plan's clock or its hold, the less (its
+	// release from where it stands, its point moved back or in as the target moves, an early one stopped on its way)
+	void Close(int frame);
+	void Rush(SCommit& chased, int frame);  // a group caught after the go: every group goes now
 	void Revert(const IFighterTask* task, const char* reason, int frame);
 	void End(const char* reason, EndKind kind, int frame);
 	void ChatEnd(const char* reason, int frame) const;  // its outcome (End's reason) in public chat: success or why not
@@ -432,6 +447,12 @@ private:
 	int maxLate = 0;
 	int timedArrivals = 0;
 	int slipFrames = 0;  // the plan moved back this much in all (Retime)
+	int rushFrame = -1;  // a group caught after the go: every group went then (no ring or slips after it)
+	struct SRing {  // this run's ring moves (Close)
+		int backs = 0;  // points moved back (the target came nearer)
+		int ins = 0;  // ... in (it moved off)
+		int stops = 0;  // groups on their way stopped early
+	} ring;
 	float startPower = 0.f;
 	float startDanger = 0.f;  // T at the start, and its outside part
 	float startOutside = 0.f;
@@ -460,6 +481,10 @@ private:
 		int arrivals = 0;
 		int steps = 0;  // step backs
 		int slips = 0;  // plans moved back
+		int ringBacks = 0;  // the ring's moves (Close)
+		int ringIns = 0;
+		int ringStops = 0;
+		int rushes = 0;
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int spreads = 0;  // staged ends with 2+ arrivals
 		float spreadSum = 0.f;

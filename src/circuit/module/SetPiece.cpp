@@ -79,6 +79,9 @@ static constexpr int SLIP_FRAMES = FRAMES_PER_SEC * 3;  // a timed group this fa
 static constexpr float SLIP_SHARE = 0.15f;  // ... or this share of its walk left, the longer, moves the wave's plan ...
 static constexpr int MAX_SLIP = FRAMES_PER_SEC * 30;  // ... by its delay, up to this in all
 static constexpr int STUCK_FRAMES = FRAMES_PER_SEC * 10;  // past that by this more: it is let go (if the rest pass)
+static constexpr int HOLD_MIN_FRAMES = FRAMES_PER_SEC * 8;  // the ring: a waiting group holds this far (its walk) from
+                                                            // contact at least ...
+static constexpr int SHIFT_FRAMES = FRAMES_PER_SEC * 3;  // ... and moves its point (or stops on its way) once per this
 static constexpr float CONTACT_SLACK = 100.f;  // contact: a member's range + this off a group's front
 static constexpr float PICK_REACH = 200.f;  // the outside enemies around a group: within its range + this
 static constexpr float APPROACH_DIST = 16.f;  // a released group this much nearer than a second ago approaches
@@ -1021,6 +1024,8 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	minLate = maxLate = 0;
 	timedArrivals = kills = 0;
 	slipFrames = 0;
+	rushFrame = -1;
+	ring = SRing();
 	startPower = lastPower = power;
 	startDanger = s.danger;
 	startOutside = s.outside;
@@ -1122,9 +1127,11 @@ void CSetPiece::UpdateGroups(int frame)
 		}
 		return;
 	}
-	// The wave's plan first: a timed group behind it moves it back, and the ones now early wait (Retime)
+	// The wave's plan first: a timed group behind it moves it back (Retime), then the ring holds each group's time to
+	// contact to it as the target moves (Close)
 	if (phase == Phase::GO) {
 		Retime(frame);
+		Close(frame);
 	}
 	const SFlags flags = UpdateCommits(frame);
 	if (commits.empty()) {
@@ -1164,7 +1171,7 @@ void CSetPiece::UpdateGroups(int frame)
 CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 {
 	// Each group: the protect took it, or its pick pulls it away (before its first contact); a flee drops its plan; its
-	// contact (early, while no group is there yet: it steps back, else before the go it leaves, after it it joins alone),
+	// contact (early, while no group is there yet: it steps back, else before the go it leaves, after it all go: Rush),
 	// release, fire hold, staging and presence. Contact and reach are judged at its front (the unit nearest the target).
 	// Nothing sends every group in at once: the go waits for all to be at their points, out of any fight (UpdateStage)
 	static std::vector<std::pair<const IFighterTask*, const char*>> gone;  // NOTE: micro-opt
@@ -1202,7 +1209,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 		// estimate errs either way), whether it walked in or the enemy came to it. It steps back (not at our base); a
 		// contact still on it STEP_ESCAPE into its step back, or none left: it can't get away
 		const int early = std::max(EARLY_FRAMES, static_cast<int>(SLIP_SHARE * (c.planFrame - c.releaseFrame)));
-		const bool isEarly = (c.arriveFrame < 0) && !isAnyArrived
+		const bool isEarly = (c.arriveFrame < 0) && !isAnyArrived && (rushFrame < 0)
 				&& ((phase == Phase::STAGE) || ((c.planFrame >= 0) && (frame < c.planFrame - early)));
 		bool isCaught = false;
 		if (isTouch && IsSteppingBack(c, frame)) {
@@ -1217,12 +1224,9 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 				gone.emplace_back(task, "engaged");
 				continue;
 			}
-			// After the go: it joins now on its own, untimed; the rest keep their time
-			circuit->LOG("SETPIECE join early: a group of %i (%.1f) caught in contact %.1f s ahead of its plan, the rest"
-					" keep their time", static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(),
-					float(c.planFrame - frame) / FRAMES_PER_SEC);
-			c.planFrame = -1;
-			c.releaseFrame = frame;
+			// After the go: the target came at it faster than it could back off, or it had no way out. The fight is
+			// coming to us: every group goes now (Rush)
+			Rush(c, frame);
 			isTouch = true;
 		}
 		if (isTouch && (phase == Phase::GO) && (frame < c.releaseFrame)) {
@@ -1537,6 +1541,8 @@ int CSetPiece::Time(int frame)
 			c.stage = c.task->GetLeader()->GetPos(frame);
 			c.isStaged = true;  // at its point (where it stands) till its time
 			c.releaseFrame = GetReleaseFrame(c, frame, 0);
+			c.holdFrames = std::max(GetWalkFrames(c, c.stage), HOLD_MIN_FRAMES);  // the ring (Close)
+			c.shiftFrame = -1;
 		}
 		if ((c.releaseFrame <= frame) && !c.isReleased) {
 			Release(c, frame);
@@ -1641,12 +1647,15 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 
 void CSetPiece::Retime(int frame)
 {
-	// A timed group on its way (or waiting) that can't make its planned arrival moves the whole wave's plan back by its
-	// delay: the ones waiting leave later, and those on their way now early stop where they stand till their new time
-	// (once each, and only where that is safe: no stop-start). Late: by SLIP_FRAMES, or SLIP_SHARE of its walk left if
-	// longer (a long walk's estimate runs further off). Up to MAX_SLIP in all, then a late group is just late; one
-	// stuck past it by STUCK_FRAMES more is let go while the rest still pass the start test. Fleeing groups have no
-	// plan (UpdateCommits)
+	// A timed group that can't make its planned arrival even if it goes now (its route from where it stands; one
+	// stepping back: from its point, after its walk there) moves the whole wave's plan back by its delay: the others
+	// wait longer (Close holds the ones on their way now early). Late: by SLIP_FRAMES, or SLIP_SHARE of its walk if
+	// longer (a long walk's estimate runs further off). Up to MAX_SLIP in all, then a late group is just late; one stuck
+	// past it by STUCK_FRAMES more is let go while the rest still pass the start test. Fleeing groups have no plan
+	// (UpdateCommits); after a rush, none
+	if (rushFrame >= 0) {
+		return;
+	}
 	int slip = 0;
 	const IFighterTask* worst = nullptr;
 	for (const auto& kv : commits) {
@@ -1655,10 +1664,9 @@ void CSetPiece::Retime(int frame)
 		if ((c.planFrame < 0) || (c.arriveFrame >= 0) || (lead == nullptr) || c.task->IsFleeing(frame)) {
 			continue;
 		}
-		const int walk = GetWalkFrames(c, c.isReleased ? lead->GetPos(frame) : c.stage);
-		const int eta = (c.isReleased ? frame : std::max(c.releaseFrame, frame + GetBackFrames(c, frame))) + walk;
-		// (waiting: its release is GetReleaseFrame's, so this is its plan unless its walks grew)
-		const int late = eta - c.planFrame;
+		const bool isBack = !c.isReleased && IsSteppingBack(c, frame);
+		const int walk = GetWalkFrames(c, isBack ? c.stage : lead->GetPos(frame));
+		const int late = frame + (isBack ? GetBackFrames(c, frame) : 0) + walk - c.planFrame;
 		if ((late > slip) && (late >= std::max(SLIP_FRAMES, static_cast<int>(SLIP_SHARE * walk)))) {
 			slip = late;
 			worst = kv.first;
@@ -1685,34 +1693,136 @@ void CSetPiece::Retime(int frame)
 	slipFrames += slip;
 	arriveFrame += slip;
 	++stats.slips;
-	int held = 0;
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		if ((c.planFrame >= 0) && (c.arriveFrame < 0) && (c.task->GetLeader() != nullptr)) {
+			c.planFrame += slip;
+		}
+	}
+	circuit->LOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, the wave waits for it, arrival in %.1f s",
+			worstSize, worstStrength, float(slip) / FRAMES_PER_SEC, float(arriveFrame - frame) / FRAMES_PER_SEC);
+	SetLabel();
+}
+
+void CSetPiece::Close(int frame)
+{
+	// The closing ring, from the go: each timed group that hasn't arrived holds its time to contact at the plan's clock
+	// (its planned contact - now) or its hold (its walk at the go, HOLD_MIN_FRAMES at least), the less. So it keeps its
+	// distance, in time, as the target moves, till the clock comes down to it, then it closes with the slowest group.
+	// Waiting, it leaves once its walk from where it stands reaches the clock (sooner when the target moved off it).
+	// Its point off its hold by the slip margin (too near: the target came to it; too far: it moved off) moves back or
+	// in by the difference, along the line from the centre (straight: the next second corrects it; ~30 degrees round
+	// where that isn't safe or is in the members' reach); on its way and early by that much, it stops where it stands
+	// (where safe) and waits again. Once per SHIFT_FRAMES a group at most; not a fleeing group, one stepping back, one
+	// in contact, nor any after a rush
+	if (rushFrame >= 0) {
+		return;
+	}
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		ISquadTask* task = c.task;
+		CCircuitUnit* lead = task->GetLeader();
+		if ((c.planFrame < 0) || (c.arriveFrame >= 0) || (lead == nullptr) || task->IsFleeing(frame)
+			|| IsSteppingBack(c, frame) || IsInContact(task, GetFrontPos(task, lead, shape.centre, frame)))
+		{
+			continue;
+		}
+		const AIFloat3& pos = lead->GetPos(frame);
+		const int clock = c.planFrame - frame;
+		if (!c.isReleased) {
+			c.releaseFrame = c.planFrame - GetWalkFrames(c, pos);
+			if (c.releaseFrame <= frame) {
+				continue;  // its time: it goes (UpdateCommits)
+			}
+		}
+		if ((c.shiftFrame >= 0) && (frame - c.shiftFrame < SHIFT_FRAMES)) {
+			continue;
+		}
+		const AIFloat3& from = c.isReleased ? pos : c.stage;
+		const int walk = GetWalkFrames(c, from);
+		const int margin = std::max(SLIP_FRAMES, static_cast<int>(SLIP_SHARE * walk));
+		if (c.isReleased) {
+			if ((walk >= clock - margin) || !IsSafeStage(task, nullptr, lead, shape, pos)) {
+				continue;  // on time (late: Retime), or no spot to stop on
+			}
+			c.isReleased = false;
+			c.stage = pos;
+			c.isStaged = true;
+			c.releaseFrame = c.planFrame - walk;
+			c.shiftFrame = frame;
+			++ring.stops;
+			++stats.ringStops;
+			ForceUpdate(task, frame);
+			continue;
+		}
+		const int hold = std::min(clock, c.holdFrames);
+		const int off = hold - walk;  // frames of walk to add (back: the target came nearer) or take off (in: it moved off)
+		if ((off <= margin) && (off >= -margin)) {
+			continue;
+		}
+		c.shiftFrame = frame;  // tried: not again for SHIFT_FRAMES, either way
+		const float radius = GetGroupRadius(task->GetAssignees().size());
+		const float dist = from.distance2D(shape.centre);
+		const float dx = (from.x - shape.centre.x) / std::max(dist, 1.f);
+		const float dz = (from.z - shape.centre.z) / std::max(dist, 1.f);
+		const float d = std::max(dist + float(off) / FRAMES_PER_SEC * GetPace(task), 0.f);
+		const bool isComm = (GetCommAttack(task) != nullptr);
+		AIFloat3 point = -RgtVector;
+		for (float angle : {0.f, 0.5f, -0.5f}) {
+			const float cs = cosf(angle);
+			const float sn = sinf(angle);
+			AIFloat3 p(shape.centre.x + (dx * cs - dz * sn) * d, shape.centre.y, shape.centre.z + (dx * sn + dz * cs) * d);
+			CTerrainManager::CorrectPosition(p);
+			if (!IsInMemberReach(shape, p, CONTACT_SLACK + radius) && IsSafeStage(task, nullptr, lead, shape, p)
+				&& (!isComm || (shape.GetEdgeDist(p) <= cfg.commReach)))
+			{
+				point = p;
+				break;
+			}
+		}
+		if (!utils::is_valid(point)) {
+			continue;  // backing off: the contact rules see to it; moving in: it leaves sooner instead
+		}
+		c.stage = point;
+		c.isStaged = false;
+		ForceUpdate(task, frame);
+		if (off > 0) {
+			++ring.backs;
+			++stats.ringBacks;
+			circuit->LOG("SETPIECE ring: a group of %i (%.1f) back %.0f elmos, the target %.1f s nearer than its hold",
+					static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(), point.distance2D(from),
+					float(off) / FRAMES_PER_SEC);
+		} else {
+			++ring.ins;
+			++stats.ringIns;
+		}
+	}
+}
+
+void CSetPiece::Rush(SCommit& chased, int frame)
+{
+	// A group caught after the go: every group goes now, each on its own walk (it stays in the wave: GetBoost), and the
+	// ring and the slips stop
+	rushFrame = frame;
+	++stats.rushes;
+	int released = 0;
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
 		CCircuitUnit* lead = c.task->GetLeader();
-		if ((c.planFrame < 0) || (c.arriveFrame >= 0) || (lead == nullptr)) {
+		if (lead == nullptr) {
 			continue;
 		}
-		c.planFrame += slip;
+		if ((c.planFrame >= 0) && (c.arriveFrame < 0)) {
+			c.planFrame = frame + GetWalkFrames(c, lead->GetPos(frame));
+		}
+		c.releaseFrame = frame;
 		if (!c.isReleased) {
-			c.releaseFrame = GetReleaseFrame(c, frame, 0);
-			continue;
-		}
-		// On its way: early now. It stops where it stands till its new time, if that's worth a stop, it wasn't held
-		// before, and it is safe there (IsSafeStage); else it walks on
-		const AIFloat3& pos = lead->GetPos(frame);
-		const int release = c.planFrame - GetWalkFrames(c, pos);
-		if (!c.isHeld && (release - frame >= SLIP_FRAMES) && IsSafeStage(c.task, nullptr, lead, shape, pos)) {
-			c.isHeld = true;
-			c.stage = pos;
-			c.isReleased = false;
-			c.releaseFrame = release;
-			ForceUpdate(c.task, frame);
-			++held;
+			Release(c, frame);
+			released += (&c != &chased) ? 1 : 0;
 		}
 	}
-	circuit->LOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, the wave waits for it (%i on their way"
-			" held), arrival in %.1f s", worstSize, worstStrength, float(slip) / FRAMES_PER_SEC, held,
-			float(arriveFrame - frame) / FRAMES_PER_SEC);
+	circuit->LOG("SETPIECE rush: a group of %i (%.1f) caught in contact after the go, every group goes now (%i more"
+			" released)", static_cast<int>(chased.task->GetAssignees().size()), chased.task->GetRallyStrength(), released);
 	SetLabel();
 }
 
@@ -1799,10 +1909,12 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 				float(slipFrames) / FRAMES_PER_SEC);
 	}
 	circuit->LOG("SETPIECE end (%s) after %.1f s: %s, %i groups left, %i members left (P %.1f vs T %.1f, %.1f of it from"
-			" %i enemies around it; at the start P %.1f vs T %.1f, %.1f around), %i killed%s; cooldown %.0f s", reason,
+			" %i enemies around it; at the start P %.1f vs T %.1f, %.1f around), %i killed%s; ring: %i back, %i in, %i"
+			" stopped%s; cooldown %.0f s", reason,
 			float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
 			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, shape.outside,
-			shape.outsideCount, startPower, startDanger, startOutside, kills, spreadText, float(cooldown) / FRAMES_PER_SEC);
+			shape.outsideCount, startPower, startDanger, startOutside, kills, spreadText, ring.backs, ring.ins, ring.stops,
+			(rushFrame >= 0) ? ", rushed" : "", float(cooldown) / FRAMES_PER_SEC);
 	if (cfg.isChat && IsLive()) {
 		ChatEnd(reason, frame);
 	}
@@ -1970,9 +2082,10 @@ void CSetPiece::LogMinute()
 		return;
 	}
 	circuit->LOG("SETPIECE minute: %i starts (%i staged), %i goes; ends: %i cleared, %i abandoned, %i other; %i"
-			" arrivals, %i step backs, %i slips; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds"
-			" skipped (one of ours in contact)%s", stats.starts, stats.staged, stats.goes, stats.kills, stats.abandons,
-			stats.others, stats.arrivals, stats.steps, stats.slips,
+			" arrivals, %i step backs, %i slips; ring: %i back, %i in, %i stopped, %i rushes; arrival spread %.1f s"
+			" average, %.1f s max over %i; %i target-seconds skipped (one of ours in contact)%s", stats.starts,
+			stats.staged, stats.goes, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps, stats.slips,
+			stats.ringBacks, stats.ringIns, stats.ringStops, stats.rushes,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
 			stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
 	stats = SStats();
