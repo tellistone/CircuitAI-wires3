@@ -117,7 +117,11 @@ void ISquadTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	scoots.erase(unit);
 	joinFrames.erase(unit);
+	// Nor its fire state: RemoveAssignee leaves it be (a hold that ends meanwhile, Stop, restores the rest)
+	const bool wasHoldFire = isHoldFire;
+	isHoldFire = false;
 	IFighterTask::OnUnitDestroyed(unit, attacker);
+	isHoldFire = wasHoldFire && !units.empty();
 }
 
 void ISquadTask::Merge(ISquadTask* task)

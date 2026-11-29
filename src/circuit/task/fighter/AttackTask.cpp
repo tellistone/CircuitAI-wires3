@@ -2312,7 +2312,7 @@ bool CAttackTask::FindTarget()
 		}
 		float contactSqDist;
 		const bool isContact = IsInContact(enemy, isPrev, frame, &contactSqDist);
-		if ((isProtect || isSetPiece) && !isZone && (!isContact || (isSetPiece && setPiece->IsHeldFire(this, enemy, pos)))) {
+		if ((isProtect || isSetPiece) && !isZone && (!isContact || (isSetPiece && setPiece->IsHeldFire(this, enemy)))) {
 			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
 		}
 		// In contact: already fighting us. It needs no route, so a rejected route doesn't matter, and another group's

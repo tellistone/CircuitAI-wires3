@@ -580,7 +580,7 @@ bool CRaidTask::FindTarget()
 		const bool isZone = (isProtect && protect->IsZoneEnemy(this, enemy))
 				|| (isSetPiece && setPiece->IsTargetMember(this, enemy));
 		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > SQUARE(range))
-			|| (isSetPiece && setPiece->IsHeldFire(this, enemy, pos))))
+			|| (isSetPiece && setPiece->IsHeldFire(this, enemy))))
 		{
 			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
 		}
