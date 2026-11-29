@@ -106,6 +106,11 @@ class ISquadTask;
  *    way that is early by that much stops where it stands (where safe) and waits again. Once per 3 s a group at most,
  *    and not one fleeing, stepping back or in contact. A nearer group doesn't walk out to the slowest one's distance
  *    first: walking away only to walk back would gain nothing.
+ *    Late joins, from the go: a group that has become a candidate since the start (step 2's tests) joins, once per
+ *    run. One that can make the planned arrival, before any group arrived and with no rush, is timed into the ring;
+ *    else it walks straight in as a reinforcement on its own walk (in the wave on its way), with no ring, slip or early
+ *    contact, rather than move the plan back for all. One in contact with the target before any group arrived is left
+ *    alone (as at the start); after that it joins where it stands. On straight-line times it asks for its maps first.
  *    On the way: a timed group that can't make its planned arrival even if it goes now, by 3 s or 15% of its walk
  *    (the longer; its route, from where it stands), moves the whole plan back by its delay, up to 30 s in all (past
  *    that it is late; one stuck 10 s past it is let go while the rest pass the start test): the others wait longer,
@@ -126,7 +131,8 @@ class ISquadTask;
  *    Anti-heavy squads take its quarries first, else its chaff, and get no boost.
  * 5. Revert: before its first contact, a group whose pick is an armed enemy outside the target leaves (unless the
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
- *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go.
+ *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go; one let go after
+ *    the go doesn't join late.
  * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); nothing known within 800
  *    elmos of its centre; no group left; nothing fought or approached for stall_sec after the go, with no group
  *    waiting for its time; the target 1500 elmos from its start (a home one: and off our ground). Its groups go back
@@ -263,6 +269,7 @@ private:
 		int stepFrame = -1;  // its last: walking back, its contacts don't count till at its point (up to STEP_GRACE)
 		int holdFrames = 0;  // the ring's hold: its walk at the go, HOLD_MIN_FRAMES at least (Close)
 		int shiftFrame = -1;  // its point last moved (or it stopped on its way) by the ring
+		bool isReinforce = false;  // joined late, unable to make the plan: on its own walk (no ring, slip or early contact)
 	};
 	struct SCandidate {  // a group (or a commander, or a scout) that may join
 		ISquadTask* task;  // nullptr: a commander not yet in a commander attack, or a scout not yet in a raid group
@@ -361,7 +368,7 @@ private:
 	bool IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const;
 	void Start(const Members& list, const SShape& s, bool isStagedPick, std::vector<SCandidate>& groups, float power,
 			int frame);
-	void Commit(const SCandidate& c, int frame);
+	ISquadTask* Commit(const SCandidate& c, int frame);  // its task (a commander's or scout's new one); nullptr: none
 	void UpdateTarget(int frame);  // members, shape; ends when all are gone
 	void UpdateGroups(int frame);
 	struct SPower {  // strength and unit count, one count bonus for all (P's measure)
@@ -405,6 +412,9 @@ private:
 	// release from where it stands, its point moved back or in as the target moves, an early one stopped on its way)
 	void Close(int frame);
 	void Rush(SCommit& chased, int frame);  // a group caught after the go: every group goes now
+	// From the go: a group that has become a candidate joins (once per run), timed into the ring if it can make the
+	// plan, else as a reinforcement on its own walk
+	void Join(int frame);
 	void Revert(const IFighterTask* task, const char* reason, int frame);
 	void End(const char* reason, EndKind kind, int frame);
 	void ChatEnd(const char* reason, int frame) const;  // its outcome (End's reason) in public chat: success or why not
@@ -466,6 +476,7 @@ private:
 	springai::AIFloat3 startCentre = -RgtVector;
 	std::unordered_map<const IFighterTask*, SCommit> commits;
 	std::unordered_map<const IFighterTask*, ISquadTask*> rejoins;  // reverted once before the go: may come back
+	std::unordered_set<const IFighterTask*> lateJoins;  // joined from the go (Join), or let go after it: no (more) joins
 	std::vector<SCooldown> cooldowns;
 	std::vector<SRoutes> routes;  // per target that passed on straight lines lately, the running one's kept fresh
 	std::vector<int> heldFrames;  // per choke-map region: last frame we held it
@@ -485,6 +496,7 @@ private:
 		int ringIns = 0;
 		int ringStops = 0;
 		int rushes = 0;
+		int lateJoins = 0;  // groups joined from the go
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int spreads = 0;  // staged ends with 2+ arrivals
 		float spreadSum = 0.f;
