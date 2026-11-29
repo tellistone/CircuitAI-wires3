@@ -312,6 +312,7 @@ public:
 		float followDist;  // with a group, stand this far behind its leader (towards base)
 		float fleeMargin;  // flee when an armed mobile enemy is within its range + this; < 0 = off
 		bool isNoScout;  // nothing to shoot or walk to: join the nearest group instead of scouting enemy mexes
+		bool isShieldTargets;  // armed mobile enemies with a shield (Thug, Felon, Funnelweb) are targets too, in LOS only
 	};
 	const SArtilleryCfg& GetArtilleryCfg() const { return artillery; }
 

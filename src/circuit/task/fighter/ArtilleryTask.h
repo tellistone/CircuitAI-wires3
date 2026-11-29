@@ -56,6 +56,7 @@ private:
 	void Execute(CCircuitUnit* unit, bool isUpdating);
 	CEnemyInfo* FindTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // in range, else fills enemyPositions
 	CEnemyInfo* FindHeavyTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // FindTarget, anti-heavy mode
+	static bool IsShieldTarget(CEnemyInfo* enemy, CCircuitDef* edef);  // FindTarget: an armed shielded mobile in LOS
 	// A pop-up turret (CCircuitDef::IsPopup) that is shut (armoured); false for anything else. The AI can't read an
 	// enemy's armoured state: guessed from its on/off switch, or from our units within its range
 	bool IsPopupShut(CEnemyInfo* enemy, int frame) const;
