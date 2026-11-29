@@ -58,7 +58,7 @@ static constexpr float STAGED_DIST = 200.f;  // a group this near its point has 
 static constexpr float STAGED_RADIUS_MOD = 1.5f;  // ... and stays staged till twice that away (jostled off it, it still is)
 static constexpr float PARKED_DIST = 200.f;  // a target that moves less than this ...
 static constexpr int PARKED_FRAMES = FRAMES_PER_SEC * 5;  // ... in this long is parked
-static constexpr int MOVED_FRAMES = FRAMES_PER_SEC * 2;  // a parked target on the move this long: the go (staging)
+static constexpr float RESTAGE_DIST = 300.f;  // staging: the target's centre this far from where the points were made
 static constexpr float LEFT_DIST = 1500.f;  // it ends once this far from its start (one on our ground: and off it)
 static constexpr float MIN_RADIUS = 800.f;  // R from the target's edge: at least this ...
 static constexpr float RADIUS_MARGIN = 250.f;  // ... and its range + this; a present group keeps R + this
@@ -67,10 +67,10 @@ static constexpr int RAID_LAG = FRAMES_PER_SEC * 2;  // ground raid groups (raid
 static constexpr int GUNSHIP_LAG = FRAMES_PER_SEC * 3;  // gunships arrive this long after the ground wave
 static constexpr int LATE_FRAMES = FRAMES_PER_SEC * 5;  // an arrival this late is logged as late
 static constexpr int EARLY_FRAMES = FRAMES_PER_SEC * 3;  // a contact this long before its plan, none there yet: early
-static constexpr int MAX_STEPS = 2;  // step backs per group (early contacts); the next early contact starts the fight
+static constexpr int MAX_STEPS = 2;  // step backs per group (early contacts); at the next one it is caught
 static constexpr int STEP_PAUSE = FRAMES_PER_SEC * 2;  // a group stepping back waits at least this at its new point
 static constexpr int STEP_GRACE = FRAMES_PER_SEC * 10;  // its contacts on the way back don't count, up to this long ...
-static constexpr int STEP_ESCAPE = FRAMES_PER_SEC * 3;  // ... but one still on it this long in: it can't get away, fight on
+static constexpr int STEP_ESCAPE = FRAMES_PER_SEC * 3;  // ... but one still on it this long in: it can't get away
 static constexpr int SLIP_FRAMES = FRAMES_PER_SEC * 3;  // a timed group this far behind the plan ...
 static constexpr float SLIP_SHARE = 0.15f;  // ... or this share of its walk left, the longer, moves the wave's plan ...
 static constexpr int MAX_SLIP = FRAMES_PER_SEC * 30;  // ... by its delay, up to this in all
@@ -731,8 +731,9 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 
 bool CSetPiece::IsStagedPick(const SShape& s) const
 {
-	// Parked, its staging distance under the cap (out of the target's reach), outside the base defence radius
-	return s.isParked && (s.range + STAGE_MARGIN <= cfg.stageDist)
+	// Its staging distance under the cap (out of the target's reach), outside the base defence radius (a moving one too:
+	// its points are made again as it moves, UpdateStage)
+	return (s.range + STAGE_MARGIN <= cfg.stageDist)
 			&& (s.centre.SqDistance2D(circuit->GetSetupManager()->GetBasePos())
 				> SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange()));
 }
@@ -769,8 +770,7 @@ AIFloat3 CSetPiece::FindStage(const ISquadTask* task, const CScoutTask* scout, C
 		const float sn = sinf(angle);
 		const float ux = dx * c - dz * sn;
 		const float uz = dx * sn + dz * c;
-		const float nearDist = isNear
-				? std::min(std::max(GetClearDist(s, ux, uz, STAGE_HOLD + radius), dist), farDist) : farDist;
+		const float nearDist = isNear ? std::max(GetClearDist(s, ux, uz, STAGE_HOLD + radius), dist) : farDist;
 		for (float d : {nearDist, farDist}) {
 			AIFloat3 p(s.centre.x + ux * d, s.centre.y, s.centre.z + uz * d);
 			CTerrainManager::CorrectPosition(p);
@@ -970,7 +970,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	startFrame = frame;
 	goFrame = -1;
 	stallFrame = frame;
-	movedFrame = -1;
+	stageCentre = s.centre;
 	minLate = maxLate = 0;
 	timedArrivals = kills = 0;
 	slipFrames = 0;
@@ -1007,21 +1007,6 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	}
 	for (const SCandidate& c : groups) {
 		Commit(c, frame);
-	}
-	// A group already in contact is the fight's start, not early: it stays in (its arrival now), and the rest go at
-	// once, timed to arrive together
-	bool isEngaged = false;
-	for (auto& kv : commits) {
-		SCommit& c = kv.second;
-		if (IsInContact(c.task, c.front)) {
-			c.releaseFrame = frame;
-			Release(c, frame);
-			NoteArrival(c, frame);
-			isEngaged = true;
-		}
-	}
-	if (isEngaged) {
-		Go("in contact at the start", frame);
 	}
 }
 
@@ -1122,7 +1107,7 @@ void CSetPiece::UpdateGroups(int frame)
 		return;
 	}
 	if (phase == Phase::STAGE) {
-		UpdateStage(flags.isFightOn, frame);
+		UpdateStage(frame);
 	} else {
 		UpdateGo(flags, frame);
 	}
@@ -1131,14 +1116,15 @@ void CSetPiece::UpdateGroups(int frame)
 CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 {
 	// Each group: the protect took it, or its pick pulls it away (before its first contact); a flee drops its plan; its
-	// contact (early, while no group is there yet: it steps back, or the fight is on), release, fire hold, staging and
-	// presence. Contact and reach are judged at its front (the unit nearest the target)
+	// contact (early, while no group is there yet: it steps back, else before the go it leaves, after it it joins alone),
+	// release, fire hold, staging and presence. Contact and reach are judged at its front (the unit nearest the target).
+	// Nothing sends every group in at once: the go waits for all to be at their points, out of any fight (UpdateStage)
 	static std::vector<std::pair<const IFighterTask*, const char*>> gone;  // NOTE: micro-opt
 	gone.clear();
 	const bool isAnyArrived = std::any_of(commits.begin(), commits.end(), [](const auto& kv) {
 		return kv.second.arriveFrame >= 0;
 	});
-	// Our base: an early contact there brings everyone in (we hold our ground, no step back)
+	// Our base: no step back from an early contact there (we hold our ground)
 	const bool isBase = shape.centre.SqDistance2D(circuit->GetSetupManager()->GetBasePos())
 			< SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange());
 	SFlags flags;
@@ -1163,27 +1149,32 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.planFrame = -1;  // not on its way: it comes back untimed, so its return doesn't move the wave's plan
 			c.releaseFrame = frame;
 		}
+		// Early: none there yet, and before the go or ahead of its plan by 3 s or SLIP_SHARE of its walk (its route
+		// estimate errs either way), whether it walked in or the enemy came to it. It steps back (not at our base); a
+		// contact still on it STEP_ESCAPE into its step back, or none left: it can't get away
+		const int early = std::max(EARLY_FRAMES, static_cast<int>(SLIP_SHARE * (c.planFrame - c.releaseFrame)));
+		const bool isEarly = (c.arriveFrame < 0) && !isAnyArrived
+				&& ((phase == Phase::STAGE) || ((c.planFrame >= 0) && (frame < c.planFrame - early)));
+		bool isCaught = false;
 		if (isTouch && IsSteppingBack(c, frame)) {
 			isTouch = false;  // still leaving the contact it stepped back from ...
-			if (frame - c.stepFrame >= STEP_ESCAPE) {  // ... but it keeps up: no getting away, the fight is on
-				flags.isFightOn = true;
-				circuit->LOG("SETPIECE step back failed: a group of %i (%.1f) still in contact", static_cast<int>(
-						task->GetAssignees().size()), task->GetRallyStrength());
-			}
+			isCaught = isEarly && (frame - c.stepFrame >= STEP_ESCAPE);  // ... but it keeps up
+		} else if (isTouch && isEarly) {
+			isCaught = isBase || !StepBack(c, frame);
+			isTouch = isCaught;  // else not the fight's start: it comes back in with the rest
 		}
-		// Early: none there yet, and before the go or ahead of its plan by 3 s or SLIP_SHARE of its walk (its route
-		// estimate errs either way). It steps back if it walked into the contact; if the enemy came to it where it waits
-		// at its point, or at our base, the fight is on
-		const int early = std::max(EARLY_FRAMES, static_cast<int>(SLIP_SHARE * (c.planFrame - c.releaseFrame)));
-		if (isTouch && (c.arriveFrame < 0) && !isAnyArrived
-			&& ((phase == Phase::STAGE) || ((c.planFrame >= 0) && (frame < c.planFrame - early))))
-		{
-			const bool isOursIn = !(IsWaiting(c, frame) && c.isStaged);
-			if (isOursIn && !isBase && StepBack(c, frame)) {
-				isTouch = false;  // not the fight's start: it comes back in with the rest
-			} else {
-				flags.isFightOn = true;
+		if (isCaught) {
+			if (phase == Phase::STAGE) {  // the go waits for groups out of any fight: it fights on its own
+				gone.emplace_back(task, "engaged");
+				continue;
 			}
+			// After the go: it joins now on its own, untimed; the rest keep their time
+			circuit->LOG("SETPIECE join early: a group of %i (%.1f) caught in contact %.1f s ahead of its plan, the rest"
+					" keep their time", static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(),
+					float(c.planFrame - frame) / FRAMES_PER_SEC);
+			c.planFrame = -1;
+			c.releaseFrame = frame;
+			isTouch = true;
 		}
 		if (isTouch && (phase == Phase::GO) && (frame < c.releaseFrame)) {
 			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
@@ -1230,7 +1221,7 @@ void CSetPiece::NoteArrival(SCommit& c, int frame)
 			c.task->GetRallyStrength(), float(frame - startFrame) / FRAMES_PER_SEC, float(late) / FRAMES_PER_SEC);
 }
 
-void CSetPiece::UpdateStage(bool isFightOn, int frame)
+void CSetPiece::UpdateStage(int frame)
 {
 	// A group reverted once may come back, before the go
 	for (auto it = rejoins.begin(); it != rejoins.end();) {
@@ -1248,31 +1239,18 @@ void CSetPiece::UpdateStage(bool isFightOn, int frame)
 				task->GetRallyStrength());
 		it = rejoins.erase(it);
 	}
-	// An early contact that can't step back starts the fight: everyone goes at once
-	if (isFightOn) {
-		Go("contact", frame);
-		FightOn(frame);
-		return;
+	// A staged target on the move: its points are made again once its centre is RESTAGE_DIST off where they were
+	if (IsStagedPick(shape) && (shape.centre.SqDistance2D(stageCentre) > SQUARE(RESTAGE_DIST))) {
+		Restage(frame);
 	}
-	// A parked target on the move for MOVED_FRAMES: the plan's points are off, so all go now, timed from where they
-	// stand
-	if (!shape.isParked) {
-		if (movedFrame < 0) {
-			movedFrame = frame;
-		} else if (frame - movedFrame >= MOVED_FRAMES) {
-			Go("moved", frame);
-			return;
-		}
-	} else {
-		movedFrame = -1;
-	}
-	// The go: every group at its point (a fleeing one doesn't hold it: it isn't on its way, Time leaves it out of the
-	// walks), and the staged groups pass the start test. At stage end the groups not there yet are let go, and the rest
-	// go if they pass it, else no go
+	// The go: every group at its point and out of any fight (a fleeing one doesn't hold it: it isn't on its way, Time
+	// leaves it out of the walks), and the staged groups pass the start test. At stage end the groups not ready yet are
+	// let go, and the rest go if they pass it, else no go
 	const bool isStageEnd = (frame >= stageEndFrame);
 	std::vector<const IFighterTask*> late;
 	for (const auto& kv : commits) {
-		if (!kv.second.isStaged && !kv.second.task->IsFleeing(frame)) {
+		const SCommit& c = kv.second;
+		if ((!c.isStaged || c.task->IsFighting()) && !c.task->IsFleeing(frame)) {
 			late.push_back(kv.first);
 		}
 	}
@@ -1293,9 +1271,6 @@ void CSetPiece::UpdateStage(bool isFightOn, int frame)
 
 void CSetPiece::UpdateGo(const SFlags& flags, int frame)
 {
-	if (flags.isFightOn) {
-		FightOn(frame);
-	}
 	// The fight: some group in contact or walking in, or one waiting for its time; else a stall (a failed plan, as an
 	// abandon)
 	if (flags.isContact || flags.isApproach || flags.isPending) {
@@ -1449,21 +1424,34 @@ void CSetPiece::Go(const char* reason, int frame)
 	SetLabel();
 }
 
-void CSetPiece::FightOn(int frame)
+void CSetPiece::Restage(int frame)
 {
-	// An early contact that can't step back: the fight is on, every group goes now, off the plan (none is early)
-	int sent = 0;
+	// A staged target on the move: each group's point made again (FindStage: where it stands if it is out of reach and
+	// nearer than the staging distance, so a group the target comes to stays put); one with none keeps its old point
+	stageCentre = shape.centre;
+	std::vector<AIFloat3> taken;
+	int moved = 0;
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
-		c.planFrame = -1;
-		c.releaseFrame = frame;
-		if (!c.isReleased) {
-			Release(c, frame);
-			++sent;
+		ISquadTask* task = c.task;
+		CCircuitUnit* lead = task->GetLeader();
+		if ((lead == nullptr) || IsSteppingBack(c, frame)) {
+			continue;  // a step back's point is out of reach already
+		}
+		const AIFloat3 stage = FindStage(task, nullptr, lead, shape, taken, frame);
+		if (!utils::is_valid(stage) || ((GetCommAttack(task) != nullptr) && (shape.GetEdgeDist(stage) > cfg.commReach))) {
+			continue;
+		}
+		taken.push_back(stage);
+		if (stage.SqDistance2D(c.stage) > SQUARE(STAGED_DIST)) {
+			c.stage = stage;
+			c.isStaged = false;
+			ForceUpdate(task, frame);
+			++moved;
 		}
 	}
-	UpdateBoosts(frame);
-	circuit->LOG("SETPIECE fight on: an early contact with no step back left, %i waiting groups sent in", sent);
+	circuit->LOG("SETPIECE restage: the target moved, %i of %i groups to new points", moved,
+			static_cast<int>(commits.size()));
 }
 
 bool CSetPiece::StepBack(SCommit& c, int frame)
