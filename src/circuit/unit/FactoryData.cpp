@@ -16,6 +16,8 @@
 
 #include "spring/SpringMap.h"
 
+#include "Log.h"
+
 #include <algorithm>
 
 namespace circuit {
