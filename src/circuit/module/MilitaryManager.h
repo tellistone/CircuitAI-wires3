@@ -662,17 +662,20 @@ public:
 		float siegeBonus;
 	};
 	const SAttackCells& GetAttackCells() const { return attackCells; }
-	// Multiplier on a task's thr_mod by distance from our base (quota.thr_mod.distance.<task> curve); 1 if not configured
+	// Multiplier on a task's thr_mod by distance from our base (quota.thr_mod.distance.<task> curve; 1 if not
+	// configured) x the map / mex / army_ratio curves (GetThrCurveMult)
 	float GetThrDistMod(IFighterTask::FightType type, const springai::AIFloat3& pos) const;
-	// Highest value of the task's thr_mod.distance curve (1 if it has none)
+	// Highest value of the task's thr_mod.distance curve (1 if it has none) x GetThrCurveMult
 	float GetThrDistModMax(IFighterTask::FightType type) const {
 		const ThrDistCurve& curve = thrDistCurves[static_cast<IFighterTask::FT>(type)];
 		float result = curve.empty() ? 1.f : 0.f;
 		for (const auto& pt : curve) {
 			result = std::max(result, pt.second);
 		}
-		return result;
+		return result * thrCurves.curveMult;
 	}
+	// quota.thr_mod.map x mex x army_ratio: > 1 = enemies look stronger to every fight task (1 when none is set)
+	float GetThrCurveMult() const { return thrCurves.curveMult; }
 	// Courage bonus inside the base defence radius: quota.thr_mod.base_bonus at the base centre, falling to 1 at the radius edge
 	float GetBaseThrBonus(float sqDistToBase) const;
 	// Lowest value GetBaseThrBonus can return: 1, or quota.thr_mod.base_bonus if that is below 1
@@ -702,6 +705,7 @@ private:
 	// weapon range + 30 s of walking (CAntiHeavyTask::GetHuntReach); not while their group is fleeing, and while it is fighting
 	// only for one within their weapon range
 	void UpdateAhPull();
+	void UpdateThrCurves();  // quota.thr_mod.mex / army_ratio (map is fixed at load)
 	void UpdateAhStats();  // every second (NoteAh)
 	void LogAhStats();
 	void UpdateProtect();  // quota.protect, once a second
@@ -1002,6 +1006,16 @@ private:
 	float invMapDiagonal;  // 1 / the map's diagonal (thr_mod.distance curves take a fraction of it)
 	float baseThrBonus;  // quota.thr_mod.base_bonus
 	float thrScaleMin;  // quota.thr_mod.scale_min
+	// quota.thr_mod.map / mex / army_ratio: multipliers on every task's thr_mod, as porcupine.budget's curves of the
+	// same names (missing or [] = x1). curveMult = mapMult x mexMult x ratioMult, refreshed every 10 s (UpdateThrCurves)
+	struct SThrCurves {
+		std::vector<std::pair<float, float>> mexCurve;  // [ally mex share 0..1, multiplier]
+		std::vector<std::pair<float, float>> ratioCurve;  // [enemy army per enemy team / ours, multiplier]
+		float mapX = 0.f, mexX = 0.f, ratioX = -1.f;
+		float mapMult = 1.f, mexMult = 1.f, ratioMult = 1.f;
+		float curveMult = 1.f;
+		int logFrame = -1;
+	} thrCurves;
 	struct SThreatQuota {
 		float min;
 		float len;

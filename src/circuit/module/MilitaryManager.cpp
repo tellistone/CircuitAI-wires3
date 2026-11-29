@@ -1109,6 +1109,24 @@ void CMilitaryManager::ReadConfig()
 	}
 	raidMod = readThrMod("raid", attackMod);
 	scoutMod = readThrMod("scout", attackMod);
+	{
+		// quota.thr_mod.map / mex / army_ratio, as porcupine.budget's (missing or [] = x1)
+		SThrCurves& tc = thrCurves;
+		std::vector<std::pair<float, float>> mapCurve;
+		ReadCurve(qthrMod["map"], "quota.thr_mod.map", "map area per player", mapCurve);
+		ReadCurve(qthrMod["mex"], "quota.thr_mod.mex", "mex share", tc.mexCurve);
+		ReadCurve(qthrMod["army_ratio"], "quota.thr_mod.army_ratio", "enemy army per team / ours", tc.ratioCurve);
+		const float mapSize = (circuit->GetMap()->GetWidth() / 64) * (circuit->GetMap()->GetHeight() / 64);  // 512-elmo squares
+		tc.mapX = mapSize / std::max<float>(circuit->GetAllyTeam()->GetSize(), 1.f);
+		tc.mapMult = utils::eval_curve(mapCurve, tc.mapX);
+		tc.mexMult = utils::eval_curve(tc.mexCurve, 0.f);
+		tc.curveMult = std::max(tc.mapMult * tc.mexMult * tc.ratioMult, 1e-3f);
+		if (!mapCurve.empty() || !tc.mexCurve.empty() || !tc.ratioCurve.empty()) {
+			circuit->LOG("THR_MOD curves config: map x%.2f (%.0f per player on our team), mex curve (%u points),"
+					" army_ratio curve (%u points)", tc.mapMult, tc.mapX, (unsigned)tc.mexCurve.size(),
+					(unsigned)tc.ratioCurve.size());
+		}
+	}
 	defenceMod = readThrMod("defence", defaultMod);
 
 	const Json::Value& artyCfg = root["artillery"];
@@ -1533,6 +1551,9 @@ void CMilitaryManager::Init()
 
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateCaptureHide, this), FRAMES_PER_SEC, offset + 3);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateAhPull, this), FRAMES_PER_SEC * 2, offset + 1);
+		if (!thrCurves.mexCurve.empty() || !thrCurves.ratioCurve.empty()) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateThrCurves, this), FRAMES_PER_SEC * 10, offset + 2);
+		}
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateAhStats, this), FRAMES_PER_SEC, offset + 2);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::LogAhStats, this), FRAMES_PER_SEC * 60, offset + 3);
 		// quota.raid_defence: before the protect, which takes its incidents (same frame, registered first)
@@ -3812,10 +3833,40 @@ float CMilitaryManager::GetThrDistMod(IFighterTask::FightType type, const AIFloa
 {
 	const ThrDistCurve& thrDistCurve = thrDistCurves[static_cast<IFighterTask::FT>(type)];
 	if (thrDistCurve.empty()) {
-		return 1.f;
+		return thrCurves.curveMult;
 	}
 	const float frac = circuit->GetSetupManager()->GetBasePos().distance2D(pos) * invMapDiagonal;
-	return utils::eval_curve(thrDistCurve, frac);
+	return utils::eval_curve(thrDistCurve, frac) * thrCurves.curveMult;
+}
+
+void CMilitaryManager::UpdateThrCurves()
+{
+	SThrCurves& tc = thrCurves;
+	const int frame = circuit->GetLastFrame();
+	// thr_mod.mex: ally-team finished mexes over all metal spots, as porcupine.budget.mex
+	if (!tc.mexCurve.empty()) {
+		CMetalManager* mm = circuit->GetMetalManager();
+		mm->MarkAllyMexes();
+		const size_t spotCount = mm->GetSpots().size();
+		tc.mexX = (spotCount > 0) ? float(mm->GetMexCount()) / spotCount : 0.f;
+		tc.mexMult = utils::eval_curve(tc.mexCurve, tc.mexX);
+	}
+	// thr_mod.army_ratio: known enemy army metal per enemy team over ours, as porcupine.budget.army_ratio (no army of
+	// ours: the curve's last point; x1 while no enemy army is known)
+	if (!tc.ratioCurve.empty()) {
+		float enemyPerTeam = 0.f, ours = 0.f;
+		tc.ratioX = GetEnemyArmyRatio(enemyPerTeam, ours);
+		tc.ratioMult = (tc.ratioX >= 0.f) ? utils::eval_curve(tc.ratioCurve, tc.ratioX) : 1.f;
+	}
+	tc.curveMult = std::max(tc.mapMult * tc.mexMult * tc.ratioMult, 1e-3f);  // 0 would divide by 0 in the tasks
+	if (tc.mexCurve.empty() && tc.ratioCurve.empty()) {
+		return;
+	}
+	if (frame >= tc.logFrame) {
+		tc.logFrame = frame + FRAMES_PER_SEC * 60;
+		circuit->LOG("THR_MOD curves x%.2f = map %.2f x mex %.2f (%.0f%%) x army_ratio %.2f (enemy/ours %.2f)",
+				tc.curveMult, tc.mapMult, tc.mexMult, tc.mexX * 100.f, tc.ratioMult, std::min(tc.ratioX, 99.f));
+	}
 }
 
 void CMilitaryManager::GetTakeableContested(CCircuitUnit* unit, float reach,
