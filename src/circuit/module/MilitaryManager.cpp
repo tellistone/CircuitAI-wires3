@@ -391,6 +391,19 @@ void CMilitaryManager::ReadCurve(CCircuitAI* circuit, const Json::Value& value, 
 	std::sort(curve.begin(), curve.end());
 }
 
+float CMilitaryManager::ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key)
+{
+	std::vector<std::pair<float, float>> curve;
+	ReadCurve(circuit, value, key, "density", curve);
+	if (curve.empty()) {
+		return 1.f;
+	}
+	const float density = GetMapDensity(circuit);
+	const float mult = utils::eval_curve(curve, density);
+	circuit->LOG("DENSITY: %s x%.3f (map player density %.2f)", key.c_str(), mult, density);
+	return mult;
+}
+
 float CMilitaryManager::ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec)
 {
 	if (value.isNumeric()) {
@@ -429,12 +442,7 @@ void CMilitaryManager::ReadConfig()
 		if (!response["eps_step"].isNull()) {
 			circuit->LOG("CONFIG %s: response.%s.eps_step is no longer read, use density_curve", cfgName.c_str(), pair.first.c_str());
 		}
-		std::vector<std::pair<float, float>> densityCurve;  // missing = x1
-		ReadCurve(response["density_curve"], "response." + pair.first + ".density_curve", "density", densityCurve);
-		info.densityMult = utils::eval_curve(densityCurve, density);
-		if (!densityCurve.empty()) {
-			circuit->LOG("RESPONSE: %s density_curve x%.3f", pair.first.c_str(), info.densityMult);
-		}
+		info.densityMult = ReadDensityMult(circuit, response["density_curve"], "response." + pair.first + ".density_curve");
 
 		// Number in [lo, hi] or the default, logged
 		auto readNum = [&](const Json::Value& v, const std::string& key, float def, float lo, float hi) {

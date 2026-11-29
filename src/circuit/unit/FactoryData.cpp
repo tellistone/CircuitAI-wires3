@@ -174,15 +174,11 @@ void CFactoryData::ReadConfig(CCircuitAI* circuit)
 			sfac.switchImp = importance.get((unsigned)1, 1.0f).asFloat();
 		}
 		// Optional density_curve scales both importances by map player density, as response.json density_curve
-		std::vector<std::pair<float, float>> densityCurve;  // missing = x1
-		CMilitaryManager::ReadCurve(circuit, factory["density_curve"], "factory." + fac + ".density_curve", "density", densityCurve);
-		if (!densityCurve.empty()) {
-			const float density = CMilitaryManager::GetMapDensity(circuit);
-			const float mult = utils::eval_curve(densityCurve, density);
-			sfac.startImp *= mult;
-			sfac.switchImp *= mult;
-			circuit->LOG("FACTORY: %s density_curve x%.3f (map player density %.2f) importance [%.3f, %.3f]",
-					fac.c_str(), mult, density, sfac.startImp, sfac.switchImp);
+		const float densityMult = CMilitaryManager::ReadDensityMult(circuit, factory["density_curve"], "factory." + fac + ".density_curve");
+		sfac.startImp *= densityMult;
+		sfac.switchImp *= densityMult;
+		if (densityMult <= 0.f) {  // GetFactoryToBuild skips importance <= 0
+			circuit->LOG("FACTORY: %s disabled by density_curve", fac.c_str());
 		}
 
 		const Json::Value& items = factory["unit"];

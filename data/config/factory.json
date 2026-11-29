@@ -31,7 +31,8 @@
 		"importance": [0.78, 0.2],
 		// Optional "density_curve": [[density, mult], ...] multiplies both importances by the map player density
 		// (map area / 2 / allied team size, sides in map units: 16x16 1v1 = 128, 8x8 5v5 = 6.4), same format as
-		// response.json density_curve: linear between points, first/last value outside them. Missing = x1
+		// response.json density_curve: linear between points, first/last value outside them. Missing = x1.
+		// 0 drops the factory from the choice at that density (keep at least one factory above 0 on every map)
 		// "density_curve": [[6, 1.0], [128, 0.5]],
 
 		// 'require_energy' adds energy requirement for tierN (N>0): fallback to lowest tier on low energy
