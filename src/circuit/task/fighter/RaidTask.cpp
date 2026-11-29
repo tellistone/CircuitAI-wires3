@@ -569,17 +569,19 @@ bool CRaidTask::FindTarget()
 	// quota.protect: committed to the commander's fight, only the enemies in its zone (and those within our reach). They
 	// pass other groups' claims and the 3-group cap, and are judged with the strength present near the commander
 	// (GetSafeThreatAt); those that hit it lately are preferred targets. quota.set_piece: the same for its target's
-	// members, once released
+	// members, once released; else only what is in its weapon range (+ slack), not its sight: a scout's wide sight sent
+	// it after an enemy near the target, and into the target, while it waited
 	const CProtect* protect = militaryMgr->GetProtect();
 	const bool isProtect = IsProtecting();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	const bool isSetPiece = setPiece->Has(this);
+	const float sqCommitRange = isSetPiece ? sqClaimFree : SQUARE(range);
 	const CCircuitAI::EnemyInfos& enemies = circuit->GetEnemyInfos();
 	for (auto& kv : enemies) {
 		CEnemyInfo* enemy = kv.second;
 		const bool isZone = (isProtect && protect->IsZoneEnemy(this, enemy))
 				|| (isSetPiece && setPiece->IsTargetMember(this, enemy));
-		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > SQUARE(range))
+		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > sqCommitRange)
 			|| (isSetPiece && setPiece->IsHeldFire(this, enemy))))
 		{
 			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)

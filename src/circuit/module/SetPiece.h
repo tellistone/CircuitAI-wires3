@@ -72,6 +72,11 @@ class ISquadTask;
  *    groups (raiders, scouts) 2 s later when any other ground group is in it, gunships 3 s later when any ground group
  *    is; each group is released at its arrival - its walk, and till then waits at its point. A fleeing group has no
  *    plan: it goes when its flee ends.
+ *    Follow: raid groups behind a main ground group, and gunships behind any ground group, wait at their points till a
+ *    group ahead of them makes contact, whatever their clock says, then go in on their own walk (as reinforcements).
+ *    The main wave's walk errs (regroups, formation), and by the clock alone the fast ones ran in first and died
+ *    alone. Held, the ring keeps them their lag (2 s, 3 s) or more out; their contact is early (a step back) and
+ *    moves no plan. They go by their clock once no group ahead of them is left on its way, or 15 s past their plan.
  *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front: a group
  *    that outranges the target stands within its own range and opens no fight (anti-heavy squads keep their own fire
  *    rules). Waiting out of every member's range + 100 and of every outside armed enemy's, its escape judges with P
@@ -250,6 +255,7 @@ private:
 		bool isScout = false;  // a scout's raid group (on a raid stint): no pick revert, its stint sees to danger
 		bool isAntiHeavy = false;
 		bool isReinforce = false;  // joined late, unable to make the plan: on its own walk (no ring, slip or early contact)
+		bool isFollow = false;  // held till a group ahead of it makes contact (a raid group: a main one; gunships: ground)
 		int steps = 0;  // its step backs (early contacts)
 		int stepFrame = -1;  // its last: walking back, its contacts don't count till at its point (up to STEP_GRACE)
 		int holdFrames = 0;  // the ring's hold: its walk at its timing (Close)
@@ -389,7 +395,12 @@ private:
 	// The start test on the committed groups but except
 	bool IsWaveStrong(int frame, const IFighterTask* except) const;
 	const SCommit* FindCommit(const IFighterTask* task) const;
-	bool IsWaiting(const SCommit& c, int frame) const { return frame < c.releaseFrame; }
+	bool IsWaiting(const SCommit& c, int frame) const { return c.isFollow || (frame < c.releaseFrame); }
+	// Is it to follow the groups ahead of it (a raid group: a main ground group on its way, none in yet; gunships: any
+	// ground group)? Then its follow hold: let go once one ahead of it is in (on its own walk), or by its clock once
+	// none is on its way or FOLLOW_WAIT past its part of the plan
+	bool IsToFollow(const SCommit& c) const;
+	void UpdateFollow(int frame);
 	bool IsSteppingBack(const SCommit& c, int frame) const;  // waiting, on its way back from an early contact
 	// On the wave's time: planned, not arrived, not fleeing, not a reinforcement (the ring's and the slips')
 	bool IsTimed(const SCommit& c, int frame) const;
@@ -441,6 +452,10 @@ private:
 	int raidLag = 0;  // ground raid groups' arrival after it (RAID_LAG when another ground group is in it)
 	int airLag = 0;  // gunships' (GUNSHIP_LAG when any ground group is)
 	int firstArriveFrame = -1;  // the first group's contact
+	int mainArriveFrame = -1;  // the first main ground group's (not a raid group): the raid groups follow it
+	int groundArriveFrame = -1;  // the first ground group's: gunships follow it
+	bool isMainOn = false;  // a main ground group on its way (not in yet), this second
+	bool isGroundOn = false;  // any ground group
 	std::array<int, static_cast<size_t>(RevertWhy::COUNT)> reverts;  // this run's groups let go before its end, by why
 	std::string GetRevertText() const;  // "2 late, 1 caught in a fight, ..." (empty: none)
 	int stallFrame = -1;  // last fight or approach
@@ -492,6 +507,7 @@ private:
 		int ringStops = 0;
 		int rushes = 0;
 		int lateJoins = 0;  // groups joined after the start
+		int follows = 0;  // held raid groups and gunships sent in behind the first contact ahead of them
 		int buildingsLost = 0;  // our buildings the targets killed
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int spreads = 0;  // ends with 2+ timed arrivals
