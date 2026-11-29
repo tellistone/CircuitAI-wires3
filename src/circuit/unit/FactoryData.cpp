@@ -7,6 +7,7 @@
 
 #include "unit/FactoryData.h"
 #include "module/FactoryManager.h"
+#include "module/MilitaryManager.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "CircuitAI.h"
@@ -14,6 +15,8 @@
 #include "json/json.h"
 
 #include "spring/SpringMap.h"
+
+#include "Log.h"
 
 #include <algorithm>
 
@@ -169,6 +172,13 @@ void CFactoryData::ReadConfig(CCircuitAI* circuit)
 		} else {
 			sfac.startImp = importance.get((unsigned)0, 1.0f).asFloat();
 			sfac.switchImp = importance.get((unsigned)1, 1.0f).asFloat();
+		}
+		// Optional density_curve scales both importances by map player density, as response.json density_curve
+		const float densityMult = CMilitaryManager::ReadDensityMult(circuit, factory["density_curve"], "factory." + fac + ".density_curve");
+		sfac.startImp *= densityMult;
+		sfac.switchImp *= densityMult;
+		if (densityMult <= 0.f) {  // GetFactoryToBuild skips importance <= 0
+			circuit->LOG("FACTORY: %s disabled by density_curve", fac.c_str());
 		}
 
 		const Json::Value& items = factory["unit"];

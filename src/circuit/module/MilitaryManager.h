@@ -78,6 +78,9 @@ public:
 	// Map player density = map area / 2 / allied team size, sides in map units (512 elmos, the 16x16 players quote):
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
 	static float GetMapDensity(CCircuitAI* circuit);
+	// [[density, mult], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = 1, logged when set.
+	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
+	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
 	void Release();
 
 	virtual int UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder) override;
