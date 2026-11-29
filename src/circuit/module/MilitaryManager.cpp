@@ -78,6 +78,27 @@ using namespace springai;
 #define POOL_COPIES			8  // QueueTowers: most walks of a pooled list
 #define SPOT_GIVE_UP		(FRAMES_PER_SEC * 600)  // choke.spot.enable: two failures this close give a type up this long
 
+// A quota object's number (quota.<quota>.<key>): missing, def; not a number, logged and def; else clamped to lo..hi
+// (logged when it is)
+static float ReadQuotaNum(CCircuitAI* circuit, const std::string& cfgName, const char* quota, const Json::Value& q,
+		const char* key, float def, float lo, float hi)
+{
+	const Json::Value& v = q[key];
+	if (v.isNull()) {
+		return def;
+	}
+	if (!v.isNumeric()) {
+		circuit->LOG("CONFIG %s: quota.%s.%s must be a number %g..%g, using %g", cfgName.c_str(), quota, key, lo, hi, def);
+		return def;
+	}
+	const float val = v.asFloat();
+	const float clamped = utils::clamp(val, lo, hi);
+	if (clamped != val) {
+		circuit->LOG("CONFIG %s: quota.%s.%s %g clamped to %g", cfgName.c_str(), quota, key, val, clamped);
+	}
+	return clamped;
+}
+
 CMilitaryManager::CMilitaryManager(CCircuitAI* circuit)
 		: IUnitModule(circuit)
 		, fightIterator(0)
@@ -686,20 +707,7 @@ void CMilitaryManager::ReadConfig()
 		CAttackBalance::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.attack_balance.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.attack_balance.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "attack_balance", q, key, def, lo, hi);
 			};
 			cfg.ratio = num("ratio", 1.2f, 0.f, 10.f);  // 0 = off
 			cfg.horizon = num("horizon_sec", 10.f, 1.f, 60.f);
@@ -721,20 +729,7 @@ void CMilitaryManager::ReadConfig()
 		CProtect::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.protect.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.protect.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "protect", q, key, def, lo, hi);
 			};
 			const Json::Value& qen = q["enable"];
 			if (!qen.isNull() && !qen.isBool()) {
@@ -759,20 +754,7 @@ void CMilitaryManager::ReadConfig()
 		CSetPiece::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.set_piece.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.set_piece.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "set_piece", q, key, def, lo, hi);
 			};
 			auto flag = [&](const char* key, bool def) {
 				const Json::Value& v = q[key];
@@ -813,21 +795,7 @@ void CMilitaryManager::ReadConfig()
 		CRaidDefence::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.raid_defence.%s must be a number %g..%g, using %g", cfgName.c_str(), key,
-							lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.raid_defence.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "raid_defence", q, key, def, lo, hi);
 			};
 			// Role lists (names as guard.roles); missing: raider; none known: the default
 			auto roles = [&](const char* key, CCircuitDef::RoleM def) {
