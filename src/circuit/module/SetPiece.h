@@ -66,10 +66,11 @@ class ISquadTask;
  *    staging distance (its longest range + 300 off its edge) is within stage_dist, outside the base defence radius:
  *    each group waits at its point, at its own strength. Reach and contact are judged at a group's front (its unit
  *    nearest the target). Its front nearer than the staging distance and out of every member's range + 250 (an idle
- *    enemy on manoeuvre chases to its range + 200): where it stands. Else on its side with its front at that distance
- *    (its leader a group radius, 40 x the root of its size, further out), or up to ~60 degrees round, 300 elmos off
- *    the other groups' points where it can be. Each out of every other enemy turret's range + 200 and safe for its own
- *    strength (a scout: its scout task's danger test). Waiting, its units return fire only, and its task takes no
+ *    enemy on manoeuvre chases to its range + 200): where it stands. Else on its side: nearer than that, just out of
+ *    that reach (no nearer than it stands), else with its front at the staging distance (its leader a group radius, 40
+ *    x the root of its size, further out); or the same up to ~60 degrees round, 300 elmos off the other groups' points
+ *    where it can be. Each out of every other enemy turret's range + 200 and safe for its own strength (a scout: its
+ *    scout task's danger test). Waiting, its units return fire only, and its task takes no
  *    member whose weapons don't reach its front: a group that outranges the target stands within its own range and
  *    opens no fight (anti-heavy squads keep their own fire rules). Go once every group is at its point (within 200
  *    elmos, or 1.5x its radius; kept till twice that away; a fleeing group doesn't hold it) and the staged groups pass
@@ -109,7 +110,8 @@ class ISquadTask;
  * Members are kept by id: an armed enemy within 800 elmos of the centre joins (at the scan too, so the start sees the
  *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
  *    but don't walk it into the army behind.
- * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary.
+ * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary. chat: each one's outcome
+ *    in public chat ("Team N set piece attack: success, the target is cleared (...)", or aborted and why).
  */
 class CSetPiece {
 public:
@@ -117,6 +119,7 @@ public:
 		bool isEnabled = false;
 		bool isLogOnly = false;
 		bool isLabel = true;  // the map label at its target
+		bool isChat = true;  // each one's outcome in public chat
 		float minThreat = 30.f;  // T under this: no set piece
 		bool isScouts = true;  // our armed ground scouts join too
 		float reach = 3000.f;  // a group's leader within this of the target's edge
@@ -276,7 +279,7 @@ private:
 	bool IsStagedPick(const SShape& s) const;
 	float GetStageDist(const SShape& s) const;  // off the target's edge: its range + 300, stage_dist at most
 	// Its point out of the members' reach: where it stands, if its front is nearer than the staging distance and safe,
-	// else a safe spot on its side with its front at that distance; invalid: none
+	// else a safe spot on its side, just out of reach if it is nearer, else with its front at that distance; invalid: none
 	springai::AIFloat3 FindStage(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const SShape& s,
 			const std::vector<springai::AIFloat3>& taken, int frame) const;
 	// Its unit nearest the centre (task nullptr: lead)
@@ -287,6 +290,8 @@ private:
 			const springai::AIFloat3& p) const;
 	// Some member's weapons reach pos (+ slack)
 	static bool IsInMemberReach(const SShape& s, const springai::AIFloat3& pos, float slack);
+	// Along the ray from its centre (unit ux, uz): the distance past every member's range + slack
+	static float GetClearDist(const SShape& s, float ux, float uz, float slack);
 	std::vector<springai::AIFloat3> GetStages(const IFighterTask* except) const;  // the committed groups' points
 	float GetHitShare(const CCircuitUnit* lead, const Members& list) const;  // of the members' threat it can hit
 	// Its travel map from the target's centre, ready and made near it; nullptr: none (a flyer, or not yet)
@@ -348,6 +353,7 @@ private:
 	void Retime(int frame);
 	void Revert(const IFighterTask* task, const char* reason, int frame);
 	void End(const char* reason, EndKind kind, int frame);
+	void ChatEnd(const char* reason, int frame) const;  // its outcome (End's reason) in public chat: success or why not
 	void LetGo(ISquadTask* task, int frame);  // it decides again at once; a commander attack's commander to its jobs
 	// It fights a member, or a member's weapons reach its front
 	bool IsInContact(const ISquadTask* task, const springai::AIFloat3& front) const;

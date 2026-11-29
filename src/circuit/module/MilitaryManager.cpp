@@ -749,7 +749,7 @@ void CMilitaryManager::ReadConfig()
 		protect = std::make_unique<CProtect>(circuit, cfg);
 	}
 	{
-		// quota.set_piece: {enable, log_only, label, min_threat, scouts, reach, comm_reach, start_ratio, away_start_ratio,
+		// quota.set_piece: {enable, log_only, label, chat, min_threat, scouts, reach, comm_reach, start_ratio, away_start_ratio,
 		// abandon_ratio, stage_dist, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as quota.protect's;
 		// a flag that isn't true or false logs and uses its default
 		const Json::Value& q = quotas["set_piece"];
@@ -785,6 +785,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.isEnabled = flag("enable", false);
 			cfg.isLogOnly = flag("log_only", false);
 			cfg.isLabel = flag("label", true);
+			cfg.isChat = flag("chat", true);
 			cfg.minThreat = num("min_threat", 30.f, 0.f, 10000.f);
 			cfg.isScouts = flag("scouts", true);
 			cfg.reach = num("reach", 3000.f, 500.f, 10000.f);

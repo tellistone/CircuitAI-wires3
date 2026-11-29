@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <numeric>
 
 namespace circuit {
@@ -745,19 +746,20 @@ AIFloat3 CSetPiece::FindStage(const ISquadTask* task, const CScoutTask* scout, C
 		const std::vector<AIFloat3>& taken, int frame) const
 {
 	// Its front (the unit nearest the target) nearer than the staging distance and out of every member's range +
-	// STAGE_HOLD: where it stands (it waits there rather than walk away). Else on its side with its front at the staging
-	// distance off the target's edge (its leader a group radius further out), else up to ~60 degrees round either way,
-	// STAGE_APART off the other groups' points where it can be, out of the members' reach (a capped distance may not
-	// be). Each safe (IsSafeStage)
+	// STAGE_HOLD: where it stands (it waits there rather than walk away). Else on its side: nearer than that, just out
+	// of reach (its front out of every member's range + STAGE_HOLD, no nearer than it stands), then with its front at
+	// the staging distance off the target's edge (its leader a group radius further out); else the same up to ~60
+	// degrees round either way, STAGE_APART off the other groups' points where it can be, out of the members' reach (a
+	// capped distance may not be). Each safe (IsSafeStage)
 	const AIFloat3& pos = lead->GetPos(frame);
 	const AIFloat3 front = GetFrontPos(task, lead, s.centre, frame);
 	const float stageDist = s.spread + GetStageDist(s);
-	if ((front.distance2D(s.centre) < stageDist) && !IsInMemberReach(s, front, STAGE_HOLD)
-		&& IsSafeStage(task, scout, lead, s, pos))
-	{
+	const bool isNear = (front.distance2D(s.centre) < stageDist);
+	if (isNear && !IsInMemberReach(s, front, STAGE_HOLD) && IsSafeStage(task, scout, lead, s, pos)) {
 		return pos;
 	}
 	const float radius = (task != nullptr) ? GetGroupRadius(task->GetAssignees().size()) : 0.f;
+	const float farDist = stageDist + radius;
 	const float dist = pos.distance2D(s.centre);
 	const float dx = (pos.x - s.centre.x) / std::max(dist, 1.f);
 	const float dz = (pos.z - s.centre.z) / std::max(dist, 1.f);
@@ -765,22 +767,46 @@ AIFloat3 CSetPiece::FindStage(const ISquadTask* task, const CScoutTask* scout, C
 	for (float angle : {0.f, 0.5f, -0.5f, 1.f, -1.f}) {
 		const float c = cosf(angle);
 		const float sn = sinf(angle);
-		const float d = stageDist + radius;
-		AIFloat3 p(s.centre.x + (dx * c - dz * sn) * d, s.centre.y, s.centre.z + (dx * sn + dz * c) * d);
-		CTerrainManager::CorrectPosition(p);
-		if (IsInMemberReach(s, p, CONTACT_SLACK + radius) || !IsSafeStage(task, scout, lead, s, p)) {
-			continue;
-		}
-		if (std::none_of(taken.begin(), taken.end(), [&p](const AIFloat3& t) {
-			return p.SqDistance2D(t) < SQUARE(STAGE_APART);
-		})) {
-			return p;
-		}
-		if (!utils::is_valid(crowded)) {
-			crowded = p;
+		const float ux = dx * c - dz * sn;
+		const float uz = dx * sn + dz * c;
+		const float nearDist = isNear
+				? std::min(std::max(GetClearDist(s, ux, uz, STAGE_HOLD + radius), dist), farDist) : farDist;
+		for (float d : {nearDist, farDist}) {
+			AIFloat3 p(s.centre.x + ux * d, s.centre.y, s.centre.z + uz * d);
+			CTerrainManager::CorrectPosition(p);
+			if (!IsInMemberReach(s, p, CONTACT_SLACK + radius) && IsSafeStage(task, scout, lead, s, p)) {
+				if (std::none_of(taken.begin(), taken.end(), [&p](const AIFloat3& t) {
+					return p.SqDistance2D(t) < SQUARE(STAGE_APART);
+				})) {
+					return p;
+				}
+				if (!utils::is_valid(crowded)) {
+					crowded = p;
+				}
+			}
+			if (nearDist >= farDist) {
+				break;  // one distance on this side
+			}
 		}
 	}
 	return crowded;
+}
+
+float CSetPiece::GetClearDist(const SShape& s, float ux, float uz, float slack)
+{
+	// Along the ray from the centre (unit ux, uz): past each member's disc (range + slack) it crosses
+	float out = 0.f;
+	for (const auto& d : s.discs) {
+		const float vx = d.first.x - s.centre.x;
+		const float vz = d.first.z - s.centre.z;
+		const float along = vx * ux + vz * uz;
+		const float sqPerp = vx * vx + vz * vz - along * along;
+		const float sqReach = SQUARE(d.second + slack);
+		if (sqPerp < sqReach) {
+			out = std::max(out, along + sqrtf(sqReach - sqPerp));
+		}
+	}
+	return out;
 }
 
 AIFloat3 CSetPiece::GetFrontPos(const ISquadTask* task, CCircuitUnit* lead, const AIFloat3& centre, int frame) const
@@ -1629,6 +1655,9 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 			" cooldown %.0f s", reason, float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
 			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, kills,
 			spreadText, float(cooldown) / FRAMES_PER_SEC);
+	if (cfg.isChat && IsLive()) {
+		ChatEnd(reason, frame);
+	}
 	// Its groups decide again at once; its commanders go back to their jobs
 	for (const auto& kv : commits) {
 		LetGo(kv.second.task, frame);
@@ -1638,6 +1667,38 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 	members.clear();
 	phase = Phase::OFF;
 	ClearLabel();
+}
+
+void CSetPiece::ChatEnd(const char* reason, int frame) const
+{
+	// Public chat, as the AI's other reports ("/say": Game_sendTextMessage only runs "/" commands). The engine sends it
+	// as the player hosting the AI, so the text says whose it is
+	char why[96];
+	if (strcmp(reason, "cleared") == 0) {
+		snprintf(why, sizeof(why), "success, the target is cleared");
+	} else if (strcmp(reason, "lost") == 0) {
+		snprintf(why, sizeof(why), "ended, the target was lost from sight");
+	} else if (strcmp(reason, "abandon") == 0) {
+		snprintf(why, sizeof(why), "aborted, our power fell under %.2gx the threat", cfg.abandonRatio);
+	} else if (strcmp(reason, "no go") == 0) {
+		snprintf(why, sizeof(why), "aborted, not enough strength at the staging points in time");
+	} else if (strcmp(reason, "stall") == 0) {
+		snprintf(why, sizeof(why), "aborted, it stalled (no fight for %.0f s)",
+				float(cfg.stallFrames) / FRAMES_PER_SEC);
+	} else if (strcmp(reason, "left") == 0) {
+		snprintf(why, sizeof(why), "aborted, the target moved away");
+	} else if (strcmp(reason, "no groups") == 0) {
+		snprintf(why, sizeof(why), "aborted, all its groups left or died");
+	} else if (strcmp(reason, "yield") == 0) {
+		snprintf(why, sizeof(why), "aborted, it gave way to a target on our ground");
+	} else {
+		snprintf(why, sizeof(why), "ended (%s)", reason);
+	}
+	char text[256];
+	snprintf(text, sizeof(text), "/say <CircuitAI> Team %i set piece attack: %s (power %.0f vs threat %.0f, %i killed,"
+			" %.0f s)", circuit->GetTeamId(), why, lastPower, shape.danger, kills,
+			float(frame - startFrame) / FRAMES_PER_SEC);
+	circuit->GetGame()->SendTextMessage(text, 0);
 }
 
 bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front) const
