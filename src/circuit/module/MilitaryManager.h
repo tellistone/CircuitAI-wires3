@@ -79,6 +79,9 @@ public:
 	// Map player density = map area / 2 / allied team size, sides in map units (512 elmos, the 16x16 players quote):
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
 	static float GetMapDensity(CCircuitAI* circuit);
+	// [[density, mult], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = 1, logged when set.
+	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
+	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
 	void Release();
 
 	virtual int UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder) override;
@@ -313,6 +316,7 @@ public:
 		float followDist;  // with a group, stand this far behind its leader (towards base)
 		float fleeMargin;  // flee when an armed mobile enemy is within its range + this; < 0 = off
 		bool isNoScout;  // nothing to shoot or walk to: join the nearest group instead of scouting enemy mexes
+		bool isShieldTargets;  // armed mobile enemies with a shield (Thug, Felon, Funnelweb) are targets too, in LOS only
 	};
 	const SArtilleryCfg& GetArtilleryCfg() const { return artillery; }
 
@@ -1067,7 +1071,13 @@ private:
 		float armyMult = 1.f;  // budget.army now, refreshed every 10 s; 1 before armySince
 		int armySince = 0;  // budget.army_since, frames
 		float armyX = 0.f;
-		int curveFrame = -1;  // the next refresh of mexMult and armyMult
+		// budget.army_ratio: x = known enemy army metal per enemy team / our army's, as economy.ms_pull_army
+		// (GetEnemyArmyRatio); x1 before ratioSince and while no enemy army is known
+		std::vector<std::pair<float, float>> ratioCurve;
+		float ratioMult = 1.f;  // budget.army_ratio now, refreshed every 10 s
+		int ratioSince = 0;  // budget.army_ratio_since, frames
+		float ratioX = -1.f;  // -1: off (before since, or no enemy army known)
+		int curveFrame = -1;  // the next refresh of mexMult, armyMult and ratioMult
 		float lost = 0.f;  // since the last log line: what the lost turrets cost, and what they paid back
 		float lossPaid = 0.f;
 		float balance = 0.f;

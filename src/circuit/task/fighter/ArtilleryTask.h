@@ -56,7 +56,7 @@ private:
 	// Shooting and walking to firing spots
 	void Execute(CCircuitUnit* unit, bool isUpdating);
 	bool IsInSetPiece() const;  // committed to the running set piece (CSetPiece::HasArty)
-	// Shell target now: our own attack order (60 s) and ZK's set-target, the walk on hold
+	// Shell target now: our own attack order (60 s), the walk on hold
 	void OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame);
 	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the set piece counts it
 	// in P), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
@@ -73,6 +73,7 @@ private:
 	int GetFireState(CCircuitUnit* unit) const;  // return fire while an anti-heavy attack or the hold is on, else its own
 	CEnemyInfo* FindTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // in range, else fills enemyPositions
 	CEnemyInfo* FindHeavyTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // FindTarget, anti-heavy mode
+	static bool IsShieldTarget(CEnemyInfo* enemy, CCircuitDef* edef, int frame);  // FindTarget: an armed shielded mobile seen
 	// A pop-up turret (CCircuitDef::IsPopup) that is shut (armoured); false for anything else. The AI can't read an
 	// enemy's armoured state: guessed from its on/off switch, or from our units within its range
 	bool IsPopupShut(CEnemyInfo* enemy, int frame) const;
@@ -194,6 +195,7 @@ private:
 	const bool isAntiHeavy;  // heavies instead of buildings
 	bool isAttacking = false;  // our attack order is live, kept through a scoot (StopAttack)
 	bool isSetPieceHold = false;  // SetSetPieceHold is on
+	int stopFrame = -1;  // our last Stop (HoldHere, StopAttack): the idle it brings keeps the task (OnUnitIdle)
 	springai::AIFloat3 attackPos;  // where the target of our attack order was (scoot direction)
 	int shotFrame = -1;  // a shot's first frame, until its scoot starts; -1 = none
 	bool wasReady = false;  // the weapon was ready on the last update (a shot = ready, then not)
