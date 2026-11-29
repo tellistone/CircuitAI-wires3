@@ -42,7 +42,9 @@ class ISquadTask;
  *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, then the hottest. Skipped: one sharing half its threat with a target on
  *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one some group's own
- *    pick would take (its allowance, ally cover included). T: its threat with the count bonus, plus the armed enemies
+ *    pick would take (its allowance, ally cover included), or one that any group, commander or scout of ours is in
+ *    contact with already (fighting a member, or a member's weapons reach its front + 100): staging a fight that is on
+ *    pulls groups out of it, and the set piece falls apart before any group gets to its point. T: its threat with the count bonus, plus the armed enemies
  *    outside it (mobiles and turrets) whose weapons reach into R of its edge, where our groups judge with the wave's
  *    strength (step 4): an army parked just off our ground, the turrets covering the fight. T under min_threat: no
  *    set piece. While an away one is still staging, the home pass runs too: a home target that starts ends it (yield).
@@ -73,7 +75,9 @@ class ISquadTask;
  *    up to ~60 degrees round, 300 elmos off the other groups' points where it can be. Each out of every other enemy
  *    turret's range + 200 and safe for its own strength (a scout: its scout task's danger test). The points are made
  *    again each time the target's centre is 300 elmos off where they were made (a group out of reach and nearer than
- *    the staging distance stays put; the stage end moves back for their walks, up to twice its first budget). It
+ *    the staging distance stays put, and so does a staged group whose front is still out of every member's range +
+ *    250 within the staging distance + 600 of the edge; the stage end moves back for their walks, up to twice its
+ *    first budget). It
  *    walks there on a route capped for its own strength; when none gets there, on one with threat as a cost only,
  *    else straight. Waiting, its units return fire only, and its task takes no member whose weapons don't reach its
  *    front: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
@@ -118,7 +122,8 @@ class ISquadTask;
  *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
  *    but don't walk it into the army behind.
  * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary. chat: each one's outcome
- *    in public chat ("Team N set piece attack: success, the target is cleared", or aborted and why), then its numbers,
+ *    in public chat ("Team N set piece attack: success, the target is cleared", or aborted and why), then its numbers
+ *    (P and T, at the start too, and T's part from the enemies around the target),
  *    and for a no go or no groups what its groups were doing (each a message: the engine cuts one at 127 characters).
  */
 class CSetPiece {
@@ -205,6 +210,8 @@ private:
 		float threat = 0.f;  // its members' summed
 		float count = 0.f;  // their count weight
 		float danger = 0.f;  // T: threat x count bonus + the outside enemies whose weapons reach into its zone
+		float outside = 0.f;  // ... that last part (the log's and chat's)
+		int outsideCount = 0;
 		bool isParked = true;
 		bool isHome = true;  // on our ground (its blob pass's; a set piece keeps its start's)
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
@@ -284,9 +291,16 @@ private:
 	// The joiners in reach of s (commanders: comm_reach, home only) together, one count bonus: P never passes it
 	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
 	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a raid incident's
-	// The groups that can join a target, and P. false: none, or one would take it alone
+	// The groups that can join a target, and P. false: none, one would take it alone, or (outContact) one of ours is
+	// in contact with it already: a fight that is on can't be staged without pulling groups out of it
 	bool CollectCandidates(const Members& list, const SShape& s, bool isStagedPick, int frame,
-			std::vector<SCandidate>& out, float& outP) const;
+			std::vector<SCandidate>& out, float& outP, bool& outContact) const;
+	// Fighting a member, or a member's weapons reach its front (+ 100): any group, commander or scout of ours
+	bool IsJoinerInContact(const ISquadTask* task, CCircuitUnit* lead, const Members& list, const SShape& s,
+			int frame) const;
+	// A staged group's point still holds as the target moves: its front out of every member's range + 250, within the
+	// staging distance + 600 of the edge, and safe
+	bool IsStageKept(const SCommit& c, int frame) const;
 	// task nullptr: lead is a commander, or a scout (scout: its task). taken: the other groups' points
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
 			bool isStagedPick, const std::vector<springai::AIFloat3>& taken, int frame, SCandidate& out) const;
@@ -408,6 +422,8 @@ private:
 	int timedArrivals = 0;
 	int slipFrames = 0;  // the plan moved back this much in all (Retime)
 	float startPower = 0.f;
+	float startDanger = 0.f;  // T at the start, and its outside part
+	float startOutside = 0.f;
 	float lastPower = 0.f;  // P at the last update
 	int lowFrame = -1;  // P under abandon_ratio x T since then (an abandon after ABANDON_GRACE)
 	int kills = 0;
@@ -432,6 +448,7 @@ private:
 		int arrivals = 0;
 		int steps = 0;  // step backs
 		int slips = 0;  // plans moved back
+		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int spreads = 0;  // staged ends with 2+ arrivals
 		float spreadSum = 0.f;
 		float spreadMax = 0.f;

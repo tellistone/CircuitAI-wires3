@@ -62,6 +62,7 @@ static constexpr float STAGED_RADIUS_MOD = 1.5f;  // ... and stays staged till t
 static constexpr float PARKED_DIST = 200.f;  // a target that moves less than this ...
 static constexpr int PARKED_FRAMES = FRAMES_PER_SEC * 5;  // ... in this long is parked
 static constexpr float RESTAGE_DIST = 300.f;  // staging: the target's centre this far from where the points were made
+static constexpr float RESTAGE_KEEP = 600.f;  // ... a staged group keeps its point within the staging distance + this
 static constexpr float LEFT_DIST = 1500.f;  // it ends once this far from its start (one on our ground: and off it)
 static constexpr float MIN_RADIUS = 800.f;  // R from the target's edge: at least this ...
 static constexpr float RADIUS_MARGIN = 250.f;  // ... and its range + this; a present group keeps R + this
@@ -420,6 +421,8 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 		const AIFloat3& ePos = kv.second->GetPos();
 		if (s.IsInZone(ePos, m.range)) {
 			s.danger += m.threat;
+			s.outside += m.threat;
+			++s.outsideCount;
 		}
 		if (m.isTurret && (ePos.distance2D(s.centre) < s.reach + m.range + STAGE_REACH)) {
 			s.turrets.emplace_back(ePos, m.range);
@@ -502,7 +505,9 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 		const bool isStagedPick = IsStagedPick(s);
 		TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
 		float power;
-		if (!CollectCandidates(list, s, isStagedPick, frame, groups, power)) {
+		bool isContact;
+		if (!CollectCandidates(list, s, isStagedPick, frame, groups, power, isContact)) {
+			stats.contactSkips += isContact ? 1 : 0;
 			continue;
 		}
 		const SCandidate* strongest = nullptr;
@@ -635,12 +640,19 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 }
 
 bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, bool isStagedPick, int frame,
-		std::vector<SCandidate>& out, float& outP) const
+		std::vector<SCandidate>& out, float& outP, bool& outContact) const
 {
 	out.clear();
+	outContact = false;
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	std::vector<AIFloat3> taken;  // the points so far: the next keep off them (FindStage)
 	ForEachJoiner(frame, [&](ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout) {
+		// Already in a fight with us: a set piece would pull its groups out of it (step backs, caught ones let go) and
+		// fall apart before any group got to its point; the groups fight it as they would without one
+		if (outContact || IsJoinerInContact(task, lead, list, s, frame)) {
+			outContact = true;
+			return;
+		}
 		SCandidate c;
 		if (MakeCandidate(task, lead, scout, list, s, isStagedPick, taken, frame, c)
 			&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead)))  // commanders: through the
@@ -665,7 +677,19 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, bool isS
 		}
 	}
 	outP = p.Get(circuit->GetThreatMap());
-	return isAnyGroup;
+	return isAnyGroup && !outContact;
+}
+
+bool CSetPiece::IsJoinerInContact(const ISquadTask* task, CCircuitUnit* lead, const Members& list, const SShape& s,
+		int frame) const
+{
+	if (task != nullptr) {
+		const CEnemyInfo* target = task->GetTarget();
+		if ((target != nullptr) && (list.find(target->GetId()) != list.end()) && task->IsFighting()) {
+			return true;
+		}
+	}
+	return IsInMemberReach(s, GetFrontPos(task, lead, s.centre, frame), CONTACT_SLACK);
 }
 
 bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list,
@@ -980,6 +1004,8 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	timedArrivals = kills = 0;
 	slipFrames = 0;
 	startPower = lastPower = power;
+	startDanger = s.danger;
+	startOutside = s.outside;
 	lowFrame = -1;
 	seenThreats.clear();
 	for (const auto& kv : members) {
@@ -1004,9 +1030,10 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	if (isStagedPick) {
 		++stats.staged;
 	}
-	circuit->LOG("SETPIECE start%s: %s, %s, P %.1f vs T %.1f (x%.2f), %i groups (%i scouts), %i members (range %.0f,"
-			" %s) at (%.0f, %.0f), arrival in %.0f s", cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away",
-			isStagedPick ? "staged" : "straight in", power, s.danger, GetStartRatio(s), static_cast<int>(groups.size()),
+	circuit->LOG("SETPIECE start%s: %s, %s, P %.1f vs T %.1f (x%.2f; %.1f of it from %i enemies around it), %i groups"
+			" (%i scouts), %i members (range %.0f, %s) at (%.0f, %.0f), arrival in %.0f s", cfg.isLogOnly ? " (log only)" : "",
+			s.isHome ? "home" : "away", isStagedPick ? "staged" : "straight in", power, s.danger, GetStartRatio(s),
+			s.outside, s.outsideCount, static_cast<int>(groups.size()),
 			scouts, static_cast<int>(members.size()), s.range, s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
 			etaSec);
 	SetLabel();
@@ -1533,6 +1560,10 @@ void CSetPiece::Restage(int frame)
 		if ((lead == nullptr) || IsSteppingBack(c, frame)) {
 			continue;  // a step back's point is out of reach already
 		}
+		if (c.isStaged && IsStageKept(c, frame)) {
+			taken.push_back(c.stage);  // at its point, still a good one: it stays (no chase after every move)
+			continue;
+		}
 		const AIFloat3 stage = FindStage(task, nullptr, lead, shape, taken, frame);
 		if (!utils::is_valid(stage) || ((GetCommAttack(task) != nullptr) && (shape.GetEdgeDist(stage) > cfg.commReach))) {
 			continue;
@@ -1550,6 +1581,14 @@ void CSetPiece::Restage(int frame)
 	}
 	circuit->LOG("SETPIECE restage: the target moved, %i of %i groups to new points", moved,
 			static_cast<int>(commits.size()));
+}
+
+bool CSetPiece::IsStageKept(const SCommit& c, int frame) const
+{
+	CCircuitUnit* lead = c.task->GetLeader();
+	const AIFloat3 front = GetFrontPos(c.task, lead, shape.centre, frame);
+	return !IsInMemberReach(shape, front, STAGE_HOLD) && (shape.GetEdgeDist(front) <= GetStageDist(shape) + RESTAGE_KEEP)
+			&& IsSafeStage(c.task, nullptr, lead, shape, c.stage);
 }
 
 bool CSetPiece::StepBack(SCommit& c, int frame)
@@ -1746,10 +1785,11 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 		snprintf(spreadText + len, sizeof(spreadText) - len, ", plan moved back %.0f s",
 				float(slipFrames) / FRAMES_PER_SEC);
 	}
-	circuit->LOG("SETPIECE end (%s) after %.1f s: %s, %i groups left, %i members left (P %.1f vs T %.1f), %i killed%s;"
-			" cooldown %.0f s", reason, float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
-			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, kills,
-			spreadText, float(cooldown) / FRAMES_PER_SEC);
+	circuit->LOG("SETPIECE end (%s) after %.1f s: %s, %i groups left, %i members left (P %.1f vs T %.1f, %.1f of it from"
+			" %i enemies around it; at the start P %.1f vs T %.1f, %.1f around), %i killed%s; cooldown %.0f s", reason,
+			float(frame - startFrame) / FRAMES_PER_SEC, (goFrame >= 0) ? "went" : "no go",
+			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, shape.outside,
+			shape.outsideCount, startPower, startDanger, startOutside, kills, spreadText, float(cooldown) / FRAMES_PER_SEC);
 	if (cfg.isChat && IsLive()) {
 		ChatEnd(reason, frame);
 	}
@@ -1804,8 +1844,9 @@ void CSetPiece::ChatEnd(const char* reason, int frame) const
 	char line[256];
 	snprintf(line, sizeof(line), "<CircuitAI> Team %i set piece attack: %s", teamId, why);
 	say(line);
-	snprintf(line, sizeof(line), "<CircuitAI> Team %i: power %.0f vs threat %.0f, %i killed, %.0f s", teamId,
-			lastPower, shape.danger, kills, float(frame - startFrame) / FRAMES_PER_SEC);
+	snprintf(line, sizeof(line), "<CircuitAI> Team %i: power %.0f (start %.0f) vs threat %.0f (start %.0f; %.0f of it"
+			" around the target), %i killed, %.0f s", teamId, lastPower, startPower, shape.danger, startDanger,
+			shape.outside, kills, float(frame - startFrame) / FRAMES_PER_SEC);
 	say(line);
 	if ((detail != nullptr) && (detail[0] != '\0')) {
 		snprintf(line, sizeof(line), "<CircuitAI> Team %i: %s", teamId, detail);
@@ -1911,14 +1952,15 @@ void CSetPiece::ClearLabel()
 
 void CSetPiece::LogMinute()
 {
-	if ((stats.starts == 0) && (phase == Phase::OFF)) {
+	if ((stats.starts == 0) && (stats.contactSkips == 0) && (phase == Phase::OFF)) {
 		return;
 	}
 	circuit->LOG("SETPIECE minute: %i starts (%i staged), %i goes; ends: %i cleared, %i abandoned, %i other; %i"
-			" arrivals, %i step backs, %i slips; arrival spread %.1f s average, %.1f s max over %i%s", stats.starts,
-			stats.staged, stats.goes, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps, stats.slips,
+			" arrivals, %i step backs, %i slips; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds"
+			" skipped (one of ours in contact)%s", stats.starts, stats.staged, stats.goes, stats.kills, stats.abandons,
+			stats.others, stats.arrivals, stats.steps, stats.slips,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
-			(phase != Phase::OFF) ? "; one running" : "");
+			stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
 	stats = SStats();
 }
 
