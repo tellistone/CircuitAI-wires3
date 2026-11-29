@@ -15,6 +15,7 @@
 #include "AIFloat3.h"
 
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -32,7 +33,8 @@ class ISquadTask;
  * Set piece attack (quota.set_piece): one planned attack, by every group in reach at once, on an enemy force that no
  * group would take alone, on our ground or (at a higher start ratio) anywhere else. Updated once a second, after the
  * protect. It never orders units: it latches groups (and holds their fire while they wait: SetHoldFire), and their
- * tasks ask it what to do (Has, GetWait, IsSteppingBack, IsHeldFire, GetGoal, IsTargetMember, GetBoost). One at a time.
+ * tasks ask it what to do (Has, GetWait, IsSteppingBack, IsHeldFire, GetGoal, IsTargetMember, GetBoost, GetHoldMod).
+ * One at a time.
  * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets. A target is home
  *    when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested with our
  *    buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Two passes, so the
@@ -71,14 +73,18 @@ class ISquadTask;
  *    up to ~60 degrees round, 300 elmos off the other groups' points where it can be. Each out of every other enemy
  *    turret's range + 200 and safe for its own strength (a scout: its scout task's danger test). The points are made
  *    again each time the target's centre is 300 elmos off where they were made (a group out of reach and nearer than
- *    the staging distance stays put). Waiting, its units return fire only, and its task takes no member whose
- *    weapons don't reach its front: a group that outranges the target stands within its own range and opens no
- *    fight (anti-heavy squads keep their own fire rules). Any other target goes straight in the same way: each
- *    group's point is where it stands.
+ *    the staging distance stays put; the stage end moves back for their walks, up to twice its first budget). It
+ *    walks there on a route capped for its own strength; when none gets there, on one with threat as a cost only,
+ *    else straight. Waiting, its units return fire only, and its task takes no member whose weapons don't reach its
+ *    front: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
+ *    their own fire rules). Waiting out of every member's range + 100 and of every outside armed enemy's, its escape
+ *    judges with P (GetHoldMod): threat on the map runs past weapon range, and the target's fringe there would send
+ *    it running from the point it waits at. Any other target goes straight in the same way: each group's point is
+ *    where it stands.
  *    Nothing sends every group in at once: the go comes only once every group is at its point (within 200 elmos, or
  *    1.5x its radius; kept till twice that away; a fleeing group doesn't hold it) and out of any fight, and the
- *    staged groups pass the start test; at 1.5x the slowest walk + 10 s after the start the groups not ready are let
- *    go and the rest go if they pass it, else it is abandoned. At the go each group is released at arrive - its walk
+ *    staged groups pass the start test; at 2x the slowest walk + 15 s after the start the groups not ready are let
+ *    go and the rest go if they pass it, else it is abandoned (no go, also when none was ready). At the go each group is released at arrive - its walk
  *    to contact from where it stands, arrive = now + the longest walk + 1 s, ground raid groups (raiders, scouts) 2 s
  *    later when any other ground group is in it, gunships 3 s later; till then it waits where it stands. A fleeing
  *    group has no plan: it goes when its flee ends.
@@ -112,7 +118,8 @@ class ISquadTask;
  *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
  *    but don't walk it into the army behind.
  * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary. chat: each one's outcome
- *    in public chat ("Team N set piece attack: success, the target is cleared (...)", or aborted and why).
+ *    in public chat ("Team N set piece attack: success, the target is cleared", or aborted and why), then its numbers,
+ *    and for a no go or no groups what its groups were doing (each a message: the engine cuts one at 127 characters).
  */
 class CSetPiece {
 public:
@@ -164,6 +171,12 @@ public:
 	float GetBoost(const IFighterTask* task, const springai::AIFloat3& pos) const {
 		return commits.empty() ? 1.f : GetGoBoost(task, pos);
 	}
+	// What a waiting group's escape multiplies its own strength by: out of every member's weapons (+ 100) and of any
+	// outside armed enemy's, P / its own (it waits for the others, rather than run from the target's fringe on the
+	// threat map); else, or any other task, 1
+	float GetHoldMod(const IFighterTask* task) const {
+		return commits.empty() ? 1.f : GetWaitHoldMod(task);
+	}
 	// A committed commander attack's cover (CBuilderManager's flee): the released groups present and itself, as raw
 	// strength; 0 otherwise
 	float GetPresentStrength(const IFighterTask* task) const;
@@ -211,6 +224,7 @@ private:
 		float lastDist = 0.f;  // its leader's distance to the centre at the last update
 		float boost = 1.f;  // GetBoost's value this second
 		bool isStaged = false;  // at its point (within its radius; kept till twice that away)
+		bool isHold = false;  // waiting, out of the members' weapons and any outside armed enemy's (GetHoldMod)
 		bool isPresent = false;
 		bool isReleased = false;
 		bool isHeld = false;  // stopped on its way once by a slip: not again
@@ -359,6 +373,11 @@ private:
 	bool IsInContact(const ISquadTask* task, const springai::AIFloat3& front) const;
 	// Its pick is an armed enemy outside the target and those around it are pass_share of its strength or more
 	bool IsPulledAway(const ISquadTask* task, int frame) const;
+	// An armed enemy outside the target whose weapons reach the group (its leader + a group radius + 100)
+	bool IsOutsideInReach(const ISquadTask* task, CCircuitUnit* lead, int frame) const;
+	float GetWaitHoldMod(const IFighterTask* task) const;
+	// At the stage end with no go: each group's state (staged, fleeing, fighting, still walking) and the staged power
+	void NoteNoGo(int frame);
 	float GetGoBoost(const IFighterTask* task, const springai::AIFloat3& pos) const;
 	void SetLabel();  // P at the start, T, and the planned arrival as game time
 	void LogMinute();
@@ -372,6 +391,16 @@ private:
 	int goFrame = -1;
 	int arriveFrame = -1;  // planned (at the start, then by Time)
 	int stageEndFrame = -1;  // a staged set piece that hasn't gone by then is abandoned
+	int maxStageEndFrame = -1;  // ... moved back for a moving target's new points up to this (twice its first budget)
+	char noGoText[160] = "";  // NoteNoGo's, for the log and chat
+	struct SReverts {  // this run's groups let go before its end, by why (the chat's "no groups" and "no go" detail)
+		int late = 0;  // not at its point at the stage end
+		int engaged = 0;  // caught in contact while staging (no step back left)
+		int pick = 0;  // pulled off by enemies outside the target
+		int protect = 0;  // taken by the commander's protect, or a raid incident's gathering
+		int lost = 0;  // ended (its units died or were released)
+	} reverts;
+	std::string GetRevertText() const;  // "2 late, 1 caught in a fight, ..." (empty: none)
 	int stallFrame = -1;  // last fight or approach
 	springai::AIFloat3 stageCentre = -RgtVector;  // the target's centre when the staging points were made
 	int minLate = 0;  // the timed groups' first contacts off their plans: the arrival spread

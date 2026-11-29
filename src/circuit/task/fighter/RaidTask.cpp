@@ -851,6 +851,11 @@ void CRaidTask::PlanRoamRoute(int frame, bool isKeep)
 	});
 }
 
+float CRaidTask::GetEscapeSafeThreat() const
+{
+	return GetSafeThreat() * GetMilitaryMgr()->GetSetPiece()->GetHoldMod(this);
+}
+
 void CRaidTask::WaitAt(int frame, const AIFloat3& spot)
 {
 	const AIFloat3 dest = manager->GetCircuit()->GetTerrainManager()->GetMovePosition(leader->GetArea(), spot);

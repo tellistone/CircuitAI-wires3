@@ -1519,6 +1519,11 @@ void CAttackTask::ApplyReinforcePath(const CQueryPathSingle* query, const AIFloa
  * Commander protect (quota.protect, CProtect)
  */
 
+float CAttackTask::GetEscapeSafeThreat() const
+{
+	return GetSafeThreat() * GetMilitaryMgr()->GetSetPiece()->GetHoldMod(this);
+}
+
 void CAttackTask::WalkToProtect(int frame, bool isReuse)
 {
 	// Committed with nothing to fight in reach: walk to the commander's fight (a raid incident's gathering post in its
@@ -1548,9 +1553,34 @@ void CAttackTask::WalkToProtect(int frame, bool isReuse)
 	}
 	const AIFloat3& startPos = leader->GetPos(frame);
 	const float slack = GROUP_ROUTE_SLACK * startPos.distance2D(goal);
-	RunGroupRoute(frame, goal, DEFAULT_SLACK * 2, routeStrength, [this, goal, slack](const CQueryPathSingle* query) {
-		if (!this->ApplyGroupRoute(query, PROTECT_ROUTE_ID, goal, slack)) {
+	RunGroupRoute(frame, goal, DEFAULT_SLACK * 2, routeStrength,
+			[this, goal, slack, isStage](const CQueryPathSingle* query) {
+		if (this->ApplyGroupRoute(query, PROTECT_ROUTE_ID, goal, slack)) {
+			return;
+		}
+		if (isStage) {
+			this->RouteToStage(goal, slack);  // the cap shuts its point off: threat as a cost only
+		} else {
 			this->GatherAt(goal);  // no capped route: straight there, the commander can't wait
+		}
+	});
+}
+
+void CAttackTask::RouteToStage(AIFloat3 goal, float slack)
+{
+	// quota.set_piece: no capped route to its staging point (the threat near it over the cap): one with threat as a cost
+	// only, else every unit straight there. Not GatherAt: its units within 600 elmos of the point would stand where they
+	// are, short of it, and the group would never count as staged
+	CCircuitAI* circuit = manager->GetCircuit();
+	CPathFinder* pathfinder = circuit->GetPathfinder();
+	const int frame = circuit->GetLastFrame();
+	const float goalRange = std::max(DEFAULT_SLACK * 2 - GetLineDepth(), static_cast<float>(pathfinder->GetSquareSize()));
+	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathSingleQuery(
+			leader, circuit->GetThreatMap(), frame, leader->GetPos(frame), goal, goalRange);  // no cap
+	SetRouteThreat(query.get(), AttackRoute::REINFORCE);
+	RunRoute(query, [this, goal, slack](const IPathQuery* query) {
+		if (!this->ApplyGroupRoute(static_cast<const CQueryPathSingle*>(query), PROTECT_ROUTE_ID, goal, slack)) {
+			this->MoveGroupTo(goal);
 		}
 	});
 }

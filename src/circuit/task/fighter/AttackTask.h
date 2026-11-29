@@ -183,7 +183,8 @@ private:
 	 */
 	// GetSafeThreat (ISquadTask) of this group and squad together, with the group size bonus for both groups' units
 	float GetJointSafeThreat(const CAttackTask* squad) const;
-	virtual float GetEscapeSafeThreat() const override { return GetSafeThreat(); }
+	// quota.set_piece: waiting out of its target's weapons (and any outside armed enemy's), x CSetPiece::GetHoldMod
+	virtual float GetEscapeSafeThreat() const override;
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
 	// strength x quota.attack_keep_threat (not inside the base defence radius): what keeps the current target
@@ -293,6 +294,8 @@ private:
 			SStrength& outStrength) const;
 	// quota.protect (CProtect): committed with nothing to fight in reach, walk to the commander's fight
 	void WalkToProtect(int frame, bool isReuse);
+	// quota.set_piece: to its staging point when no capped route gets there (threat as a cost only, else straight)
+	void RouteToStage(springai::AIFloat3 goal, float slack);
 	// How far behind its line's front row our leader may stand (the line's depth; 0 with no line). A route's end is
 	// where the front row stands, but merging is judged at the leader
 	float GetLineDepth() const;

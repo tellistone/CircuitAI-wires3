@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <numeric>
+#include <string>
 
 namespace circuit {
 
@@ -51,8 +52,10 @@ static constexpr float STAGE_HOLD = 250.f;  // a group nearer waits where it sta
 static constexpr float STAGE_APART = 300.f;  // the groups' staging points this far apart, where they can be
 static constexpr float TURRET_MARGIN = 200.f;  // staging points and holds out of the outside turrets' range + this ...
 static constexpr float STAGE_REACH = 2000.f;  // ... those within this past the target's reach
-static constexpr float STAGE_WALK_MOD = 1.5f;  // a staged set piece not gone by this x the slowest walk ...
-static constexpr int STAGE_SLACK = FRAMES_PER_SEC * 10;  // ... + this is abandoned (paths run past the straight line)
+static constexpr float STAGE_WALK_MOD = 2.f;  // a staged set piece not gone by this x the slowest walk ...
+static constexpr int STAGE_SLACK = FRAMES_PER_SEC * 15;  // ... + this is abandoned (paths run past the straight line,
+                                                         // regroups and fights on the way)
+static constexpr int CHAT_LEN = 127;  // the engine cuts a chat message there (ChatMessage's MAX_MSG_SIZE)
 static constexpr float GROUP_PER_UNIT = 40.f;  // a gathered group's radius: this x the root of its size
 static constexpr float STAGED_DIST = 200.f;  // a group this near its point has staged (a big one: 1.5x its radius) ...
 static constexpr float STAGED_RADIUS_MOD = 1.5f;  // ... and stays staged till twice that away (jostled off it, it still is)
@@ -314,7 +317,9 @@ bool CSetPiece::IsBeyondCommReach(const AIFloat3& pos) const
 
 void CSetPiece::OnTaskEnd(const IFighterTask* task)
 {
-	commits.erase(task);
+	if (commits.erase(task) > 0) {
+		++reverts.lost;
+	}
 	rejoins.erase(task);
 }
 
@@ -992,6 +997,9 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	const float etaSec = walkSec + goSec + float(ARRIVE_SLACK) / FRAMES_PER_SEC;
 	arriveFrame = frame + static_cast<int>(etaSec * FRAMES_PER_SEC);
 	stageEndFrame = frame + static_cast<int>(STAGE_WALK_MOD * walkSec * FRAMES_PER_SEC) + STAGE_SLACK;
+	maxStageEndFrame = frame + 2 * (stageEndFrame - frame);
+	noGoText[0] = '\0';
+	reverts = SReverts();
 	++stats.starts;
 	if (isStagedPick) {
 		++stats.staged;
@@ -1141,6 +1149,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 		}
 		c.front = GetFrontPos(task, lead, shape.centre, frame);
 		bool isTouch = IsInContact(task, c.front);
+		const bool isMemberContact = isTouch;
 		if ((c.arriveFrame < 0) && !isTouch && !c.isAntiHeavy && !c.isScout && IsPulledAway(task, frame)) {
 			gone.emplace_back(task, "pick");
 			continue;
@@ -1180,6 +1189,9 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
 		}
 		const bool isWaiting = IsWaiting(c, frame);
+		// Waiting out of the target's weapons and of any outside armed enemy's: its escape judges with P (GetHoldMod),
+		// so it doesn't run from the target's fringe on the threat map (threat runs past weapon range) while it waits
+		c.isHold = isWaiting && !isMemberContact && !IsOutsideInReach(task, lead, frame);
 		if (!isWaiting && !c.isReleased) {
 			Release(c, frame);  // at its time
 		}
@@ -1257,16 +1269,99 @@ void CSetPiece::UpdateStage(int frame)
 	if (!late.empty() && !isStageEnd) {
 		return;  // waiting for the rest
 	}
+	if (isStageEnd) {
+		NoteNoGo(frame);  // as it stands, before the late ones are let go
+	}
 	for (const IFighterTask* task : late) {
 		Revert(task, "late", frame);
 	}
-	if (commits.empty()) {
-		End("no groups", EndKind::OTHER, frame);
-	} else if (IsWaveStrong(frame, true, nullptr)) {
+	// None left once the late ones are let go: none got to its point in time, a no go (not "no groups")
+	if (!commits.empty() && IsWaveStrong(frame, true, nullptr)) {
 		Go(late.empty() ? "ready" : "ready, late ones let go", frame);
 	} else if (isStageEnd) {
+		circuit->LOG("SETPIECE no go: %s", noGoText);
 		End("no go", EndKind::ABANDON, frame);
 	}
+}
+
+void CSetPiece::NoteNoGo(int frame)
+{
+	// Each group as the stage ends: at its point (out of any fight), fled, in a fight, or still on its way (the farthest
+	// off its point); the power at the points against what the go needs (the start test's ratio x T), or the centre too
+	// hot for it; and the groups let go before
+	int staged = 0, fled = 0, fighting = 0, walking = 0;
+	float farthest = 0.f;
+	SPower p;
+	const ISquadTask* strongest = nullptr;
+	for (const auto& kv : commits) {
+		const SCommit& c = kv.second;
+		ISquadTask* task = c.task;
+		CCircuitUnit* lead = task->GetLeader();
+		if (task->IsFleeing(frame)) {
+			++fled;
+		} else if (task->IsFighting()) {
+			++fighting;
+		} else if (c.isStaged) {
+			++staged;
+			if (!c.isAntiHeavy) {
+				p.Add(task);
+				if ((GetCommAttack(task) == nullptr) && ((strongest == nullptr) || (GetBase(task) > GetBase(strongest)))) {
+					strongest = task;
+				}
+			}
+		} else {
+			++walking;
+			if ((lead != nullptr) && utils::is_valid(c.stage)) {
+				farthest = std::max(farthest, lead->GetPos(frame).distance2D(c.stage));
+			}
+		}
+	}
+	const float ratio = GetStartRatio(shape);
+	const float power = p.Get(circuit->GetThreatMap());
+	const float need = ratio * shape.danger;
+	char buf[96];
+	snprintf(buf, sizeof(buf), "%i of %i groups at their points (power %.0f vs %.0f needed", staged,
+			static_cast<int>(commits.size()), power, need);
+	std::string text = buf;
+	if ((power > need) && (strongest != nullptr) && strongest->IsRejectedAt(shape.centre, power / ratio)) {
+		text += ", the centre too hot";
+	}
+	text += ")";
+	if (fled > 0) {
+		snprintf(buf, sizeof(buf), ", %i fled", fled);
+		text += buf;
+	}
+	if (fighting > 0) {
+		snprintf(buf, sizeof(buf), ", %i in a fight", fighting);
+		text += buf;
+	}
+	if (walking > 0) {
+		snprintf(buf, sizeof(buf), ", %i still walking (up to %.0f elmos off)", walking, farthest);
+		text += buf;
+	}
+	const std::string before = GetRevertText();
+	if (!before.empty()) {
+		text += "; let go before: " + before;
+	}
+	snprintf(noGoText, sizeof(noGoText), "%s", text.c_str());
+}
+
+std::string CSetPiece::GetRevertText() const
+{
+	std::string text;
+	char buf[48];
+	auto add = [&text, &buf](int count, const char* what) {
+		if (count > 0) {
+			snprintf(buf, sizeof(buf), "%s%i %s", text.empty() ? "" : ", ", count, what);
+			text += buf;
+		}
+	};
+	add(reverts.late, "late");
+	add(reverts.engaged, "caught in a fight");
+	add(reverts.pick, "pulled off by other enemies");
+	add(reverts.protect, "to protect");
+	add(reverts.lost, "lost");
+	return text;
 }
 
 void CSetPiece::UpdateGo(const SFlags& flags, int frame)
@@ -1448,6 +1543,9 @@ void CSetPiece::Restage(int frame)
 			c.isStaged = false;
 			ForceUpdate(task, frame);
 			++moved;
+			// Time to get there: the stage end moves back for its walk, up to twice the first budget in all
+			stageEndFrame = std::max(stageEndFrame, std::min(maxStageEndFrame,
+					frame + static_cast<int>(STAGE_WALK_MOD * GetBackFrames(c, frame)) + STAGE_SLACK));
 		}
 	}
 	circuit->LOG("SETPIECE restage: the target moved, %i of %i groups to new points", moved,
@@ -1575,6 +1673,15 @@ void CSetPiece::Revert(const IFighterTask* task, const char* reason, int frame)
 	ISquadTask* group = it->second.task;
 	circuit->LOG("SETPIECE revert (%s): a group of %i (%.1f)", reason, static_cast<int>(group->GetAssignees().size()),
 			group->GetRallyStrength());
+	if (strcmp(reason, "late") == 0) {
+		++reverts.late;
+	} else if (strcmp(reason, "engaged") == 0) {
+		++reverts.engaged;
+	} else if (strcmp(reason, "pick") == 0) {
+		++reverts.pick;
+	} else if (strcmp(reason, "protect") == 0) {
+		++reverts.protect;
+	}
 	if ((GetCommAttack(group) == nullptr) && (phase == Phase::STAGE) && !it->second.isRejoined) {
 		rejoins[task] = group;
 	}
@@ -1660,8 +1767,11 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 void CSetPiece::ChatEnd(const char* reason, int frame) const
 {
 	// Public chat, as the AI's other reports ("/say": Game_sendTextMessage only runs "/" commands). The engine sends it
-	// as the player hosting the AI, so the text says whose it is
+	// as the player hosting the AI, so the text says whose it is. It cuts a message at CHAT_LEN: the outcome, then the
+	// numbers, then (a no go, no groups) what its groups were doing, each a message of its own
 	char why[96];
+	const char* detail = nullptr;
+	std::string revertText;
 	if (strcmp(reason, "cleared") == 0) {
 		snprintf(why, sizeof(why), "success, the target is cleared");
 	} else if (strcmp(reason, "lost") == 0) {
@@ -1670,23 +1780,37 @@ void CSetPiece::ChatEnd(const char* reason, int frame) const
 		snprintf(why, sizeof(why), "aborted, our power fell under %.2gx the threat", cfg.abandonRatio);
 	} else if (strcmp(reason, "no go") == 0) {
 		snprintf(why, sizeof(why), "aborted, not enough strength at the staging points in time");
+		detail = noGoText;
 	} else if (strcmp(reason, "stall") == 0) {
 		snprintf(why, sizeof(why), "aborted, it stalled (no fight for %.0f s)",
 				float(cfg.stallFrames) / FRAMES_PER_SEC);
 	} else if (strcmp(reason, "left") == 0) {
 		snprintf(why, sizeof(why), "aborted, the target moved away");
 	} else if (strcmp(reason, "no groups") == 0) {
-		snprintf(why, sizeof(why), "aborted, all its groups left or died");
+		snprintf(why, sizeof(why), "aborted, all its groups were let go or lost");
+		revertText = GetRevertText();
+		detail = revertText.c_str();
 	} else if (strcmp(reason, "yield") == 0) {
 		snprintf(why, sizeof(why), "aborted, it gave way to a target on our ground");
 	} else {
 		snprintf(why, sizeof(why), "ended (%s)", reason);
 	}
-	char text[256];
-	snprintf(text, sizeof(text), "/say <CircuitAI> Team %i set piece attack: %s (power %.0f vs threat %.0f, %i killed,"
-			" %.0f s)", circuit->GetTeamId(), why, lastPower, shape.danger, kills,
-			float(frame - startFrame) / FRAMES_PER_SEC);
-	circuit->GetGame()->SendTextMessage(text, 0);
+	const int teamId = circuit->GetTeamId();
+	auto say = [this](const char* line) {
+		char text[CHAT_LEN + 8];
+		snprintf(text, sizeof(text), "/say %.*s", CHAT_LEN, line);
+		circuit->GetGame()->SendTextMessage(text, 0);
+	};
+	char line[256];
+	snprintf(line, sizeof(line), "<CircuitAI> Team %i set piece attack: %s", teamId, why);
+	say(line);
+	snprintf(line, sizeof(line), "<CircuitAI> Team %i: power %.0f vs threat %.0f, %i killed, %.0f s", teamId,
+			lastPower, shape.danger, kills, float(frame - startFrame) / FRAMES_PER_SEC);
+	say(line);
+	if ((detail != nullptr) && (detail[0] != '\0')) {
+		snprintf(line, sizeof(line), "<CircuitAI> Team %i: %s", teamId, detail);
+		say(line);
+	}
 }
 
 bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front) const
@@ -1717,6 +1841,36 @@ bool CSetPiece::IsPulledAway(const ISquadTask* task, int frame) const
 		}
 	}
 	return outside >= cfg.passShare * GetBase(task);
+}
+
+bool CSetPiece::IsOutsideInReach(const ISquadTask* task, CCircuitUnit* lead, int frame) const
+{
+	// Armed, seen, of known type (as members are), not one of the target's; its weapons (air: for a flying group) to
+	// the group: its leader + a group radius, + CONTACT_SLACK
+	const AIFloat3& pos = lead->GetPos(frame);
+	const float slack = GetGroupRadius(task->GetAssignees().size()) + CONTACT_SLACK;
+	const CCircuitDef::RangeType type = lead->GetCircuitDef()->IsAbleToFly() ? CCircuitDef::RangeType::AIR
+			: CCircuitDef::RangeType::LAND;
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* e = kv.second;
+		const CCircuitDef* edef = e->GetCircuitDef();
+		if (e->IsHidden() || (e->GetThreat() <= 0.f) || (edef == nullptr) || IsMember(kv.first)) {
+			continue;
+		}
+		if (pos.SqDistance2D(e->GetPos()) < SQUARE(edef->GetMaxRange(type) + slack)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+float CSetPiece::GetWaitHoldMod(const IFighterTask* task) const
+{
+	const SCommit* c = FindCommit(task);
+	if ((c == nullptr) || !c->isHold || !IsWaiting(*c, circuit->GetLastFrame())) {
+		return 1.f;
+	}
+	return std::max(lastPower / std::max(c->task->GetSafeThreat(), 1e-3f), 1.f);
 }
 
 float CSetPiece::GetGoBoost(const IFighterTask* task, const AIFloat3& pos) const
