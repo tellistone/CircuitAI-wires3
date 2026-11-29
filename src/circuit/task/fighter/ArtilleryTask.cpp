@@ -148,9 +148,11 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 		return;
 	}
 	// Anti-heavy mode: our own Stops (StopAttack, HoldHere) and a finished attack make the unit idle. Keep the task
-	// (route, safety walk, flee timer) and decide again on the next Update, not from within the engine's idle event
-	if (isAntiHeavy) {
-		unit->ForceUpdate(manager->GetCircuit()->GetLastFrame());
+	// (route, safety walk, flee timer) and decide again on the next Update, not from within the engine's idle event.
+	// Plain artillery the same after our own Stop (a shielded mobile's hold): a new task would only send it again
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC)) {
+		unit->ForceUpdate(frame);
 		return;
 	}
 	RemoveAssignee(unit);
@@ -193,8 +195,10 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 	const bool isNeedCover = (artyCfg.allyThreat >= 0.f);
 	CEnemyInfo* bestTarget = FindTarget(unit, pos);
 	const bool isMobileTarget = !isAntiHeavy && (bestTarget != nullptr) && bestTarget->GetCircuitDef()->IsMobile();
-	if (!isAntiHeavy && !isMobileTarget) {
-		unit->CmdHoldTarget(-1);  // a shielded mobile's set-target (below) no longer wanted
+	if (!isAntiHeavy) {
+		// A shielded mobile (shield_targets): ZK's set-target, never an attack order (hold position doesn't stop one
+		// walking after the target once it steps out of range). Kept on a walk back for lack of cover: free shots
+		unit->CmdHoldTarget(isMobileTarget ? bestTarget->GetId() : -1);
 	}
 
 	if (bestTarget != nullptr) {
@@ -213,11 +217,8 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 			return;
 		}
 		if (isMobileTarget) {
-			// A shielded mobile (shield_targets): ZK's set-target and hold. Never an attack order: hold position doesn't
-			// stop one walking after the target once it steps out of range
-			StopAttack(unit);  // a building's attack order would win over the set-target
+			StopAttack(unit);  // a building's attack order
 			HoldHere(unit);
-			unit->CmdHoldTarget(bestTarget->GetId());
 			return;
 		}
 		SetAttacking(unit, bestTarget);
@@ -232,7 +233,6 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 		unit->GetTravelAct()->StateWait();
 		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->Attack(bestTarget->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-			unit->CmdSetTarget(bestTarget);
 		)
 		return;
 	}
@@ -392,15 +392,19 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	const float sqRange = SQUARE(cdef->GetMaxRange());
 	const bool isShieldTargets = GetCfg().isShieldTargets;
 	const int frame = circuit->GetLastFrame();
+	// The shielded mobile it holds stays in range a cell further: one at the edge of range would stop and start the
+	// walk on every Execute. ZK fires only once it is truly in range
+	const int heldId = unit->GetHeldTarget();
+	const float sqHeldRange = SQUARE(cdef->GetMaxRange() + circuit->GetPathfinder()->GetSquareSize());
 
 	enemyPositions.clear();
 	threatMap->SetThreatType(unit);
 	const bool isPosSafe = (threatMap->GetThreatAt(pos) <= THREAT_MIN) || cdef->IsPlane();
 
 	// Трубка 15, прицел 120, бац, бац …и мимо!
-	// In range: anything before a shut pop-up turret (it takes a third of the damage); then armed shielded mobiles by
-	// power (they walk off, the buildings stay), builders (nano towers, factories), armed buildings by power, unarmed
-	// ones, no-chase ones; the nearest last
+	// In range: anything before a shut pop-up turret (it takes a third of the damage); then builders (nano towers,
+	// factories), armed buildings by power, unarmed ones, armed shielded mobiles by power (buildings are sure hits, a
+	// walking unit may dodge the shell), no-chase ones; the nearest last
 	using Rank = std::tuple<bool, int, float, float>;
 	Rank bestRank;
 	CEnemyInfo* bestTarget = nullptr;
@@ -423,15 +427,15 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		}
 
 		const float sqDist = pos.SqDistance2D(enemy->GetPos());
-		if (sqDist < sqRange) {
+		if (sqDist < ((isMobile && (enemy->GetId() == heldId)) ? sqHeldRange : sqRange)) {
 			if (!isPosSafe) {
 				continue;
 			}
-			// armed shielded mobiles -1, builders (all unarmed) 0, armed 1, unarmed 2, no-chase 3
+			// builders (all unarmed) 0, armed 1, unarmed 2, armed shielded mobiles 3, no-chase 4
 			const float power = edef->GetPower();
-			const int tier = isMobile ? -1
+			const int tier = isMobile ? 3
 					: edef->IsEnemyRoleAny(CCircuitDef::RoleMask::BUILDER) ? 0
-					: (power > 0.f) ? 1 : ((targetCat & noChaseCat) == 0) ? 2 : 3;
+					: (power > 0.f) ? 1 : ((targetCat & noChaseCat) == 0) ? 2 : 4;
 			const Rank rank(IsPopupShut(enemy, frame), tier, -power, sqDist);
 			if ((bestTarget == nullptr) || (rank < bestRank)) {
 				bestRank = rank;
@@ -893,6 +897,7 @@ void CArtilleryTask::HoldHere(CCircuitUnit* unit)
 	if (travelAct->IsActive() || travelAct->IsFinished()) {
 		// Walking somewhere that is no longer wanted: the engine still holds queued waypoints, stop here
 		CCircuitAI* circuit = manager->GetCircuit();
+		stopFrame = circuit->GetLastFrame();
 		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->Stop();
 		)
@@ -909,6 +914,7 @@ void CArtilleryTask::StopAttack(CCircuitUnit* unit)
 	}
 	SetAttacking(unit, nullptr);
 	CCircuitAI* circuit = manager->GetCircuit();
+	stopFrame = circuit->GetLastFrame();
 	TRY_UNIT(circuit, unit,
 		unit->GetUnit()->Stop();
 	)
@@ -1235,6 +1241,9 @@ bool CArtilleryTask::CheckFlee(CCircuitUnit* unit)
 	const bool isRecentFlee = (frame < fleeFrame);
 	if ((isFleeing && isRecentFlee) || ((isFleeing || isRecentFlee) && !IsQueryReady(unit))) {
 		return true;
+	}
+	if (!isFleeing && !isAntiHeavy) {
+		unit->ForgetHeldTarget();  // ZK may drop a set-target unseen while no Execute runs: send the next one whatever it says
 	}
 	isFleeing = true;
 	fleeFrame = frame + FRAMES_PER_SEC * 2;  // re-plan the flee every 2 s while the danger stays

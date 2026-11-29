@@ -163,6 +163,7 @@ public:
 	// ZK may have dropped it unseen (a long scoot): the next CmdHoldTarget sends whatever it says (-2: no enemy id,
 	// nor the cancel's -1)
 	void ForgetHeldTarget() { heldTargetId = -2; }
+	int GetHeldTarget() const { return heldTargetId; }  // CmdHoldTarget's enemy id; -1 none, -2 unknown
 	// ZK's overkill prevention on always (state 4): its default for Lance, Phantom, Racketeer and Revenant works only on
 	// fire at will, so the anti-heavies' return fire would turn it off. Must be called inside TRY_UNIT
 	void CmdPreventOverkill();

@@ -175,6 +175,7 @@ private:
 	int fleeFrame = 0;  // re-plan the flee after this frame
 	const bool isAntiHeavy;  // heavies instead of buildings
 	bool isAttacking = false;  // our attack order is live, kept through a scoot (StopAttack)
+	int stopFrame = -1;  // our last Stop (HoldHere, StopAttack): the idle it brings keeps the task (OnUnitIdle)
 	springai::AIFloat3 attackPos;  // where the target of our attack order was (scoot direction)
 	int shotFrame = -1;  // a shot's first frame, until its scoot starts; -1 = none
 	bool wasReady = false;  // the weapon was ready on the last update (a shot = ready, then not)
