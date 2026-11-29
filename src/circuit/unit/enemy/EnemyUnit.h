@@ -306,6 +306,7 @@ public:
 		return data->GetParkedSpot(frame, parkedFrames, outPos, outEpoch);
 	}
 	bool IsRecentlySeen(int frame, int frames) const { return data->IsRecentlySeen(frame, frames); }
+	bool IsSeenInLos(int frame, int frames) const { return data->IsSeenInLos(frame, frames); }
 
 	bool IsInLOS()          const { return data->IsInLOS(); }
 	bool IsInRadarOrLOS()   const { return data->IsInRadarOrLOS(); }

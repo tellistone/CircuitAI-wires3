@@ -112,6 +112,7 @@ void CArtilleryTask::RemoveAssignee(CCircuitUnit* unit)
 	}
 
 	unit->GetUnit()->SetMoveState(1);
+	unit->CmdHoldTarget(-1);  // a shielded mobile's set-target
 }
 
 void CArtilleryTask::Start(CCircuitUnit* unit)
@@ -191,6 +192,10 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 	const CMilitaryManager::SArtilleryCfg& artyCfg = GetCfg();
 	const bool isNeedCover = (artyCfg.allyThreat >= 0.f);
 	CEnemyInfo* bestTarget = FindTarget(unit, pos);
+	const bool isMobileTarget = !isAntiHeavy && (bestTarget != nullptr) && bestTarget->GetCircuitDef()->IsMobile();
+	if (!isAntiHeavy && !isMobileTarget) {
+		unit->CmdHoldTarget(-1);  // a shielded mobile's set-target (below) no longer wanted
+	}
 
 	if (bestTarget != nullptr) {
 		// ally_threat: don't stay behind shooting once the escort has moved on
@@ -205,6 +210,14 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 			} else {
 				FallbackNoSpot(unit, isUpdating);
 			}
+			return;
+		}
+		if (isMobileTarget) {
+			// A shielded mobile (shield_targets): ZK's set-target and hold. Never an attack order: hold position doesn't
+			// stop one walking after the target once it steps out of range
+			StopAttack(unit);  // a building's attack order would win over the set-target
+			HoldHere(unit);
+			unit->CmdHoldTarget(bestTarget->GetId());
 			return;
 		}
 		SetAttacking(unit, bestTarget);
@@ -367,9 +380,9 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	if (isAntiHeavy) {
 		return FindHeavyTarget(unit, pos);
 	}
-	// Known enemy buildings, and (shield_targets) armed mobile enemies with a shield seen in LOS. Standing safe: return
-	// the best one in range, else fill enemyPositions with those out of range (to walk to). Standing in threat: never
-	// shoot, only fill enemyPositions
+	// Known enemy buildings, and in range only (shield_targets) armed mobile enemies with a shield. Standing safe: return
+	// the best one in range, else fill enemyPositions with the buildings out of range (to walk to). Standing in threat:
+	// never shoot, only fill enemyPositions
 	CCircuitAI* circuit = manager->GetCircuit();
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	CCircuitDef* cdef = unit->GetCircuitDef();
@@ -378,6 +391,7 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	const int noChaseCat = cdef->GetNoChaseCategory();
 	const float sqRange = SQUARE(cdef->GetMaxRange());
 	const bool isShieldTargets = GetCfg().isShieldTargets;
+	const int frame = circuit->GetLastFrame();
 
 	enemyPositions.clear();
 	threatMap->SetThreatType(unit);
@@ -387,7 +401,6 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	// In range: anything before a shut pop-up turret (it takes a third of the damage); then armed shielded mobiles by
 	// power (they walk off, the buildings stay), builders (nano towers, factories), armed buildings by power, unarmed
 	// ones, no-chase ones; the nearest last
-	const int frame = circuit->GetLastFrame();
 	using Rank = std::tuple<bool, int, float, float>;
 	Rank bestRank;
 	CEnemyInfo* bestTarget = nullptr;
@@ -400,8 +413,8 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		if (edef == nullptr) {
 			continue;
 		}
-		const bool isShielded = edef->IsMobile() && IsShieldTarget(enemy, edef);
-		if (edef->IsMobile() ? !(isShieldTargets && isShielded) : (isPosSafe && edef->IsAttrSiege())) {
+		const bool isMobile = edef->IsMobile();
+		if (isMobile ? !(isShieldTargets && IsShieldTarget(enemy, edef, frame)) : (isPosSafe && edef->IsAttrSiege())) {
 			continue;
 		}
 		const int targetCat = edef->GetCategory();
@@ -416,7 +429,7 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 			}
 			// armed shielded mobiles -1, builders (all unarmed) 0, armed 1, unarmed 2, no-chase 3
 			const float power = edef->GetPower();
-			const int tier = isShielded ? -1
+			const int tier = isMobile ? -1
 					: edef->IsEnemyRoleAny(CCircuitDef::RoleMask::BUILDER) ? 0
 					: (power > 0.f) ? 1 : ((targetCat & noChaseCat) == 0) ? 2 : 3;
 			const Rank rank(IsPopupShut(enemy, frame), tier, -power, sqDist);
@@ -427,7 +440,8 @@ CEnemyInfo* CArtilleryTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 			continue;
 		}
 
-		if ((targetCat & noChaseCat) == 0) {
+		// Not walked to: a moving goal would re-plan the walk every Execute, and lead it into the enemy army
+		if (!isMobile && ((targetCat & noChaseCat) == 0)) {
 			enemyPositions.push_back(enemy->GetPos());
 		}
 	}
@@ -512,14 +526,15 @@ CEnemyInfo* CArtilleryTask::FindHeavyTarget(CCircuitUnit* unit, const AIFloat3& 
 	return bestTarget;
 }
 
-bool CArtilleryTask::IsShieldTarget(CEnemyInfo* enemy, CCircuitDef* edef)
+bool CArtilleryTask::IsShieldTarget(CEnemyInfo* enemy, CCircuitDef* edef, int frame)
 {
-	// A mobile ground or sea unit with a shield and a weapon that hits ground or water (Thug, Felon, Funnelweb; not
-	// Aspis or Convict, unarmed), seen now: a radar dot of a moving unit is a miss for a slow shell, and its last spot
-	// a walk to nowhere. Shield from its type: a commander's shield module isn't in its type
+	// A mobile ground or sea unit with a shield and a weapon that hits ground or water (Thug, Felon; not Aspis,
+	// Convict or Funnelweb, whose drones aren't weapons of its type), in LOS within the last 3 s: a radar dot never
+	// seen is a miss for a slow shell, and the 3 s ride out a blink at the edge of our sight. Shield from its type:
+	// a commander's shield module isn't in its type
 	return (edef->GetMaxShield() > 0.f) && edef->IsAttacker() && !edef->IsAbleToFly()
 			&& (edef->HasAntiLand() || edef->HasAntiWater())
-			&& enemy->IsInLOS() && !enemy->IsHidden() && !enemy->IsBeingBuilt();
+			&& enemy->IsSeenInLos(frame, FRAMES_PER_SEC * 3);
 }
 
 bool CArtilleryTask::IsPopupShut(CEnemyInfo* enemy, int frame) const
