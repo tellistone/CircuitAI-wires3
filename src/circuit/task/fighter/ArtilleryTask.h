@@ -58,8 +58,8 @@ private:
 	bool IsInSetPiece() const;  // committed to the running set piece (CSetPiece::HasArty)
 	// Shell target now: our own attack order (60 s), the walk on hold
 	void OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame);
-	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the set piece counts it
-	// in P), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
+	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the wave is its
+	// escort), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
 	// comes). Out of range of all: a route into range of the nearest at once (enemyPositions), ending threat-free
 	// (ApplyTargetPath); none: hold, look again in 6 s
 	void ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating);

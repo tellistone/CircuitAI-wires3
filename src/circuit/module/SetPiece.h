@@ -62,10 +62,10 @@ class IUnitTask;
  *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
  *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T
  *    and in range within gather_sec joins, at the start and each second after while the target has them (JoinArty). It
- *    adds to P (and to the wave's strength in the end test, not to a group's boost), it needs no cover, and it shells
- *    only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond
- *    their range), mobile ones from the go (before it, return fire only). Out of range it walks into range of the
- *    nearest member at once, to a spot out of threat, else holds where it stands (CArtilleryTask::ExecuteSetPiece).
+ *    adds nothing to P (nor to the end test or a group's boost), it needs no cover (the wave is its escort), and it
+ *    shells only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from
+ *    beyond their range), mobile ones from the go (before it, return fire only). Out of range it walks into range of
+ *    the nearest member at once, to a spot out of threat, else holds where it stands (CArtilleryTask::ExecuteSetPiece).
  *    Start: P > ratio x T, and the strongest group's allowance at P / ratio passes the centre; ratio: start_ratio
  *    for a home target, away_start_ratio for an away one (kept from the start). enough_ratio above 0: the nearest
  *    (by walk) are taken till P is enough_ratio x ratio x T, and every other one as near as the last taken; the rest
@@ -219,7 +219,7 @@ public:
 	bool IsBeyondCommReach(const springai::AIFloat3& pos) const;
 	void OnTaskEnd(const IFighterTask* task);  // CMilitaryManager::DequeueTask: no pointer outlives its task
 	// Artillery (CArtilleryTask, a unit each; step 2): against a target with turrets or shielded units among its
-	// members, our artillery in reach joins (it adds to P). It walks into range at once and shells the members,
+	// members, our artillery in reach joins (it adds nothing to P). It walks into range at once and shells the members,
 	// turrets and shielded ones first: turrets at any time, mobile ones from the go
 	bool HasArty(const IFighterTask* task) const { return arties.find(task) != arties.end(); }
 	bool IsArtyHeld() const { return goFrame < 0; }  // before the go: turrets only (return fire, no shot of its own)
@@ -317,7 +317,6 @@ private:
 		size_t count = 0;
 		void Add(float b, size_t n) { base += b; count += n; }
 		void Add(const ISquadTask* task);  // GetBase, its units
-		void AddCover(const IUnitTask* task);  // each of its units' cover (artillery: GetCoverPower), one count each
 		float Get(const CThreatMap* threatMap) const;
 	};
 	struct SFlags {
@@ -361,7 +360,7 @@ private:
 	// stop
 	template<typename F> void ForEachCandidate(const Members& list, const SShape& s, int frame, F&& fn) const;
 	void PruneCaches(int frame);  // the cooldowns' history, the unused routes; polls the rest
-	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P, and our artillery (arty)
+	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P
 	// The start test on one target, and its start (or its maps asked for). false: it doesn't start, try the next
 	bool TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame);
 	// Within reach of s's edge (a commander: comm_reach, and only on our ground)
@@ -380,7 +379,6 @@ private:
 	void ForEachArty(const Members& list, const SShape& s, int frame, F&& fn) const;
 	void JoinArty(int frame);  // the run's: those in reach now, against a target that still wants them
 	void CommitArty(CArtilleryTask* task, int frame);
-	void AddArty(SPower& p) const;  // the committed artillery, as P counts it (GetCoverPower)
 	void WakeArty(int frame) const;  // its next decision now (the go, the end)
 	// task nullptr: lead is a commander, or a scout (scout: its task)
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
@@ -395,8 +393,7 @@ private:
 	float GetEnough(const SShape& s) const;
 	// enough_ratio: the nearest groups till P is enough (and every other as near), if those pass the start test; their
 	// P (power: all of them, untouched)
-	float TakeNearest(const SShape& s, std::vector<SCandidate>& groups, const std::vector<CArtilleryTask*>& arty,
-			float power) const;
+	float TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const;
 	void Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups,
 			const std::vector<CArtilleryTask*>& arty, float power, int frame);
 	ISquadTask* Commit(const SCandidate& c, int frame);  // its task (a commander's or scout's new one); nullptr: none

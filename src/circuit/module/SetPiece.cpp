@@ -195,13 +195,6 @@ void CSetPiece::SPower::Add(const ISquadTask* task)
 	Add(GetBase(task), task->GetAssignees().size());
 }
 
-void CSetPiece::SPower::AddCover(const IUnitTask* task)
-{
-	for (CCircuitUnit* unit : task->GetAssignees()) {
-		Add(IFighterTask::GetCoverPower(unit), 1);
-	}
-}
-
 float CSetPiece::SPower::Get(const CThreatMap* threatMap) const
 {
 	return base * threatMap->GetCountMod(count);
@@ -482,18 +475,6 @@ void CSetPiece::WakeArty(int frame) const
 	}
 }
 
-void CSetPiece::AddArty(SPower& p) const
-{
-	// Its units' cover, one count per task
-	float sum = 0.f;
-	for (const IFighterTask* task : arties) {
-		for (CCircuitUnit* unit : task->GetAssignees()) {
-			sum += IFighterTask::GetCoverPower(unit);
-		}
-	}
-	p.Add(sum, arties.size());
-}
-
 void CSetPiece::OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker)
 {
 	// A building of ours one of the target's members killed: what the wait cost (before any group arrived)
@@ -729,13 +710,6 @@ std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
 					(task != nullptr) ? task->GetAssignees().size() : 1, (task == nullptr) && (scout == nullptr)});
 		}
 	});
-	if (cfg.isArty) {  // artillery adds to P against turrets and shielded units: in the bound for any target
-		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
-			for (CCircuitUnit* unit : t->GetAssignees()) {
-				ours.push_back({unit->GetPos(frame), IFighterTask::GetCoverPower(unit), 1, false});
-			}
-		}
-	}
 	return ours;
 }
 
@@ -909,11 +883,10 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 			isAnyGroup = true;
 		}
 	}
-	// Against turrets or shielded units, our artillery in reach adds to P (it alone starts none)
+	// Against turrets or shielded units, our artillery in reach joins too (it adds nothing to P)
 	outArty.clear();
 	if (isAnyGroup && IsArtyWanted(list)) {
 		ForEachArty(list, s, frame, [&](CArtilleryTask* task) {
-			p.AddCover(task);
 			outArty.push_back(task);
 		});
 	}
@@ -1177,8 +1150,7 @@ float CSetPiece::GetEnough(const SShape& s) const
 	return cfg.enoughRatio * GetStartRatio(s) * s.danger;  // enough_ratio 0: off
 }
 
-float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, const std::vector<CArtilleryTask*>& arty,
-		float power) const
+float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const
 {
 	// Nearest first (by walk) till P is enough and a group (not commanders or scouts alone) is in, then every other one
 	// as near as the last taken (it adds no wait). The rest stay free; kept only if the nearest pass the start test
@@ -1193,9 +1165,6 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, c
 	});
 	const CThreatMap* threatMap = circuit->GetThreatMap();
 	SPower p;
-	for (const CArtilleryTask* task : arty) {  // all of it joins: it counts first
-		p.AddCover(task);
-	}
 	bool isAnyGroup = false;
 	size_t n = 0;
 	while ((n < sorted.size()) && ((p.Get(threatMap) < enough) || !isAnyGroup)) {
@@ -1250,7 +1219,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	reverts.fill(0);
 	lateJoins.clear();
 	const size_t candidates = groups.size();
-	startPower = lastPower = TakeNearest(s, groups, arty, power);
+	startPower = lastPower = TakeNearest(s, groups, power);
 	startDanger = s.danger;
 	startOutside = s.outside;
 	startThreat = s.threat;
@@ -1566,7 +1535,6 @@ bool CSetPiece::IsWaveStrong(int frame, const IFighterTask* except) const
 			strongest = c.task;
 		}
 	}
-	AddArty(p);
 	return IsStrongEnough(p.Get(circuit->GetThreatMap()), shape, strongest);
 }
 
@@ -1604,7 +1572,6 @@ float CSetPiece::UpdateBoosts(int frame)
 			}
 		}
 	}
-	AddArty(all);  // in P, not in the boost: it shells from afar, it doesn't hold ground
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
 		c.boost = 1.f;

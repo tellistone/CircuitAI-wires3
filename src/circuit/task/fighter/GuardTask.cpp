@@ -338,6 +338,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 	// from close by (it would trail behind); a scout too while another one scouts on. Else the nearest, no scout
 	const bool isSummon = cfg.isSummon && !isGuardedVip;
 	const float vipSpeed = vip->GetCircuitDef()->GetSpeed();
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	unsigned int scouts = 0;
 	CCircuitUnit* best[2] = {nullptr, nullptr};  // [0]: not scouting, [1]: scouting (isSummon)
 	float minRank[2] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -347,8 +348,8 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 		// Only units the AI controls that are idle, on a raid/defend task, or free to leave an attack group
 		// (CAttackTask::IsGuardPullable). Under guard.summon a raid group gives up a unit only as an attack group
 		// does: alone, or with from_groups while it isn't fighting and keeps quota.raid power without it. Never
-		// retreating or player-controlled (not FIGHTER/IDLE), already guarding, or scouting (keeps the scout quota;
-		// under guard.summon, unless another one scouts on)
+		// retreating or player-controlled (not FIGHTER/IDLE), already guarding, in a set piece (groups and artillery),
+		// or scouting (keeps the scout quota; under guard.summon, unless another one scouts on)
 		IUnitTask* curTask = unit->GetTask();
 		if ((curTask == nullptr)
 			|| ((curTask->GetType() != IUnitTask::Type::FIGHTER) && (curTask->GetType() != IUnitTask::Type::IDLE))
@@ -369,7 +370,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()
 						&& (fightTask->GetAttackPower() - unit->GetCircuitDef()->GetPower() >= militaryMgr->GetRaidMinPower())))
 				|| militaryMgr->GetProtect()->IsActing(fightTask)  // quota.protect
-				|| militaryMgr->GetSetPiece()->Has(fightTask))  // quota.set_piece
+				|| setPiece->Has(fightTask) || setPiece->HasArty(fightTask))  // quota.set_piece
 			{
 				continue;
 			}
