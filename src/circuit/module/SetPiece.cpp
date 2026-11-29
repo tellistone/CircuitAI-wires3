@@ -64,6 +64,10 @@ static constexpr float RADIUS_MARGIN = 250.f;  // ... and its range + this; a pr
 static constexpr int ARRIVE_SLACK = FRAMES_PER_SEC;  // the planned arrival: after the longest walk + this
 static constexpr int RAID_LAG = FRAMES_PER_SEC * 2;  // ground raid groups (raiders, scouts) this long after the rest
 static constexpr int GUNSHIP_LAG = FRAMES_PER_SEC * 3;  // gunships arrive this long after the ground wave
+static constexpr int GATE_FRAMES = FRAMES_PER_SEC * 3;  // the gate: a group's front this far from contact waits there ...
+static constexpr int GATE_NEAR = FRAMES_PER_SEC * 4;  // ... till every timed group's front is within this (the go) ...
+static constexpr int GATE_OFF = FRAMES_PER_SEC * 5;  // ... on its way again once the target moved off it to this ...
+static constexpr int GATE_WAIT = FRAMES_PER_SEC * 5;  // ... or the go this long past the plan (the late ones walk on)
 static constexpr int FOLLOW_WAIT = FRAMES_PER_SEC * 15;  // a group held behind the ones ahead (UpdateFollow) goes by its
                                                          // clock this long past its plan (a group's share of slip + 5 s)
 static constexpr int LATE_FRAMES = FRAMES_PER_SEC * 5;  // an arrival this late is logged as late
@@ -1060,7 +1064,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	startCentre = s.centre;
 	phase = Phase::GO;
 	startFrame = stallFrame = frame;
-	firstArriveFrame = mainArriveFrame = groundArriveFrame = firstGoneFrame = lowFrame = -1;
+	firstArriveFrame = mainArriveFrame = groundArriveFrame = firstGoneFrame = lowFrame = goFrame = -1;
 	isMainOn = isGroundOn = false;
 	minLate = maxLate = 0;
 	timedArrivals = kills = 0;
@@ -1174,10 +1178,12 @@ void CSetPiece::UpdateGroups(int frame)
 		return;
 	}
 	// The held groups first (UpdateFollow), then the wave's plan: a timed group behind it moves it back (Retime), then
-	// the ring holds each group's time to contact to it as the target moves (Close); then the late joins
+	// the ring holds each group's time to contact to it as the target moves (Close), and the gate sends them in
+	// together (Gate); then the late joins
 	UpdateFollow(frame);
 	Retime(frame);
 	Close(frame);
+	Gate(frame);
 	Join(frame);
 	const SFlags flags = UpdateCommits(frame);
 	if (commits.empty()) {
@@ -1260,13 +1266,11 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.planFrame = -1;  // not on its way: it comes back untimed, so its return doesn't move the wave's plan
 			c.releaseFrame = frame;
 		}
-		// Early: none there yet, and ahead of its plan by the slip margin of its walk (its route estimate errs either
-		// way), whether it walked in or the enemy came to it. It steps back (not at our base); a contact still on it
-		// STEP_ESCAPE into its step back, or none left: it can't get away
-		// A held one (UpdateFollow): early at any time, the ones ahead of it not in yet
-		const bool isEarly = (c.arriveFrame < 0) && (c.isFollow
-				|| ((firstArriveFrame < 0) && (rushFrame < 0) && !c.isReinforce && (c.planFrame >= 0)
-					&& (frame < c.planFrame - GetSlipMargin(c.planFrame - c.releaseFrame))));
+		// Early: before the go (Gate), with no margin (one in near its time used to fight alone for up to its slip
+		// margin), whether it walked in or the enemy came to it; a following one (UpdateFollow): till the ones ahead
+		// of it are in. It steps back (not at our base); a contact still on it STEP_ESCAPE into its step back, or none
+		// left: it can't get away
+		const bool isEarly = (c.arriveFrame < 0) && (c.isFollow || (goFrame < 0));
 		bool isCaught = false;
 		if (isTouch && IsSteppingBack(c, frame)) {
 			isTouch = false;  // still leaving the contact it stepped back from ...
@@ -1282,9 +1286,9 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 				gone.emplace_back(task, RevertWhy::ENGAGED);
 				continue;
 			}
-			if (rushFrame < 0) {
+			if (goFrame < 0) {
 				Rush(c, frame);
-			} else {  // a held one in a rush already: it goes too
+			} else {  // a following one after the go: it goes too
 				c.isFollow = false;
 				c.releaseFrame = frame;
 			}
@@ -1582,6 +1586,7 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 	c.point = point;
 	c.isAtPoint = false;
 	c.isReleased = false;
+	c.isGated = false;  // back to the gate after (Gate)
 	c.releaseFrame = std::max(c.planFrame - GetWalkFrames(c, c.point), frame + GetBackFrames(c, frame) + STEP_PAUSE);
 	ForceUpdate(task, frame);  // it turns back now
 	circuit->LOG("SETPIECE step back: a group of %i (%.1f) in contact %.1f s early, back to (%.0f, %.0f) to come in"
@@ -1596,17 +1601,17 @@ void CSetPiece::Retime(int frame)
 	// stepping back: from its point, after its walk there), by the slip margin, moves the whole wave's plan back by its
 	// delay: the others wait longer (Close stops the ones on their way now early), and a reinforcement the plan now
 	// comes after is timed into it. Up to MAX_SLIP in all and MAX_GROUP_SLIP for any one group, then a late group is
-	// just late; one past its share by STUCK_FRAMES is let go while the rest still pass the start test. After a rush,
-	// none
-	if (rushFrame >= 0) {
+	// just late; one past its share by STUCK_FRAMES is let go while the rest still pass the start test. After the go
+	// (or a rush), none
+	if (goFrame >= 0) {
 		return;
 	}
 	int slip = 0;
 	const IFighterTask* worst = nullptr;
 	for (const auto& kv : commits) {
 		const SCommit& c = kv.second;
-		if (!IsTimed(c, frame) || c.isFollow) {
-			continue;  // a held one is not late: it waits for the ones ahead of it
+		if (!IsTimed(c, frame) || c.isFollow || c.isGated) {
+			continue;  // a held one is not late: it waits for the ones ahead of it, or for the go
 		}
 		const bool isBack = !c.isReleased && IsSteppingBack(c, frame);
 		const int walk = GetWalkFrames(c, isBack ? c.point : c.task->GetLeader()->GetPos(frame));
@@ -1664,13 +1669,13 @@ void CSetPiece::Close(int frame)
 	// then it closes with the slowest group. Waiting, it leaves once its walk from where it stands reaches the clock
 	// (sooner when the target moved off it), and its point moves when off its hold (ShiftPoint); on its way and early,
 	// it stops (StopEarly). Once per SHIFT_FRAMES a group at most; not one stepping back, nor one in contact (at the
-	// last update's front), nor any after a rush
-	if (rushFrame >= 0) {
+	// last update's front), nor one at the gate (Gate), nor any after the go (or a rush)
+	if (goFrame >= 0) {
 		return;
 	}
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
-		if (!IsTimed(c, frame) || IsSteppingBack(c, frame) || IsInContact(c.task, c.front)) {
+		if (!IsTimed(c, frame) || c.isGated || IsSteppingBack(c, frame) || IsInContact(c.task, c.front)) {
 			continue;
 		}
 		int clock = c.planFrame - frame;
@@ -1691,6 +1696,75 @@ void CSetPiece::Close(int frame)
 			ShiftPoint(c, clock, frame);
 		}
 	}
+}
+
+void CSetPiece::Gate(int frame)
+{
+	// The clock only brings the groups near (Close: their walk estimates err by seconds, regroups and formation on the
+	// way); the go sends them in together. Before it, a group (not one following: UpdateFollow) whose front is
+	// GATE_FRAMES from contact stops there and waits, and on its way again once the target moved GATE_OFF off it. The
+	// go once every timed group's front is within GATE_NEAR, or GATE_WAIT past the plan (the slips moved it for the
+	// late ones up to their caps: they walk on). Not for one fleeing or stepping back (that first)
+	if (goFrame >= 0) {
+		return;
+	}
+	int apart = 0;
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		CCircuitUnit* lead = c.task->GetLeader();
+		if (c.isFollow || (lead == nullptr) || (c.arriveFrame >= 0)) {
+			continue;
+		}
+		const int walk = GetWalkFrames(c, c.front);
+		if (IsTimed(c, frame) && (walk > GATE_NEAR)) {
+			++apart;
+		}
+		if (c.task->IsFleeing(frame) || IsSteppingBack(c, frame)) {
+			continue;
+		}
+		if (c.isGated) {
+			if (walk > GATE_OFF) {
+				c.isGated = false;  // on its way again (or, before its time, to its point: Close)
+			}
+		} else if (walk <= GATE_FRAMES) {
+			c.isGated = true;
+			c.gateFrame = frame;
+			c.isReleased = false;
+			c.point = lead->GetPos(frame);
+			c.isAtPoint = true;
+			ForceUpdate(c.task, frame);  // it stops now
+		}
+	}
+	if ((apart == 0) || (frame >= arriveFrame + GATE_WAIT)) {
+		Go(apart, frame);
+	}
+}
+
+void CSetPiece::Go(int apart, int frame)
+{
+	// Every group goes now (UpdateCommits releases it), the following ones at the first contact ahead of them
+	goFrame = frame;
+	int gated = 0;
+	int waited = 0;
+	int groups = 0;
+	for (auto& kv : commits) {
+		SCommit& c = kv.second;
+		if (c.isGated) {
+			c.isGated = false;
+			++gated;
+			waited = std::max(waited, frame - c.gateFrame);
+		}
+		if (!c.isFollow && (c.task->GetLeader() != nullptr) && (c.arriveFrame < 0)) {
+			c.releaseFrame = std::min(c.releaseFrame, frame);
+			++groups;
+		}
+	}
+	++stats.goes;
+	stats.lateGoes += (apart > 0) ? 1 : 0;
+	stats.gateWaitSum += float(waited) / FRAMES_PER_SEC;
+	circuit->LOG("SETPIECE go%s: %i groups go in, %i waited at the gate (up to %.1f s), %.1f s from the plan%s",
+			(apart > 0) ? " (late)" : "", groups, gated, float(waited) / FRAMES_PER_SEC,
+			float(frame - arriveFrame) / FRAMES_PER_SEC, (apart > 0) ? ", some still on their way" : "");
 }
 
 void CSetPiece::StopEarly(SCommit& c, int clock, int frame)
@@ -1752,10 +1826,10 @@ void CSetPiece::Join(int frame)
 {
 	// A group that has become a candidate since the start (MakeCandidate's tests, a commander through the commander
 	// attack's gates, its own pick not pulling it away) joins, once per run; with enough_ratio, only while P is under
-	// enough, nearest first. One that can make the planned arrival within the slip margin, before any group arrived
-	// and with no rush, is timed into the ring where it stands; else it walks straight in as a reinforcement on its own
+	// enough, nearest first. One that can make the planned arrival within the slip margin, before the go,
+	// is timed into the ring where it stands; else it walks straight in as a reinforcement on its own
 	// walk (in the wave on its way, GetBoost), rather than move the plan back for all. One in contact with the target
-	// before any group arrived is left alone (a fight on pulls groups apart, as at the start); after that it joins
+	// before the go is left alone (a fight on pulls groups apart, as at the start); after that it joins
 	// where it stands. A candidate on straight-line times asks for its maps and joins once they are ready
 	const float enough = GetEnough(shape);
 	const CThreatMap* threatMap = circuit->GetThreatMap();
@@ -1775,7 +1849,7 @@ void CSetPiece::Join(int frame)
 	ForEachCandidate(members, shape, frame, [&](ISquadTask* task, CCircuitUnit* lead, CScoutTask*, bool isContact,
 		const SCandidate* c)
 	{
-		if ((c == nullptr) || (isContact && (firstArriveFrame < 0))
+		if ((c == nullptr) || (isContact && (goFrame < 0))
 			|| ((task != nullptr) && !c->isAntiHeavy && IsOutsidePick(task)
 				&& IsPulledAway(task, lead, GetOutside(task, lead, frame))))
 		{
@@ -1809,7 +1883,7 @@ void CSetPiece::Join(int frame)
 		}
 		const int walk = GetWalkFrames(c, cand.lead->GetPos(frame));
 		const int plan = GetWaveArrive(c);
-		c.isReinforce = (rushFrame >= 0) || (firstArriveFrame >= 0) || (frame + walk > plan + GetSlipMargin(walk));
+		c.isReinforce = (goFrame >= 0) || (frame + walk > plan + GetSlipMargin(walk));
 		c.isFollow = IsToFollow(c);
 		TimeGroup(c, c.isReinforce ? (frame + walk) : plan, walk, frame);
 		++stats.lateJoins;
@@ -1825,6 +1899,7 @@ void CSetPiece::Rush(SCommit& chased, int frame)
 	// A big group caught early: every group goes now, each on its own walk (it stays in the wave: GetBoost), and the
 	// ring and the slips stop
 	rushFrame = frame;
+	goFrame = frame;  // no gate now
 	++stats.rushes;
 	chased.isFollow = false;  // the rest still wait for the ones ahead of them (UpdateFollow)
 	int released = 0;
@@ -1839,6 +1914,7 @@ void CSetPiece::Rush(SCommit& chased, int frame)
 		if ((c.planFrame >= 0) && (c.arriveFrame < 0)) {
 			c.planFrame = frame + GetWalkFrames(c, lead->GetPos(frame));
 		}
+		c.isGated = false;
 		c.releaseFrame = frame;
 		if (!c.isReleased && !c.isFollow) {
 			Release(c, frame);
@@ -2110,12 +2186,13 @@ void CSetPiece::LogMinute()
 		return;
 	}
 	circuit->LOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
-			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i rushes; %i late joins; %i held and sent in"
-			" behind the first contact; %i of our buildings"
+			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
+			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i of our buildings"
 			" lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds skipped (one of ours"
 			" in contact)%s", stats.starts, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps,
-			stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns, stats.ringStops, stats.rushes, stats.lateJoins,
-			stats.follows, stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax,
+			stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
+			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
+			stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax,
 			stats.spreads, stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
 	stats = SStats();
 }

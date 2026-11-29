@@ -96,8 +96,15 @@ class ISquadTask;
  *    where it stands), moves the whole plan back by its delay, up to 30 s in all and 10 s for any one group (past
  *    that it is late; one 5 s past its share is let go while the rest pass the start test): the others wait longer,
  *    and the ring stops those on their way now early. A reinforcement the moved plan now comes after is timed into it.
- *    Early contact (a member's weapons reach a group's front, or a group fights one) before any group is there and
- *    ahead of its plan by the slip margin, whether the group walked in or the enemy came to it: it steps back out of
+ *    The gate: the clock only brings the groups near; the go sends them in together. A group (not one following)
+ *    whose front is 3 s from contact before the go stops there and waits (again on its way once the target moved 5 s
+ *    off it). The go comes once every timed group's front is within 4 s of contact, so they arrive within a second
+ *    or two of each other however their walks erred; or 5 s past the plan, the late ones on their way still (the
+ *    slips have moved the plan for them up to their caps). Every group goes at the go (the following ones: at the
+ *    first contact after it, see Follow).
+ *    Early contact (a member's weapons reach a group's front, or a group fights one) before the go, whether the group
+ *    walked in or the enemy came to it (with no margin: a group that went in near its time used to fight alone for
+ *    up to its slip margin, 6 s on a 40 s walk): it steps back out of
  *    reach on its side (its front 250 past every member's range, no nearer than it stands; up to ~60 degrees round),
  *    fighting nothing on the way, and comes back in at its time, no sooner than its walk back + 2 s (which may move
  *    the plan back). Twice per group at most, and none at our base. Caught (no step back left or no point to step
@@ -107,9 +114,9 @@ class ISquadTask;
  *    and the plan stands.
  *    Late joins: a group that has become a candidate since the start (step 2's tests, and its own pick doesn't pull
  *    it away) joins, once per run; with enough_ratio, only while P is under enough_ratio x ratio x T, nearest first.
- *    One that can make the planned arrival within the slip margin, before any group arrived and with no rush, is
+ *    One that can make the planned arrival within the slip margin, before the go, is
  *    timed into the ring; else it walks straight in as a reinforcement on its own walk (in the wave on its way), with
- *    no ring, slip or early contact. One in contact with the target before any group arrived is left alone (as at the
+ *    no ring or slip (before the go it waits at the gate too). One in contact with the target before the go is left alone (as at the
  *    start); after that it joins where it stands. On straight-line times it asks for its maps first.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(800,
@@ -254,8 +261,10 @@ private:
 		bool isRaid = false;  // a ground raid group: 2 s after the rest of the ground wave
 		bool isScout = false;  // a scout's raid group (on a raid stint): no pick revert, its stint sees to danger
 		bool isAntiHeavy = false;
-		bool isReinforce = false;  // joined late, unable to make the plan: on its own walk (no ring, slip or early contact)
+		bool isReinforce = false;  // joined late, unable to make the plan: on its own walk (no ring or slip)
 		bool isFollow = false;  // held till a group ahead of it makes contact (a raid group: a main one; gunships: ground)
+		bool isGated = false;  // its front 3 s from contact before the go: it waits there for the go (Gate)
+		int gateFrame = -1;  // since then
 		int steps = 0;  // its step backs (early contacts)
 		int stepFrame = -1;  // its last: walking back, its contacts don't count till at its point (up to STEP_GRACE)
 		int holdFrames = 0;  // the ring's hold: its walk at its timing (Close)
@@ -395,7 +404,7 @@ private:
 	// The start test on the committed groups but except
 	bool IsWaveStrong(int frame, const IFighterTask* except) const;
 	const SCommit* FindCommit(const IFighterTask* task) const;
-	bool IsWaiting(const SCommit& c, int frame) const { return c.isFollow || (frame < c.releaseFrame); }
+	bool IsWaiting(const SCommit& c, int frame) const { return c.isFollow || c.isGated || (frame < c.releaseFrame); }
 	// Is it to follow the groups ahead of it (a raid group: a main ground group on its way, none in yet; gunships: any
 	// ground group)? Then its follow hold: let go once one ahead of it is in (on its own walk), or by its clock once
 	// none is on its way or FOLLOW_WAIT past its part of the plan
@@ -422,7 +431,10 @@ private:
 	void Close(int frame);
 	void StopEarly(SCommit& c, int clock, int frame);  // a released one early by the slip margin waits where it stands
 	void ShiftPoint(SCommit& c, int clock, int frame);  // a waiting one's point off its hold by the margin moves
-	void Rush(SCommit& chased, int frame);  // a group caught after the go: every group goes now
+	void Rush(SCommit& chased, int frame);  // a big group caught early: every group goes now, on its own walk
+	// The gate: a group 3 s from contact waits there; the go once every timed one is within 4 s, or 5 s past the plan
+	void Gate(int frame);
+	void Go(int apart, int frame);  // every group goes now (the following ones at the first contact)
 	// A group that has become a candidate joins (once per run), timed into the ring if it can make the plan, else as a
 	// reinforcement on its own walk
 	void Join(int frame);
@@ -452,6 +464,7 @@ private:
 	int raidLag = 0;  // ground raid groups' arrival after it (RAID_LAG when another ground group is in it)
 	int airLag = 0;  // gunships' (GUNSHIP_LAG when any ground group is)
 	int firstArriveFrame = -1;  // the first group's contact
+	int goFrame = -1;  // the go (Gate, or a rush): every group may go in from then
 	int mainArriveFrame = -1;  // the first main ground group's (not a raid group): the raid groups follow it
 	int groundArriveFrame = -1;  // the first ground group's: gunships follow it
 	bool isMainOn = false;  // a main ground group on its way (not in yet), this second
@@ -508,6 +521,9 @@ private:
 		int rushes = 0;
 		int lateJoins = 0;  // groups joined after the start
 		int follows = 0;  // held raid groups and gunships sent in behind the first contact ahead of them
+		int goes = 0;  // goes with every timed group near ...
+		int lateGoes = 0;  // ... and past the plan, some still on their way
+		float gateWaitSum = 0.f;  // the longest wait at the gate, per go
 		int buildingsLost = 0;  // our buildings the targets killed
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int spreads = 0;  // ends with 2+ timed arrivals
