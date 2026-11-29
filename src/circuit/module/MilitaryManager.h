@@ -962,6 +962,7 @@ private:
 	std::unordered_map<int, int> drownedSince;  // unit id -> first frame stuck in water; -1 = self-destruct ordered
 	struct SPlantCfg {
 		std::unordered_set<CCircuitDef::Id> threats;  // "plant".threats: enemy types that plant a unit in their range
+		std::unordered_set<CCircuitDef::Id> ignore;  // "plant".ignore: enemy types that never plant it, even as its target
 		float reach;  // "plant".reach: (a) counts within this x its (height-adjusted) range
 		int keepFrames;  // "plant".keep_sec in frames: a threat on radar counts this long after it left LOS
 		int holdFrames;  // "plant".hold_sec in frames: a planted unit stays this long after the reason last held
