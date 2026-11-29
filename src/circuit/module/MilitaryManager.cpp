@@ -10,6 +10,7 @@
 #include "module/AllyCover.h"
 #include "module/AttackBalance.h"
 #include "module/Protect.h"
+#include "module/SetPiece.h"
 #include "module/RaidDefence.h"
 #include "module/BuilderManager.h"
 #include "module/ChokeDefence.h"
@@ -76,6 +77,39 @@ using namespace springai;
 #define SOLO_PARK_KEEP		(FRAMES_PER_SEC * 30)  // quota.solo_hunt: a parking claim outlives its choke's last short by this
 #define POOL_COPIES			8  // QueueTowers: most walks of a pooled list
 #define SPOT_GIVE_UP		(FRAMES_PER_SEC * 600)  // choke.spot.enable: two failures this close give a type up this long
+
+// A quota object's number (quota.<quota>.<key>): missing, def; not a number, logged and def; else clamped to lo..hi
+// (logged when it is)
+static float ReadQuotaNum(CCircuitAI* circuit, const std::string& cfgName, const char* quota, const Json::Value& q,
+		const char* key, float def, float lo, float hi)
+{
+	const Json::Value& v = q[key];
+	if (v.isNull()) {
+		return def;
+	}
+	if (!v.isNumeric()) {
+		circuit->LOG("CONFIG %s: quota.%s.%s must be a number %g..%g, using %g", cfgName.c_str(), quota, key, lo, hi, def);
+		return def;
+	}
+	const float val = v.asFloat();
+	const float clamped = utils::clamp(val, lo, hi);
+	if (clamped != val) {
+		circuit->LOG("CONFIG %s: quota.%s.%s %g clamped to %g", cfgName.c_str(), quota, key, val, clamped);
+	}
+	return clamped;
+}
+
+// A quota object's flag (quota.<quota>.<key>): missing, def; not true or false, logged and def
+static bool ReadQuotaFlag(CCircuitAI* circuit, const std::string& cfgName, const char* quota, const Json::Value& q,
+		const char* key, bool def)
+{
+	const Json::Value& v = q[key];
+	if (!v.isNull() && !v.isBool()) {
+		circuit->LOG("CONFIG %s: quota.%s.%s must be true or false, using %s", cfgName.c_str(), quota, key,
+				def ? "true" : "false");
+	}
+	return v.isBool() ? v.asBool() : def;
+}
 
 CMilitaryManager::CMilitaryManager(CCircuitAI* circuit)
 		: IUnitModule(circuit)
@@ -693,28 +727,11 @@ void CMilitaryManager::ReadConfig()
 		CAttackBalance::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.attack_balance.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.attack_balance.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "attack_balance", q, key, def, lo, hi);
 			};
 			cfg.ratio = num("ratio", 1.2f, 0.f, 10.f);  // 0 = off
 			cfg.horizon = num("horizon_sec", 10.f, 1.f, 60.f);
-			const Json::Value& qlog = q["log_only"];
-			if (!qlog.isNull() && !qlog.isBool()) {
-				circuit->LOG("CONFIG %s: quota.attack_balance.log_only must be true or false, using true", cfgName.c_str());
-			}
-			cfg.isLogOnly = qlog.isBool() ? qlog.asBool() : true;
+			cfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_balance", q, "log_only", true);
 		}
 		attackBalance = std::make_unique<CAttackBalance>(circuit, cfg);
 	}
@@ -728,20 +745,7 @@ void CMilitaryManager::ReadConfig()
 		CProtect::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.protect.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.protect.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "protect", q, key, def, lo, hi);
 			};
 			const Json::Value& qen = q["enable"];
 			if (!qen.isNull() && !qen.isBool()) {
@@ -756,6 +760,44 @@ void CMilitaryManager::ReadConfig()
 		protect = std::make_unique<CProtect>(circuit, cfg);
 	}
 	{
+		// quota.set_piece: {enable, log_only, label, chat, min_threat, scouts, arty, reach, comm_reach, start_ratio,
+		// away_start_ratio, abandon_ratio, enough_ratio, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec}
+		// (CSetPiece). Keys as quota.protect's; a flag that isn't true or false logs and uses its default
+		const Json::Value& q = quotas["set_piece"];
+		if (!q.isNull() && !q.isObject()) {
+			circuit->LOG("CONFIG %s: quota.set_piece must be an object, it is off", cfgName.c_str());
+		}
+		CSetPiece::SConfig cfg;  // off
+		if (q.isObject()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "set_piece", q, key, def, lo, hi);
+			};
+			auto flag = [&](const char* key, bool def) {
+				return ReadQuotaFlag(circuit, cfgName, "set_piece", q, key, def);
+			};
+			cfg.isEnabled = flag("enable", false);
+			cfg.isLogOnly = flag("log_only", false);
+			cfg.isLabel = flag("label", true);
+			cfg.isChat = flag("chat", true);
+			cfg.minThreat = num("min_threat", 30.f, 0.f, 10000.f);
+			cfg.isScouts = flag("scouts", true);
+			cfg.isArty = flag("arty", true);
+			cfg.reach = num("reach", 3000.f, 500.f, 10000.f);
+			cfg.commReach = num("comm_reach", 1000.f, 0.f, 5000.f);
+			cfg.startRatio = num("start_ratio", 1.1f, 0.5f, 5.f);
+			cfg.awayRatio = num("away_start_ratio", 1.5f, 0.5f, 5.f);
+			cfg.abandonRatio = std::min(num("abandon_ratio", 0.75f, 0.f, 5.f), cfg.startRatio);  // or it ends as it starts
+			const float enough = num("enough_ratio", 0.f, 0.f, 10.f);  // 0: off, else 1 at least (under it can't start)
+			cfg.enoughRatio = (enough > 0.f) ? std::max(enough, 1.f) : 0.f;
+			cfg.gatherSec = num("gather_sec", 45.f, 5.f, 300.f);
+			cfg.stallFrames = static_cast<int>(num("stall_sec", 15.f, 1.f, 120.f) * FRAMES_PER_SEC);
+			cfg.passShare = num("pass_share", 0.25f, 0.f, 10.f);
+			cfg.heldFrames = static_cast<int>(num("held_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
+			cfg.cooldownFrames = static_cast<int>(num("cooldown_sec", 30.f, 0.f, 600.f) * FRAMES_PER_SEC);
+		}
+		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
+	}
+	{
 		// quota.raid_defence: {enable, roles, enemy_roles, mex_share, margin, max_share, post_min, react_sec}
 		// (CRaidDefence). Missing (or not an object): off; keys as quota.protect's
 		const Json::Value& q = quotas["raid_defence"];
@@ -765,21 +807,7 @@ void CMilitaryManager::ReadConfig()
 		CRaidDefence::SConfig cfg;  // off
 		if (q.isObject()) {
 			auto num = [&](const char* key, float def, float lo, float hi) {
-				const Json::Value& v = q[key];
-				if (v.isNull()) {
-					return def;
-				}
-				if (!v.isNumeric()) {
-					circuit->LOG("CONFIG %s: quota.raid_defence.%s must be a number %g..%g, using %g", cfgName.c_str(), key,
-							lo, hi, def);
-					return def;
-				}
-				const float val = v.asFloat();
-				const float clamped = utils::clamp(val, lo, hi);
-				if (clamped != val) {
-					circuit->LOG("CONFIG %s: quota.raid_defence.%s %g clamped to %g", cfgName.c_str(), key, val, clamped);
-				}
-				return clamped;
+				return ReadQuotaNum(circuit, cfgName, "raid_defence", q, key, def, lo, hi);
 			};
 			// Role lists (names as guard.roles); missing: raider; none known: the default
 			auto roles = [&](const char* key, CCircuitDef::RoleM def) {
@@ -1565,6 +1593,12 @@ void CMilitaryManager::Init()
 		if (protect->IsEnabled()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateProtect, this), FRAMES_PER_SEC, offset + 2);
 		}
+		// Half a second off the busy frames (every module's updates sit at its offset + 0..7; offset + 2 is the busiest),
+		// after the protect, whose takes it reverts; the rallies leave its groups out from their next update
+		if (setPiece->IsEnabled()) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateSetPiece, this), FRAMES_PER_SEC, offset + 15);
+			scheduler->RunOnRelease(std::make_shared<CGameTask>(&CSetPiece::ClearLabel, setPiece.get()));
+		}
 		if (attackRally.cfg.IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateAttackRally, this), FRAMES_PER_SEC, offset + 2);
 		}
@@ -1690,6 +1724,7 @@ int CMilitaryManager::UnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	capturedUnits.erase(unit->GetId());  // also called when a unit is taken back from us
 	raidDefence->OnUnitDestroyed(unit, attacker);
+	setPiece->OnUnitDestroyed(unit, attacker);  // quota.set_piece: a building its target killed (the log)
 	scoutStints.erase(unit->GetId());  // ids get reused
 	// quota.attack_balance outcome log: counted for the fight the unit was in, also after it left its group to retreat
 	attackBalance->NoteUnitLost(unit->GetId(), unit->GetCircuitDef()->GetCostM());
@@ -1881,8 +1916,9 @@ bool CMilitaryManager::IsRankedAbove(float power, const CCircuitUnit* leader, fl
 
 bool CMilitaryManager::CanReinforce(const CAttackTask* squad, CCircuitUnit* unit) const
 {
-	return squad->IsCompatible(unit) && circuit->GetTerrainManager()->CanMoveToPos(unit->GetArea(),
-			squad->GetLeader()->GetPos(circuit->GetLastFrame()));
+	// Not a set piece's group (quota.set_piece): nothing merges into it, the walk there would end beside it
+	return squad->IsCompatible(unit) && !squad->IsInSetPiece() && circuit->GetTerrainManager()->CanMoveToPos(
+			unit->GetArea(), squad->GetLeader()->GetPos(circuit->GetLastFrame()));
 }
 
 CAttackTask* CMilitaryManager::FindReinforceSquad(CCircuitUnit* unit, float power, const IFighterTask* self,
@@ -1992,9 +2028,9 @@ void CMilitaryManager::CollectRallyGroups(const SRally& rally, std::vector<ISqua
 	outGroups.clear();
 	for (IFighterTask* t : GetTasks(rally.type)) {
 		ISquadTask* g = static_cast<ISquadTask*>(t);  // attack and raid tasks are squads
-		// Not a group committed to the commander protect (CProtect): it answers that fight, not the blob
+		// Not a group committed to the commander protect (CProtect) or a set piece: it answers that fight, not the blob
 		if (!g->IsDead() && (g->GetLeader() != nullptr) && !g->GetLeader()->GetCircuitDef()->IsAbleToFly()
-			&& !g->IsProtecting())
+			&& !g->IsCommitted())
 		{
 			outGroups.push_back(g);
 		}
@@ -2075,6 +2111,17 @@ void CMilitaryManager::UpdateProtect()
 	protect->Update();
 }
 
+void CMilitaryManager::UpdateSetPiece()
+{
+	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
+	setPiece->Update();
+}
+
+float CMilitaryManager::GetCommitBoost(const IFighterTask* task, const AIFloat3& pos) const
+{
+	return std::max(protect->GetBoost(task, pos), setPiece->GetBoost(task, pos));
+}
+
 void CMilitaryManager::UpdateRaidDefence()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
@@ -2112,12 +2159,16 @@ void CMilitaryManager::UpdateRally(SRally& rally)
 		return;
 	}
 
-	// Blobs near our groups (range 0: anywhere), hottest first: within range to start, 1.5x range to keep going
+	// Blobs near our groups (range 0: anywhere), hottest first: within range to start, 1.5x range to keep going. None
+	// starts near a running set piece's target (quota.set_piece): its planned attack answers it
 	const bool isAnywhere = (cfg.range <= 0.f);
 	const float sqRange = SQUARE(isRally ? cfg.range * 1.5f : cfg.range);
 	static std::vector<const CEnemyManager::SEnemyBlob*> nearBlobs;  // NOTE: micro-opt
 	nearBlobs.clear();
 	for (const CEnemyManager::SEnemyBlob& b : circuit->GetEnemyManager()->GetBlobs(frame, cfg.seenFrames, rally.isRaiders)) {
+		if (!isRally && setPiece->IsNearTarget(b.pos)) {
+			continue;
+		}
 		if (isAnywhere || std::any_of(groups.begin(), groups.end(), [&](ISquadTask* g) {
 			return g->GetLeader()->GetPos(frame).SqDistance2D(b.pos) < sqRange;
 		})) {
@@ -2376,6 +2427,7 @@ void CMilitaryManager::DequeueTask(IUnitTask* task, bool done)
 			OnRallyTaskEnd(attackRally, taskF);
 			OnRallyTaskEnd(raidRally, taskF);
 			protect->OnTaskEnd(taskF);  // its address may be reused by a new task before the next update
+			setPiece->OnTaskEnd(taskF);
 			if (taskF->GetFightType() == IFighterTask::FightType::GUARD) {
 				// A guard slot can abort itself (builder gone): drop its builder entry so nothing points at a dead task
 				for (auto it = guardTasks.begin(); it != guardTasks.end();) {
@@ -5275,7 +5327,7 @@ void CMilitaryManager::UpdateFight()
 		if (task->IsDead()) {
 			fightUpdates[fightIterator] = fightUpdates.back();
 			fightUpdates.pop_back();
-			task->ClearRelease();  // delete task;
+			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
 			task->Update();
 			if (!task->IsDead()) {

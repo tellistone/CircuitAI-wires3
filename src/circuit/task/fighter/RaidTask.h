@@ -126,8 +126,9 @@ protected:
 	virtual float GetRadialAllowedThreatAt(const springai::AIFloat3& pos, float strength) const override {
 		return GetBaseSafeThreatAt(pos, strength);
 	}
-	// Firing spots (IFighterTask::Attack) skip spots the escape would call dangerous
-	virtual float GetEscapeSafeThreat() const override { return GetSafeThreat(); }
+	// Firing spots (IFighterTask::Attack) skip spots the escape would call dangerous. quota.set_piece: waiting out of
+	// its target's weapons (and any outside armed enemy's), x CSetPiece::GetHoldMod
+	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	virtual float GetAllowedThreatAt(const springai::AIFloat3& pos, float strength) const override {
 		return GetSafeThreatAt(pos, strength);
 	}
@@ -158,7 +159,7 @@ protected:
 	std::shared_ptr<PathInfo> roamPath;  // the route to roamGoal once it arrived (kept only while the leader walks it)
 	// Scouts on a raid stint (CMilitaryManager::SetScoutStint; CScoutTask: no safe route to its spot), whichever group
 	// they are in now: back to a new scout task at danger (the scout's own flee, never the escape home), or once the
-	// stint is over and we fight nothing. True: the last unit left, this task aborted
+	// stint is over and we fight nothing (not while in a set piece). True: the last unit left, this task aborted
 	bool UpdateScoutStints(int frame, bool isInDanger);
 	void AttackDirect(int frame);  // direct Attack, no firing spots (moving targets)
 	void SendPendingFight(int frame);  // short roam path: the Fight order sent from Update() (not from the path callback)

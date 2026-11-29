@@ -16,6 +16,8 @@
 
 namespace circuit {
 
+class ISquadTask;
+
 class CScoutTask: public IFighterTask {
 public:
 	CScoutTask(ITaskManager* mgr, float powerMod);
@@ -34,6 +36,12 @@ public:
 
 	// Fresh from a raid stint that ended at danger: no new stint for RAID_DELAY_FRAMES (the flee runs first)
 	void DelayRaidStint();
+	// quota.set_piece: its unit if it may join one (armed, on the ground: a raid stint's gate; not fleeing, nor fresh
+	// from a stint that ended at danger), else nullptr
+	CCircuitUnit* GetSetPieceUnit(int frame) const;
+	// A raid group of its own for the unit, which still counts as a scout (CMilitaryManager::SetScoutStint) until its
+	// raid group hands it back to a new scout task. The unit leaves: this task aborts
+	ISquadTask* StartRaidStint(CCircuitUnit* unit);
 
 private:
 	void Execute(CCircuitUnit* unit, bool isUpdating);
@@ -58,7 +66,6 @@ private:
 	// No safe route to the picked spot, or none picked: an armed ground scout raids for a while (a raid stint,
 	// CMilitaryManager::SetScoutStint) and then looks again; others (and right after a stint ended at danger) explore
 	void OnNoSafeRoute(CCircuitUnit* unit);
-	void StartRaidStint(CCircuitUnit* unit);
 	// Head for the nearest unseen safe spot (or safe frontline spot) reachable without crossing danger; hold if none
 	void ExploreNear(CCircuitUnit* unit);
 

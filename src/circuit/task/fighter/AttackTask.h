@@ -23,8 +23,9 @@ enum class AttackRoute: int;  // module/MilitaryManager.h
 class CAllyCover;
 
 // Why a commander attack ended (CAttackTask::EndComm, CBuilderManager::OnCommAttackEnd logs it by name)
+// SET_PIECE: its set piece released it (quota.set_piece)
 enum class CommEnd: char {NONE = 0, KILL, NO_TARGET, KEEP, NO_ROUTE, LEASH, TIME, FLEE, RETREAT, DISARM, MORPH, HIDE,
-		DEATH, TAKEN, STOPPED, OFF};
+		DEATH, TAKEN, STOPPED, SET_PIECE, OFF};
 const char* CommEndName(CommEnd reason);
 
 class CAttackTask: public ISquadTask {
@@ -182,7 +183,8 @@ private:
 	 */
 	// GetSafeThreat (ISquadTask) of this group and squad together, with the group size bonus for both groups' units
 	float GetJointSafeThreat(const CAttackTask* squad) const;
-	virtual float GetEscapeSafeThreat() const override { return GetSafeThreat(); }
+	// quota.set_piece: waiting out of its target's weapons (and any outside armed enemy's), x CSetPiece::GetHoldMod
+	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
 	// strength x quota.attack_keep_threat (not inside the base defence radius): what keeps the current target
@@ -232,7 +234,9 @@ private:
 	CAllyCover* GetAllyCover() const;
 	// The multiplier at p (CAllyCover::GetMod, against our safe threat, or with a partner the joint one); 1 when off or
 	// flying. outSource: its biggest source (CAllyCover::Source)
-	float GetCoverMod(const springai::AIFloat3& p, const CAttackTask* partner, int* outSource = nullptr) const;
+	// isNoGroups: without the groups' discs (quota.set_piece: its boost has them)
+	float GetCoverMod(const springai::AIFloat3& p, const CAttackTask* partner, int* outSource = nullptr,
+			bool isNoGroups = false) const;
 	// The route's threat layer with cover (CAllyCover::MakeRouteLayer), weighed against our own strength as the
 	// route's allowance, floor and path-ahead check are; partner (a joint route) still left out. Not on the cloak
 	// route (its layer is a different scale)
@@ -290,6 +294,8 @@ private:
 			SStrength& outStrength) const;
 	// quota.protect (CProtect): committed with nothing to fight in reach, walk to the commander's fight
 	void WalkToProtect(int frame, bool isReuse);
+	// quota.set_piece: to its point when no capped route gets there (threat as a cost only, else straight)
+	void RouteToWait(springai::AIFloat3 goal, float slack);
 	// How far behind its line's front row our leader may stand (the line's depth; 0 with no line). A route's end is
 	// where the front row stands, but merging is judged at the leader
 	float GetLineDepth() const;

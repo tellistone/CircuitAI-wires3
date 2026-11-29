@@ -39,6 +39,7 @@ public:
 	// Seconds at speed (elmos per second) from the start to pos; < 0: no map yet, or pos can't be reached
 	float GetSec(const springai::AIFloat3& pos, float speed) const;
 	bool IsReady() const { return ready != nullptr; }
+	void Poll() { TakePending(); }  // a map that is done is ready from now (Refresh does this too)
 	int GetMobileId() const { return readyMobileId; }  // the ready map's movement type
 	const springai::AIFloat3& GetStart() const { return readyStart; }
 

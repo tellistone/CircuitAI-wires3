@@ -42,6 +42,11 @@ public:
 
 	void AssignPlayerTask(CCircuitUnit* unit);
 
+	// A dead task off its manager's update list, released (deleted). Its units went to the idle task when it stopped;
+	// one of ours still on it would read freed memory at its next event and crash the game, so it is logged ("TASK
+	// orphan") and moved to our idle task first
+	void ReleaseDeadTask(IUnitTask* task);
+
 protected:
 	CNilTask* nilTask;
 	CIdleTask* idleTask;

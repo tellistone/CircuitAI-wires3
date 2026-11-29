@@ -75,6 +75,30 @@ public:
 	bool IsGathering() const;
 	// Running along an escape path: a committed group counts 0 meanwhile. Default: never
 	virtual bool IsFleeing(int frame) const { return false; }
+	/*
+	 * Set piece attack (quota.set_piece, CSetPiece)
+	 */
+	bool IsInSetPiece() const;  // latched by the running set piece (CSetPiece::Has)
+	// Where it waits, committed: its set piece point until its release, else the protect's gathering post;
+	// invalid: none
+	springai::AIFloat3 GetWaitPos() const;
+	// Where its committed fight is: its set piece's target, else the protect's goal; invalid: none
+	springai::AIFloat3 GetCommitGoal() const;
+	// Committed to the commander protect: protecting or gathering
+	bool IsProtectCommitted() const { return IsProtecting() || IsGathering(); }
+	// Committed to a central fight: protecting, gathering or in a set piece. Rallies, merges, guard pulls and the raid
+	// defence leave it alone
+	bool IsCommitted() const { return IsProtectCommitted() || IsInSetPiece(); }
+	// Would its own pick reject an enemy at pos with this strength (its allowance there, ally cover included)?
+	bool IsRejectedAt(const springai::AIFloat3& pos, float strength) const;
+	// Waiting for its set piece release: its units return fire only (never more than their own fire state), so a
+	// group standing within its own range of the target opens no fight. Kept for units that join, given back to those
+	// that leave
+	void SetHoldFire(bool isOn);
+private:
+	void SetUnitFire(CCircuitUnit* unit, bool isHeld) const;
+	bool isHoldFire = false;
+public:
 
 	/*
 	 * Support units' speed: support units always attach to a group, whatever the speeds (a group walks at its slowest
@@ -181,6 +205,9 @@ public:
 	static constexpr float NEWCOMER_NEAR_DIST = 200.f;
 	bool IsNewcomer(const CCircuitUnit* unit, int frame) const;
 protected:
+	// GetSafeThreat x CSetPiece::GetHoldMod: a set piece group waiting out of its target's weapons (and any outside
+	// armed enemy's) judges its escape with the set piece's power
+	float GetHoldSafeThreat() const;
 	NSMicroPather::TestFunc GetHitTest() const;
 	// Line of sight over terrain between two path-map squares (sector max elevation), from aimLift above the start to
 	// targetLift above the end

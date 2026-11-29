@@ -12,6 +12,7 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "module/SetPiece.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -57,6 +58,9 @@ ISquadTask::~ISquadTask()
 void ISquadTask::AssignTo(CCircuitUnit* unit)
 {
 	IFighterTask::AssignTo(unit);
+	if (isHoldFire) {
+		SetUnitFire(unit, true);  // joins a group waiting for its set piece release
+	}
 	if (isNewcomerOn && (leader != nullptr)) {
 		joinFrames[unit] = manager->GetCircuit()->GetLastFrame();  // joins a group that has units already
 	}
@@ -86,6 +90,9 @@ void ISquadTask::RemoveAssignee(CCircuitUnit* unit)
 	if (scoots.erase(unit) > 0) {
 		SetScootHold(unit, false);  // leaves the squad mid-scoot (retreat, reassign): its move state back
 	}
+	if (isHoldFire) {
+		SetUnitFire(unit, false);  // ... or while its fire is held: its own fire state back
+	}
 	leader = nullptr;
 	lowestRange = lowestSpeed = std::numeric_limits<float>::max();
 	highestRange = highestSpeed = .0f;
@@ -102,6 +109,7 @@ void ISquadTask::Stop(bool done)
 		SetScootHold(kv.first, false);
 	}
 	scoots.clear();
+	SetHoldFire(false);
 	IFighterTask::Stop(done);
 }
 
@@ -109,7 +117,11 @@ void ISquadTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	scoots.erase(unit);
 	joinFrames.erase(unit);
+	// Nor its fire state: RemoveAssignee leaves it be (a hold that ends meanwhile, Stop, restores the rest)
+	const bool wasHoldFire = isHoldFire;
+	isHoldFire = false;
 	IFighterTask::OnUnitDestroyed(unit, attacker);
+	isHoldFire = wasHoldFire && !units.empty();
 }
 
 void ISquadTask::Merge(ISquadTask* task)
@@ -122,6 +134,9 @@ void ISquadTask::Merge(ISquadTask* task)
 		unit->SetTask(this);
 		if (isNewcomerOn) {
 			joinFrames[unit] = frame;
+		}
+		if (isHoldFire != task->isHoldFire) {
+			SetUnitFire(unit, isHoldFire);  // our fire hold, not theirs
 		}
 		unit->GetTravelAct()->SetPath(lPath);
 		unit->GetTravelAct()->SetState(state);
@@ -136,6 +151,7 @@ void ISquadTask::Merge(ISquadTask* task)
 	shields.insert(sh.begin(), sh.end());
 
 	FindLeader(rookies.begin(), rookies.end());
+	task->isHoldFire = false;  // its units are ours now
 	task->leader = nullptr;  // its units are ours now, and it is aborted: no pointer left to one that may die first
 	manager->GetCircuit()->GetMilitaryManager()->GetProtect()->Transfer(task, this);  // quota.protect: its commit too
 }
@@ -148,6 +164,55 @@ bool ISquadTask::IsProtecting() const
 bool ISquadTask::IsGathering() const
 {
 	return utils::is_valid(static_cast<CMilitaryManager*>(manager)->GetProtect()->GetGather(this));
+}
+
+bool ISquadTask::IsInSetPiece() const
+{
+	return static_cast<CMilitaryManager*>(manager)->GetSetPiece()->Has(this);
+}
+
+float ISquadTask::GetHoldSafeThreat() const
+{
+	return GetSafeThreat() * static_cast<CMilitaryManager*>(manager)->GetSetPiece()->GetHoldMod(this);
+}
+
+AIFloat3 ISquadTask::GetWaitPos() const
+{
+	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
+	return setPiece->Has(this) ? setPiece->GetWait(this) : militaryMgr->GetProtect()->GetGather(this);
+}
+
+AIFloat3 ISquadTask::GetCommitGoal() const
+{
+	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
+	return setPiece->Has(this) ? setPiece->GetGoal(this) : militaryMgr->GetProtect()->GetGoal(this);
+}
+
+void ISquadTask::SetHoldFire(bool isOn)
+{
+	if (isHoldFire == isOn) {
+		return;
+	}
+	isHoldFire = isOn;
+	for (CCircuitUnit* unit : units) {
+		SetUnitFire(unit, isOn);
+	}
+}
+
+void ISquadTask::SetUnitFire(CCircuitUnit* unit, bool isHeld) const
+{
+	const int own = unit->GetCircuitDef()->GetFireState();
+	TRY_UNIT(manager->GetCircuit(), unit,
+		unit->GetUnit()->SetFireState(isHeld ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own);
+	)
+}
+
+bool ISquadTask::IsRejectedAt(const AIFloat3& pos, float strength) const
+{
+	manager->GetCircuit()->GetThreatMap()->SetThreatType(leader);  // shared threat-map state: set on every judge
+	return IsDangerAt(leader, pos, strength);
 }
 
 const AIFloat3& ISquadTask::GetLeaderPos(int frame) const
@@ -315,6 +380,11 @@ ISquadTask* ISquadTask::CheckMergeTask()
 	float metric = std::numeric_limits<float>::max();
 
 	CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
+	// quota.set_piece: no merges into or out of its groups (each is committed and timed on its own)
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
+	if (setPiece->Has(this)) {
+		return nullptr;
+	}
 	// quota.protect: a group committed to the commander's fight joins only another committed one, or Merge would hand
 	// the commit to a group that is busy elsewhere
 	const CProtect* protect = militaryMgr->GetProtect();
@@ -331,7 +401,7 @@ ISquadTask* ISquadTask::CheckMergeTask()
 		if ((candidate == this) || candidate->IsDead() ||
 			(candidate->GetAttackPower() < attackPower) ||
 			!candidate->CanAssignTo(leader) ||
-			(isProtect && !protect->IsActing(candidate)))
+			(isProtect && !protect->IsActing(candidate)) || setPiece->Has(candidate))
 		{
 			continue;
 		}

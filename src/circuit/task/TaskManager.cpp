@@ -9,7 +9,13 @@
 #include "task/NilTask.h"
 #include "task/IdleTask.h"
 #include "task/PlayerTask.h"
+#include "task/builder/BuilderTask.h"
+#include "task/fighter/FighterTask.h"
 #include "unit/CircuitUnit.h"
+#include "CircuitAI.h"
+#include "util/Utils.h"
+
+#include "Log.h"
 
 namespace circuit {
 
@@ -41,6 +47,31 @@ void ITaskManager::AssignTask(CCircuitUnit* unit)
 	if (task != nullptr) {
 		task->AssignTo(unit);
 	}
+}
+
+void ITaskManager::ReleaseDeadTask(IUnitTask* task)
+{
+	CCircuitAI* circuit = GetCircuit();
+	for (const auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* unit = kv.second;
+		if (unit->GetTask() != task) {
+			continue;
+		}
+		// Its kind (IUnitTask::Type) and subtype (BuildType, FightType), and whether it still lists the unit: not listed,
+		// the unit's pointer outlived its removal; listed, the unit joined it after it stopped
+		const int kind = static_cast<int>(task->GetType());
+		const int sub = (task->GetType() == IUnitTask::Type::BUILDER)
+				? static_cast<int>(static_cast<IBuilderTask*>(task)->GetBuildType())
+				: (task->GetType() == IUnitTask::Type::FIGHTER)
+						? static_cast<int>(static_cast<IFighterTask*>(task)->GetFightType()) : -1;
+		const bool isListed = (task->GetAssignees().find(unit) != task->GetAssignees().end());
+		circuit->LOG("TASK orphan | %s | id: %i | frame: %i | task type %i.%i, %s | moved to the idle task",
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), circuit->GetLastFrame(), kind, sub,
+				isListed ? "listed" : "not listed");
+		unit->Clear();
+		idleTask->AssignTo(unit);
+	}
+	task->ClearRelease();
 }
 
 void ITaskManager::AddMetalPull(CCircuitUnit* unit)
