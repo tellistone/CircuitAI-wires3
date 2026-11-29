@@ -278,8 +278,11 @@ void CArtilleryTask::ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating)
 	CEnemyInfo* bestTarget = FindSetPieceTarget(unit, unit->GetPos(frame), isInRange);
 
 	if (bestTarget != nullptr) {
-		SetAttacking(unit, bestTarget);
+		SetAttacking(unit, bestTarget);  // anti-heavy: return fire and ZK's set-target on it, a scoot after each shot
 		attackPos = bestTarget->GetPos();
+		if (isAntiHeavy) {
+			SetTarget(bestTarget);  // the other anti-heavy units' overkill check (GetAhReadyDamage)
+		}
 		unit->GetTravelAct()->StateWait();
 		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->Attack(bestTarget->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
@@ -321,10 +324,11 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 	const int canTargetCat = cdef->GetTargetCategory();
 	const float sqRange = SQUARE(cdef->GetMaxRange());
 	const int frame = circuit->GetLastFrame();
+	const bool isSeenOnly = isAntiHeavy && cdef->IsLongReload();  // as FindHeavyTarget: no shot at a radar blip
 
 	enemyPositions.clear();
 	outIsInRange = false;
-	using Rank = std::tuple<int, bool, float>;
+	using Rank = std::tuple<int, bool, bool, float>;
 	Rank bestRank;
 	CEnemyInfo* bestTarget = nullptr;
 	for (auto& kv : circuit->GetEnemyInfos()) {
@@ -345,10 +349,10 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 			continue;
 		}
 		outIsInRange = true;
-		if (rank < 2) {
+		if ((rank < 2) || (isSeenOnly && !enemy->IsInLOS())) {
 			continue;
 		}
-		const Rank r(-rank, IsPopupShut(enemy, frame), sqDist);
+		const Rank r(-rank, isAntiHeavy && !cdef->IsQuarry(edef), IsPopupShut(enemy, frame), sqDist);
 		if ((bestTarget == nullptr) || (r < bestRank)) {
 			bestRank = r;
 			bestTarget = enemy;
@@ -367,10 +371,18 @@ void CArtilleryTask::SetSetPieceHold(CCircuitUnit* unit, bool isOn)
 		return;
 	}
 	isSetPieceHold = isOn;
-	const int own = unit->GetCircuitDef()->GetFireState();
 	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->SetFireState(isOn ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own);
+		unit->GetUnit()->SetFireState(GetFireState(unit));
 	)
+}
+
+int CArtilleryTask::GetFireState(CCircuitUnit* unit) const
+{
+	const int own = unit->GetCircuitDef()->GetFireState();
+	if (isAntiHeavy && isAttacking) {
+		return CCircuitDef::FireType::RETURN;
+	}
+	return isSetPieceHold ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own;
 }
 
 void CArtilleryTask::RunFireQuery(CCircuitUnit* unit, float goalRange, const F3Vec& goals, Goal goal, bool isUpdating)
@@ -1006,7 +1018,7 @@ void CArtilleryTask::SetAttacking(CCircuitUnit* unit, CEnemyInfo* enemy)
 		isAttacking = isOn;
 		if (isAntiHeavy) {
 			TRY_UNIT(manager->GetCircuit(), unit,
-				unit->GetUnit()->SetFireState(isOn ? CCircuitDef::FireType::RETURN : unit->GetCircuitDef()->GetFireState());
+				unit->GetUnit()->SetFireState(GetFireState(unit));  // the set piece's hold kept
 				unit->CmdFireAtRadar(!isOn);
 			)
 			if (isOn) {

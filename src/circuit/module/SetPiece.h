@@ -58,9 +58,9 @@ class ISquadTask;
  *    calm (no fight, or one with the target), not protecting, gathering or a rally's host, to hit half of T, and to
  *    get to contact within gather_sec. P: their strength with one count bonus for all their units (anti-heavy squads
  *    add none). A set piece needs one group at least: scouts and commanders alone start none.
- *    Artillery (arty): against a target with a turret or a shielded unit among its members, our artillery (not the
- *    anti-heavy kind: it keeps hunting heavies) that isn't fleeing, in reach, hitting half of T and in range within
- *    gather_sec joins, at the start and each second after while the target has them (JoinArty). It adds to P (and
+ *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
+ *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T
+ *    and in range within gather_sec joins, at the start and each second after while the target has them (JoinArty). It adds to P (and
  *    to the wave's strength in the end test, not to a group's boost), it needs no cover, and it shells only the
  *    members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond their
  *    range), mobile ones from the go (before it, return fire only). Out of range it walks into range of the nearest
@@ -145,7 +145,9 @@ class ISquadTask;
  * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
  *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
  *    An enemy passing by counts only while it is there. The centre follows the target's own units: joiners count in
- *    T but never move it, so the wave can't drift onto the army behind without a start test of its own.
+ *    T but never move it, so the wave can't drift onto the army behind without a start test of its own. Unarmed
+ *    shields there (an Aspis, a shield building) are members too, joiners with no threat and outside the shape: the
+ *    artillery joins for them and shells them first, and the groups take them.
  * log_only: scan, start line and label, no commit. SETPIECE log lines (with our buildings the target killed, and step
  *    backs on our ground), and a minute summary. chat: each one's outcome in public chat ("Team N set piece attack:
  *    success, the target is cleared", or aborted and why), then its numbers (P and T, at the start too, and T's part
@@ -238,6 +240,7 @@ private:
 		float range;  // its ground weapon range
 		bool isTurret;
 		bool isJoiner = false;  // not one of the target's own units (GetArea): in T, but the centre follows the others
+		bool isShield = false;  // an unarmed shield (Aspis, a shield building): no threat and not in the shape
 	};
 	using Members = std::unordered_map<ICoreUnit::Id, SMember>;
 	// The geometry and size of a set of members (MakeShape)
@@ -338,6 +341,9 @@ private:
 	bool IsHeldAt(const springai::AIFloat3& pos) const;  // in a region we held within held_sec (choke map ready)
 	// An armed enemy we may count (seen within 10 s, or a finished turret): its threat and range. false: not one
 	bool GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) const;
+	// An unarmed shield (Aspis, a finished shield building; a mobile one seen in the last 10 s): a member too, a joiner
+	// with no threat, so the artillery joins and shells it first and the groups take it
+	bool IsShieldMember(const CEnemyInfo* enemy, int frame) const;
 	// The target's own units' centre (threat-weighted; not the joiners'), and their mean velocity; invalid: none
 	springai::AIFloat3 GetCentre(const Members& list, springai::AIFloat3* outVel = nullptr) const;
 	// fallback: the centre when none of the target's own units is in list (invalid: an empty shape)

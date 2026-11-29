@@ -237,9 +237,7 @@ void CSetPiece::ForEachArty(const Members& list, const SShape& s, int frame, F&&
 {
 	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
 		CArtilleryTask* task = static_cast<CArtilleryTask*>(t);
-		if (task->IsAntiHeavy() || task->IsDead() || task->GetAssignees().empty() || HasArty(task)
-			|| task->IsFleeing())
-		{
+		if (task->IsDead() || task->GetAssignees().empty() || HasArty(task) || task->IsFleeing()) {
 			continue;
 		}
 		CCircuitUnit* unit = *task->GetAssignees().begin();
@@ -522,6 +520,17 @@ bool CSetPiece::GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) 
 	return true;
 }
 
+bool CSetPiece::IsShieldMember(const CEnemyInfo* enemy, int frame) const
+{
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if ((edef == nullptr) || (edef->GetShieldMount() == nullptr) || enemy->IsHidden() || enemy->IsBeingBuilt()
+		|| edef->IsAbleToFly())
+	{
+		return false;
+	}
+	return !edef->IsMobile() || enemy->IsRecentlySeen(frame, SEEN_FRAMES);
+}
+
 AIFloat3 CSetPiece::GetCentre(const Members& list, AIFloat3* outVel) const
 {
 	AIFloat3 sum = ZeroVector;
@@ -556,9 +565,9 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		}
 	}
 	for (const auto& kv : list) {
-		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
+		const CEnemyInfo* e = kv.second.isShield ? nullptr : circuit->GetEnemyInfo(kv.first);
 		if (e == nullptr) {
-			continue;
+			continue;  // an unarmed shield: no threat, reach or edge
 		}
 		const float dist = e->GetPos().distance2D(s.centre);
 		s.threat += kv.second.threat;
@@ -596,15 +605,24 @@ CSetPiece::Members CSetPiece::GetArea(const AIFloat3& centre, const std::unorder
 		int frame) const
 {
 	// A flat count, nothing kept from the last: every armed enemy known now (GetMemberInfo) within JOIN_DIST of the
-	// centre. The target's own units (firsts) place the centre (MakeShape); the rest join T only
+	// centre. The target's own units (firsts) place the centre (MakeShape); the rest join T only. Unarmed shields
+	// (IsShieldMember) too, as joiners with no threat
 	Members out;
 	if (!utils::is_valid(centre)) {
 		return out;
 	}
 	for (const auto& kv : circuit->GetEnemyInfos()) {
+		if (kv.second->GetPos().SqDistance2D(centre) >= SQUARE(JOIN_DIST)) {
+			continue;
+		}
 		SMember m;
-		if ((kv.second->GetPos().SqDistance2D(centre) < SQUARE(JOIN_DIST)) && GetMemberInfo(kv.second, frame, m)) {
+		if (GetMemberInfo(kv.second, frame, m)) {
 			m.isJoiner = (firsts.find(kv.first) == firsts.end());
+			out.emplace(kv.first, m);
+		} else if (IsShieldMember(kv.second, frame)) {
+			m.threat = m.range = 0.f;
+			m.isTurret = false;
+			m.isJoiner = m.isShield = true;
 			out.emplace(kv.first, m);
 		}
 	}
@@ -638,9 +656,6 @@ void CSetPiece::Scan(int frame)
 	});
 	if (cfg.isArty) {  // artillery adds to P against turrets and shielded units: in the bound for any target
 		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
-			if (static_cast<CArtilleryTask*>(t)->IsAntiHeavy()) {
-				continue;
-			}
 			for (CCircuitUnit* unit : t->GetAssignees()) {
 				ours.push_back({unit->GetPos(frame), IFighterTask::GetCoverPower(unit), 1, false});
 			}

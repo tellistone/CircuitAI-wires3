@@ -60,12 +60,14 @@ private:
 	// comes). Out of range of all: a route into range of the nearest at once (enemyPositions), ending threat-free
 	// (ApplyTargetPath); none: hold, look again in 6 s
 	void ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating);
-	// The member to shell: turrets and shielded ones first, then a shut pop-up last, then the nearest. outIsInRange: a
-	// member in range, one it may shell or not. enemyPositions: the members out of range
+	// The member to shell: turrets and shielded ones first, then (anti-heavy) the heavies it hunts, a shut pop-up last,
+	// then the nearest; a long reload fires only at what it sees. outIsInRange: a member in range, one it may shell or
+	// not. enemyPositions: the members out of range
 	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos, bool& outIsInRange);
 	// Before the set piece's go: return fire (no shot of its own at a member that may not be shelled yet); its own
 	// fire state otherwise
 	void SetSetPieceHold(CCircuitUnit* unit, bool isOn);
+	int GetFireState(CCircuitUnit* unit) const;  // return fire while an anti-heavy attack or the hold is on, else its own
 	CEnemyInfo* FindTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // in range, else fills enemyPositions
 	CEnemyInfo* FindHeavyTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // FindTarget, anti-heavy mode
 	// A pop-up turret (CCircuitDef::IsPopup) that is shut (armoured); false for anything else. The AI can't read an
