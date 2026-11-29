@@ -1364,14 +1364,17 @@ void CMilitaryManager::ReadConfig()
 	ReadCurve(budget["mex"], "porcupine.budget.mex", "mex share", tb.mexCurve);
 	ReadCurve(budget["army"], "porcupine.budget.army", "turrets / army", tb.armyCurve);
 	tb.armySince = int(std::max(budget.get("army_since", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC);
+	ReadCurve(budget["army_ratio"], "porcupine.budget.army_ratio", "enemy army per team / ours", tb.ratioCurve);
+	tb.ratioSince = int(std::max(budget.get("army_ratio_since", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC);
 	tb.mapX = mapSize / std::max(teamSize, 1.f);
 	tb.mapMult = utils::eval_curve(budgetMap, tb.mapX);
 	tb.mexMult = utils::eval_curve(tb.mexCurve, 0.f);
 	circuit->LOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team)"
-			" x mex curve (%u points) x army curve (%u points, from %i s), bank %.0f s, loss refund x%.1f,"
-			" planned towers from %i s",
+			" x mex curve (%u points) x army curve (%u points, from %i s) x army_ratio curve (%u points, from %i s),"
+			" bank %.0f s, loss refund x%.1f, planned towers from %i s",
 			tb.share, tb.mapMult, tb.mapX, (unsigned)tb.mexCurve.size(), (unsigned)tb.armyCurve.size(),
-			tb.armySince / FRAMES_PER_SEC, tb.bankSec, tb.lossRefund, tb.sinceFrame / FRAMES_PER_SEC);
+			tb.armySince / FRAMES_PER_SEC, (unsigned)tb.ratioCurve.size(), tb.ratioSince / FRAMES_PER_SEC,
+			tb.bankSec, tb.lossRefund, tb.sinceFrame / FRAMES_PER_SEC);
 
 	const Json::Value& base = porc["base"];
 	baseDefence.reserve(base.size());
@@ -2644,8 +2647,16 @@ void CMilitaryManager::UpdateTurretBudget()
 			b.armyX = turrets / std::max(armyCost, 1.f);
 			b.armyMult = (frame >= b.armySince) ? utils::eval_curve(b.armyCurve, b.armyX) : 1.f;
 		}
+		// budget.army_ratio: known enemy army metal per enemy team over ours, the x of economy.ms_pull_army (no army
+		// of ours: the curve's last point); x1 before budget.army_ratio_since and while no enemy army is known
+		if (!b.ratioCurve.empty()) {
+			float enemyPerTeam = 0.f, ours = 0.f;
+			b.ratioX = (frame >= b.ratioSince) ? GetEnemyArmyRatio(enemyPerTeam, ours) : -1.f;
+			b.ratioMult = (b.ratioX >= 0.f) ? utils::eval_curve(b.ratioCurve, b.ratioX) : 1.f;
+		}
 	}
-	const float rate = b.share * em->GetAvgMetalIncome() * pull * b.mapMult * b.mexMult * b.armyMult;  // metal/s
+	const float rate = b.share * em->GetAvgMetalIncome() * pull * b.mapMult * b.mexMult * b.armyMult
+			* b.ratioMult;  // metal/s
 	b.rate = rate;
 	if ((b.askFrame >= 0) && (frame - b.askFrame > FRAMES_PER_SEC * 120)) {
 		b.askCost = 0.f;  // nobody waiting asked lately
@@ -2672,10 +2683,10 @@ void CMilitaryManager::UpdateTurretBudget()
 			b.spent[i] = 0.f;
 		}
 		circuit->LOG("TURRET BUDGET %.0f m (%.2f m/s = %.2f x %.1f income x ms_pull %.2f x map %.2f x mex %.2f (%.0f%%)"
-				" x army %.2f (turrets %.2f x army)), last minute charged %.0f, refunded %.0f, lost %.0f (paid back %.0f),"
-				" crowd credit %.0f: %s", b.balance,
+				" x army %.2f (turrets %.2f x army) x army_ratio %.2f (enemy/ours %.2f)), last minute charged %.0f,"
+				" refunded %.0f, lost %.0f (paid back %.0f), crowd credit %.0f: %s", b.balance,
 				rate, b.share, em->GetAvgMetalIncome(), pull, b.mapMult, b.mexMult, b.mexX * 100.f, b.armyMult, b.armyX,
-				total, b.refunded, b.lost, b.lossPaid, b.crowdCredit, spent.empty() ? "nothing" : spent.c_str());
+				b.ratioMult, std::min(b.ratioX, 99.f), total, b.refunded, b.lost, b.lossPaid, b.crowdCredit, spent.empty() ? "nothing" : spent.c_str());
 		b.refunded = b.lost = b.lossPaid = b.crowdCredit = 0.f;
 	}
 }
