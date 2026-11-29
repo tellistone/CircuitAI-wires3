@@ -43,6 +43,7 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;  // zk artillery: a new task; anti-heavy mode: keeps it
 
 	bool IsAntiHeavy() const { return isAntiHeavy; }
+	bool IsFleeing() const { return isFleeing; }
 	// Walking a route of ours (to a firing spot, the front or its army slot): where it ends; else where it stands
 	virtual void AddSpreadClaims(F3Vec& outClaims) const override;
 	CMilitaryManager::AhNote GetAhActivity() const;  // for the ANTIHEAVY log line
@@ -54,6 +55,17 @@ private:
 
 	// Shooting and walking to firing spots
 	void Execute(CCircuitUnit* unit, bool isUpdating);
+	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the set piece counts it
+	// in P), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
+	// comes). Out of range of all: a route into range of the nearest at once (enemyPositions), ending threat-free
+	// (ApplyTargetPath); none: hold, look again in 6 s
+	void ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating);
+	// The member to shell: turrets and shielded ones first, then a shut pop-up last, then the nearest. outIsInRange: a
+	// member in range, one it may shell or not. enemyPositions: the members out of range
+	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos, bool& outIsInRange);
+	// Before the set piece's go: return fire (no shot of its own at a member that may not be shelled yet); its own
+	// fire state otherwise
+	void SetSetPieceHold(CCircuitUnit* unit, bool isOn);
 	CEnemyInfo* FindTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // in range, else fills enemyPositions
 	CEnemyInfo* FindHeavyTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // FindTarget, anti-heavy mode
 	// A pop-up turret (CCircuitDef::IsPopup) that is shut (armoured); false for anything else. The AI can't read an
@@ -174,6 +186,7 @@ private:
 	int fleeFrame = 0;  // re-plan the flee after this frame
 	const bool isAntiHeavy;  // heavies instead of buildings
 	bool isAttacking = false;  // our attack order is live, kept through a scoot (StopAttack)
+	bool isSetPieceHold = false;  // SetSetPieceHold is on
 	springai::AIFloat3 attackPos;  // where the target of our attack order was (scoot direction)
 	int shotFrame = -1;  // a shot's first frame, until its scoot starts; -1 = none
 	bool wasReady = false;  // the weapon was ready on the last update (a shot = ready, then not)

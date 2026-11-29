@@ -12,6 +12,7 @@
 #include "module/TurretPicker.h"
 #include "map/ThreatMap.h"
 #include "setup/SetupManager.h"
+#include "task/fighter/ArtilleryTask.h"
 #include "task/fighter/AttackTask.h"
 #include "task/fighter/RaidTask.h"
 #include "task/fighter/ScoutTask.h"
@@ -231,6 +232,29 @@ void CSetPiece::ForEachCandidate(const Members& list, const SShape& s, int frame
 	});
 }
 
+template<typename F>
+void CSetPiece::ForEachArty(const Members& list, const SShape& s, int frame, F&& fn) const
+{
+	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
+		CArtilleryTask* task = static_cast<CArtilleryTask*>(t);
+		if (task->IsAntiHeavy() || task->IsDead() || task->GetAssignees().empty() || HasArty(task)
+			|| task->IsFleeing())
+		{
+			continue;
+		}
+		CCircuitUnit* unit = *task->GetAssignees().begin();
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		const AIFloat3& pos = unit->GetPos(frame);
+		if (cdef->IsAbleToFly() || (s.GetEdgeDist(pos) > cfg.reach) || (GetHitShare(unit, list) < SHARE)
+			|| !circuit->GetTerrainManager()->CanMobileReachAt(unit->GetArea(), s.centre, cdef->GetMaxRange())
+			|| (GetContactSec(s, unit, pos, std::max(cdef->GetSpeed(), 1.f)) > cfg.gatherSec))
+		{
+			continue;
+		}
+		fn(task);
+	}
+}
+
 CSetPiece::CSetPiece(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
@@ -360,6 +384,81 @@ void CSetPiece::OnTaskEnd(const IFighterTask* task)
 		++reverts[static_cast<size_t>(RevertWhy::LOST)];
 	}
 	lateJoins.erase(task);
+	arties.erase(task);
+}
+
+int CSetPiece::GetArtyRank(const CEnemyInfo* enemy) const
+{
+	if (!IsMember(enemy->GetId())) {
+		return 0;
+	}
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if ((edef != nullptr) && !edef->IsMobile()) {
+		return 3;  // a turret: at any time
+	}
+	if (goFrame < 0) {
+		return 1;
+	}
+	return ((edef != nullptr) && (edef->GetShieldMount() != nullptr)) ? 3 : 2;
+}
+
+bool CSetPiece::IsArtyWanted(const Members& list) const
+{
+	if (!cfg.isArty) {
+		return false;
+	}
+	for (const auto& kv : list) {
+		const CEnemyInfo* e = circuit->GetEnemyInfo(kv.first);
+		const CCircuitDef* edef = (e != nullptr) ? e->GetCircuitDef() : nullptr;
+		if ((edef != nullptr) && (!edef->IsMobile() || (edef->GetShieldMount() != nullptr))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void CSetPiece::JoinArty(int frame)
+{
+	if (!IsArtyWanted(members)) {
+		return;
+	}
+	int joined = 0;
+	ForEachArty(members, shape, frame, [&](CArtilleryTask* task) {
+		CommitArty(task, frame);
+		++joined;
+	});
+	if (joined > 0) {
+		circuit->LOG("SETPIECE arty: %i artillery units join (%i in all)", joined, static_cast<int>(arties.size()));
+	}
+}
+
+void CSetPiece::CommitArty(CArtilleryTask* task, int frame)
+{
+	arties.insert(task);
+	++stats.arties;
+	for (CCircuitUnit* unit : task->GetAssignees()) {
+		unit->ForceUpdate(frame);  // its next decision is the set piece's
+	}
+}
+
+void CSetPiece::WakeArty(int frame) const
+{
+	for (const IFighterTask* task : arties) {
+		for (CCircuitUnit* unit : task->GetAssignees()) {
+			unit->ForceUpdate(frame);
+		}
+	}
+}
+
+float CSetPiece::GetArtyPower() const
+{
+	float sum = 0.f;
+	for (const IFighterTask* task : arties) {
+		for (CCircuitUnit* unit : task->GetAssignees()) {
+			sum += IFighterTask::GetCoverPower(unit);
+		}
+	}
+	return sum;
 }
 
 void CSetPiece::OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker)
@@ -537,6 +636,16 @@ void CSetPiece::Scan(int frame)
 					(task != nullptr) ? task->GetAssignees().size() : 1, (task == nullptr) && (scout == nullptr)});
 		}
 	});
+	if (cfg.isArty) {  // artillery adds to P against turrets and shielded units: in the bound for any target
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
+			if (static_cast<CArtilleryTask*>(t)->IsAntiHeavy()) {
+				continue;
+			}
+			for (CCircuitUnit* unit : t->GetAssignees()) {
+				ours.push_back({unit->GetPos(frame), IFighterTask::GetCoverPower(unit), 1, false});
+			}
+		}
+	}
 	// Targets: our ground's and away apart, so the enemy's base can't crowd a raid on ours out of the blobs
 	std::vector<Members> targets;
 	AddTargets(true, ours, frame, targets);
@@ -565,6 +674,7 @@ void CSetPiece::Scan(int frame)
 		return (a.second.isHome != b.second.isHome) ? a.second.isHome : (a.second.danger > b.second.danger);
 	});
 	std::vector<SCandidate> groups;
+	std::vector<CArtilleryTask*> arty;
 	for (const auto& p : picks) {
 		const Members& list = *p.first;
 		const SShape& s = p.second;
@@ -577,7 +687,7 @@ void CSetPiece::Scan(int frame)
 		TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
 		float power;
 		bool isContact;
-		if (!CollectCandidates(list, s, frame, groups, power, isContact)) {
+		if (!CollectCandidates(list, s, frame, groups, arty, power, isContact)) {
 			stats.contactSkips += isContact ? 1 : 0;
 			continue;
 		}
@@ -592,7 +702,7 @@ void CSetPiece::Scan(int frame)
 		}
 		// It starts on route times: the first passes (straight lines) ask for the maps
 		if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
-			Start(list, s, groups, power, frame);
+			Start(list, s, groups, arty, power, frame);
 		} else {
 			std::vector<CCircuitUnit*> leads;
 			for (const SCandidate& c : groups) {
@@ -708,7 +818,7 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 }
 
 bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
-		float& outP, bool& outContact) const
+		std::vector<CArtilleryTask*>& outArty, float& outP, bool& outContact) const
 {
 	// Already in a fight with us: a set piece would pull its groups out of it (step backs, caught ones let go) and fall
 	// apart before the wave lands; the groups fight it as they would without one
@@ -741,6 +851,16 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 			}
 			isAnyGroup = true;
 		}
+	}
+	// Against turrets or shielded units, our artillery in reach adds to P (it alone starts none)
+	outArty.clear();
+	if (isAnyGroup && IsArtyWanted(list)) {
+		ForEachArty(list, s, frame, [&](CArtilleryTask* task) {
+			for (CCircuitUnit* unit : task->GetAssignees()) {
+				p.Add(IFighterTask::GetCoverPower(unit), 1);
+			}
+			outArty.push_back(task);
+		});
 	}
 	outP = p.Get(circuit->GetThreatMap());
 	return isAnyGroup;
@@ -1002,7 +1122,8 @@ float CSetPiece::GetEnough(const SShape& s) const
 	return cfg.enoughRatio * GetStartRatio(s) * s.danger;  // enough_ratio 0: off
 }
 
-float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const
+float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, const std::vector<CArtilleryTask*>& arty,
+		float power) const
 {
 	// Nearest first (by walk) till P is enough and a group (not commanders or scouts alone) is in, then every other one
 	// as near as the last taken (it adds no wait). The rest stay free; kept only if the nearest pass the start test
@@ -1017,6 +1138,11 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, f
 	});
 	const CThreatMap* threatMap = circuit->GetThreatMap();
 	SPower p;
+	for (const CArtilleryTask* task : arty) {  // all of it joins: it counts first
+		for (CCircuitUnit* unit : task->GetAssignees()) {
+			p.Add(IFighterTask::GetCoverPower(unit), 1);
+		}
+	}
 	bool isAnyGroup = false;
 	size_t n = 0;
 	while ((n < sorted.size()) && ((p.Get(threatMap) < enough) || !isAnyGroup)) {
@@ -1050,7 +1176,8 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, f
 	return taken;
 }
 
-void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups, float power, int frame)
+void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups,
+		const std::vector<CArtilleryTask*>& arty, float power, int frame)
 {
 	// Each group's point is where it stands, and its time is set at once (Time)
 	members = list;
@@ -1076,7 +1203,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	reverts.fill(0);
 	lateJoins.clear();
 	const size_t candidates = groups.size();
-	startPower = lastPower = TakeNearest(s, groups, power);
+	startPower = lastPower = TakeNearest(s, groups, arty, power);
 	startDanger = s.danger;
 	startOutside = s.outside;
 	startThreat = s.threat;
@@ -1103,6 +1230,12 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 			Commit(c, frame);
 		}
 		Time(frame);
+		for (CArtilleryTask* task : arty) {
+			CommitArty(task, frame);
+		}
+		if (!arty.empty()) {
+			circuit->LOG("SETPIECE arty: %i artillery units join at the start", static_cast<int>(arty.size()));
+		}
 	}
 	SetLabel();
 }
@@ -1185,6 +1318,7 @@ void CSetPiece::UpdateGroups(int frame)
 	Close(frame);
 	Gate(frame);
 	Join(frame);
+	JoinArty(frame);
 	const SFlags flags = UpdateCommits(frame);
 	if (commits.empty()) {
 		End(EndWhy::NO_GROUPS, frame);
@@ -1397,6 +1531,9 @@ bool CSetPiece::IsWaveStrong(int frame, const IFighterTask* except) const
 			strongest = c.task;
 		}
 	}
+	if (!arties.empty()) {
+		p.Add(GetArtyPower(), arties.size());
+	}
 	return IsStrongEnough(p.Get(circuit->GetThreatMap()), shape, strongest);
 }
 
@@ -1422,6 +1559,9 @@ float CSetPiece::UpdateBoosts(int frame)
 				air.Add(c.task);
 			}
 		}
+	}
+	if (!arties.empty()) {
+		all.Add(GetArtyPower(), arties.size());  // in P, not in the boost: it shells from afar, it doesn't hold ground
 	}
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
@@ -1744,6 +1884,7 @@ void CSetPiece::Go(int apart, int frame)
 {
 	// Every group goes now (UpdateCommits releases it), the following ones at the first contact ahead of them
 	goFrame = frame;
+	WakeArty(frame);  // the mobile members too, now
 	int gated = 0;
 	int waited = 0;
 	int groups = 0;
@@ -1900,6 +2041,7 @@ void CSetPiece::Rush(SCommit& chased, int frame)
 	// ring and the slips stop
 	rushFrame = frame;
 	goFrame = frame;  // no gate now
+	WakeArty(frame);
 	++stats.rushes;
 	chased.isFollow = false;  // the rest still wait for the ones ahead of them (UpdateFollow)
 	int released = 0;
@@ -2022,6 +2164,8 @@ void CSetPiece::End(EndWhy why, int frame)
 		LetGo(kv.second.task, frame);
 	}
 	commits.clear();
+	WakeArty(frame);  // its own decisions again (and its own fire state)
+	arties.clear();
 	members.clear();
 	firstIds.clear();
 	lateJoins.clear();
@@ -2187,13 +2331,13 @@ void CSetPiece::LogMinute()
 	}
 	circuit->LOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
-			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i of our buildings"
-			" lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds skipped (one of ours"
-			" in contact)%s", stats.starts, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps,
+			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined; %i of our"
+			" buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds skipped (one"
+			" of ours in contact)%s", stats.starts, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps,
 			stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
 			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
-			stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax,
-			stats.spreads, stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
+			stats.arties, stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f,
+			stats.spreadMax, stats.spreads, stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
 	stats = SStats();
 }
 

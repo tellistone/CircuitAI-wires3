@@ -770,6 +770,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.isChat = flag("chat", true);
 			cfg.minThreat = num("min_threat", 30.f, 0.f, 10000.f);
 			cfg.isScouts = flag("scouts", true);
+			cfg.isArty = flag("arty", true);
 			cfg.reach = num("reach", 3000.f, 500.f, 10000.f);
 			cfg.commReach = num("comm_reach", 1000.f, 0.f, 5000.f);
 			cfg.startRatio = num("start_ratio", 1.1f, 0.5f, 5.f);
