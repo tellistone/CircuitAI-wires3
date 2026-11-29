@@ -17,6 +17,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace circuit {
@@ -66,8 +67,12 @@ class ISquadTask;
  *    maps and starts once they are ready and it still passes; maps are kept while a scan reads them (4 targets at
  *    most), and the running one's are made again every 5 s or once its centre moved 200 elmos, while staging and
  *    till every timed group has arrived.
- * 3. Staged, for a target (parked or on the move) whose staging distance (its longest range + 300 off its edge) is
- *    within stage_dist, outside the base defence radius: each group waits at its point, at its own strength. Reach
+ * 3. Straight in by default (stage false): each group's point is where it stands, so the go comes at once and the
+ *    timing alone brings them in together (staging lost most set pieces before the go: the walk to points at the edge
+ *    of the target's reach gave it time to move, touch a group and pull it out, and to grow).
+ *    With stage true, staged for a target (parked or on the move) whose staging distance (its longest range + 300 off
+ *    its edge) is within stage_dist, outside the base defence radius: each group waits at its point, at its own
+ *    strength. Reach
  *    and contact are judged at a group's front (its unit nearest the target). Its front nearer than the staging
  *    distance and out of every member's range + 250 (an idle enemy on manoeuvre chases to its range + 200): where it
  *    stands. Else on its side: nearer than that, just out of that reach (no nearer than it stands), else with its
@@ -112,15 +117,18 @@ class ISquadTask;
  * 5. Revert: before its first contact, a group whose pick is an armed enemy outside the target leaves (unless the
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. It may rejoin once, before the go.
- * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); no member seen for 10 s; no
- *    group left; nothing fought or approached for stall_sec after the go, with no group waiting for its time; the
- *    target 1500 elmos from its start (a home one: and off our ground). Its groups go back to their own decisions
+ * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); nothing known within 800
+ *    elmos of its centre; no group left; nothing fought or approached for stall_sec after the go, with no group
+ *    waiting for its time; the target 1500 elmos from its start (a home one: and off our ground). Its groups go back
+ *    to their own decisions
  *    (their own fire states), its commanders to their jobs (CommEnd::SET_PIECE), and its members get a cooldown:
  *    cooldown_sec, doubled after each abandon, no go or stall in a row on that target (up to 4x, away 8x; kept 5
  *    minutes past its end), reset by a kill.
- * Members are kept by id: an armed enemy within 800 elmos of the centre joins (at the scan too, so the start sees the
- *    T the run will), one unseen for 10 s drops out. The centre follows the first members only: joiners count in T
- *    but don't walk it into the army behind.
+ * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
+ *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
+ *    An enemy passing by counts only while it is there (kept members held T up long after they left, and stretched
+ *    the edge so the ring around it took in more). The centre follows the target's own units (its members at the
+ *    start) while any is in the count: joiners count in T but don't walk it into the army behind.
  * log_only: scan, start line and label, no commit. SETPIECE log lines, and a minute summary. chat: each one's outcome
  *    in public chat ("Team N set piece attack: success, the target is cleared", or aborted and why), then its numbers
  *    (P and T, at the start too, and T's part from the enemies around the target),
@@ -140,7 +148,9 @@ public:
 		float startRatio = 1.1f;  // a target on our ground
 		float awayRatio = 1.5f;  // ... anywhere else (neutral, enemy or contested ground)
 		float abandonRatio = 0.75f;
+		bool isStaged = false;  // staging points; off: every set piece goes straight in
 		float stageDist = 1200.f;  // the staging distance's cap (the target's range + 300); staged only when under it
+		                           // (with isStaged; step-back points use it either way)
 		float gatherSec = 45.f;  // a group gets to its point within this (its route)
 		int stallFrames = FRAMES_PER_SEC * 15;
 		float passShare = 0.25f;
@@ -198,7 +208,7 @@ private:
 		float threat;
 		float range;  // its ground weapon range
 		bool isTurret;
-		bool isJoiner = false;  // joined near the centre (AddJoiners): in T, but the centre follows the others
+		bool isJoiner = false;  // not one of the target's own units (GetArea): in T, but the centre follows the others
 	};
 	using Members = std::unordered_map<ICoreUnit::Id, SMember>;
 	// The geometry and size of a set of members (MakeShape)
@@ -272,8 +282,9 @@ private:
 	// An armed enemy we may count (seen within 10 s, or a finished turret): its threat and range. false: not one
 	bool GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) const;
 	SShape MakeShape(const Members& list, int frame) const;
-	// Armed enemies within 800 elmos of the centre join: at the scan as each second after, so the start's T is the run's
-	void AddJoiners(Members& list, const springai::AIFloat3& centre, int frame) const;
+	// T's members, a flat count with nothing kept: every armed enemy known within 800 elmos of the centre; at the scan
+	// as each second after, so the start's T is the run's. firsts: the target's own units (the rest are joiners)
+	Members GetArea(const springai::AIFloat3& centre, const std::unordered_set<ICoreUnit::Id>& firsts, int frame) const;
 	// isHomeOnly: our ground only (while an away set piece stages: a home target takes over)
 	void Scan(int frame, bool isHomeOnly);
 	// A joiner that adds to P (no anti-heavy squad), as the scan's cheap bound sees it
@@ -304,7 +315,7 @@ private:
 	// task nullptr: lead is a commander, or a scout (scout: its task). taken: the other groups' points
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
 			bool isStagedPick, const std::vector<springai::AIFloat3>& taken, int frame, SCandidate& out) const;
-	// Its staging distance under stage_dist, outside the base defence radius (parked or on the move)
+	// Staging on (stage), its staging distance under stage_dist, outside the base defence radius (parked or on the move)
 	bool IsStagedPick(const SShape& s) const;
 	float GetStageDist(const SShape& s) const;  // off the target's edge: its range + 300, stage_dist at most
 	// Its point out of the members' reach: where it stands, if its front is nearer than the staging distance and safe,
@@ -427,7 +438,8 @@ private:
 	float lastPower = 0.f;  // P at the last update
 	int lowFrame = -1;  // P under abandon_ratio x T since then (an abandon after ABANDON_GRACE)
 	int kills = 0;
-	Members members;
+	Members members;  // T's count, afresh each second (GetArea)
+	std::unordered_set<ICoreUnit::Id> firstIds;  // the target's own units at the start: they place the centre
 	std::unordered_map<ICoreUnit::Id, float> seenThreats;  // every member it had: the cooldown's
 	SShape shape;
 	springai::AIFloat3 startCentre = -RgtVector;

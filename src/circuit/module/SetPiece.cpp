@@ -43,7 +43,7 @@ using namespace springai;
 static constexpr int SEEN_FRAMES = FRAMES_PER_SEC * 10;  // a mobile counts seen this recently; members drop out after
 static constexpr size_t MAX_BLOBS = 8;
 static constexpr float MERGE_DIST = 800.f;  // blobs with seeds this close are one target
-static constexpr float JOIN_DIST = 800.f;  // an armed enemy this near the centre joins the target
+static constexpr float JOIN_DIST = 800.f;  // T counts the armed enemies this near the centre, afresh each second
 static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons
 static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of T
 static constexpr float STAGE_MARGIN = 300.f;  // the staging distance off the target's edge: its range + this (stage_dist at most)
@@ -431,20 +431,23 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame) const
 	return s;
 }
 
-void CSetPiece::AddJoiners(Members& list, const AIFloat3& centre, int frame) const
+CSetPiece::Members CSetPiece::GetArea(const AIFloat3& centre, const std::unordered_set<ICoreUnit::Id>& firsts,
+		int frame) const
 {
+	// A flat count, nothing kept from the last: every armed enemy known now (GetMemberInfo) within JOIN_DIST of the
+	// centre. The target's own units (firsts) place the centre (MakeShape); the rest join T only
+	Members out;
 	if (!utils::is_valid(centre)) {
-		return;
+		return out;
 	}
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		SMember m;
-		if ((list.find(kv.first) == list.end()) && (kv.second->GetPos().SqDistance2D(centre) < SQUARE(JOIN_DIST))
-			&& GetMemberInfo(kv.second, frame, m))
-		{
-			m.isJoiner = true;
-			list.emplace(kv.first, m);
+		if ((kv.second->GetPos().SqDistance2D(centre) < SQUARE(JOIN_DIST)) && GetMemberInfo(kv.second, frame, m)) {
+			m.isJoiner = (firsts.find(kv.first) == firsts.end());
+			out.emplace(kv.first, m);
 		}
 	}
+	return out;
 }
 
 void CSetPiece::Scan(int frame, bool isHomeOnly)
@@ -482,9 +485,18 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 
 	// Home targets first, then the hottest: the first that passes starts (one set piece at a time)
 	std::vector<std::pair<const Members*, SShape>> picks;
+	std::unordered_set<ICoreUnit::Id> firsts;
 	for (size_t i = 0; i < targets.size(); ++i) {
+		if (targets[i].empty()) {
+			continue;
+		}
+		// Counted round the blob's centre as each second of its run counts it, so the start is judged on the same T
+		firsts.clear();
+		for (const auto& kv : targets[i]) {
+			firsts.insert(kv.first);
+		}
+		targets[i] = GetArea(MakeShape(targets[i], frame).centre, firsts, frame);
 		if (!targets[i].empty()) {
-			AddJoiners(targets[i], MakeShape(targets[i], frame).centre, frame);  // as the first second of its run would
 			picks.emplace_back(&targets[i], MakeShape(targets[i], frame));
 			picks.back().second.isHome = (i < homeCount);
 		}
@@ -760,9 +772,9 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 
 bool CSetPiece::IsStagedPick(const SShape& s) const
 {
-	// Its staging distance under the cap (out of the target's reach), outside the base defence radius (a moving one too:
-	// its points are made again as it moves, UpdateStage)
-	return (s.range + STAGE_MARGIN <= cfg.stageDist)
+	// Staging on (off by default: straight in), its staging distance under the cap (out of the target's reach), outside
+	// the base defence radius (a moving one too: its points are made again as it moves, UpdateStage)
+	return cfg.isStaged && (s.range + STAGE_MARGIN <= cfg.stageDist)
 			&& (s.centre.SqDistance2D(circuit->GetSetupManager()->GetBasePos())
 				> SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange()));
 }
@@ -993,6 +1005,12 @@ void CSetPiece::Start(const Members& list, const SShape& s, bool isStagedPick, s
 	// Staged or straight in, one path: straight in, each group's point is where it stands, so all are staged at once
 	// and the go (Time) comes at the next update
 	members = list;
+	firstIds.clear();
+	for (const auto& kv : members) {
+		if (!kv.second.isJoiner) {
+			firstIds.insert(kv.first);
+		}
+	}
 	shape = s;
 	startCentre = s.centre;
 	phase = Phase::STAGE;
@@ -1072,18 +1090,14 @@ void CSetPiece::Commit(const SCandidate& c, int frame)
 
 void CSetPiece::UpdateTarget(int frame)
 {
-	// Members: a destroyed one leaves the enemy list at once (a kill); one unseen for SEEN_FRAMES drops out
-	for (auto it = members.begin(); it != members.end();) {
-		const CEnemyInfo* e = circuit->GetEnemyInfo(it->first);
-		if (e == nullptr) {
+	// Kills: a member of the last count gone from the enemy list (destroyed). Then T's members are counted afresh round
+	// the last centre (GetArea): nothing is kept, so an enemy passing by counts only while it is there
+	for (const auto& kv : members) {
+		if (circuit->GetEnemyInfo(kv.first) == nullptr) {
 			++kills;
-			it = members.erase(it);
-		} else if (!GetMemberInfo(e, frame, it->second)) {
-			it = members.erase(it);
-		} else {
-			++it;
 		}
 	}
+	members = GetArea(shape.centre, firstIds, frame);
 	if (members.empty()) {
 		if (kills > 0) {
 			End("cleared", EndKind::KILL, frame);
@@ -1092,7 +1106,6 @@ void CSetPiece::UpdateTarget(int frame)
 		}
 		return;
 	}
-	AddJoiners(members, shape.centre, frame);
 	for (const auto& kv : members) {
 		seenThreats[kv.first] = kv.second.threat;
 	}
@@ -1800,6 +1813,7 @@ void CSetPiece::End(const char* reason, EndKind kind, int frame)
 	commits.clear();
 	rejoins.clear();
 	members.clear();
+	firstIds.clear();
 	phase = Phase::OFF;
 	ClearLabel();
 }

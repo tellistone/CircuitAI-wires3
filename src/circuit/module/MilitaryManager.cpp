@@ -750,7 +750,7 @@ void CMilitaryManager::ReadConfig()
 	}
 	{
 		// quota.set_piece: {enable, log_only, label, chat, min_threat, scouts, reach, comm_reach, start_ratio, away_start_ratio,
-		// abandon_ratio, stage_dist, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as quota.protect's;
+		// abandon_ratio, stage, stage_dist, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as quota.protect's;
 		// a flag that isn't true or false logs and uses its default
 		const Json::Value& q = quotas["set_piece"];
 		if (!q.isNull() && !q.isObject()) {
@@ -793,6 +793,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.startRatio = num("start_ratio", 1.1f, 0.5f, 5.f);
 			cfg.awayRatio = num("away_start_ratio", 1.5f, 0.5f, 5.f);
 			cfg.abandonRatio = std::min(num("abandon_ratio", 0.75f, 0.f, 5.f), cfg.startRatio);  // or it ends as it starts
+			cfg.isStaged = flag("stage", false);
 			cfg.stageDist = num("stage_dist", 1200.f, 0.f, 5000.f);
 			cfg.gatherSec = num("gather_sec", 45.f, 5.f, 300.f);
 			cfg.stallFrames = static_cast<int>(num("stall_sec", 15.f, 1.f, 120.f) * FRAMES_PER_SEC);
