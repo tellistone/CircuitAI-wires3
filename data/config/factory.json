@@ -29,6 +29,10 @@
 		// During game: priority ~= map_percent * importance1 + random(-20..+20)
 		// importanceN = 1.0 by default if not set
 		"importance": [0.78, 0.2],
+		// Optional "density_curve": [[density, mult], ...] multiplies both importances by the map player density
+		// (map area / 2 / allied team size, sides in map units: 16x16 1v1 = 128, 8x8 5v5 = 6.4), same format as
+		// response.json density_curve: linear between points, first/last value outside them. Missing = x1
+		// "density_curve": [[6, 1.0], [128, 0.5]],
 
 		// 'require_energy' adds energy requirement for tierN (N>0): fallback to lowest tier on low energy
 		"require_energy": true,

@@ -7,6 +7,7 @@
 
 #include "unit/FactoryData.h"
 #include "module/FactoryManager.h"
+#include "module/MilitaryManager.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "CircuitAI.h"
@@ -169,6 +170,17 @@ void CFactoryData::ReadConfig(CCircuitAI* circuit)
 		} else {
 			sfac.startImp = importance.get((unsigned)0, 1.0f).asFloat();
 			sfac.switchImp = importance.get((unsigned)1, 1.0f).asFloat();
+		}
+		// Optional density_curve scales both importances by map player density, as response.json density_curve
+		std::vector<std::pair<float, float>> densityCurve;  // missing = x1
+		CMilitaryManager::ReadCurve(circuit, factory["density_curve"], "factory." + fac + ".density_curve", "density", densityCurve);
+		if (!densityCurve.empty()) {
+			const float density = CMilitaryManager::GetMapDensity(circuit);
+			const float mult = utils::eval_curve(densityCurve, density);
+			sfac.startImp *= mult;
+			sfac.switchImp *= mult;
+			circuit->LOG("FACTORY: %s density_curve x%.3f (map player density %.2f) importance [%.3f, %.3f]",
+					fac.c_str(), mult, density, sfac.startImp, sfac.switchImp);
 		}
 
 		const Json::Value& items = factory["unit"];
