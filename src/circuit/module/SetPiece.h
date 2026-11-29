@@ -37,7 +37,7 @@ class ISquadTask;
  *    when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested with our
  *    buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Two passes, so the
  *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 1600 elmos
- *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 1600 elmos of each other are one
+ *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, then the hottest. Skipped: one sharing half its threat with a target on
  *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one some group's own
  *    pick would take (its allowance, ally cover included). T: its threat with the count bonus, plus the armed enemies
@@ -93,7 +93,7 @@ class ISquadTask;
  *    point, or the target is at our base, the fight is on at once. Twice per group at most: an early contact with no
  *    step back left (or no point to step back to) starts the fight, and everyone still waiting goes, off the plan.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
- *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(1000,
+ *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(800,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
  *    on their way, and itself, one count bonus; gunships count gunships only); with nothing to take they walk to the
  *    fight's safe edge.
@@ -261,7 +261,7 @@ private:
 		size_t count;
 		bool isComm;
 	};
-	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 1600 elmos are one target
+	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 800 elmos are one target
 	void AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame, std::vector<Members>& outTargets) const;
 	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups (task),
 	// our commanders (lead), our scouts that may (lead, scout)

@@ -41,7 +41,8 @@ using namespace springai;
 
 static constexpr int SEEN_FRAMES = FRAMES_PER_SEC * 10;  // a mobile counts seen this recently; members drop out after
 static constexpr size_t MAX_BLOBS = 8;
-static constexpr float MERGE_DIST = 1600.f;  // blobs with seeds this close are one target
+static constexpr float MERGE_DIST = 800.f;  // blobs with seeds this close are one target
+static constexpr float AWAY_SCAN = 1600.f;  // the away pass: blobs within reach + this of a group of ours
 static constexpr float JOIN_DIST = 800.f;  // an armed enemy this near the centre joins the target
 static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons
 static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of T
@@ -60,7 +61,7 @@ static constexpr float PARKED_DIST = 200.f;  // a target that moves less than th
 static constexpr int PARKED_FRAMES = FRAMES_PER_SEC * 5;  // ... in this long is parked
 static constexpr int MOVED_FRAMES = FRAMES_PER_SEC * 2;  // a parked target on the move this long: the go (staging)
 static constexpr float LEFT_DIST = 1500.f;  // it ends once this far from its start (one on our ground: and off it)
-static constexpr float MIN_RADIUS = 1000.f;  // R from the target's edge: at least this ...
+static constexpr float MIN_RADIUS = 800.f;  // R from the target's edge: at least this ...
 static constexpr float RADIUS_MARGIN = 250.f;  // ... and its range + this; a present group keeps R + this
 static constexpr int ARRIVE_SLACK = FRAMES_PER_SEC;  // the planned arrival: after the longest walk + this
 static constexpr int RAID_LAG = FRAMES_PER_SEC * 2;  // ground raid groups (raiders, scouts) this long after the rest
@@ -529,9 +530,9 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 void CSetPiece::AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame,
 		std::vector<Members>& outTargets) const
 {
-	// One pass of CEnemyManager::MakeBlobs (at most MAX_BLOBS, the hottest first); away, within reach + MERGE_DIST of
+	// One pass of CEnemyManager::MakeBlobs (at most MAX_BLOBS, the hottest first); away, within reach + AWAY_SCAN of
 	// one of ours
-	const float sqNear = SQUARE(cfg.reach + MERGE_DIST);
+	const float sqNear = SQUARE(cfg.reach + AWAY_SCAN);
 	std::vector<CEnemyManager::SBlobMember> units;
 	std::vector<std::pair<ICoreUnit::Id, SMember>> infos;
 	for (const auto& kv : circuit->GetEnemyInfos()) {
