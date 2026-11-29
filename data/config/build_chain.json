@@ -53,7 +53,7 @@
 	// The turret account: one budget for every armed defence the AI queues that can hit ground or water (shields,
 	// storages, caretakers, radars, Claw mines, missiles, behaviour.json turret.not_defence and anti-air-only turrets
 	// aren't turrets here, and cost it nothing), but preventive ones. It fills at <share> x avg metal income x
-	// min(economy.json ms_pull, 1) x <map> x <mex> x <army>, up to <bank_sec> seconds of that (or the dearest tower a waiting
+	// min(economy.json ms_pull, 1) x <map> x <mex> x <army> x <army_ratio>, up to <bank_sec> seconds of that (or the dearest tower a waiting
 	// spender asked for in the last 2 minutes), and starts at <start> metal. A tower is charged as it is queued and
 	// refunded if called off before it starts.
 	//   - wait for the balance to cover a tower: porc mode (a cluster's towers and its chokes'), the turret picker
@@ -78,6 +78,11 @@
 	// or the commander; no army counts as 1 metal), every 10 s, so turret spending slows once turrets outweigh the
 	// army we'd need to hold the ground; x1 before <army_since> seconds of game time (the opening's base towers come
 	// before its army). The preventive chance (above) takes the same army multiplier.
+	// <army_ratio>: a multiplier curve as above, x = the known enemy army's metal per enemy team (hidden enemies fading)
+	// / our army's, exactly the x of economy.json ms_pull_army (1 = even, 2 = they have twice ours per team; no army
+	// of ours: the curve's last point), every 10 s; x1 before <army_ratio_since> seconds of game time and while no
+	// enemy army is known. The preventive chance doesn't take it. E.g. "army_ratio": [[0.5, 0.7], [2, 1.5]] spends
+	// more on turrets when behind, less when ahead.
 	// <start>: metal the account holds at the start, so the first base tower goes on time.
 	// <since>: seconds of game time (or a [[<map size>, <seconds>], ...] curve, as economy.json mex_escort) before
 	// planned towers may spend it: porc, the base timetable (a base tower due
@@ -85,7 +90,7 @@
 	// choke.radar.guard and the short choke, enemy line and artillery callers. Before it only the reactive ones: a
 	// turret near an enemy or after a flee, a cornered builder's, a tower against an enemy mex, so the opening's metal
 	// goes to mexes. Preventive towers are free and never wait. 0 = off.
-	// Missing keys: 0.1, 60 s, 2, x1 curves, start 0, wait_sec 120, since 120 and army_since 0. Logged once a minute as
+	// Missing keys: 0.1, 60 s, 2, x1 curves, start 0, wait_sec 120, since 120, army_since 0 and army_ratio_since 0. Logged once a minute as
 	// TURRET BUDGET, with the spend by spender and turrets lost
 	"budget": {"share": 0.1, "bank_sec": 60, "loss_refund": 2, "start": 90, "wait_sec": 120, "since": 120,
 		"map": [[64, 1.00], [256, 0.66]],
