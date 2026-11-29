@@ -128,7 +128,7 @@ protected:
 	}
 	// Firing spots (IFighterTask::Attack) skip spots the escape would call dangerous. quota.set_piece: waiting out of
 	// its target's weapons (and any outside armed enemy's), x CSetPiece::GetHoldMod
-	virtual float GetEscapeSafeThreat() const override;
+	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	virtual float GetAllowedThreatAt(const springai::AIFloat3& pos, float strength) const override {
 		return GetSafeThreatAt(pos, strength);
 	}

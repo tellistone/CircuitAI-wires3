@@ -1519,11 +1519,6 @@ void CAttackTask::ApplyReinforcePath(const CQueryPathSingle* query, const AIFloa
  * Commander protect (quota.protect, CProtect)
  */
 
-float CAttackTask::GetEscapeSafeThreat() const
-{
-	return GetSafeThreat() * GetMilitaryMgr()->GetSetPiece()->GetHoldMod(this);
-}
-
 void CAttackTask::WalkToProtect(int frame, bool isReuse)
 {
 	// Committed with nothing to fight in reach: walk to the commander's fight (a raid incident's gathering post in its

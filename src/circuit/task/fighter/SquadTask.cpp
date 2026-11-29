@@ -171,6 +171,11 @@ bool ISquadTask::IsInSetPiece() const
 	return static_cast<CMilitaryManager*>(manager)->GetSetPiece()->Has(this);
 }
 
+float ISquadTask::GetHoldSafeThreat() const
+{
+	return GetSafeThreat() * static_cast<CMilitaryManager*>(manager)->GetSetPiece()->GetHoldMod(this);
+}
+
 AIFloat3 ISquadTask::GetWaitPos() const
 {
 	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);

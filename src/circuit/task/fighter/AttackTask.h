@@ -184,7 +184,7 @@ private:
 	// GetSafeThreat (ISquadTask) of this group and squad together, with the group size bonus for both groups' units
 	float GetJointSafeThreat(const CAttackTask* squad) const;
 	// quota.set_piece: waiting out of its target's weapons (and any outside armed enemy's), x CSetPiece::GetHoldMod
-	virtual float GetEscapeSafeThreat() const override;
+	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
 	// strength x quota.attack_keep_threat (not inside the base defence radius): what keeps the current target

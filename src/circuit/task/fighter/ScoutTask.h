@@ -42,8 +42,6 @@ public:
 	// A raid group of its own for the unit, which still counts as a scout (CMilitaryManager::SetScoutStint) until its
 	// raid group hands it back to a new scout task. The unit leaves: this task aborts
 	ISquadTask* StartRaidStint(CCircuitUnit* unit);
-	// Danger at p: threat x thr_mod.distance(p) / GetSafeThreat; at 1 or more the scout can't take it
-	bool IsInDanger(CCircuitUnit* unit, const springai::AIFloat3& p) const { return GetDangerRatio(unit, p) >= 1.f; }
 
 private:
 	void Execute(CCircuitUnit* unit, bool isUpdating);
@@ -75,7 +73,9 @@ private:
 	bool NeedRepath(CCircuitUnit* unit, ICoreUnit::Id targetId) const;
 	bool IsPathUnsafe(CCircuitUnit* unit) const;
 
-	float GetDangerRatio(CCircuitUnit* unit, const springai::AIFloat3& p) const;  // IsInDanger's
+	// Danger at p: threat x thr_mod.distance(p) / GetSafeThreat; at 1 or more the scout can't take it
+	float GetDangerRatio(CCircuitUnit* unit, const springai::AIFloat3& p) const;
+	bool IsInDanger(CCircuitUnit* unit, const springai::AIFloat3& p) const { return GetDangerRatio(unit, p) >= 1.f; }
 	// Flee: a scout standing in danger runs to the nearest spot well clear of it (least-threat route), and resumes
 	// scouting once it has been out of danger for FLEE_CLEAR_FRAMES. Scouts never head home.
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting

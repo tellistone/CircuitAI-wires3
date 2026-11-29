@@ -55,6 +55,9 @@ private:
 
 	// Shooting and walking to firing spots
 	void Execute(CCircuitUnit* unit, bool isUpdating);
+	bool IsInSetPiece() const;  // committed to the running set piece (CSetPiece::HasArty)
+	// Shell target now: our own attack order (60 s) and ZK's set-target, the walk on hold
+	void OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame);
 	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the set piece counts it
 	// in P), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
 	// comes). Out of range of all: a route into range of the nearest at once (enemyPositions), ending threat-free
@@ -86,6 +89,8 @@ private:
 	// Walking to a firing spot: keep the route between full re-plans (every 6 s) while it's still good. goals: what
 	// the route was planned for (routeGoal)
 	bool IsFireRouteValid(CCircuitUnit* unit, float range, const F3Vec& goals);
+	// Walking its firing route, planned less than 6 s ago (finished: the last waypoint is ordered, still walking)
+	bool IsOnFireRoute(CCircuitUnit* unit, int frame) const;
 	// FillCoveredSpots' rules for one spot with this much threat there
 	bool IsFireSpotValid(CCircuitUnit* unit, const springai::AIFloat3& spot, float threat) const;
 	// ally_threat: fills firePositions (covered, safe, reachable, and not where the flee would fire) in range of goals,

@@ -99,6 +99,18 @@ static float ReadQuotaNum(CCircuitAI* circuit, const std::string& cfgName, const
 	return clamped;
 }
 
+// A quota object's flag (quota.<quota>.<key>): missing, def; not true or false, logged and def
+static bool ReadQuotaFlag(CCircuitAI* circuit, const std::string& cfgName, const char* quota, const Json::Value& q,
+		const char* key, bool def)
+{
+	const Json::Value& v = q[key];
+	if (!v.isNull() && !v.isBool()) {
+		circuit->LOG("CONFIG %s: quota.%s.%s must be true or false, using %s", cfgName.c_str(), quota, key,
+				def ? "true" : "false");
+	}
+	return v.isBool() ? v.asBool() : def;
+}
+
 CMilitaryManager::CMilitaryManager(CCircuitAI* circuit)
 		: IUnitModule(circuit)
 		, fightIterator(0)
@@ -711,11 +723,7 @@ void CMilitaryManager::ReadConfig()
 			};
 			cfg.ratio = num("ratio", 1.2f, 0.f, 10.f);  // 0 = off
 			cfg.horizon = num("horizon_sec", 10.f, 1.f, 60.f);
-			const Json::Value& qlog = q["log_only"];
-			if (!qlog.isNull() && !qlog.isBool()) {
-				circuit->LOG("CONFIG %s: quota.attack_balance.log_only must be true or false, using true", cfgName.c_str());
-			}
-			cfg.isLogOnly = qlog.isBool() ? qlog.asBool() : true;
+			cfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_balance", q, "log_only", true);
 		}
 		attackBalance = std::make_unique<CAttackBalance>(circuit, cfg);
 	}
@@ -744,9 +752,9 @@ void CMilitaryManager::ReadConfig()
 		protect = std::make_unique<CProtect>(circuit, cfg);
 	}
 	{
-		// quota.set_piece: {enable, log_only, label, chat, min_threat, scouts, reach, comm_reach, start_ratio, away_start_ratio,
-		// abandon_ratio, enough_ratio, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec} (CSetPiece). Keys as
-		// quota.protect's; a flag that isn't true or false logs and uses its default
+		// quota.set_piece: {enable, log_only, label, chat, min_threat, scouts, arty, reach, comm_reach, start_ratio,
+		// away_start_ratio, abandon_ratio, enough_ratio, gather_sec, stall_sec, pass_share, held_sec, cooldown_sec}
+		// (CSetPiece). Keys as quota.protect's; a flag that isn't true or false logs and uses its default
 		const Json::Value& q = quotas["set_piece"];
 		if (!q.isNull() && !q.isObject()) {
 			circuit->LOG("CONFIG %s: quota.set_piece must be an object, it is off", cfgName.c_str());
@@ -757,12 +765,7 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaNum(circuit, cfgName, "set_piece", q, key, def, lo, hi);
 			};
 			auto flag = [&](const char* key, bool def) {
-				const Json::Value& v = q[key];
-				if (!v.isNull() && !v.isBool()) {
-					circuit->LOG("CONFIG %s: quota.set_piece.%s must be true or false, using %s", cfgName.c_str(), key,
-							def ? "true" : "false");
-				}
-				return v.isBool() ? v.asBool() : def;
+				return ReadQuotaFlag(circuit, cfgName, "set_piece", q, key, def);
 			};
 			cfg.isEnabled = flag("enable", false);
 			cfg.isLogOnly = flag("log_only", false);

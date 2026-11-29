@@ -151,11 +151,25 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 	// Anti-heavy mode: our own Stops (StopAttack, HoldHere) and a finished attack make the unit idle. Keep the task
 	// (route, safety walk, flee timer) and decide again on the next Update, not from within the engine's idle event
 	// A set piece's artillery the same: a new task would lose the set piece
-	if (isAntiHeavy || manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this)) {
+	if (isAntiHeavy || IsInSetPiece()) {
 		unit->ForceUpdate(manager->GetCircuit()->GetLastFrame());
 		return;
 	}
 	RemoveAssignee(unit);
+}
+
+bool CArtilleryTask::IsInSetPiece() const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this);
+}
+
+void CArtilleryTask::OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame)
+{
+	unit->GetTravelAct()->StateWait();
+	TRY_UNIT(manager->GetCircuit(), unit,
+		unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+		unit->CmdSetTarget(target);
+	)
 }
 
 const CMilitaryManager::SArtilleryCfg& CArtilleryTask::GetCfg() const
@@ -227,11 +241,7 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 			Attack(frame, true);
 			return;
 		}
-		unit->GetTravelAct()->StateWait();
-		TRY_UNIT(circuit, unit,
-			unit->GetUnit()->Attack(bestTarget->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-			unit->CmdSetTarget(bestTarget);
-		)
+		OrderAttack(unit, bestTarget, frame);
 		return;
 	}
 	SetTarget(nullptr);
@@ -283,11 +293,7 @@ void CArtilleryTask::ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating)
 		if (isAntiHeavy) {
 			SetTarget(bestTarget);  // the other anti-heavy units' overkill check (GetAhReadyDamage)
 		}
-		unit->GetTravelAct()->StateWait();
-		TRY_UNIT(circuit, unit,
-			unit->GetUnit()->Attack(bestTarget->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-			unit->CmdSetTarget(bestTarget);
-		)
+		OrderAttack(unit, bestTarget, frame);
 		return;
 	}
 	SetTarget(nullptr);
@@ -302,10 +308,7 @@ void CArtilleryTask::ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating)
 		return;
 	}
 	// Walking into range: keep the route between full re-plans (every 6 s)
-	ITravelAction* travelAct = unit->GetTravelAct();
-	if ((firePath != nullptr) && (routeGoal == TARGET) && (frame < replanFrame) && (travelAct->GetPath() == firePath)
-		&& (travelAct->IsActive() || travelAct->IsFinished()))
-	{
+	if ((routeGoal == TARGET) && IsOnFireRoute(unit, frame)) {
 		return;
 	}
 	if (frame < searchFrame[TARGET]) {  // no threat-free route into range a moment ago
@@ -689,7 +692,7 @@ void CArtilleryTask::ApplyTargetPath(const CQueryPathMulti* query, bool isUpdati
 		firePath = pPath;
 		routeGoal = goal;
 		replanFrame = manager->GetCircuit()->GetLastFrame() + FRAMES_PER_SEC * 6;
-	} else if (isAntiHeavy || manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this)) {
+	} else if (isAntiHeavy || IsInSetPiece()) {
 		// No route under the cap: not that kind of goal for 6 s, decide again now (a set piece's: hold till then)
 		const int frame = manager->GetCircuit()->GetLastFrame();
 		searchFrame[goal] = frame + FRAMES_PER_SEC * 6;
@@ -705,10 +708,7 @@ bool CArtilleryTask::IsFireRouteValid(CCircuitUnit* unit, float range, const F3V
 	// IsFireSpotValid) and the waypoints left stay under max_path_threat. goals: what it was planned for
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
-	ITravelAction* travelAct = unit->GetTravelAct();
-	if ((firePath == nullptr) || (frame >= replanFrame) || (travelAct->GetPath() != firePath)
-		|| !(travelAct->IsActive() || travelAct->IsFinished()))  // finished: the last waypoint is ordered, still walking
-	{
+	if (!IsOnFireRoute(unit, frame)) {
 		return false;
 	}
 	const F3Vec& route = firePath->posPath;
@@ -742,6 +742,13 @@ bool CArtilleryTask::IsFireRouteValid(CCircuitUnit* unit, float range, const F3V
 		}
 	}
 	return true;
+}
+
+bool CArtilleryTask::IsOnFireRoute(CCircuitUnit* unit, int frame) const
+{
+	ITravelAction* travelAct = unit->GetTravelAct();
+	return (firePath != nullptr) && (frame < replanFrame) && (travelAct->GetPath() == firePath)
+			&& (travelAct->IsActive() || travelAct->IsFinished());
 }
 
 bool CArtilleryTask::IsFireSpotValid(CCircuitUnit* unit, const AIFloat3& spot, float threat) const

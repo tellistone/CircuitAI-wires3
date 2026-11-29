@@ -33,7 +33,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <numeric>
 #include <string>
 
@@ -120,6 +119,12 @@ static CAttackTask* GetCommAttack(ISquadTask* task)
 	return (attack->GetComm() != nullptr) ? attack : nullptr;
 }
 
+static bool IsCommAttack(const ISquadTask* task)
+{
+	return (task->GetFightType() == IFighterTask::FightType::ATTACK)
+			&& (static_cast<const CAttackTask*>(task)->GetComm() != nullptr);
+}
+
 // Its strength x powerMod without its count bonus (CAttackTask::GetJointSafeThreat's measure)
 static float GetBase(const ISquadTask* task)
 {
@@ -140,7 +145,7 @@ static bool IsRallyHost(const CMilitaryManager* militaryMgr, const ISquadTask* t
 }
 
 // Its next decision now, not at its next update
-static void ForceUpdate(ISquadTask* task, int frame)
+static void ForceUpdate(const IUnitTask* task, int frame)
 {
 	for (CCircuitUnit* unit : task->GetAssignees()) {
 		unit->ForceUpdate(frame);
@@ -159,9 +164,42 @@ static float GetGroupRadius(size_t count)
 	return GROUP_PER_UNIT * sqrtf(float(count));
 }
 
+// A condition on for ABANDON_GRACE (since: when it came on, -1 while it is off)
+static bool IsLasting(bool isOn, int& since, int frame)
+{
+	if (!isOn) {
+		since = -1;
+		return false;
+	}
+	if (since < 0) {
+		since = frame;
+	}
+	return frame - since >= ABANDON_GRACE;
+}
+
+// The threat of ours (threatOf: an entry's) among a cooldown's members
+template<typename M, typename F>
+static float GetSharedThreat(const std::unordered_map<ICoreUnit::Id, float>& threats, const M& ours, F&& threatOf)
+{
+	float shared = 0.f;
+	for (const auto& kv : ours) {
+		if (threats.find(kv.first) != threats.end()) {
+			shared += threatOf(kv.second);
+		}
+	}
+	return shared;
+}
+
 void CSetPiece::SPower::Add(const ISquadTask* task)
 {
 	Add(GetBase(task), task->GetAssignees().size());
+}
+
+void CSetPiece::SPower::AddCover(const IUnitTask* task)
+{
+	for (CCircuitUnit* unit : task->GetAssignees()) {
+		Add(IFighterTask::GetCoverPower(unit), 1);
+	}
 }
 
 float CSetPiece::SPower::Get(const CThreatMap* threatMap) const
@@ -223,12 +261,12 @@ void CSetPiece::ForEachCandidate(const Members& list, const SShape& s, int frame
 		if (isDone || ((task != nullptr) && (Has(task) || (lateJoins.find(task) != lateJoins.end())))) {
 			return;  // in it, or let go from it this run
 		}
-		const bool isContact = IsJoinerInContact(task, lead, list, s, frame);
+		const bool isContact = IsInContact(task, GetFrontPos(task, lead, s.centre, frame), list, s);
 		// A commander through the commander attack's gates too
 		SCandidate c;
 		const bool isCandidate = MakeCandidate(task, lead, scout, list, s, frame, c)
 				&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead));
-		isDone = !fn(task, lead, scout, isContact, isCandidate ? &c : nullptr);
+		isDone = !fn(isContact, isCandidate ? &c : nullptr);
 	});
 }
 
@@ -243,7 +281,7 @@ void CSetPiece::ForEachArty(const Members& list, const SShape& s, int frame, F&&
 		CCircuitUnit* unit = *task->GetAssignees().begin();
 		const CCircuitDef* cdef = unit->GetCircuitDef();
 		const AIFloat3& pos = unit->GetPos(frame);
-		if (cdef->IsAbleToFly() || (s.GetEdgeDist(pos) > cfg.reach) || (GetHitShare(unit, list) < SHARE)
+		if (cdef->IsAbleToFly() || !IsInReach(s, pos, false) || (GetHitShare(unit, list) < SHARE)
 			|| !circuit->GetTerrainManager()->CanMobileReachAt(unit->GetArea(), s.centre, cdef->GetMaxRange())
 			|| (GetContactSec(s, unit, pos, std::max(cdef->GetSpeed(), 1.f)) > cfg.gatherSec))
 		{
@@ -268,11 +306,11 @@ void CSetPiece::Update()
 {
 	const int frame = circuit->GetLastFrame();
 	UpdateHeld(frame);
-	if (phase == Phase::OFF) {
+	if (!isRunning) {
 		Scan(frame);
 	} else {
 		UpdateTarget(frame);
-		if (phase != Phase::OFF) {
+		if (isRunning) {
 			UpdateGroups(frame);
 		}
 	}
@@ -342,7 +380,7 @@ bool CSetPiece::IsTargetMember(const IFighterTask* task, const CEnemyInfo* enemy
 float CSetPiece::GetPresentStrength(const IFighterTask* task) const
 {
 	// Raw strength (GetRallyStrength), as the commander's flee weighs its cover
-	const SCommit* c = (phase == Phase::GO) ? FindCommit(task) : nullptr;
+	const SCommit* c = FindCommit(task);
 	if (c == nullptr) {
 		return 0.f;
 	}
@@ -373,7 +411,7 @@ bool CSetPiece::IsNearTarget(const AIFloat3& pos) const
 
 bool CSetPiece::IsBeyondCommReach(const AIFloat3& pos) const
 {
-	return (phase != Phase::OFF) && (shape.GetEdgeDist(pos) > cfg.commReach);
+	return isRunning && (shape.GetEdgeDist(pos) > cfg.commReach);
 }
 
 void CSetPiece::OnTaskEnd(const IFighterTask* task)
@@ -434,37 +472,32 @@ void CSetPiece::CommitArty(CArtilleryTask* task, int frame)
 {
 	arties.insert(task);
 	++stats.arties;
-	for (CCircuitUnit* unit : task->GetAssignees()) {
-		unit->ForceUpdate(frame);  // its next decision is the set piece's
-	}
+	ForceUpdate(task, frame);  // its next decision is the set piece's
 }
 
 void CSetPiece::WakeArty(int frame) const
 {
 	for (const IFighterTask* task : arties) {
-		for (CCircuitUnit* unit : task->GetAssignees()) {
-			unit->ForceUpdate(frame);
-		}
+		ForceUpdate(task, frame);
 	}
 }
 
-float CSetPiece::GetArtyPower() const
+void CSetPiece::AddArty(SPower& p) const
 {
+	// Its units' cover, one count per task
 	float sum = 0.f;
 	for (const IFighterTask* task : arties) {
 		for (CCircuitUnit* unit : task->GetAssignees()) {
 			sum += IFighterTask::GetCoverPower(unit);
 		}
 	}
-	return sum;
+	p.Add(sum, arties.size());
 }
 
 void CSetPiece::OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker)
 {
 	// A building of ours one of the target's members killed: what the wait cost (before any group arrived)
-	if ((phase == Phase::OFF) || (attacker == nullptr) || unit->GetCircuitDef()->IsMobile()
-		|| !IsMember(attacker->GetId()))
-	{
+	if ((attacker == nullptr) || unit->GetCircuitDef()->IsMobile() || !IsMember(attacker->GetId())) {
 		return;
 	}
 	++buildingsLost;
@@ -564,6 +597,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 			return s;
 		}
 	}
+	float count = 0.f;  // the count weight
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = kv.second.isShield ? nullptr : circuit->GetEnemyInfo(kv.first);
 		if (e == nullptr) {
@@ -571,7 +605,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		}
 		const float dist = e->GetPos().distance2D(s.centre);
 		s.threat += kv.second.threat;
-		s.count += e->GetData()->GetCountWeight();
+		count += e->GetData()->GetCountWeight();
 		s.range = std::max(s.range, kv.second.range);
 		s.spread = std::max(s.spread, dist);
 		s.reach = std::max(s.reach, dist + kv.second.range);
@@ -582,7 +616,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 	// T: sized as the rallies size a blob, and the armed enemies outside it whose weapons reach into R of its edge,
 	// where our groups judge with the wave's strength (GetBoost): an army parked just off our ground, the turrets
 	// covering the fight. The outside turrets near its reach are kept for the points (IsSafePoint)
-	s.danger = s.threat * circuit->GetThreatMap()->GetCountMod(s.count);
+	s.danger = s.threat * circuit->GetThreatMap()->GetCountMod(count);
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		SMember m;
 		if ((list.find(kv.first) != list.end()) || !GetMemberInfo(kv.second, frame, m)) {
@@ -634,33 +668,9 @@ void CSetPiece::Scan(int frame)
 	if (heldFrames.empty()) {
 		return;  // the choke map isn't ready
 	}
-	for (auto it = cooldowns.begin(); it != cooldowns.end();) {
-		it = (frame >= it->until + COOLDOWN_HISTORY) ? cooldowns.erase(it) : std::next(it);
-	}
-	for (auto it = routes.begin(); it != routes.end();) {
-		it = (frame - it->useFrame >= ROUTE_KEEP) ? routes.erase(it) : std::next(it);
-	}
-	for (SRoutes& r : routes) {
-		for (auto& kv : r.maps) {
-			kv.second.Poll();
-		}
-	}
-
+	PruneCaches(frame);
 	// Our joiners that add to P: the cheap bound, and away only enemies near one of them (a target farther can't start)
-	std::vector<SJoiner> ours;
-	ForEachJoiner(frame, [&ours, frame](ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout) {
-		if ((task == nullptr) || (task->GetFightType() != IFighterTask::FightType::AH)) {
-			ours.push_back({lead->GetPos(frame), GetJoinerBase(task, lead, scout),
-					(task != nullptr) ? task->GetAssignees().size() : 1, (task == nullptr) && (scout == nullptr)});
-		}
-	});
-	if (cfg.isArty) {  // artillery adds to P against turrets and shielded units: in the bound for any target
-		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
-			for (CCircuitUnit* unit : t->GetAssignees()) {
-				ours.push_back({unit->GetPos(frame), IFighterTask::GetCoverPower(unit), 1, false});
-			}
-		}
-	}
+	const std::vector<SJoiner> ours = GetOurs(frame);
 	// Targets: our ground's and away apart, so the enemy's base can't crowd a raid on ours out of the blobs
 	std::vector<Members> targets;
 	AddTargets(true, ours, frame, targets);
@@ -688,45 +698,78 @@ void CSetPiece::Scan(int frame)
 	std::sort(picks.begin(), picks.end(), [](const auto& a, const auto& b) {
 		return (a.second.isHome != b.second.isHome) ? a.second.isHome : (a.second.danger > b.second.danger);
 	});
+	for (const auto& p : picks) {
+		if (TryStart(*p.first, p.second, ours, frame)) {
+			return;
+		}
+	}
+}
+
+void CSetPiece::PruneCaches(int frame)
+{
+	for (auto it = cooldowns.begin(); it != cooldowns.end();) {
+		it = (frame >= it->until + COOLDOWN_HISTORY) ? cooldowns.erase(it) : std::next(it);
+	}
+	for (auto it = routes.begin(); it != routes.end();) {
+		it = (frame - it->useFrame >= ROUTE_KEEP) ? routes.erase(it) : std::next(it);
+	}
+	for (SRoutes& r : routes) {
+		for (auto& kv : r.maps) {
+			kv.second.Poll();
+		}
+	}
+}
+
+std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
+{
+	std::vector<SJoiner> ours;
+	ForEachJoiner(frame, [&ours, frame](ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout) {
+		if ((task == nullptr) || (task->GetFightType() != IFighterTask::FightType::AH)) {
+			ours.push_back({lead->GetPos(frame), GetJoinerBase(task, lead, scout),
+					(task != nullptr) ? task->GetAssignees().size() : 1, (task == nullptr) && (scout == nullptr)});
+		}
+	});
+	if (cfg.isArty) {  // artillery adds to P against turrets and shielded units: in the bound for any target
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
+			for (CCircuitUnit* unit : t->GetAssignees()) {
+				ours.push_back({unit->GetPos(frame), IFighterTask::GetCoverPower(unit), 1, false});
+			}
+		}
+	}
+	return ours;
+}
+
+bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame)
+{
+	// Too small to bother, or more than all of us in reach could start on (before the candidate pass, which costs)
+	if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat)
+		|| (GetStartRatio(s) * s.danger >= GetReachPower(ours, s)) || IsSkipped(list, s.threat, frame))
+	{
+		return false;
+	}
+	TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
 	std::vector<SCandidate> groups;
 	std::vector<CArtilleryTask*> arty;
-	for (const auto& p : picks) {
-		const Members& list = *p.first;
-		const SShape& s = p.second;
-		// Too small to bother, or more than all of us in reach could start on (before the candidate pass, which costs)
-		if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat)
-			|| (GetStartRatio(s) * s.danger >= GetReachPower(ours, s)) || IsSkipped(list, s.threat, frame))
-		{
-			continue;
-		}
-		TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
-		float power;
-		bool isContact;
-		if (!CollectCandidates(list, s, frame, groups, arty, power, isContact)) {
-			stats.contactSkips += isContact ? 1 : 0;
-			continue;
-		}
-		const SCandidate* strongest = nullptr;
-		for (const SCandidate& c : groups) {
-			if ((c.task != nullptr) && !c.isAntiHeavy && ((strongest == nullptr) || (c.base > strongest->base))) {
-				strongest = &c;
-			}
-		}
-		if (!IsStrongEnough(power, s, (strongest != nullptr) ? strongest->task : nullptr)) {
-			continue;  // a route is never shorter than the straight line: the route times would fail it too
-		}
-		// It starts on route times: the first passes (straight lines) ask for the maps
-		if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
-			Start(list, s, groups, arty, power, frame);
-		} else {
-			std::vector<CCircuitUnit*> leads;
-			for (const SCandidate& c : groups) {
-				leads.push_back(c.lead);
-			}
-			RefreshRoutes(s.centre, leads, frame);
-		}
-		return;
+	float power;
+	bool isContact;
+	if (!CollectCandidates(list, s, frame, groups, arty, power, isContact)) {
+		stats.contactSkips += isContact ? 1 : 0;
+		return false;
 	}
+	if (!IsStrongEnough(power, s, groups)) {
+		return false;  // a route is never shorter than the straight line: the route times would fail it too
+	}
+	// It starts on route times: the first passes (straight lines) ask for the maps
+	if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
+		Start(list, s, groups, arty, power, frame);
+	} else {
+		std::vector<CCircuitUnit*> leads;
+		for (const SCandidate& c : groups) {
+			leads.push_back(c.lead);
+		}
+		RefreshRoutes(s.centre, leads, frame);
+	}
+	return true;
 }
 
 void CSetPiece::AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame,
@@ -786,14 +829,19 @@ void CSetPiece::AddTargets(bool isHome, const std::vector<SJoiner>& ours, int fr
 
 float CSetPiece::GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const
 {
-	// MakeCandidate's reach tests alone (distance only), so it is never under P
+	// MakeCandidate's reach test alone (distance only), so it is never under P
 	SPower p;
 	for (const SJoiner& j : ours) {
-		if (!(j.isComm && !s.isHome) && (s.GetEdgeDist(j.pos) <= (j.isComm ? cfg.commReach : cfg.reach))) {
+		if (IsInReach(s, j.pos, j.isComm)) {
 			p.Add(j.base, j.count);
 		}
 	}
 	return p.Get(circuit->GetThreatMap());
+}
+
+bool CSetPiece::IsInReach(const SShape& s, const AIFloat3& pos, bool isComm) const
+{
+	return (!isComm || s.isHome) && (s.GetEdgeDist(pos) <= (isComm ? cfg.commReach : cfg.reach));
 }
 
 bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
@@ -803,13 +851,7 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 		if (frame >= c.until) {
 			continue;  // history: its streak only
 		}
-		float shared = 0.f;
-		for (const auto& kv : list) {
-			if (c.threats.find(kv.first) != c.threats.end()) {
-				shared += kv.second.threat;
-			}
-		}
-		if (shared >= SHARE * threat) {
+		if (GetSharedThreat(c.threats, list, [](const SMember& m) { return m.threat; }) >= SHARE * threat) {
 			return true;
 		}
 	}
@@ -839,7 +881,7 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 	// apart before the wave lands; the groups fight it as they would without one
 	out.clear();
 	outContact = false;
-	ForEachCandidate(list, s, frame, [&](ISquadTask*, CCircuitUnit*, CScoutTask*, bool isContact, const SCandidate* c) {
+	ForEachCandidate(list, s, frame, [&](bool isContact, const SCandidate* c) {
 		if (isContact) {
 			outContact = true;
 			return false;
@@ -871,9 +913,7 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 	outArty.clear();
 	if (isAnyGroup && IsArtyWanted(list)) {
 		ForEachArty(list, s, frame, [&](CArtilleryTask* task) {
-			for (CCircuitUnit* unit : task->GetAssignees()) {
-				p.Add(IFighterTask::GetCoverPower(unit), 1);
-			}
+			p.AddCover(task);
 			outArty.push_back(task);
 		});
 	}
@@ -881,24 +921,9 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 	return isAnyGroup;
 }
 
-bool CSetPiece::IsJoinerInContact(const ISquadTask* task, CCircuitUnit* lead, const Members& list, const SShape& s,
-		int frame) const
-{
-	if (task != nullptr) {
-		const CEnemyInfo* target = task->GetTarget();
-		if ((target != nullptr) && (list.find(target->GetId()) != list.end()) && task->IsFighting()) {
-			return true;
-		}
-	}
-	return IsInMemberReach(s, GetFrontPos(task, lead, s.centre, frame), CONTACT_SLACK);
-}
-
 bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list,
 		const SShape& s, int frame, SCandidate& out) const
 {
-	if (lead == nullptr) {
-		return false;
-	}
 	const CCircuitDef* cdef = lead->GetCircuitDef();
 	const bool isUnit = (task == nullptr);  // a commander or a scout, in no group yet
 	const bool isComm = isUnit && (scout == nullptr);
@@ -908,7 +933,7 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	// Gunships that hit ground; anti-heavy squads that walk (not bombers, not mines); commanders on our ground only; in
 	// reach, and able to get there
 	if ((isGunship && (isAntiHeavy || !cdef->HasAntiLand())) || (isAntiHeavy && cdef->IsRoleMine())
-		|| (isComm && !s.isHome) || (s.GetEdgeDist(pos) > (isComm ? cfg.commReach : cfg.reach))
+		|| !IsInReach(s, pos, isComm)
 		|| (!isGunship && !circuit->GetTerrainManager()->CanMobileReachAt(lead->GetArea(), s.centre, cdef->GetMaxRange())))
 	{
 		return false;
@@ -917,8 +942,7 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	// scouts: their callers' gates)
 	if (!isUnit) {
 		const CEnemyInfo* target = task->GetTarget();
-		if (task->IsFleeing(frame) || task->IsProtecting() || task->IsGathering()
-			|| IsRallyHost(circuit->GetMilitaryManager(), task)
+		if (task->IsFleeing(frame) || task->IsProtectCommitted() || IsRallyHost(circuit->GetMilitaryManager(), task)
 			|| (task->IsFighting() && (list.find(target->GetId()) == list.end())))
 		{
 			return false;
@@ -981,27 +1005,29 @@ AIFloat3 CSetPiece::GetFrontPos(const ISquadTask* task, CCircuitUnit* lead, cons
 	return front;
 }
 
-bool CSetPiece::IsSafePoint(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const SShape& s,
-		const AIFloat3& p) const
+bool CSetPiece::IsSafePoint(const ISquadTask* task, const AIFloat3& p) const
 {
-	// Out of every outside enemy turret's range + TURRET_MARGIN, a spot it can stand on, and safe for its own strength
-	// (a scout: its scout task's danger test; a commander: its commander attack's gates)
-	const bool isCovered = std::any_of(s.turrets.begin(), s.turrets.end(), [&p](const auto& t) {
+	// Out of every outside enemy turret's range + TURRET_MARGIN, a spot its leader can stand on, and safe for its own
+	// strength
+	const bool isCovered = std::any_of(shape.turrets.begin(), shape.turrets.end(), [&p](const auto& t) {
 		return p.SqDistance2D(t.first) < SQUARE(t.second + TURRET_MARGIN);
 	});
-	return !isCovered && circuit->GetTerrainManager()->CanMoveToPos(lead->GetArea(), p)
-			&& ((task == nullptr) || !task->IsRejectedAt(p, task->GetSafeThreat()))
-			&& ((scout == nullptr) || !scout->IsInDanger(lead, p));
+	return !isCovered && circuit->GetTerrainManager()->CanMoveToPos(task->GetLeader()->GetArea(), p)
+			&& !task->IsRejectedAt(p, task->GetSafeThreat());
 }
 
 bool CSetPiece::IsInMemberReach(const SShape& s, const AIFloat3& pos, float slack)
 {
+	// Beyond the reach from the centre (its farthest member's distance + range, + slack): none's (+ 1 for rounding)
+	if (pos.SqDistance2D(s.centre) >= SQUARE(s.reach + slack + 1.f)) {
+		return false;
+	}
 	return std::any_of(s.discs.begin(), s.discs.end(), [&pos, slack](const auto& d) {
 		return pos.SqDistance2D(d.first) < SQUARE(d.second + slack);
 	});
 }
 
-AIFloat3 CSetPiece::FindPoint(ISquadTask* task, CCircuitUnit* lead, const AIFloat3& from, float dist, bool isWide) const
+AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, float dist, bool isWide) const
 {
 	// On the line from the centre through from (straight: the next second corrects it), else turned ~30 degrees either
 	// way (isWide: ~60 too): out of every member's reach (+ a group radius), safe, a commander's within comm_reach
@@ -1010,13 +1036,13 @@ AIFloat3 CSetPiece::FindPoint(ISquadTask* task, CCircuitUnit* lead, const AIFloa
 	const float fromDist = std::max(from.distance2D(shape.centre), 1.f);
 	const float dx = (from.x - shape.centre.x) / fromDist;
 	const float dz = (from.z - shape.centre.z) / fromDist;
-	const bool isComm = (GetCommAttack(task) != nullptr);
+	const bool isComm = IsCommAttack(task);
 	for (size_t i = 0; i < (isWide ? 5u : 3u); ++i) {
 		const float cs = cosf(ANGLES[i]);
 		const float sn = sinf(ANGLES[i]);
 		AIFloat3 p(shape.centre.x + (dx * cs - dz * sn) * dist, shape.centre.y, shape.centre.z + (dx * sn + dz * cs) * dist);
 		CTerrainManager::CorrectPosition(p);
-		if (!IsInMemberReach(shape, p, CONTACT_SLACK + radius) && IsSafePoint(task, nullptr, lead, shape, p)
+		if (!IsInMemberReach(shape, p, CONTACT_SLACK + radius) && IsSafePoint(task, p)
 			&& (!isComm || (shape.GetEdgeDist(p) <= cfg.commReach)))
 		{
 			return p;
@@ -1031,16 +1057,27 @@ const CTravelMap* CSetPiece::GetMap(const AIFloat3& centre, const CCircuitUnit* 
 	if (cdef->IsAbleToFly()) {
 		return nullptr;
 	}
-	for (const SRoutes& r : routes) {
-		if (r.centre.SqDistance2D(centre) >= SQUARE(ROUTE_DIST)) {
-			continue;
-		}
-		auto it = r.maps.find(cdef->GetMobileId());
-		const bool isOk = (it != r.maps.end()) && it->second.IsReady()
-				&& (!isNear || (it->second.GetStart().SqDistance2D(centre) < SQUARE(ROUTE_DIST)));
-		return isOk ? &it->second : nullptr;
+	const SRoutes* r = FindRoutes(centre);
+	if (r == nullptr) {
+		return nullptr;
 	}
-	return nullptr;
+	auto it = r->maps.find(cdef->GetMobileId());
+	const bool isOk = (it != r->maps.end()) && it->second.IsReady()
+			&& (!isNear || (it->second.GetStart().SqDistance2D(centre) < SQUARE(ROUTE_DIST)));
+	return isOk ? &it->second : nullptr;
+}
+
+const CSetPiece::SRoutes* CSetPiece::FindRoutes(const AIFloat3& centre) const
+{
+	auto it = std::find_if(routes.begin(), routes.end(), [&centre](const SRoutes& r) {
+		return r.centre.SqDistance2D(centre) < SQUARE(ROUTE_DIST);
+	});
+	return (it != routes.end()) ? &*it : nullptr;
+}
+
+CSetPiece::SRoutes* CSetPiece::FindRoutes(const AIFloat3& centre)
+{
+	return const_cast<SRoutes*>(static_cast<const CSetPiece*>(this)->FindRoutes(centre));
 }
 
 float CSetPiece::GetCentreSec(const SShape& s, const CCircuitUnit* lead, const AIFloat3& pos, float speed) const
@@ -1065,12 +1102,10 @@ float CSetPiece::GetContactSec(const SShape& s, const CCircuitUnit* lead, const 
 
 void CSetPiece::TouchRoutes(const AIFloat3& centre, int frame)
 {
-	for (SRoutes& r : routes) {
-		if (r.centre.SqDistance2D(centre) < SQUARE(ROUTE_DIST)) {
-			r.centre = centre;  // it follows the target
-			r.useFrame = frame;
-			return;
-		}
+	SRoutes* r = FindRoutes(centre);
+	if (r != nullptr) {
+		r->centre = centre;  // it follows the target
+		r->useFrame = frame;
 	}
 }
 
@@ -1078,13 +1113,7 @@ void CSetPiece::RefreshRoutes(const AIFloat3& centre, const std::vector<CCircuit
 {
 	// The target's entry (the one made near it, else a new one in place of the least used), its maps for the leaders'
 	// movement types (CTravelMap: the raid view's squad threat as a cost)
-	SRoutes* entry = nullptr;
-	for (SRoutes& r : routes) {
-		if (r.centre.SqDistance2D(centre) < SQUARE(ROUTE_DIST)) {
-			entry = &r;
-			break;
-		}
-	}
+	SRoutes* entry = FindRoutes(centre);
 	if (entry == nullptr) {
 		if (routes.size() >= MAX_ROUTES) {
 			routes.erase(std::min_element(routes.begin(), routes.end(), [](const SRoutes& a, const SRoutes& b) {
@@ -1132,6 +1161,17 @@ bool CSetPiece::IsStrongEnough(float power, const SShape& s, const ISquadTask* s
 	return (strongest != nullptr) && (power > ratio * s.danger) && !strongest->IsRejectedAt(s.centre, power / ratio);
 }
 
+bool CSetPiece::IsStrongEnough(float power, const SShape& s, const std::vector<SCandidate>& groups) const
+{
+	const SCandidate* strongest = nullptr;
+	for (const SCandidate& c : groups) {
+		if ((c.task != nullptr) && !c.isAntiHeavy && ((strongest == nullptr) || (c.base > strongest->base))) {
+			strongest = &c;
+		}
+	}
+	return IsStrongEnough(power, s, (strongest != nullptr) ? strongest->task : nullptr);
+}
+
 float CSetPiece::GetEnough(const SShape& s) const
 {
 	return cfg.enoughRatio * GetStartRatio(s) * s.danger;  // enough_ratio 0: off
@@ -1154,9 +1194,7 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, c
 	const CThreatMap* threatMap = circuit->GetThreatMap();
 	SPower p;
 	for (const CArtilleryTask* task : arty) {  // all of it joins: it counts first
-		for (CCircuitUnit* unit : task->GetAssignees()) {
-			p.Add(IFighterTask::GetCoverPower(unit), 1);
-		}
+		p.AddCover(task);
 	}
 	bool isAnyGroup = false;
 	size_t n = 0;
@@ -1177,14 +1215,8 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, c
 		return power;
 	}
 	sorted.resize(n);
-	const SCandidate* strongest = nullptr;
-	for (const SCandidate& c : sorted) {
-		if ((c.task != nullptr) && !c.isAntiHeavy && ((strongest == nullptr) || (c.base > strongest->base))) {
-			strongest = &c;
-		}
-	}
 	const float taken = p.Get(threatMap);
-	if (!IsStrongEnough(taken, s, (strongest != nullptr) ? strongest->task : nullptr)) {
+	if (!IsStrongEnough(taken, s, sorted)) {
 		return power;
 	}
 	groups.swap(sorted);
@@ -1204,7 +1236,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	}
 	shape = s;
 	startCentre = s.centre;
-	phase = Phase::GO;
+	isRunning = true;
 	startFrame = stallFrame = frame;
 	firstArriveFrame = mainArriveFrame = groundArriveFrame = firstGoneFrame = lowFrame = goFrame = -1;
 	isMainOn = isGroundOn = false;
@@ -1212,7 +1244,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	timedArrivals = kills = 0;
 	killThreat = 0.f;
 	slipFrames = 0;
-	rushFrame = -1;
+	isRushed = false;
 	ring = SRing();
 	steps = buildingsLost = buildingsLostWaiting = 0;
 	reverts.fill(0);
@@ -1301,11 +1333,7 @@ void CSetPiece::UpdateTarget(int frame)
 	const bool isOwn = std::any_of(members.begin(), members.end(), [](const Members::value_type& kv) {
 		return !kv.second.isJoiner;
 	});
-	if (isOwn) {
-		firstGoneFrame = -1;
-	} else if (firstGoneFrame < 0) {
-		firstGoneFrame = frame;
-	} else if (frame - firstGoneFrame >= ABANDON_GRACE) {
+	if (IsLasting(!isOwn, firstGoneFrame, frame)) {
 		End(GetClearedWhy(), frame);
 		return;
 	}
@@ -1355,11 +1383,7 @@ void CSetPiece::UpdateGroups(int frame)
 	// Abandon: P under abandon_ratio x T for ABANDON_GRACE (a one-second spike, a unit seen and gone, is no plan
 	// failing)
 	lastPower = UpdateBoosts(frame);
-	if (lastPower >= cfg.abandonRatio * shape.danger) {
-		lowFrame = -1;
-	} else if (lowFrame < 0) {
-		lowFrame = frame;
-	} else if (frame - lowFrame >= ABANDON_GRACE) {
+	if (IsLasting(lastPower < cfg.abandonRatio * shape.danger, lowFrame, frame)) {
 		End(EndWhy::ABANDON, frame);
 		return;
 	}
@@ -1377,10 +1401,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 	// Our base: no step back from an early contact there (we hold our ground)
 	const bool isBase = shape.centre.SqDistance2D(circuit->GetSetupManager()->GetBasePos())
 			< SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange());
-	float allBase = 0.f;  // P without its count bonus: a caught group's share
-	for (const auto& kv : commits) {
-		allBase += kv.second.isAntiHeavy ? 0.f : GetBase(kv.second.task);
-	}
+	const float allBase = GetCommitPower().base;  // P without its count bonus: a caught group's share
 	SFlags flags;
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
@@ -1389,7 +1410,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 		if (lead == nullptr) {
 			continue;  // aborting
 		}
-		if (task->IsProtecting() || task->IsGathering()) {
+		if (task->IsProtectCommitted()) {
 			gone.emplace_back(task, RevertWhy::PROTECT);
 			continue;
 		}
@@ -1403,7 +1424,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			return o;
 		};
 		c.front = GetFrontPos(task, lead, shape.centre, frame);
-		bool isTouch = IsInContact(task, c.front);
+		bool isTouch = IsInContact(task, c.front, members, shape);
 		const bool isMemberContact = isTouch;
 		if ((c.arriveFrame < 0) && !isTouch && !c.isAntiHeavy && !c.isScout && IsOutsidePick(task)
 			&& IsPulledAway(task, lead, outside()))
@@ -1415,10 +1436,9 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.planFrame = -1;  // not on its way: it comes back untimed, so its return doesn't move the wave's plan
 			c.releaseFrame = frame;
 		}
-		// Early: before the go (Gate), with no margin (one in near its time used to fight alone for up to its slip
-		// margin), whether it walked in or the enemy came to it; a following one (UpdateFollow): till the ones ahead
-		// of it are in. It steps back (not at our base); a contact still on it STEP_ESCAPE into its step back, or none
-		// left: it can't get away
+		// Early: before the go (Gate), with no margin, whether it walked in or the enemy came to it; a following one
+		// (UpdateFollow): till the ones ahead of it are in. It steps back (not at our base); a contact still on it
+		// STEP_ESCAPE into its step back, or none left: it can't get away
 		const bool isEarly = (c.arriveFrame < 0) && (c.isFollow || (goFrame < 0));
 		bool isCaught = false;
 		if (isTouch && IsSteppingBack(c, frame)) {
@@ -1436,7 +1456,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 				continue;
 			}
 			if (goFrame < 0) {
-				Rush(c, frame);
+				Rush(c, allBase, frame);
 			} else {  // a following one after the go: it goes too
 				c.isFollow = false;
 				c.releaseFrame = frame;
@@ -1542,14 +1562,23 @@ bool CSetPiece::IsWaveStrong(int frame, const IFighterTask* except) const
 			continue;
 		}
 		p.Add(c.task);
-		if ((GetCommAttack(c.task) == nullptr) && ((strongest == nullptr) || (GetBase(c.task) > GetBase(strongest)))) {
+		if (!IsCommAttack(c.task) && ((strongest == nullptr) || (GetBase(c.task) > GetBase(strongest)))) {
 			strongest = c.task;
 		}
 	}
-	if (!arties.empty()) {
-		p.Add(GetArtyPower(), arties.size());
-	}
+	AddArty(p);
 	return IsStrongEnough(p.Get(circuit->GetThreatMap()), shape, strongest);
+}
+
+CSetPiece::SPower CSetPiece::GetCommitPower() const
+{
+	SPower p;
+	for (const auto& kv : commits) {
+		if (!kv.second.isAntiHeavy) {
+			p.Add(kv.second.task);
+		}
+	}
+	return p;
 }
 
 float CSetPiece::UpdateBoosts(int frame)
@@ -1575,9 +1604,7 @@ float CSetPiece::UpdateBoosts(int frame)
 			}
 		}
 	}
-	if (!arties.empty()) {
-		all.Add(GetArtyPower(), arties.size());  // in P, not in the boost: it shells from afar, it doesn't hold ground
-	}
+	AddArty(all);  // in P, not in the boost: it shells from afar, it doesn't hold ground
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
 		c.boost = 1.f;
@@ -1729,7 +1756,7 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 	const float dist = std::max(pos.distance2D(shape.centre), 1.f);
 	const float clear = GetClearDist(shape, (pos.x - shape.centre.x) / dist, (pos.z - shape.centre.z) / dist,
 			BACK_CLEAR + GetGroupRadius(task->GetAssignees().size()));
-	const AIFloat3 point = FindPoint(task, lead, pos, std::max(clear, dist), true);
+	const AIFloat3 point = FindPoint(task, pos, std::max(clear, dist), true);
 	if (!utils::is_valid(point)) {
 		return false;
 	}
@@ -1830,7 +1857,9 @@ void CSetPiece::Close(int frame)
 	}
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
-		if (!IsTimed(c, frame) || c.isGated || IsSteppingBack(c, frame) || IsInContact(c.task, c.front)) {
+		if (!IsTimed(c, frame) || c.isGated || IsSteppingBack(c, frame)
+			|| IsInContact(c.task, c.front, members, shape))
+		{
 			continue;
 		}
 		int clock = c.planFrame - frame;
@@ -1884,10 +1913,7 @@ void CSetPiece::Gate(int frame)
 		} else if (walk <= GATE_FRAMES) {
 			c.isGated = true;
 			c.gateFrame = frame;
-			c.isReleased = false;
-			c.point = lead->GetPos(frame);
-			c.isAtPoint = true;
-			ForceUpdate(c.task, frame);  // it stops now
+			HoldAt(c, lead->GetPos(frame), frame);
 		}
 	}
 	if ((apart == 0) || (frame >= arriveFrame + GATE_WAIT)) {
@@ -1926,20 +1952,24 @@ void CSetPiece::Go(int apart, int frame)
 void CSetPiece::StopEarly(SCommit& c, int clock, int frame)
 {
 	// On its way and early by the slip margin (the target came to it): it waits again where it stands, where safe
-	CCircuitUnit* lead = c.task->GetLeader();
-	const AIFloat3& pos = lead->GetPos(frame);
+	const AIFloat3& pos = c.task->GetLeader()->GetPos(frame);
 	const int walk = GetWalkFrames(c, pos);
-	if ((walk >= clock - GetSlipMargin(walk)) || !IsSafePoint(c.task, nullptr, lead, shape, pos)) {
+	if ((walk >= clock - GetSlipMargin(walk)) || !IsSafePoint(c.task, pos)) {
 		return;  // on time (late: Retime), or no spot to stop on
 	}
-	c.isReleased = false;
-	c.point = pos;
-	c.isAtPoint = true;
+	HoldAt(c, pos, frame);
 	c.releaseFrame = c.planFrame - walk;
 	c.shiftFrame = frame;
 	++ring.stops;
 	++stats.ringStops;
-	ForceUpdate(c.task, frame);
+}
+
+void CSetPiece::HoldAt(SCommit& c, const AIFloat3& pos, int frame)
+{
+	c.isReleased = false;
+	c.point = pos;
+	c.isAtPoint = true;
+	ForceUpdate(c.task, frame);  // it stops now
 }
 
 void CSetPiece::ShiftPoint(SCommit& c, int clock, int frame)
@@ -1958,7 +1988,7 @@ void CSetPiece::ShiftPoint(SCommit& c, int clock, int frame)
 	}
 	c.shiftFrame = frame;  // tried: not again for SHIFT_FRAMES, either way
 	const float dist = c.point.distance2D(shape.centre) + float(off) / FRAMES_PER_SEC * GetPace(task);
-	const AIFloat3 point = FindPoint(task, task->GetLeader(), c.point, std::max(dist, 0.f), false);
+	const AIFloat3 point = FindPoint(task, c.point, std::max(dist, 0.f), false);
 	if (!utils::is_valid(point)) {
 		return;
 	}
@@ -1989,12 +2019,7 @@ void CSetPiece::Join(int frame)
 	// where it stands. A candidate on straight-line times asks for its maps and joins once they are ready
 	const float enough = GetEnough(shape);
 	const CThreatMap* threatMap = circuit->GetThreatMap();
-	SPower p;
-	for (const auto& kv : commits) {
-		if (!kv.second.isAntiHeavy) {
-			p.Add(kv.second.task);
-		}
-	}
+	SPower p = GetCommitPower();
 	if ((enough > 0.f) && (p.Get(threatMap) >= enough)) {
 		return;  // enough in: the rest stay free
 	}
@@ -2002,19 +2027,17 @@ void CSetPiece::Join(int frame)
 	static std::vector<CCircuitUnit*> unrouted;
 	joins.clear();
 	unrouted.clear();
-	ForEachCandidate(members, shape, frame, [&](ISquadTask* task, CCircuitUnit* lead, CScoutTask*, bool isContact,
-		const SCandidate* c)
-	{
+	ForEachCandidate(members, shape, frame, [&](bool isContact, const SCandidate* c) {
 		if ((c == nullptr) || (isContact && (goFrame < 0))
-			|| ((task != nullptr) && !c->isAntiHeavy && IsOutsidePick(task)
-				&& IsPulledAway(task, lead, GetOutside(task, lead, frame))))
+			|| ((c->task != nullptr) && !c->isAntiHeavy && IsOutsidePick(c->task)
+				&& IsPulledAway(c->task, c->lead, GetOutside(c->task, c->lead, frame))))
 		{
 			return true;
 		}
 		if (c->isRouted) {
 			joins.push_back(*c);
 		} else {
-			unrouted.push_back(lead);
+			unrouted.push_back(c->lead);
 		}
 		return true;
 	});
@@ -2050,20 +2073,18 @@ void CSetPiece::Join(int frame)
 	}
 }
 
-void CSetPiece::Rush(SCommit& chased, int frame)
+void CSetPiece::Rush(SCommit& chased, float allBase, int frame)
 {
 	// A big group caught early: every group goes now, each on its own walk (it stays in the wave: GetBoost), and the
 	// ring and the slips stop
-	rushFrame = frame;
+	isRushed = true;
 	goFrame = frame;  // no gate now
 	WakeArty(frame);
 	++stats.rushes;
 	chased.isFollow = false;  // the rest still wait for the ones ahead of them (UpdateFollow)
 	int released = 0;
-	float allBase = 0.f;
 	for (auto& kv : commits) {
 		SCommit& c = kv.second;
-		allBase += c.isAntiHeavy ? 0.f : GetBase(c.task);
 		CCircuitUnit* lead = c.task->GetLeader();
 		if (lead == nullptr) {
 			continue;
@@ -2118,36 +2139,30 @@ void CSetPiece::End(EndWhy why, int frame)
 {
 	// Its members on cooldown: cooldown_sec, doubled after each abandon or stall in a row on this target (up to 4x,
 	// away 8x), reset by a clear. This target's streak: the cooldown (or history) with half its threat
-	const EndKind kind = (why == EndWhy::CLEARED) ? EndKind::KILL
-			: ((why == EndWhy::ABANDON) || (why == EndWhy::STALL)) ? EndKind::ABANDON : EndKind::OTHER;
+	const bool isClear = (why == EndWhy::CLEARED);  // it resets the streak
+	const bool isAbandon = (why == EndWhy::ABANDON) || (why == EndWhy::STALL);  // it doubles the next cooldown
 	float threat = 0.f;
 	for (const auto& kv : seenThreats) {
 		threat += kv.second;
 	}
 	int streak = 0;
 	for (auto it = cooldowns.begin(); it != cooldowns.end(); ++it) {
-		float shared = 0.f;
-		for (const auto& kv : seenThreats) {
-			if (it->threats.find(kv.first) != it->threats.end()) {
-				shared += kv.second;
-			}
-		}
-		if (shared >= SHARE * threat) {
+		if (GetSharedThreat(it->threats, seenThreats, [](float t) { return t; }) >= SHARE * threat) {
 			streak = it->streak;
 			cooldowns.erase(it);
 			break;
 		}
 	}
-	if (kind == EndKind::KILL) {
+	if (isClear) {
 		streak = 0;
 	}
 	const int cooldown = cfg.cooldownFrames << streak;
-	if (kind == EndKind::ABANDON) {
+	if (isAbandon) {
 		streak = std::min(streak + 1, shape.isHome ? MAX_STREAK : MAX_AWAY_STREAK);
 	}
 	cooldowns.push_back({std::move(seenThreats), frame + cooldown, streak});
 	seenThreats.clear();
-	++((kind == EndKind::KILL) ? stats.kills : (kind == EndKind::ABANDON) ? stats.abandons : stats.others);
+	++(isClear ? stats.kills : isAbandon ? stats.abandons : stats.others);
 	const float spread = float(maxLate - minLate) / FRAMES_PER_SEC;  // off each group's own plan
 	if (timedArrivals > 1) {
 		++stats.spreads;
@@ -2169,7 +2184,7 @@ void CSetPiece::End(EndWhy why, int frame)
 			" arrival); cooldown %.0f s", END_NAMES[static_cast<size_t>(why)], float(frame - startFrame) / FRAMES_PER_SEC,
 			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, shape.outside,
 			shape.outsideCount, startPower, startDanger, startOutside, kills, killThreat, startThreat, spreadText,
-			ring.backs, ring.ins, ring.stops, (rushFrame >= 0) ? ", rushed" : "", steps,
+			ring.backs, ring.ins, ring.stops, isRushed ? ", rushed" : "", steps,
 			shape.isHome ? " (our ground)" : "", buildingsLost, buildingsLostWaiting, float(cooldown) / FRAMES_PER_SEC);
 	if (cfg.isChat && IsLive()) {
 		ChatEnd(why, frame);
@@ -2184,7 +2199,7 @@ void CSetPiece::End(EndWhy why, int frame)
 	members.clear();
 	firstIds.clear();
 	lateJoins.clear();
-	phase = Phase::OFF;
+	isRunning = false;
 	ClearLabel();
 }
 
@@ -2238,13 +2253,13 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 	}
 }
 
-bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front) const
+bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front, const Members& list, const SShape& s) const
 {
-	// Fighting a member, or a member's weapons reach its front (+ slack). Not our reach of it: a waiting group holds
-	// its fire on members out of theirs (IsHeldFire, and its units return fire only), and opens no fight
-	const CEnemyInfo* target = task->GetTarget();
-	return ((target != nullptr) && IsMember(target->GetId()) && task->IsFighting())
-			|| IsInMemberReach(shape, front, CONTACT_SLACK);
+	// Not our reach of it: a waiting group holds its fire on members out of theirs (IsHeldFire, and its units return
+	// fire only), and opens no fight
+	const CEnemyInfo* target = (task != nullptr) ? task->GetTarget() : nullptr;
+	return ((target != nullptr) && (list.find(target->GetId()) != list.end()) && task->IsFighting())
+			|| IsInMemberReach(s, front, CONTACT_SLACK);
 }
 
 CSetPiece::SOutside CSetPiece::GetOutside(const ISquadTask* task, CCircuitUnit* lead, int frame) const
@@ -2260,17 +2275,20 @@ CSetPiece::SOutside CSetPiece::GetOutside(const ISquadTask* task, CCircuitUnit* 
 			: CCircuitDef::RangeType::LAND;
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* e = kv.second;
-		if (e->IsHidden() || (e->GetThreat() <= 0.f) || IsMember(kv.first)) {
+		if (e->IsHidden() || (e->GetThreat() <= 0.f)) {
 			continue;
 		}
 		const float sqDist = pos.SqDistance2D(e->GetPos());
-		if (sqDist < sqPick) {
+		const CCircuitDef* edef = e->GetCircuitDef();
+		const bool isPick = (sqDist < sqPick);
+		const bool isReach = !o.isInReach && (edef != nullptr) && (sqDist < SQUARE(edef->GetMaxRange(type) + slack));
+		if ((!isPick && !isReach) || IsMember(kv.first)) {
+			continue;  // the members lookup last: most enemies are far
+		}
+		if (isPick) {
 			o.threat += e->GetThreat();
 		}
-		const CCircuitDef* edef = e->GetCircuitDef();
-		if (!o.isInReach && (edef != nullptr) && (sqDist < SQUARE(edef->GetMaxRange(type) + slack))) {
-			o.isInReach = true;
-		}
+		o.isInReach |= isReach;
 	}
 	return o;
 }
@@ -2341,7 +2359,7 @@ void CSetPiece::ClearLabel()
 
 void CSetPiece::LogMinute()
 {
-	if ((stats.starts == 0) && (stats.contactSkips == 0) && (phase == Phase::OFF)) {
+	if ((stats.starts == 0) && (stats.contactSkips == 0) && !isRunning) {
 		return;
 	}
 	circuit->LOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
@@ -2352,7 +2370,7 @@ void CSetPiece::LogMinute()
 			stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
 			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
 			stats.arties, stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f,
-			stats.spreadMax, stats.spreads, stats.contactSkips, (phase != Phase::OFF) ? "; one running" : "");
+			stats.spreadMax, stats.spreads, stats.contactSkips, isRunning ? "; one running" : "");
 	stats = SStats();
 }
 

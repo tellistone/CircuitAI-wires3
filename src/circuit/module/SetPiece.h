@@ -31,6 +31,7 @@ class CScoutTask;
 class CThreatMap;
 class IFighterTask;
 class ISquadTask;
+class IUnitTask;
 
 /*
  * Set piece attack (quota.set_piece): one planned attack, by our groups in reach landing together, on an enemy force
@@ -60,11 +61,11 @@ class ISquadTask;
  *    add none). A set piece needs one group at least: scouts and commanders alone start none.
  *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
  *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T
- *    and in range within gather_sec joins, at the start and each second after while the target has them (JoinArty). It adds to P (and
- *    to the wave's strength in the end test, not to a group's boost), it needs no cover, and it shells only the
- *    members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond their
- *    range), mobile ones from the go (before it, return fire only). Out of range it walks into range of the nearest
- *    member at once, to a spot out of threat, else holds where it stands (CArtilleryTask::ExecuteSetPiece).
+ *    and in range within gather_sec joins, at the start and each second after while the target has them (JoinArty). It
+ *    adds to P (and to the wave's strength in the end test, not to a group's boost), it needs no cover, and it shells
+ *    only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond
+ *    their range), mobile ones from the go (before it, return fire only). Out of range it walks into range of the
+ *    nearest member at once, to a spot out of threat, else holds where it stands (CArtilleryTask::ExecuteSetPiece).
  *    Start: P > ratio x T, and the strongest group's allowance at P / ratio passes the centre; ratio: start_ratio
  *    for a home target, away_start_ratio for an away one (kept from the start). enough_ratio above 0: the nearest
  *    (by walk) are taken till P is enough_ratio x ratio x T, and every other one as near as the last taken; the rest
@@ -110,22 +111,20 @@ class ISquadTask;
  *    or two of each other however their walks erred; or 5 s past the plan, the late ones on their way still (the
  *    slips have moved the plan for them up to their caps). Every group goes at the go (the following ones: at the
  *    first contact after it, see Follow).
- *    Early contact (a member's weapons reach a group's front, or a group fights one) before the go, whether the group
- *    walked in or the enemy came to it (with no margin: a group that went in near its time used to fight alone for
- *    up to its slip margin, 6 s on a 40 s walk): it steps back out of
- *    reach on its side (its front 250 past every member's range, no nearer than it stands; up to ~60 degrees round),
- *    fighting nothing on the way, and comes back in at its time, no sooner than its walk back + 2 s (which may move
- *    the plan back). Twice per group at most, and none at our base. Caught (no step back left or no point to step
- *    back to, at our base, or a contact still on it 3 s into its step back): the target came at it faster than it
- *    could back off. One with a quarter of P or more, or at our base: the fight is coming to us, so every group goes
- *    now on its own walk (a rush: no more ring or slips); a smaller one leaves the set piece and fights on its own,
- *    and the plan stands.
- *    Late joins: a group that has become a candidate since the start (step 2's tests, and its own pick doesn't pull
- *    it away) joins, once per run; with enough_ratio, only while P is under enough_ratio x ratio x T, nearest first.
- *    One that can make the planned arrival within the slip margin, before the go, is
- *    timed into the ring; else it walks straight in as a reinforcement on its own walk (in the wave on its way), with
- *    no ring or slip (before the go it waits at the gate too). One in contact with the target before the go is left alone (as at the
- *    start); after that it joins where it stands. On straight-line times it asks for its maps first.
+ *    Early contact (a member's weapons reach a group's front, or a group fights one) before the go, with no margin,
+ *    whether the group walked in or the enemy came to it: it steps back out of reach on its side (its front 250 past
+ *    every member's range, no nearer than it stands; up to ~60 degrees round), fighting nothing on the way, and comes
+ *    back in at its time, no sooner than its walk back + 2 s (which may move the plan back). Twice per group at most,
+ *    and none at our base. Caught (no step back left or no point to step back to, at our base, or a contact still on it
+ *    3 s into its step back): the target came at it faster than it could back off. One with a quarter of P or more, or
+ *    at our base: the fight is coming to us, so every group goes now on its own walk (a rush: no more ring or slips); a
+ *    smaller one leaves the set piece and fights on its own, and the plan stands.
+ *    Late joins: a group that has become a candidate since the start (step 2's tests, and its own pick doesn't pull it
+ *    away) joins, once per run; with enough_ratio, only while P is under enough_ratio x ratio x T, nearest first. One
+ *    that can make the planned arrival within the slip margin, before the go, is timed into the ring; else it walks
+ *    straight in as a reinforcement on its own walk (in the wave on its way), with no ring or slip (before the go it
+ *    waits at the gate too). One in contact with the target before the go is left alone (as at the start); after that
+ *    it joins where it stands. On straight-line times it asks for its maps first.
  * 4. Fight: released groups take only members (past the 3-group cap, claims, the own-ground rule and the force
  *    balance) and what they are in contact with. Within R of the target's edge (R + 250 once present; R = max(800,
  *    its range + 250)) they judge with the wave's strength (GetBoost: the released calm groups there, the timed ones
@@ -231,8 +230,6 @@ public:
 	void OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker);
 
 private:
-	enum class Phase: char {OFF, GO};
-	enum class EndKind: char {KILL, ABANDON, OTHER};  // the cooldown's: a kill resets it, an abandon doubles the next
 	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS};
 	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, COUNT};  // LOST: its task ended (OnTaskEnd)
 	struct SMember {
@@ -250,7 +247,6 @@ private:
 		float range = 0.f;  // its longest weapon range
 		float reach = 0.f;  // from the centre: its farthest member's distance + range
 		float threat = 0.f;  // its members' summed
-		float count = 0.f;  // their count weight
 		float danger = 0.f;  // T: threat x count bonus + the outside enemies whose weapons reach into its zone
 		float outside = 0.f;  // ... that last part (the log's and chat's)
 		int outsideCount = 0;
@@ -321,6 +317,7 @@ private:
 		size_t count = 0;
 		void Add(float b, size_t n) { base += b; count += n; }
 		void Add(const ISquadTask* task);  // GetBase, its units
+		void AddCover(const IUnitTask* task);  // each of its units' cover (artillery: GetCoverPower), one count each
 		float Get(const CThreatMap* threatMap) const;
 	};
 	struct SFlags {
@@ -360,10 +357,16 @@ private:
 	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups (task),
 	// our commanders (lead), our scouts that may (lead, scout)
 	template<typename F> void ForEachJoiner(int frame, F&& fn) const;
-	// Each joiner not in it (nor let go from it): fn(task, lead, scout, its contact with s, its candidate or nullptr);
-	// fn returns false to stop
+	// Each joiner not in it (nor let go from it): fn(its contact with s, its candidate or nullptr); fn returns false to
+	// stop
 	template<typename F> void ForEachCandidate(const Members& list, const SShape& s, int frame, F&& fn) const;
-	// The joiners in reach of s (commanders: comm_reach, home only) together, one count bonus: P never passes it
+	void PruneCaches(int frame);  // the cooldowns' history, the unused routes; polls the rest
+	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P, and our artillery (arty)
+	// The start test on one target, and its start (or its maps asked for). false: it doesn't start, try the next
+	bool TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame);
+	// Within reach of s's edge (a commander: comm_reach, and only on our ground)
+	bool IsInReach(const SShape& s, const springai::AIFloat3& pos, bool isComm) const;
+	// The joiners in reach of s (IsInReach) together, one count bonus: P never passes it
 	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
 	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a raid incident's
 	// The groups that can join a target, and P. false: none, one would take it alone, or (outContact) one of ours is
@@ -377,11 +380,8 @@ private:
 	void ForEachArty(const Members& list, const SShape& s, int frame, F&& fn) const;
 	void JoinArty(int frame);  // the run's: those in reach now, against a target that still wants them
 	void CommitArty(CArtilleryTask* task, int frame);
-	float GetArtyPower() const;  // the committed artillery's, as P counts it (GetCoverPower)
+	void AddArty(SPower& p) const;  // the committed artillery, as P counts it (GetCoverPower)
 	void WakeArty(int frame) const;  // its next decision now (the go, the end)
-	// Fighting a member, or a member's weapons reach its front (+ 100): any group, commander or scout of ours
-	bool IsJoinerInContact(const ISquadTask* task, CCircuitUnit* lead, const Members& list, const SShape& s,
-			int frame) const;
 	// task nullptr: lead is a commander, or a scout (scout: its task)
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
 			int frame, SCandidate& out) const;
@@ -389,6 +389,8 @@ private:
 	float GetStartRatio(const SShape& s) const { return s.isHome ? cfg.startRatio : cfg.awayRatio; }
 	// P over its start ratio x T, and the strongest group's allowance at P / that ratio passes the centre
 	bool IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const;
+	// ... with the strongest of groups (a group, not a commander or scout alone, nor an anti-heavy squad)
+	bool IsStrongEnough(float power, const SShape& s, const std::vector<SCandidate>& groups) const;
 	// P past which no more groups are taken (enough_ratio x the start ratio x T); 0: off
 	float GetEnough(const SShape& s) const;
 	// enough_ratio: the nearest groups till P is enough (and every other as near), if those pass the start test; their
@@ -403,19 +405,20 @@ private:
 	// Its unit nearest the centre (task nullptr: lead)
 	springai::AIFloat3 GetFrontPos(const ISquadTask* task, CCircuitUnit* lead, const springai::AIFloat3& centre,
 			int frame) const;
-	// Out of the outside turrets' range, a spot it can stand on, safe for its own strength
-	bool IsSafePoint(const ISquadTask* task, const CScoutTask* scout, CCircuitUnit* lead, const SShape& s,
-			const springai::AIFloat3& p) const;
+	// Out of the outside turrets' range, a spot its leader can stand on, safe for its own strength
+	bool IsSafePoint(const ISquadTask* task, const springai::AIFloat3& p) const;
 	// Some member's weapons reach pos (+ slack)
 	static bool IsInMemberReach(const SShape& s, const springai::AIFloat3& pos, float slack);
 	// Along the ray from its centre (unit ux, uz): the distance past every member's range + slack
 	static float GetClearDist(const SShape& s, float ux, float uz, float slack);
 	// A committed group's new point dist off the centre, on the line through from (isWide: up to ~60 degrees round,
 	// else ~30): out of the members' reach, safe, a commander's within comm_reach. Invalid: none
-	springai::AIFloat3 FindPoint(ISquadTask* task, CCircuitUnit* lead, const springai::AIFloat3& from, float dist,
-			bool isWide) const;
+	springai::AIFloat3 FindPoint(const ISquadTask* task, const springai::AIFloat3& from, float dist, bool isWide) const;
+	void HoldAt(SCommit& c, const springai::AIFloat3& pos, int frame);  // it waits there now
 
 	// Walks
+	const SRoutes* FindRoutes(const springai::AIFloat3& centre) const;  // the entry made near the centre, or nullptr
+	SRoutes* FindRoutes(const springai::AIFloat3& centre);
 	// Its travel map from the target's centre (a flyer, or none yet: nullptr); isNear: only one made near the centre
 	const CTravelMap* GetMap(const springai::AIFloat3& centre, const CCircuitUnit* lead, bool isNear) const;
 	// Seconds from pos to the target's centre at speed: its route where it has a map (one made for an earlier centre:
@@ -437,6 +440,7 @@ private:
 	void UpdateGo(const SFlags& flags, int frame);  // stall, left
 	// The start test on the committed groups but except
 	bool IsWaveStrong(int frame, const IFighterTask* except) const;
+	SPower GetCommitPower() const;  // the committed groups' (anti-heavy squads add none)
 	const SCommit* FindCommit(const IFighterTask* task) const;
 	bool IsWaiting(const SCommit& c, int frame) const { return c.isFollow || c.isGated || (frame < c.releaseFrame); }
 	// Is it to follow the groups ahead of it (a raid group: a main ground group on its way, none in yet; gunships: any
@@ -465,7 +469,8 @@ private:
 	void Close(int frame);
 	void StopEarly(SCommit& c, int clock, int frame);  // a released one early by the slip margin waits where it stands
 	void ShiftPoint(SCommit& c, int clock, int frame);  // a waiting one's point off its hold by the margin moves
-	void Rush(SCommit& chased, int frame);  // a big group caught early: every group goes now, on its own walk
+	// A big group caught early: every group goes now, on its own walk. allBase: P without its count bonus (the log's)
+	void Rush(SCommit& chased, float allBase, int frame);
 	// The gate: a group 3 s from contact waits there; the go once every timed one is within 4 s, or 5 s past the plan
 	void Gate(int frame);
 	void Go(int apart, int frame);  // every group goes now (the following ones at the first contact)
@@ -477,8 +482,10 @@ private:
 	EndWhy GetClearedWhy() const;  // cleared once the kills come to half of the start's threat, else lost
 	void ChatEnd(EndWhy why, int frame) const;  // its outcome in public chat: success or why not
 	void LetGo(ISquadTask* task, int frame);  // it decides again at once; a commander attack's commander to its jobs
-	// It fights a member, or a member's weapons reach its front
-	bool IsInContact(const ISquadTask* task, const springai::AIFloat3& front) const;
+	// It fights a member of list, or a member's weapons reach its front (+ 100); task nullptr: a commander or a scout
+	// in no group yet (its front: its own position)
+	bool IsInContact(const ISquadTask* task, const springai::AIFloat3& front, const Members& list,
+			const SShape& s) const;
 	SOutside GetOutside(const ISquadTask* task, CCircuitUnit* lead, int frame) const;
 	bool IsOutsidePick(const ISquadTask* task) const;  // its pick is an armed enemy outside the target
 	// Its pick is an armed enemy outside the target and those around it (o) are pass_share of its strength or more
@@ -491,7 +498,7 @@ private:
 	CCircuitAI* circuit;
 	SConfig cfg;
 
-	Phase phase = Phase::OFF;
+	bool isRunning = false;
 	bool isNotReadyLogged = false;
 	int startFrame = -1;
 	int arriveFrame = -1;  // the wave's planned arrival (Time; moved back by slips)
@@ -510,7 +517,7 @@ private:
 	int maxLate = 0;
 	int timedArrivals = 0;
 	int slipFrames = 0;  // the plan moved back this much in all (Retime)
-	int rushFrame = -1;  // a group caught after the go: every group went then (no ring or slips after it)
+	bool isRushed = false;  // a big group caught early sent every group in (Rush)
 	struct SRing {  // this run's ring moves (Close)
 		int backs = 0;  // points moved back (the target came nearer)
 		int ins = 0;  // ... in (it moved off)

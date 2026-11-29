@@ -3913,10 +3913,10 @@ bool CBuilderManager::IsSetPieceFree(CCircuitUnit* unit)
 
 CAttackTask* CBuilderManager::StartSetPieceAttack(CCircuitUnit* unit)
 {
-	SCommState* state = GetCommState(unit);
-	if ((state == nullptr) || !state->IsComm() || !IsCommAttackFree(unit, state)) {
+	if (!IsSetPieceFree(unit)) {
 		return nullptr;
 	}
+	SCommState* state = GetCommState(unit);
 	if (isFleeLog) {
 		circuit->LOG("COMM ATTACK start | %s | id: %i | frame: %i | set piece", unit->GetCircuitDef()->GetDef()->GetName(),
 				unit->GetId(), circuit->GetLastFrame());
