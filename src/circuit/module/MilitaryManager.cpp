@@ -1262,12 +1262,15 @@ void CMilitaryManager::ReadConfig()
 	plantCfg.keepFrames = int(std::max(0.f, plantJson.get("keep_sec", 20.f).asFloat()) * FRAMES_PER_SEC);
 	plantCfg.holdFrames = int(std::max(0.f, plantJson.get("hold_sec", 2.f).asFloat()) * FRAMES_PER_SEC);
 	plantCfg.idleFrames = int(std::max(1.f, plantJson.get("idle_sec", 8.f).asFloat()) * FRAMES_PER_SEC);
-	for (const Json::Value& name : plantJson["threats"]) {
-		CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
-		if (cdef == nullptr) {
-			circuit->LOG("CONFIG %s: plant.threats has unknown UnitDef '%s'", cfgName.c_str(), name.asCString());
-		} else {
-			plantCfg.threats.insert(cdef->GetId());
+	for (const char* key : {"threats", "ignore"}) {
+		std::unordered_set<CCircuitDef::Id>& ids = (key[0] == 't') ? plantCfg.threats : plantCfg.ignore;
+		for (const Json::Value& name : plantJson[key]) {
+			CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
+			if (cdef == nullptr) {
+				circuit->LOG("CONFIG %s: plant.%s has unknown UnitDef '%s'", cfgName.c_str(), key, name.asCString());
+			} else {
+				ids.insert(cdef->GetId());
+			}
 		}
 	}
 
@@ -5354,7 +5357,7 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 		CEnemyUnit* enemy = kv.second;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		if ((edef != nullptr) && (plantCfg.threats.find(edef->GetId()) != plantCfg.threats.end())
-			&& !enemy->IsDead() && !enemy->IsIgnore() && enemy->IsCounted()
+			&& (plantCfg.ignore.find(edef->GetId()) == plantCfg.ignore.end()) && !enemy->IsDead() && !enemy->IsIgnore() && enemy->IsCounted()
 			&& enemy->IsSeenInLos(frame, plantCfg.keepFrames))
 		{
 			plantThreats.push_back(enemy);
@@ -5399,6 +5402,7 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 		CEnemyInfo* enemy = (eId == -1) ? nullptr : circuit->GetEnemyInfo(eId);
 		if ((enemy == nullptr) || !enemy->IsInLOS() || enemy->IsHidden() || (enemy->GetCircuitDef() == nullptr)
 			|| ((enemy->GetCircuitDef()->GetCategory() & canTargetCat) == 0)
+			|| (plantCfg.ignore.find(enemy->GetCircuitDef()->GetId()) != plantCfg.ignore.end())  // a stream of Claws
 			|| (!enemy->IsCounted() && (enemy != target)))
 		{
 			continue;
