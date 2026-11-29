@@ -468,7 +468,7 @@ void CAttackTask::Decide(int frame, bool isReuse)
 	const bool isComm = (comm != nullptr);
 	// quota.protect: committed to the commander's fight, or gathering for a raid incident's, the group neither walks to
 	// merge nor joins a rally; nor in a set piece (quota.set_piece; a commander attack too), which may hold it at its
-	// staging point until its release
+	// point until its release
 	const bool isSetPiece = IsInSetPiece();
 	const bool isGathering = !isComm && IsGathering();
 	const bool isProtect = (!isComm && (IsProtecting() || isGathering)) || isSetPiece;
@@ -1530,7 +1530,7 @@ void CAttackTask::WalkToProtect(int frame, bool isReuse)
 	// no-go). Its safe edge as rally joiners find the host's (FindFightEdge: in the protect's present radius the spots
 	// are judged with the strength present and ours); none: straight to the commander, the go was judged for all of
 	// us together. The route cap carries the same boost at the goal.
-	// quota.set_piece: waiting, straight to its staging point (picked safe for our own strength); released, the safe
+	// quota.set_piece: waiting, straight to its point (picked safe for our own strength); released, the safe
 	// edge of the target's fight in the same way (the live point where its strength present stops being enough)
 	SetTarget(nullptr);
 	ClearScaleAnchor();  // walking to the fight, not into an accepted one
@@ -1542,8 +1542,8 @@ void CAttackTask::WalkToProtect(int frame, bool isReuse)
 	const AIFloat3 hostPos = utils::is_valid(wait) ? wait : GetCommitGoal();
 	AIFloat3 goal = hostPos;
 	SStrength edgeStrength = GetSafeThreat();
-	const bool isStage = IsInSetPiece() && utils::is_valid(wait);  // picked safe for us: straight there
-	if (isStage || !FindFightEdge(frame, hostPos, RALLY_EDGE_FAR_DIST, goal, edgeStrength)) {
+	const bool isWait = IsInSetPiece() && utils::is_valid(wait);  // picked safe for us: straight there
+	if (isWait || !FindFightEdge(frame, hostPos, RALLY_EDGE_FAR_DIST, goal, edgeStrength)) {
 		goal = hostPos;
 	}
 	const SStrength routeStrength(GetSafeThreat() * GetMilitaryMgr()->GetCommitBoost(this, goal));
@@ -1554,23 +1554,23 @@ void CAttackTask::WalkToProtect(int frame, bool isReuse)
 	const AIFloat3& startPos = leader->GetPos(frame);
 	const float slack = GROUP_ROUTE_SLACK * startPos.distance2D(goal);
 	RunGroupRoute(frame, goal, DEFAULT_SLACK * 2, routeStrength,
-			[this, goal, slack, isStage](const CQueryPathSingle* query) {
+			[this, goal, slack, isWait](const CQueryPathSingle* query) {
 		if (this->ApplyGroupRoute(query, PROTECT_ROUTE_ID, goal, slack)) {
 			return;
 		}
-		if (isStage) {
-			this->RouteToStage(goal, slack);  // the cap shuts its point off: threat as a cost only
+		if (isWait) {
+			this->RouteToWait(goal, slack);  // the cap shuts its point off: threat as a cost only
 		} else {
 			this->GatherAt(goal);  // no capped route: straight there, the commander can't wait
 		}
 	});
 }
 
-void CAttackTask::RouteToStage(AIFloat3 goal, float slack)
+void CAttackTask::RouteToWait(AIFloat3 goal, float slack)
 {
-	// quota.set_piece: no capped route to its staging point (the threat near it over the cap): one with threat as a cost
+	// quota.set_piece: no capped route to its point (the threat near it over the cap): one with threat as a cost
 	// only, else every unit straight there. Not GatherAt: its units within 600 elmos of the point would stand where they
-	// are, short of it, and the group would never count as staged
+	// are, short of it, and the group would never count as at its point
 	CCircuitAI* circuit = manager->GetCircuit();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	const int frame = circuit->GetLastFrame();

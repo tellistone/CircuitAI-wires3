@@ -232,7 +232,7 @@ void CAntiHeavyTask::Update()
 	lastTouched = frame;
 	CollectDangers();  // for every spot check of this update (firing spots too)
 
-	// quota.set_piece: waiting for its release, it walks to its staging point and stands there (no hunt)
+	// quota.set_piece: waiting for its release, it walks to its point and stands there (no hunt)
 	const AIFloat3 wait = circuit->GetMilitaryManager()->GetSetPiece()->GetWait(this);
 	if (utils::is_valid(wait)) {
 		SetTarget(nullptr);

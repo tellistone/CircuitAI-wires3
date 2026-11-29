@@ -294,8 +294,8 @@ private:
 			SStrength& outStrength) const;
 	// quota.protect (CProtect): committed with nothing to fight in reach, walk to the commander's fight
 	void WalkToProtect(int frame, bool isReuse);
-	// quota.set_piece: to its staging point when no capped route gets there (threat as a cost only, else straight)
-	void RouteToStage(springai::AIFloat3 goal, float slack);
+	// quota.set_piece: to its point when no capped route gets there (threat as a cost only, else straight)
+	void RouteToWait(springai::AIFloat3 goal, float slack);
 	// How far behind its line's front row our leader may stand (the line's depth; 0 with no line). A route's end is
 	// where the front row stands, but merging is judged at the leader
 	float GetLineDepth() const;

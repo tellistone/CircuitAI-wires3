@@ -427,7 +427,7 @@ void CRaidTask::Update()
 	}
 
 	// quota.protect: a gathering group doesn't route to enemies out of range, it waits at the gathering post; nor does
-	// a set piece's group waiting for its release (quota.set_piece), at its staging point
+	// a set piece's group waiting for its release (quota.set_piece), at its point
 	if (!isTargetsFound || utils::is_valid(GetWaitPos())) {  // urgentPositions.empty() && enemyPositions.empty()
 		OnNoTarget(true);
 		return;
@@ -491,7 +491,7 @@ bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 	}
 	static std::vector<CCircuitUnit*> leaving;  // NOTE: micro-opt
 	leaving.clear();
-	// A set piece's group keeps its scouts until it lets the group go (it waits at its staging point with no target)
+	// A set piece's group keeps its scouts until it lets the group go (it waits at its point with no target)
 	const bool isIdle = !IsInSetPiece() && (target == nullptr) && (frame >= fleeFrame);
 	for (CCircuitUnit* unit : units) {
 		const int endFrame = militaryMgr->GetScoutStintEnd(unit);
@@ -740,7 +740,7 @@ void CRaidTask::FallbackRaid(bool isContestedAllowed)
 	const int frame = circuit->GetLastFrame();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	// quota.protect: gathering for a raid incident in its no-go, wait where the protect says (its gathering post);
-	// quota.set_piece: waiting for its release, at its staging point
+	// quota.set_piece: waiting for its release, at its point
 	const AIFloat3 gather = GetWaitPos();
 	if (utils::is_valid(gather)) {
 		WaitAt(frame, gather);

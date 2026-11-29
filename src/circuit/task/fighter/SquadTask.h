@@ -79,7 +79,7 @@ public:
 	 * Set piece attack (quota.set_piece, CSetPiece)
 	 */
 	bool IsInSetPiece() const;  // latched by the running set piece (CSetPiece::Has)
-	// Where it waits, committed: its set piece staging point until its release, else the protect's gathering post;
+	// Where it waits, committed: its set piece point until its release, else the protect's gathering post;
 	// invalid: none
 	springai::AIFloat3 GetWaitPos() const;
 	// Where its committed fight is: its set piece's target, else the protect's goal; invalid: none
