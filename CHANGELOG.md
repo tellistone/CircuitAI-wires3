@@ -7,6 +7,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **`plant` ignores Claw mines.** A mobile building (`customParams.mobilebuilding`: Claw mines, silo missiles,
+  terraform points, the temporary shield) never plants a unit, even as its target: a constant stream of Claws kept the
+  Crabe in place. It still shoots them. No config key (`plant.ignore` from the first version is gone).
+
 - **Attack groups walk into a fight in line, and fan out to their firing spots.** A target within the leader's
   highest weapon or sight range was engaged at once, and the line dropped there: sight is often twice the weapon
   range, so every unit walked the last few hundred elmos to the firing spot nearest it, near the straight line to the
