@@ -36,7 +36,7 @@ class ISquadTask;
  * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets. A target is home
  *    when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested with our
  *    buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Two passes, so the
- *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 1600 elmos
+ *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 800 elmos
  *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, then the hottest. Skipped: one sharing half its threat with a target on
  *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one some group's own

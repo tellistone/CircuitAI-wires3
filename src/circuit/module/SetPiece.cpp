@@ -42,7 +42,6 @@ using namespace springai;
 static constexpr int SEEN_FRAMES = FRAMES_PER_SEC * 10;  // a mobile counts seen this recently; members drop out after
 static constexpr size_t MAX_BLOBS = 8;
 static constexpr float MERGE_DIST = 800.f;  // blobs with seeds this close are one target
-static constexpr float AWAY_SCAN = 1600.f;  // the away pass: blobs within reach + this of a group of ours
 static constexpr float JOIN_DIST = 800.f;  // an armed enemy this near the centre joins the target
 static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons
 static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of T
@@ -530,9 +529,9 @@ void CSetPiece::Scan(int frame, bool isHomeOnly)
 void CSetPiece::AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame,
 		std::vector<Members>& outTargets) const
 {
-	// One pass of CEnemyManager::MakeBlobs (at most MAX_BLOBS, the hottest first); away, within reach + AWAY_SCAN of
+	// One pass of CEnemyManager::MakeBlobs (at most MAX_BLOBS, the hottest first); away, within reach + MERGE_DIST of
 	// one of ours
-	const float sqNear = SQUARE(cfg.reach + AWAY_SCAN);
+	const float sqNear = SQUARE(cfg.reach + MERGE_DIST);
 	std::vector<CEnemyManager::SBlobMember> units;
 	std::vector<std::pair<ICoreUnit::Id, SMember>> infos;
 	for (const auto& kv : circuit->GetEnemyInfos()) {
