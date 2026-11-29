@@ -427,8 +427,6 @@
 	// Enemy types that plant a unit in their range: the anti_heavy types and Phantom (cloaksnipe is not anti_heavy)
 	"threats": ["cloaksnipe", "hoverarty", "striderarty", "striderscorpion", "striderantiheavy", "spiderantiheavy", "jumpbomb",
 		"gunshipemp", "gunshipassault", "gunshipkrow", "bomberdisarm"],
-	// Enemy types that never plant a unit, as its target or a threat: a constant stream of Claws (wolverine_mine) kept the Crabe in place
-	"ignore": ["wolverine_mine"],
 	"reach": 0.9,  // (a) counts within this x the range, so it walks into range instead of stopping at its edge (0.1-1)
 	"keep_sec": 20.0,  // (b) a threat on radar counts this long after it left LOS (a recloaked Phantom: its 17 s reload); out of radar and LOS it doesn't
 	"hold_sec": 2.0,  // a planted unit stays this long after the reason last held

@@ -1280,15 +1280,12 @@ void CMilitaryManager::ReadConfig()
 	plantCfg.keepFrames = int(std::max(0.f, plantJson.get("keep_sec", 20.f).asFloat()) * FRAMES_PER_SEC);
 	plantCfg.holdFrames = int(std::max(0.f, plantJson.get("hold_sec", 2.f).asFloat()) * FRAMES_PER_SEC);
 	plantCfg.idleFrames = int(std::max(1.f, plantJson.get("idle_sec", 8.f).asFloat()) * FRAMES_PER_SEC);
-	for (const char* key : {"threats", "ignore"}) {
-		std::unordered_set<CCircuitDef::Id>& ids = (key[0] == 't') ? plantCfg.threats : plantCfg.ignore;
-		for (const Json::Value& name : plantJson[key]) {
-			CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
-			if (cdef == nullptr) {
-				circuit->LOG("CONFIG %s: plant.%s has unknown UnitDef '%s'", cfgName.c_str(), key, name.asCString());
-			} else {
-				ids.insert(cdef->GetId());
-			}
+	for (const Json::Value& name : plantJson["threats"]) {
+		CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
+		if (cdef == nullptr) {
+			circuit->LOG("CONFIG %s: plant.threats has unknown UnitDef '%s'", cfgName.c_str(), name.asCString());
+		} else {
+			plantCfg.threats.insert(cdef->GetId());
 		}
 	}
 
@@ -5332,7 +5329,8 @@ void CMilitaryManager::UpdateResign()
 
 /*
  * "plant" attribute (per unit, behaviour.json; Crabe): the unit never moves while
- *   a) its target or an armed enemy (IsCounted) in LOS that it can hit (its target category) is within reach: for a
+ *   a) its target or an armed enemy (IsCounted) in LOS that it can hit (its target category), not a mobile building
+ *      (a stream of Claw mines), is within reach: for a
  *      Cannon the engine's height-adjusted range on a clear low arc (ballistics::IsShotClear, as static guns check),
  *      else its flat range; either x "plant".reach, so it walks on into range instead of stopping at the edge. A
  *      planted unit whose weapon stands ready for "plant".idle_sec with only (a) holding isn't hitting: (a) is muted
@@ -5408,7 +5406,7 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 		CEnemyUnit* enemy = kv.second;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		if ((edef != nullptr) && (plantCfg.threats.find(edef->GetId()) != plantCfg.threats.end())
-			&& (plantCfg.ignore.find(edef->GetId()) == plantCfg.ignore.end()) && !enemy->IsDead() && !enemy->IsIgnore() && enemy->IsCounted()
+			&& !enemy->IsDead() && !enemy->IsIgnore() && enemy->IsCounted()
 			&& enemy->IsSeenInLos(frame, plantCfg.keepFrames))
 		{
 			plantThreats.push_back(enemy);
@@ -5451,19 +5449,19 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 	const std::vector<int> enemies = circuit->GetCallback()->GetEnemyUnitIdsIn(pos, maxRange, false);
 	for (int eId : enemies) {
 		CEnemyInfo* enemy = (eId == -1) ? nullptr : circuit->GetEnemyInfo(eId);
-		if ((enemy == nullptr) || !enemy->IsInLOS() || enemy->IsHidden() || (enemy->GetCircuitDef() == nullptr)
-			|| ((enemy->GetCircuitDef()->GetCategory() & canTargetCat) == 0)
-			|| (plantCfg.ignore.find(enemy->GetCircuitDef()->GetId()) != plantCfg.ignore.end())  // a stream of Claws
-			|| (!enemy->IsCounted() && (enemy != target)))
+		const CCircuitDef* edef = (enemy == nullptr) ? nullptr : enemy->GetCircuitDef();
+		// mobilebuilding: a stream of Claw mines (or a silo's missile) never plants it
+		if ((edef == nullptr) || !enemy->IsInLOS() || enemy->IsHidden() || ((edef->GetCategory() & canTargetCat) == 0)
+			|| edef->IsMobileBuilding() || (!enemy->IsCounted() && (enemy != target)))
 		{
 			continue;
 		}
 		const AIFloat3& ePos = enemy->GetPos();
-		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(enemy->GetCircuitDef(), ePos)) * plantCfg.reach;
+		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, ePos)) * plantCfg.reach;
 		if (range <= 0.f) {
 			continue;
 		}
-		const bool isInReach = (shell.isCannon && !enemy->GetCircuitDef()->IsAbleToFly())
+		const bool isInReach = (shell.isCannon && !edef->IsAbleToFly())
 				? ballistics::IsShotClear(pos.x, std::max(pos.y, 0.f) + ballistics::AIM_HEIGHT, pos.z,
 						ePos.x, std::max(ePos.y, 0.f) + ballistics::AIM_HEIGHT, ePos.z, range, shell, groundAt)
 				: (pos.SqDistance2D(ePos) <= SQUARE(range));
