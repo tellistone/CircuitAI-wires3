@@ -66,6 +66,10 @@ public:
 	CCircuitDef* GetLowEnergy(const springai::AIFloat3& pos, float& outMake, bool isOrFill = false) const;
 	CCircuitDef* GetPylonDef() const { return pylonDef; }
 	float GetPylonRange() const { return pylonRange; }
+	// economy.energy.pylon_inc: least metal income for the grid linker's dear pieces (over 100 metal: energypylon)
+	float GetPylonIncCenter() const { return pylonIncCenter; }
+	float GetPylonIncNode() const { return pylonIncNode; }
+	float GetPylonIncLink() const { return pylonIncLink; }
 	void AddEnergyDefs(const std::set<CCircuitDef*>& buildDefs);  // add available energy defs
 	void RemoveEnergyDefs(const std::set<CCircuitDef*>& buildDefs);
 	CCircuitDef* GetDefaultDef() const { return defaultDef; }
@@ -279,6 +283,9 @@ private:
 	int commMetalFrame = -FRAMES_PER_SEC;  // MakeEconomyTasks' slot for a commander that skips energy
 	float pylonRange;
 	float pylonLinkInc;
+	float pylonIncCenter;  // economy.energy.pylon_inc.center
+	float pylonIncNode;  // economy.energy.pylon_inc.node
+	float pylonIncLink;  // economy.energy.pylon_inc.link
 	std::set<CCircuitDef*> fillDefs;  // economy.energy.fill.unit
 	std::set<CCircuitDef*> baseOnlyDefs;  // economy.energy.base_only.unit
 	float baseOnlyRadius;  // economy.energy.base_only.radius, capped by the base defence radius; <= 0: that radius

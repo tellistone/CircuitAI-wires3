@@ -344,6 +344,10 @@ void CEconomyManager::ReadConfig()
 	}
 
 	pylonLinkInc = energy.get("link_inc", 16.0f).asFloat();
+	const Json::Value& pylonInc = energy["pylon_inc"];
+	pylonIncCenter = pylonInc.get("center", 30.0f).asFloat();
+	pylonIncNode = pylonInc.get("node", 20.0f).asFloat();
+	pylonIncLink = pylonInc.get("link", 40.0f).asFloat();
 
 	auto readDefs = [this, &cfgName](const Json::Value& names, std::set<CCircuitDef*>& outDefs) {
 		for (const Json::Value& name : names) {
@@ -1371,7 +1375,7 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 
 	// Same income test as other energy, but always with the full time budget: the stall budget (a quarter)
 	// needs an income only a late game has, which is why a stall never queued a geo
-	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor;
+	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor * ecoFactor;
 	const int frame = circuit->GetLastFrame();
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
@@ -1410,7 +1414,7 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// with the shortage and caps energy at 1-2 jobs. ZK's high build priority gives energy jobs the scarce energy
 	// first, so in a shortage budget by metal income instead: enough jobs to soak up the energy and spare metal.
 	// Not while metal stalls too: that metal is short as well, and energy jobs would take it from mex jobs.
-	metalIncome = std::min(metalIncome, energyIncome) * energyFactor;
+	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * ecoFactor;
 	if (isEnergyStalling && !IsMetalStall()) {
 		metalIncome = std::max(metalIncome, GetAvgMetalIncome());
 	}
@@ -1788,7 +1792,7 @@ void CEconomyManager::UpdateGeoMorph()
 		}
 		geoMorphing = nullptr;  // stopped or refused: that geo isn't retried, let another one try
 	}
-	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() < geoMorphIncome) ||
+	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() * ecoFactor < geoMorphIncome) ||
 		IsMetalEmpty() || IsEnergyStalling() ||
 		std::any_of(geoMorphees.begin(), geoMorphees.end(), isMorphing))
 	{
@@ -1865,7 +1869,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
+			&& (GetEcoMetalIncome() * ecoFactor >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
@@ -1921,8 +1925,8 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// factory_income: one line per floor try, the factory queued or why none was
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
-			circuit->LOG("FACTORY_INCOME %s: %i factories at %.1f m (one per %.0f)", result,
-					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), factoryIncome);
+			circuit->LOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
+					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
 		}
 	};
 
@@ -2166,7 +2170,7 @@ IBuilderTask* CEconomyManager::UpdatePylonTasks()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if (metalIncome < pylonLinkInc) {
+	if (metalIncome * ecoFactor < pylonLinkInc) {
 		return nullptr;
 	}
 
@@ -2412,7 +2416,7 @@ void CEconomyManager::UpdateMorph()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if ((metalIncome < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
+	if ((metalIncome * ecoFactor < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
 		return;
 	}
 
