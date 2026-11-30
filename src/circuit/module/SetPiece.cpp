@@ -99,7 +99,8 @@ static constexpr int MAX_STREAK = 2;  // the cooldown doubles up to 4x ...
 static constexpr int MAX_AWAY_STREAK = 3;  // ... an away target's up to 8x
 
 // By EndWhy, and by RevertWhy: the log's name, the chat's text
-static const char* const END_NAMES[] = {"log only", "cleared", "lost", "abandon", "stall", "left", "no groups"};
+static const char* const END_NAMES[] = {"log only", "cleared", "lost", "abandon", "stall", "left", "no groups",
+		"riot"};
 static const char* const REVERT_NAMES[] = {"late", "engaged", "pick", "protect", "lost"};
 static const char* const REVERT_TEXTS[] = {"late", "caught in a fight", "pulled off by other enemies", "to protect",
 		"lost"};
@@ -612,14 +613,20 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 	// flip an outlier into the core (every group in its reach in early contact at once) and back
 	s.coreRange = (lastCore < 0.f) ? high : utils::clamp(lastCore, low, high);
 	float count = 0.f;  // the count weight
+	float raidThreat = 0.f;  // ... and the threat on the raid view
+	float raidCount = 0.f;
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = kv.second.isShield ? nullptr : circuit->GetEnemyInfo(kv.first);
 		if (e == nullptr) {
 			continue;  // an unarmed shield: no threat, reach or edge
 		}
+		const CCircuitDef* edef = e->GetCircuitDef();
 		const float dist = e->GetPos().distance2D(s.centre);
 		s.threat += kv.second.threat;
 		count += e->GetData()->GetCountWeight();
+		raidThreat += kv.second.threat * edef->GetRaidThrMod();
+		raidCount += e->GetData()->GetRaidCountWeight();
+		s.isRiot |= edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RIOT);
 		s.range = std::max(s.range, kv.second.range);
 		s.spread = std::max(s.spread, dist);
 		if (s.IsOutlier(kv.second)) {
@@ -635,6 +642,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 	// where our groups judge with the wave's strength (GetBoost): an army parked just off our ground, the turrets
 	// covering the fight. The outside turrets near its reach are kept for the points (IsSafePoint)
 	s.danger = s.threat * circuit->GetThreatMap()->GetCountMod(count);
+	s.raidDanger = raidThreat * circuit->GetThreatMap()->GetCountMod(raidCount);
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		SMember m;
 		if ((list.find(kv.first) != list.end()) || !GetMemberInfo(kv.second, frame, m)) {
@@ -642,8 +650,11 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		}
 		const AIFloat3& ePos = kv.second->GetPos();
 		if (s.IsInZone(ePos, m.range)) {
+			const float raid = m.threat * kv.second->GetCircuitDef()->GetRaidThrMod();
 			s.danger += m.threat;
 			s.outside += m.threat;
+			s.raidDanger += raid;
+			s.raidOutside += raid;
 			++s.outsideCount;
 		}
 		if (m.isTurret && (ePos.distance2D(s.centre) < s.reach + m.range + TURRET_REACH)) {
@@ -752,9 +763,11 @@ std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
 
 bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame)
 {
-	// Too small to bother, or more than all of us in reach could start on (before the candidate pass, which costs)
+	// Too small to bother, or more than all of us in reach could start on (before the candidate pass, which costs; on
+	// the lower view, as raid groups alone may judge it on the raid view)
 	if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat)
-		|| (GetStartRatio(s) * s.danger >= GetReachPower(ours, s)) || IsSkipped(list, s.threat, frame))
+		|| (GetStartRatio(s) * std::min(s.danger, s.raidDanger) >= GetReachPower(ours, s))
+		|| IsSkipped(list, s.threat, frame))
 	{
 		return false;
 	}
@@ -766,12 +779,22 @@ bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector
 		stats.contactSkips += isContact ? 1 : 0;
 		return false;
 	}
-	if (!IsStrongEnough(power, s, groups)) {
+	// Raid groups and scouts only: the raid view, and no riot to face
+	SShape view = s;
+	view.isRaidView = std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) {
+		return (c.task == nullptr) ? (c.scout != nullptr)
+				: (!c.isGunship && (c.task->GetFightType() == IFighterTask::FightType::RAID));
+	});
+	if (view.isRaidView && view.isRiot) {
+		++stats.riotSkips;
+		return false;
+	}
+	if (!IsStrongEnough(power, view, groups)) {
 		return false;  // a route is never shorter than the straight line: the route times would fail it too
 	}
 	// It starts on route times: the first passes (straight lines) ask for the maps
 	if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
-		Start(list, s, groups, power, frame);
+		Start(list, view, groups, power, frame);
 	} else {
 		std::vector<CCircuitUnit*> leads;
 		for (const SCandidate& c : groups) {
@@ -1166,7 +1189,8 @@ bool CSetPiece::IsStrongEnough(float power, const SShape& s, const ISquadTask* s
 {
 	// Power over T, and the threat at the centre under what that power allows there (the strongest group's measure)
 	const float ratio = GetStartRatio(s);
-	return (strongest != nullptr) && (power > ratio * s.danger) && !strongest->IsRejectedAt(s.centre, power / ratio);
+	return (strongest != nullptr) && (power > ratio * s.GetDanger())
+			&& !strongest->IsRejectedAt(s.centre, power / ratio);
 }
 
 bool CSetPiece::IsStrongEnough(float power, const SShape& s, const std::vector<SCandidate>& groups) const
@@ -1182,7 +1206,7 @@ bool CSetPiece::IsStrongEnough(float power, const SShape& s, const std::vector<S
 
 float CSetPiece::GetEnough(const SShape& s) const
 {
-	return cfg.enoughRatio * GetStartRatio(s) * s.danger;  // enough_ratio 0: off
+	return cfg.enoughRatio * GetStartRatio(s) * s.GetDanger();  // enough_ratio 0: off
 }
 
 float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const
@@ -1254,8 +1278,8 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	lateJoins.clear();
 	const size_t candidates = groups.size();
 	startPower = lastPower = TakeNearest(s, groups, power);
-	startDanger = s.danger;
-	startOutside = s.outside;
+	startDanger = s.GetDanger();
+	startOutside = s.GetOutside();
 	startThreat = s.threat;
 	seenThreats.clear();
 	for (const auto& kv : members) {
@@ -1269,14 +1293,14 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	}
 	arriveFrame = frame + static_cast<int>(goSec * FRAMES_PER_SEC) + ARRIVE_SLACK;  // log only: the label's
 	++stats.starts;
-	circuit->LOG("SETPIECE start%s: %s, P %.1f vs T %.1f (x%.2f; %.1f of it from %i enemies around it), %i groups"
-			" (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f, %.0f), arrival"
-			" in %.0f s",
-			cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away", startPower, s.danger, GetStartRatio(s),
-			s.outside, s.outsideCount, static_cast<int>(groups.size()), scouts, static_cast<int>(candidates),
-			static_cast<int>(members.size()), s.range, s.coreRange, static_cast<int>(s.outliers.size()),
-			s.isParked ? "parked" : "moving", s.centre.x, s.centre.z,
-			float(arriveFrame - frame) / FRAMES_PER_SEC);
+	circuit->LOG("SETPIECE start%s: %s, P %.1f vs T %.1f%s (x%.2f; %.1f of it from %i enemies around it), %i"
+			" groups (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f, %.0f),"
+			" arrival in %.0f s",
+			cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away", startPower, s.GetDanger(),
+			s.isRaidView ? " on the raid view" : "", GetStartRatio(s), s.GetOutside(), s.outsideCount,
+			static_cast<int>(groups.size()), scouts, static_cast<int>(candidates), static_cast<int>(members.size()),
+			s.range, s.coreRange, static_cast<int>(s.outliers.size()), s.isParked ? "parked" : "moving", s.centre.x,
+			s.centre.z, float(arriveFrame - frame) / FRAMES_PER_SEC);
 	if (IsLive()) {
 		for (const SCandidate& c : groups) {
 			Commit(c, frame);
@@ -1341,8 +1365,19 @@ void CSetPiece::UpdateTarget(int frame)
 		seenThreats[kv.first] = kv.second.threat;
 	}
 	const bool isHome = shape.isHome;  // its start's: its ratios don't change on the way
+	const bool wasRaidView = shape.isRaidView;
 	shape = MakeShape(members, frame, shape.centre, shape.coreRange);
 	shape.isHome = isHome;
+	// The raid view while every group in it is a raid group (a scout's too); log_only, none committed: the start's
+	shape.isRaidView = commits.empty() ? wasRaidView
+			: std::all_of(commits.begin(), commits.end(), [](const auto& kv) { return kv.second.isRaid; });
+	if (shape.isRaidView != wasRaidView) {
+		circuit->LOG("SETPIECE view: %s (T %.1f)", shape.isRaidView ? "raid groups only, the raid view" : "plain",
+				shape.GetDanger());
+	}
+	if (shape.isRaidView && shape.isRiot) {
+		End(EndWhy::RIOT, frame);  // raid groups don't take on a riot
+	}
 }
 
 void CSetPiece::UpdateGroups(int frame)
@@ -1383,7 +1418,7 @@ void CSetPiece::UpdateGroups(int frame)
 	// Abandon: P under abandon_ratio x T for ABANDON_GRACE (a one-second spike, a unit seen and gone, is no plan
 	// failing)
 	lastPower = UpdateBoosts(frame);
-	if (IsLasting(lastPower < cfg.abandonRatio * shape.danger, lowFrame, frame)) {
+	if (IsLasting(lastPower < cfg.abandonRatio * shape.GetDanger(), lowFrame, frame)) {
 		End(EndWhy::ABANDON, frame);
 		return;
 	}
@@ -2184,9 +2219,9 @@ void CSetPiece::End(EndWhy why, int frame)
 			" %i enemies around it; at the start P %.1f vs T %.1f, %.1f around), %i killed (%.0f of %.0f threat)%s;"
 			" ring: %i back, %i in, %i stopped%s; %i step backs%s; %i of our buildings lost to it (%i before any"
 			" arrival); cooldown %.0f s", END_NAMES[static_cast<size_t>(why)], float(frame - startFrame) / FRAMES_PER_SEC,
-			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.danger, shape.outside,
-			shape.outsideCount, startPower, startDanger, startOutside, kills, killThreat, startThreat, spreadText,
-			ring.backs, ring.ins, ring.stops, isRushed ? ", rushed" : "", steps,
+			static_cast<int>(commits.size()), static_cast<int>(members.size()), lastPower, shape.GetDanger(),
+			shape.GetOutside(), shape.outsideCount, startPower, startDanger, startOutside, kills, killThreat,
+			startThreat, spreadText, ring.backs, ring.ins, ring.stops, isRushed ? ", rushed" : "", steps,
 			shape.isHome ? " (our ground)" : "", buildingsLost, buildingsLostWaiting, float(cooldown) / FRAMES_PER_SEC);
 	if (cfg.isChat && IsLive()) {
 		ChatEnd(why, frame);
@@ -2232,6 +2267,9 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 			snprintf(text, sizeof(text), "aborted, all its groups were let go or lost");
 			detail = GetRevertText();
 		} break;
+		case EndWhy::RIOT: {
+			snprintf(text, sizeof(text), "aborted, a riot unit is in the target (raid groups only)");
+		} break;
 		default: {
 			snprintf(text, sizeof(text), "ended (%s)", END_NAMES[static_cast<size_t>(why)]);
 		} break;
@@ -2246,8 +2284,8 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 	snprintf(line, sizeof(line), "<CircuitAI> Team %i set piece attack: %s", teamId, text);
 	say(line);
 	snprintf(line, sizeof(line), "<CircuitAI> Team %i: power %.0f (start %.0f) vs threat %.0f (start %.0f; %.0f of it"
-			" around the target), %i killed, %.0f s", teamId, lastPower, startPower, shape.danger, startDanger,
-			shape.outside, kills, float(frame - startFrame) / FRAMES_PER_SEC);
+			" around the target), %i killed, %.0f s", teamId, lastPower, startPower, shape.GetDanger(), startDanger,
+			shape.GetOutside(), kills, float(frame - startFrame) / FRAMES_PER_SEC);
 	say(line);
 	if (!detail.empty()) {
 		snprintf(line, sizeof(line), "<CircuitAI> Team %i: %s", teamId, detail.c_str());
@@ -2345,7 +2383,8 @@ void CSetPiece::SetLabel()
 		const int sec = arriveFrame / FRAMES_PER_SEC;
 		char text[160];
 		snprintf(text, sizeof(text), "\xFF%c%c%cTeam %i: set piece attack. Power: %.0f. Threat: %.0f. Estimated arrival:"
-				" %i:%02i", code(color.r), code(color.g), code(color.b), teamId, startPower, shape.danger, sec / 60, sec % 60);
+				" %i:%02i", code(color.r), code(color.g), code(color.b), teamId, startPower, shape.GetDanger(), sec / 60,
+				sec % 60);
 		labelPos = shape.centre;
 		circuit->GetDrawer()->AddPoint(labelPos, text);
 	}
@@ -2368,12 +2407,13 @@ void CSetPiece::LogMinute()
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
 			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
 			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"
-			" target-seconds skipped (one of ours in contact)%s", stats.starts, stats.kills, stats.abandons,
-			stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns,
-			stats.ringStops, stats.goes, stats.lateGoes, (stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f,
-			stats.rushes, stats.lateJoins, stats.follows, stats.arties, stats.artyLeaves, stats.buildingsLost,
+			" target-seconds skipped (one of ours in contact), %i (raid only, a riot)%s", stats.starts, stats.kills,
+			stats.abandons, stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips, stats.ringBacks,
+			stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
+			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
+			stats.arties, stats.artyLeaves, stats.buildingsLost,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
-			stats.contactSkips, isRunning ? "; one running" : "");
+			stats.contactSkips, stats.riotSkips, isRunning ? "; one running" : "");
 	stats = SStats();
 }
 

@@ -51,6 +51,11 @@ class IUnitTask;
  *    stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and turrets)
  *    whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an army parked
  *    just off our ground, the turrets covering the fight. T under min_threat: no set piece.
+ *    Raid only (every group a ground raid group or a scout; no attack group, gunships, anti-heavy squad or commander):
+ *    it is judged as raid groups see enemies. T on the raid view (each member's and outside enemy's threat x its
+ *    raid_thr_mod, the count bonus with its raid count weights: SShape::GetDanger), and no target with a riot (a
+ *    member with the riot role among its roles). Judged on the candidates at the start, then each second on the
+ *    committed groups (a revert or a late join can change it; log_only: the start's).
  *    Its core: the shortest-ranged members holding 75% of its threat, every turret among them. A mobile member that
  *    outranges the core (a lone artillery unit in a raider blob) is an outlier: in T and R, but it makes no contact
  *    (the start's veto, the timing, the gate, early contact, the step back's clearance), so the wave lands together
@@ -145,7 +150,8 @@ class IUnitTask;
  * 5. Revert: before its first contact, a group whose pick is an armed enemy outside the target leaves (unless the
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. One let go doesn't join again.
- * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); nothing known within 800
+ * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); raid only, a riot among the
+ *    members (riot: no cooldown doubling); nothing known within 800
  *    elmos of its centre, or none of its own units (its members at the start) in the count for 3 s: cleared once the
  *    kills come to half of the start's threat, else lost; no group left; nothing fought or approached for stall_sec,
  *    with no group waiting for its time; the target 1500 elmos from its start (a home one: and off our ground). Its
@@ -237,7 +243,7 @@ public:
 	void OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker);
 
 private:
-	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS};
+	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS, RIOT};
 	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, COUNT};  // LOST: its task ended (OnTaskEnd)
 	struct SMember {
 		float threat;
@@ -257,9 +263,15 @@ private:
 		float threat = 0.f;  // its members' summed
 		float danger = 0.f;  // T: threat x count bonus + the outside enemies whose weapons reach into its zone
 		float outside = 0.f;  // ... that last part (the log's and chat's)
+		float raidDanger = 0.f;  // the same on the raid view: x raid_thr_mod, raid count weights
+		float raidOutside = 0.f;
 		int outsideCount = 0;
 		bool isParked = true;
 		bool isHome = true;  // on our ground (its blob pass's; a set piece keeps its start's)
+		bool isRiot = false;  // a member with the riot role
+		bool isRaidView = false;  // judged on the raid view: raid groups and scouts only (TryStart, UpdateTarget)
+		float GetDanger() const { return isRaidView ? raidDanger : danger; }  // T on its view
+		float GetOutside() const { return isRaidView ? raidOutside : outside; }
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
 		std::vector<std::pair<springai::AIFloat3, float>> discs;  // its core members: pos, range
 		std::vector<std::pair<springai::AIFloat3, float>> outliers;  // the rest: pos, range
@@ -575,6 +587,7 @@ private:
 		float gateWaitSum = 0.f;  // the longest wait at the gate, per go
 		int buildingsLost = 0;  // our buildings the targets killed
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
+		int riotSkips = 0;  // ... raid only, and a riot among its members
 		int spreads = 0;  // ends with 2+ timed arrivals
 		float spreadSum = 0.f;
 		float spreadMax = 0.f;
