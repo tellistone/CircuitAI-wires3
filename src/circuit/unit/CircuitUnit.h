@@ -177,8 +177,9 @@ public:
 	void CmdAirStrafe(float value);
 	void CmdTerraform(std::vector<float>&& params);
 
-	void Attack(CEnemyInfo* enemy, int timeout);
-	void Attack(CEnemyInfo* enemy, int tile, int timeout);  // direct Attack first, no fight-move on the way
+	// Direct Attack first, no fight-move on the way. isCloseIn: walk onto it first, as melee units always do
+	void Attack(CEnemyInfo* enemy, int timeout, bool isCloseIn = false);
+	void Attack(CEnemyInfo* enemy, int tile, int timeout, bool isCloseIn = false);
 	void Attack(const springai::AIFloat3& position, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int tile, int timeout);
