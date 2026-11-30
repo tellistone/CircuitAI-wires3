@@ -840,6 +840,11 @@ void CMilitaryManager::ReadConfig()
 			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
 			cfg.postMin = num("post_min", 1.25f, 0.f, 10.f);
 			cfg.reactSec = num("react_sec", 8.f, 1.f, 60.f);
+			cfg.siegeCommDist = num("siege_comm_dist", 800.f, 0.f, 5000.f);
+			cfg.siegeNearDist = num("siege_near_dist", 400.f, 0.f, 5000.f);
+			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);
+			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
+			cfg.siegePreventFrames = int(num("siege_prevent_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		}
 		if (cfg.isEnabled && !protect->IsEnabled()) {
 			circuit->LOG("CONFIG %s: quota.raid_defence is on but quota.protect is off: posts only, raids "
@@ -3133,7 +3138,7 @@ float CMilitaryManager::GetBuiltCoverCost(int cluster, bool isWater) const
 float CMilitaryManager::GetPreventBase() const
 {
 	// quota.raid_defence outnumbered by raiders on our ground, and a minute after: more free towers on new rolls
-	return raidDefence->IsPreventCut(circuit->GetLastFrame()) ? CRaidDefence::SIEGE_PREVENT : prevent.base;
+	return raidDefence->IsPreventCut(circuit->GetLastFrame()) ? raidDefence->GetConfig().siegePrevent : prevent.base;
 }
 
 unsigned CMilitaryManager::GetPreventCount(int cluster, CCircuitDef* sightDef, bool& outIsAir)

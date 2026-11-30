@@ -7,16 +7,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: answer an early raider rush on the base (`quota.raid_defence`, no new keys).** Each second, E = the
+- **Raid defence: answer an early raider rush on the base (`quota.raid_defence.siege_*`, new keys).** Each second, E = the
   threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer) / the ally
   team's players, against our armed mobiles' power, commanders aside (`CRaidDefence::SSiege`). While E is above it,
   factories that make raiders drop every other order (a unit in progress too, refunded by the engine) and make raiders
   only at high priority, ahead of the queue and the economy waits; D loses its `max_share` cap; and
-  `porcupine.prevent` is 1.0 for new rolls until 60 s after it ends. While outnumbered and E is above the turret cover at
-  our factory nearest the raiders, one defence at a time is sited on that factory on the raiders' side at NOW priority
+  `porcupine.prevent` is `siege_prevent` (1.0) for new rolls until `siege_prevent_sec` (60) after it ends. While outnumbered and E is above the turret cover at
+  our factory nearest the raiders, one defence at a time is sited on that factory on the raiders' side, `siege_offset` (48) elmos past its footprint, at NOW priority
   (`CBuilderManager::MakeSiegeDefence`, turret spend `siege`, walked to on reach only like a cornered one), kept up
-  while that cover stays under E. With a counted raider also within 800 of the factory, our commander goes there by
-  that job and builds it while metal lasts, else fights there (`MakeSiegeTask`), until the cover catches up. Tier 2
+  while that cover stays under E. With a counted raider also within `siege_comm_dist` (800) of the factory, our
+  commander goes there by that job and builds it while metal lasts, else fights there within `siege_near_dist` (400) (`MakeSiegeTask`), until the cover catches up. Tier 2
   now takes calm raid groups and calm raider guards at any distance (fighting raid groups still only within
   `protect.respond_sec` of a post beside a raid), and guard slots no longer pull units out of defence groups.
   `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.

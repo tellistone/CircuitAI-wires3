@@ -111,13 +111,13 @@ struct STerrainMapArea;
  * aside.
  * - Outnumbered (E > our mobiles): factories that make raiders drop every other order, a unit in progress too, and
  *   make raiders only, at high priority (CFactoryManager); D is no longer capped by max_share; porcupine.prevent is
- *   SIEGE_PREVENT for new rolls, until SIEGE_PREVENT_FRAMES after it ends.
+ *   siege_prevent for new rolls, until siege_prevent_sec after it ends.
  * - Factory short (outnumbered and E > the turret cover at our factory nearest the raiders, GetCoverAt): a defence
- *   sited on that factory on the raiders' side, one at a time at NOW priority for any builder to take or help
+ *   sited on that factory on the raiders' side (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help
  *   (CBuilderManager::MakeSiegeDefence); kept up while the cover stays under E, outnumbered or not.
- * - Commander called (factory short and a counted raider within SIEGE_COMM_DIST of it; kept while short): our
- *   commander goes to the factory by that defence job and builds it while metal lasts; at the factory with none to
- *   build, it fights (CBuilderManager::MakeSiegeTask).
+ * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
+ *   commander goes to the factory by that defence job and builds it while metal lasts; at the factory (within
+ *   siege_near_dist) with none to build, it fights (CBuilderManager::MakeSiegeTask).
  * Logs: RAIDDEF state every 10 s while there is something to show, RAIDDEF recruit and release, RAIDDEF minute every
  * minute.
  */
@@ -133,6 +133,12 @@ public:
 		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
 		float postMin = 1.25f;
 		float reactSec = 8.f;
+		// Siege
+		float siegeCommDist = 800.f;  // siege_comm_dist: a counted raider this near the factory calls the commander
+		float siegeNearDist = 400.f;  // siege_near_dist: the commander is at the factory this near
+		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
+		float siegePrevent = 1.f;  // siege_prevent: porcupine.prevent while outnumbered ...
+		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after
 	};
 	// An asset of ours this second
 	struct SAsset {
@@ -211,10 +217,9 @@ public:
 		bool isCommCalled = false;
 	};
 	const SSiege& GetSiege() const { return siege; }
-	// porcupine.prevent is SIEGE_PREVENT while outnumbered and SIEGE_PREVENT_FRAMES after
-	static constexpr float SIEGE_PREVENT = 1.f;
+	// porcupine.prevent is siege_prevent while outnumbered and siege_prevent_sec after
 	bool IsPreventCut(int frame) const {
-		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= SIEGE_PREVENT_FRAMES);
+		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
 	}
 
 	float GetT() const { return threatT; }
@@ -274,8 +279,6 @@ private:
 	static constexpr float GOAL_TRACK_SPEED = 0.5f;  // a blob slower than this (elmos per frame) has no track: nearest
 	static constexpr int GOAL_SWITCH_FRAMES = FRAMES_PER_SEC * 3;
 	static constexpr float GATHER_STEP = 150.f;
-	static constexpr float SIEGE_COMM_DIST = 800.f;
-	static constexpr int SIEGE_PREVENT_FRAMES = FRAMES_PER_SEC * 60;
 
 	static constexpr int GATHER_KEEP_FRAMES = FRAMES_PER_SEC * 3;
 

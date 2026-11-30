@@ -78,7 +78,6 @@ static constexpr int COMM_STATE_FRAMES = 4;  // the danger list, cover list and 
 static constexpr int COMM_DANGER_MEMORY = FRAMES_PER_SEC * 5;  // jobs and morph starts keep a danger this long after it left radar and LOS
 static constexpr int BUILDER_SCAR_FRAMES = FRAMES_PER_SEC * 5;  // other builders all keep jobs off a spot one of them fled from this long
 static constexpr int BUILDER_CORNER_TIMEOUT = FRAMES_PER_SEC * 30;  // an unstarted cornered defence nobody builds is dropped after this
-static constexpr float SIEGE_NEAR_DIST = 400.f;  // a commander called to a besieged factory is at it this near
 static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered builder's next defence costs at most this x the first that can hit
 static constexpr int BUILDER_IDLE_WAIT = FRAMES_PER_SEC * 3;  // other builders idle in a flee zone with no safe job look again after this
 static constexpr int TURRET_ASK_FRAMES = FRAMES_PER_SEC * 10;  // an after-flee turret request lasts this long
@@ -1537,13 +1536,14 @@ bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
 
 IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
 {
-	const CRaidDefence::SSiege& siege = circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege();
+	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+	const CRaidDefence::SSiege& siege = raidDefence->GetSiege();
 	CCircuitUnit* factory = circuit->GetTeamUnit(siege.factoryId);
 	if (factory == nullptr) {
 		return nullptr;
 	}
 	const int frame = circuit->GetLastFrame();
-	const bool isNear = unit->GetPos(frame).SqDistance2D(factory->GetPos(frame)) < SQUARE(SIEGE_NEAR_DIST);
+	const bool isNear = unit->GetPos(frame).SqDistance2D(factory->GetPos(frame)) < SQUARE(raidDefence->GetConfig().siegeNearDist);
 	IBuilderTask* defence = MakeSiegeDefence(factory, siege.pos);
 	if ((defence != nullptr) && (!isNear || !circuit->GetEconomyManager()->IsMetalEmpty())
 		&& ((unit->GetTask() == defence) || defence->CanAssignTo(unit)))
@@ -1559,7 +1559,8 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIF
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& facPos = factory->GetPos(frame);
 	UnitDef* facDef = factory->GetCircuitDef()->GetDef();
-	const float offset = std::max(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2 + SQUARE_SIZE * 6;
+	const float offset = std::max(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2
+			+ circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig().siegeOffset;
 	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
 		if (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(offset * 2)) {
 			if (t->GetPriority() != IBuilderTask::Priority::NOW) {

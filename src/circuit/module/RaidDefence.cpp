@@ -530,8 +530,8 @@ void CRaidDefence::UpdateSiege(int frame)
 		// Started while outnumbered, kept up while the cover stays under E; the commander kept while it is
 		next.isShort = (next.enemy > next.cover) && (next.isOutnumbered || siege.isShort);
 		next.isCommCalled = next.isShort && (siege.isCommCalled
-				|| std::any_of(raiders.begin(), raiders.end(), [&facPos](const AIFloat3& p) {
-					return p.SqDistance2D(facPos) < SQUARE(SIEGE_COMM_DIST);
+				|| std::any_of(raiders.begin(), raiders.end(), [this, &facPos](const AIFloat3& p) {
+					return p.SqDistance2D(facPos) < SQUARE(cfg.siegeCommDist);
 				}));
 	}
 	if ((next.isOutnumbered != siege.isOutnumbered) || (next.isShort != siege.isShort)

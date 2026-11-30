@@ -1071,7 +1071,7 @@ private:
 	std::vector<SPreventRoll> preventRolls;  // by cluster
 	// Rolls when due; sightDef != nullptr: a sighting (raise only; a flying one makes the first slot prevent.airDef)
 	unsigned GetPreventCount(int cluster, CCircuitDef* sightDef, bool& outIsAir);
-	float GetPreventBase() const;  // prevent, or CRaidDefence::SIEGE_PREVENT while IsPreventCut
+	float GetPreventBase() const;  // prevent, or quota.raid_defence.siege_prevent while IsPreventCut
 	void UpdatePreventSight();
 	float amountFactor;
 	struct STurretBudget {
