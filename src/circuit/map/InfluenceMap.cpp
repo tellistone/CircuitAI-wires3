@@ -43,6 +43,7 @@ CInfluenceMap::CInfluenceMap(CMapManager* manager)
 	inflData0.enemyInfl.resize(mapSize, INFL_BASE);
 	inflData0.allyInfl.resize(mapSize, INFL_BASE);
 	inflData0.allyDefendInfl.resize(mapSize, INFL_BASE);
+	inflData0.allyStaticInfl.resize(mapSize, INFL_BASE);
 	inflData0.allyTerritory.resize(mapSize, INFL_BASE);
 	inflData0.enemyTerritory.resize(mapSize, INFL_BASE);
 	inflData0.influence.resize(mapSize, INFL_BASE);
@@ -52,6 +53,7 @@ CInfluenceMap::CInfluenceMap(CMapManager* manager)
 	enemyInfl = inflData0.enemyInfl.data();
 	allyInfl = inflData0.allyInfl.data();
 	allyDefendInfl = inflData0.allyDefendInfl.data();
+	allyStaticInfl = inflData0.allyStaticInfl.data();
 	allyTerritory = inflData0.allyTerritory.data();
 	enemyTerritory = inflData0.enemyTerritory.data();
 	influence = inflData0.influence.data();
@@ -62,6 +64,7 @@ CInfluenceMap::CInfluenceMap(CMapManager* manager)
 	inflData1.enemyInfl.resize(mapSize, INFL_BASE);
 	inflData1.allyInfl.resize(mapSize, INFL_BASE);
 	inflData1.allyDefendInfl.resize(mapSize, INFL_BASE);
+	inflData1.allyStaticInfl.resize(mapSize, INFL_BASE);
 	inflData1.allyTerritory.resize(mapSize, INFL_BASE);
 	inflData1.enemyTerritory.resize(mapSize, INFL_BASE);
 	inflData1.influence.resize(mapSize, INFL_BASE);
@@ -71,6 +74,7 @@ CInfluenceMap::CInfluenceMap(CMapManager* manager)
 	drawEnemyInfl = inflData1.enemyInfl.data();
 	drawAllyInfl = inflData1.allyInfl.data();
 	drawAllyDefendInfl = inflData1.allyDefendInfl.data();
+	drawAllyStaticInfl = inflData1.allyStaticInfl.data();
 	drawAllyTerritory = inflData1.allyTerritory.data();
 	drawEnemyTerritory = inflData1.enemyTerritory.data();
 	drawInfluence = inflData1.influence.data();
@@ -116,6 +120,7 @@ void CInfluenceMap::Prepare(SInfluenceData& inflData)
 	std::fill(inflData.enemyInfl.begin(), inflData.enemyInfl.end(), INFL_BASE);
 	std::fill(inflData.allyInfl.begin(), inflData.allyInfl.end(), INFL_BASE);
 	std::fill(inflData.allyDefendInfl.begin(), inflData.allyDefendInfl.end(), INFL_BASE);
+	std::fill(inflData.allyStaticInfl.begin(), inflData.allyStaticInfl.end(), INFL_BASE);
 	std::fill(inflData.allyTerritory.begin(), inflData.allyTerritory.end(), INFL_BASE);
 	std::fill(inflData.enemyTerritory.begin(), inflData.enemyTerritory.end(), INFL_BASE);
 	std::fill(inflData.influence.begin(), inflData.influence.end(), INFL_BASE);
@@ -126,6 +131,7 @@ void CInfluenceMap::Prepare(SInfluenceData& inflData)
 	drawEnemyInfl = inflData.enemyInfl.data();
 	drawAllyInfl = inflData.allyInfl.data();
 	drawAllyDefendInfl = inflData.allyDefendInfl.data();
+	drawAllyStaticInfl = inflData.allyStaticInfl.data();
 	drawAllyTerritory = inflData.allyTerritory.data();
 	drawEnemyTerritory = inflData.enemyTerritory.data();
 	drawInfluence = inflData.influence.data();
@@ -216,6 +222,7 @@ void CInfluenceMap::SwapBuffers()
 	enemyInfl = inflData.enemyInfl.data();
 	allyInfl = inflData.allyInfl.data();
 	allyDefendInfl = inflData.allyDefendInfl.data();
+	allyStaticInfl = inflData.allyStaticInfl.data();
 	allyTerritory = inflData.allyTerritory.data();
 	enemyTerritory = inflData.enemyTerritory.data();
 	influence = inflData.influence.data();
@@ -243,6 +250,13 @@ float CInfluenceMap::GetAllyDefendInflAt(const AIFloat3& position) const
 	int x, z;
 	PosToXZ(position, x, z);
 	return allyDefendInfl[z * width + x] - INFL_BASE;
+}
+
+float CInfluenceMap::GetAllyStaticInflAt(const AIFloat3& position) const
+{
+	int x, z;
+	PosToXZ(position, x, z);
+	return allyStaticInfl[z * width + x] - INFL_BASE;
 }
 
 float CInfluenceMap::GetInfluenceAt(const AIFloat3& position) const
@@ -366,6 +380,7 @@ void CInfluenceMap::AddStaticArmed(CAllyUnit* u)
 			const float infl = val * (1.0f - 1.0f * sqrtf(lenSq) / range);
 			drawAllyInfl[index] += infl;
 			drawAllyDefendInfl[index] += infl;
+			drawAllyStaticInfl[index] += infl;
 		}
 	}
 }
@@ -376,6 +391,9 @@ void CInfluenceMap::AddUnarmed(CAllyUnit* u)
 	int posx, posz;
 	PosToXZ(u->GetPos(circuit->GetLastFrame()), posx, posz);
 	AddDisc(drawAllyDefendInfl, posx, posz, DEFAULT_SLACK * 4 * defRadius / squareSize, 2.f);
+	if (!u->GetCircuitDef()->IsMobile()) {
+		AddDisc(drawAllyStaticInfl, posx, posz, DEFAULT_SLACK * 4 * defRadius / squareSize, 2.f);
+	}
 }
 
 void CInfluenceMap::AddEnemy(const SEnemyData& e)

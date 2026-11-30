@@ -840,6 +840,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
 			cfg.postMin = num("post_min", 1.25f, 0.f, 10.f);
 			cfg.reactSec = num("react_sec", 8.f, 1.f, 60.f);
+			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
+			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.siegeCommDist = num("siege_comm_dist", 800.f, 0.f, 5000.f);
 			cfg.siegeNearDist = num("siege_near_dist", 400.f, 0.f, 5000.f);
 			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);

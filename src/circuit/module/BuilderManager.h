@@ -426,9 +426,10 @@ public:
 	bool IsHomeFight(CCircuitUnit* unit);
 	// quota.raid_defence's siege (CRaidDefence::SSiege): a commander called to the factory (Reevaluate re-plans on it)
 	bool IsSiegeCall(CCircuitUnit* unit) const;
-	// ... a defence sited on factory, on dangerPos's side: one at a time (one there already is returned, raised to NOW),
-	// NOW for any builder to take or help. nullptr: none to build
+	// ... a defence sited on factory, toward dangerPos: one at a time (the siege one there is returned), NOW for any
+	// builder to take or help, past its flee zones (IsCommJobSafe). nullptr: none to build
 	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
+	static bool IsSiegeJob(const IBuilderTask* task);  // MakeSiegeDefence's
 	// An uncovered danger (recently seen ones included) within the wide (stop-fleeing) line: no morph now
 	bool IsCommInDanger(CCircuitUnit* unit);
 	/*

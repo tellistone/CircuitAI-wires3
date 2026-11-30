@@ -1529,6 +1529,12 @@ bool CBuilderManager::MakeDangerTask(CCircuitUnit* unit, SCommState* commState, 
 	return false;
 }
 
+bool CBuilderManager::IsSiegeJob(const IBuilderTask* task)
+{
+	return (task != nullptr) && (task->GetBuildType() == IBuilderTask::BuildType::DEFENCE)
+		&& (static_cast<const CBDefenceTask*>(task)->GetSpend() == static_cast<int>(CMilitaryManager::TurretSpend::SIEGE));
+}
+
 bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
 {
 	return unit->GetCircuitDef()->IsRoleComm() && circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege().isCommCalled;
@@ -1542,15 +1548,13 @@ IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
 	if (factory == nullptr) {
 		return nullptr;
 	}
+	// At the factory with metal empty: none (MakeDangerTask's IsHomeFight then fights, where it would win)
 	const int frame = circuit->GetLastFrame();
-	const bool isNear = unit->GetPos(frame).SqDistance2D(factory->GetPos(frame)) < SQUARE(raidDefence->GetConfig().siegeNearDist);
+	const float sqDist = unit->GetPos(frame).SqDistance2D(factory->GetPos(frame));
+	const bool isNear = sqDist < SQUARE(raidDefence->GetConfig().siegeNearDist);
 	IBuilderTask* defence = MakeSiegeDefence(factory, siege.pos);
-	if ((defence != nullptr) && (!isNear || !circuit->GetEconomyManager()->IsMetalEmpty())
-		&& ((unit->GetTask() == defence) || defence->CanAssignTo(unit)))
-	{
-		return defence;
-	}
-	return isNear ? EnqueueCombat(1.5f) : nullptr;
+	return ((defence != nullptr) && (!isNear || !circuit->GetEconomyManager()->IsMetalEmpty())
+			&& ((unit->GetTask() == defence) || defence->CanAssignTo(unit))) ? defence : nullptr;
 }
 
 IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIFloat3& dangerPos)
@@ -1562,10 +1566,7 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIF
 	const float offset = std::max(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2
 			+ circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig().siegeOffset;
 	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(offset * 2)) {
-			if (t->GetPriority() != IBuilderTask::Priority::NOW) {
-				t->ChangePriority(IBuilderTask::Priority::NOW);
-			}
+		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(offset * 2))) {
 			return t;  // one at a time
 		}
 	}
@@ -2875,8 +2876,10 @@ bool CBuilderManager::IsCommJobSafe(const SCommState* state, const AIFloat3& pos
 	const float line = isFightBack ? state->cfg.margin : state->wideMargin;
 	UpdateCommDangers();
 	SCommZone zone;
+	// A besieged factory's defence (MakeSiegeDefence): into the danger, as a cornered builder's; the scars still count
+	const bool isSiege = IsSiegeJob(task);
 	for (const SCommDanger& danger : commDangers) {
-		if (pos.SqDistance2D(danger.pos) <= SQUARE(danger.range + line)) {
+		if (!isSiege && (pos.SqDistance2D(danger.pos) <= SQUARE(danger.range + line))) {
 			zone.Add(danger.threat);
 		}
 	}

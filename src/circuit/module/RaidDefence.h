@@ -77,9 +77,10 @@ struct STerrainMapArea;
  *   into the nearest other while it is under that); each second the posts share D by those weights.
  * - Recruit while R < RECRUIT_SHORT x D. Tier 1 (MakeTask, at once): a new raider that takes no free guard slot starts
  *   a group at the post short the most. Tier 2 (after TIER2_FRAMES): to the nearest post short of strength, calm raid
- *   groups and calm guards of the roles at any distance, and fighting raid groups within respond_sec of such a post
- *   beside a raid, nearest first; a whole group while it is at most WHOLE_GROUP_MOD x the shortfall, else its units
- *   nearest the post. Never a raid group fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in
+ *   groups (at any distance while T > 0 or outnumbered, else within respond_sec or on our ground), calm guards of the
+ *   roles while T > 0 or outnumbered (not one released lately or whose vip is beside a raid), and fighting raid groups
+ *   within respond_sec of such a post beside a raid, nearest first; a whole group while it is at most
+ *   WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a raid group fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in
  *   a raid rally, or with scouts.
  * - Every SPLIT_FRAMES a calm group whose post keeps its need without it moves to the nearest post short of
  *   strength. A group without a post takes the nearest one short of strength, else the nearest post.
@@ -106,18 +107,21 @@ struct STerrainMapArea;
  * Home ground: defence groups judge with quota.thr_mod.distance.raid_defend (the raid curve if unset); a fleeing
  * constructor may run to a post that holds defence groups (FillFleeSpots), so the raiders chasing it meet them.
  * Siege (an early raider rush on our base), each second: E, the threat of enemy raiders and scouts (by enemy role,
- * not flying) seen now where the influence map's defend layer is ours (our and allied buildings, turrets and land
- * constructors), divided by the ally team's players; against our armed mobiles' power (GetCoverPower), commanders
- * aside.
- * - Outnumbered (E > our mobiles): factories that make raiders drop every other order, a unit in progress too, and
- *   make raiders only, at high priority (CFactoryManager); D is no longer capped by max_share; porcupine.prevent is
- *   siege_prevent for new rolls, until siege_prevent_sec after it ends.
- * - Factory short (outnumbered and E > the turret cover at our factory nearest the raiders, GetCoverAt): a defence
- *   sited on that factory on the raiders' side (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help
+ * not flying) seen now on our static defence map (CInfluenceMap::GetAllyStaticInflAt: our and allied buildings and
+ * turrets, not constructors), divided by the ally team's players; against our armed mobiles' power that hits land
+ * (GetCoverPower), commanders aside.
+ * - Outnumbered (E > our mobiles, and the raiders' whole threat at least siege_min x the strongest counted enemy seen
+ *   so far, so a lone scout in the opening doesn't count; held siege_hold_sec after that last held): factories that
+ *   make raiders drop every other order, a unit in progress too, and make raiders only, at high priority, kept through
+ *   a metal shortage (CFactoryManager, CRecruitTask); D is no longer capped by max_share; porcupine.prevent is
+ *   siege_prevent for new rolls, until siege_prevent_sec after the test last held.
+ * - Factory short (outnumbered and E > the turret cover at our factory nearest a counted raider, GetCoverAt): a
+ *   defence sited on that factory toward that raider (siege_offset past its footprint), one at a time at NOW priority
+ *   for any builder to take or help, constructors past their flee zones (scars still count)
  *   (CBuilderManager::MakeSiegeDefence); kept up while the cover stays under E, outnumbered or not.
  * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
- *   commander goes to the factory by that defence job and builds it while metal lasts; at the factory (within
- *   siege_near_dist) with none to build, it fights (CBuilderManager::MakeSiegeTask).
+ *   commander goes to the factory by that defence job and builds it, while metal lasts once within siege_near_dist;
+ *   with none to build there, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
  * Logs: RAIDDEF state every 10 s while there is something to show, RAIDDEF recruit and release, RAIDDEF minute every
  * minute.
  */
@@ -134,6 +138,8 @@ public:
 		float postMin = 1.25f;
 		float reactSec = 8.f;
 		// Siege
+		float siegeMin = 2.f;  // siege_min: E counts once the raiders' threat reaches this many of the strongest one
+		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
 		float siegeCommDist = 800.f;  // siege_comm_dist: a counted raider this near the factory calls the commander
 		float siegeNearDist = 400.f;  // siege_near_dist: the commander is at the factory this near
 		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
@@ -211,7 +217,7 @@ public:
 		float mobile = 0.f;  // our armed mobiles' power, commanders aside
 		float cover = 0.f;  // the turret cover at the factory
 		ICoreUnit::Id factoryId = -1;  // our factory nearest the raiders; -1: none
-		springai::AIFloat3 pos;  // the raiders' threat-weighted centre
+		springai::AIFloat3 pos;  // the counted raider nearest the factory
 		bool isOutnumbered = false;  // E > mobile
 		bool isShort = false;  // a defence at the factory is due
 		bool isCommCalled = false;
@@ -382,7 +388,8 @@ private:
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	std::unordered_map<int, int> raidedFrames;  // metal cluster -> the frame a counted enemy last hit a mex there
 	SSiege siege;
-	int outnumberedFrame;  // the last frame outnumbered; -1: never
+	float oneSiege;  // the most threat one counted enemy has shown (siege_min)
+	int outnumberedFrame;  // the last frame the outnumbered test passed; -1: never
 	int stateLogFrame;
 
 	// Reserve
