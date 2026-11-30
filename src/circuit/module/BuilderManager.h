@@ -547,6 +547,9 @@ private:
 		float dangerRange = 0.f;  // its weapon range
 		bool isAir = false;  // it is a gunship
 		float own = 0.f;  // its own cover power (power x sqrt(health %))
+		// A commander at its retreat health, or disarmed: its cover is itself alone, and it takes no job a danger
+		// reaches, whatever its cover (IsCommJobSafe)
+		bool isHurt = false;
 		float cover = 0.f;  // it and allies within flee_ally_radius, when allZone has any (stops once it covers all)
 		int escapeFrame = -1;  // HasCommEscape evaluated at
 		bool isEscape = false;

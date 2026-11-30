@@ -221,9 +221,6 @@ public:
 	float GetHoldMod(const IFighterTask* task) const {
 		return commits.empty() ? 1.f : GetWaitHoldMod(task);
 	}
-	// A committed commander attack's cover (CBuilderManager's flee): the released groups present and itself, as raw
-	// strength; 0 otherwise
-	float GetPresentStrength(const IFighterTask* task) const;
 	// In the running set piece's zone (R off its target's edge; not log_only): no rally starts there
 	bool IsNearTarget(const springai::AIFloat3& pos) const;
 	// Farther than comm_reach from the target's edge: a committed commander's leash

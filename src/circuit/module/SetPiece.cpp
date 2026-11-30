@@ -364,22 +364,6 @@ bool CSetPiece::IsTargetMember(const IFighterTask* task, const CEnemyInfo* enemy
 	return (c != nullptr) && !IsWaiting(*c, circuit->GetLastFrame());
 }
 
-float CSetPiece::GetPresentStrength(const IFighterTask* task) const
-{
-	// Raw strength (GetRallyStrength), as the commander's flee weighs its cover
-	const SCommit* c = FindCommit(task);
-	if (c == nullptr) {
-		return 0.f;
-	}
-	float sum = c->isPresent ? 0.f : c->task->GetRallyStrength();
-	for (const auto& kv : commits) {
-		if (kv.second.isPresent) {
-			sum += kv.second.task->GetRallyStrength();
-		}
-	}
-	return sum;
-}
-
 bool CSetPiece::IsHeldAt(const AIFloat3& pos) const
 {
 	const CChokeMap* chokeMap = circuit->GetChokeMap();
