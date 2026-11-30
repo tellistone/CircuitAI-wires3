@@ -42,6 +42,9 @@ private:
 	void CheckThreat();
 	springai::AIFloat3 GetVipDestination(CCircuitUnit* vip) const;
 	bool IsOverThreat(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	// Not within NEAR_VIP_DIST of its vip, and beside a fight on our ground (CMilitaryManager::IsFightNear) that
+	// isn't by its vip too: it goes back to defending, and isn't pulled
+	bool IsCalledAway(CCircuitUnit* unit, const springai::AIFloat3& vipPos) const;
 	void Release();
 	void ReleaseUnit(CCircuitUnit* unit);
 	void DebugLog(CCircuitUnit* vip, const char* event) const;

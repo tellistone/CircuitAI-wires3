@@ -571,6 +571,9 @@ public:
 	CProtect* GetProtect() const { return protect.get(); }
 	// quota.raid_defence: a share of our raiders defends our ground early in the game (CRaidDefence)
 	CRaidDefence* GetRaidDefence() const { return raidDefence.get(); }
+	// A fight on our ground within protect's zone of pos: a raid quota.raid_defence answers (for its roles), or a
+	// quota.protect ward in a go or gathering. A guard away from its vip with one beside it goes back to defending
+	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
 	// quota.set_piece: one planned attack by every group in reach on an enemy force on our ground (CSetPiece)
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
 	// What a committed group's strength is multiplied by at pos: the larger of the protect's and the set piece's boost

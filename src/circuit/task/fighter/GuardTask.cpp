@@ -31,6 +31,7 @@ using namespace springai;
 
 #define GUARD_DEATH_COOLDOWN	(FRAMES_PER_SEC * 10)
 #define SLOW_GUARD_RANGE		600.f  // elmos: guard.summon takes a unit slower than the builder only this close
+#define NEAR_VIP_DIST			600.f  // elmos: a guard this near its vip stays for it whatever fight is beside it
 
 CFGuardTask::CFGuardTask(ITaskManager* mgr, CCircuitUnit* vip, float maxPower)
 		: IFighterTask(mgr, FightType::GUARD, 1.f)
@@ -131,6 +132,15 @@ void CFGuardTask::Update()
 		for (CCircuitUnit* unit : tmpUnits) {
 			if (!terrainMgr->CanReachAt(unit, vipPos, unit->GetCircuitDef()->GetMaxRange())) {
 				DebugLog(vip, "vip unreachable");
+				ReleaseUnit(unit);
+				continue;
+			}
+			if (IsCalledAway(unit, vipPos)) {
+				// Back to defending; banned for threat_cooldown so this slot or the next doesn't pull it straight back
+				const CMilitaryManager::SGuardCfg& cfg = static_cast<CMilitaryManager*>(manager)->GetGuardCfg();
+				static_cast<CMilitaryManager*>(manager)->BanGuard(unit,
+						(cfg.threatCooldown >= 0) ? cfg.threatCooldown : FRAMES_PER_SEC * 10);
+				DebugLog(vip, "guard called away");
 				ReleaseUnit(unit);
 				continue;
 			}
@@ -377,7 +387,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 		}
 		const AIFloat3& unitPos = unit->GetPos(frame);
 		const float sqDist = pos.SqDistance2D(unitPos);
-		if (sqDist >= SQUARE(cfg.pullRange)) {
+		if ((sqDist >= SQUARE(cfg.pullRange)) || IsCalledAway(unit, pos)) {
 			continue;
 		}
 		const float speed = unit->GetCircuitDef()->GetSpeed();
@@ -551,6 +561,19 @@ void CFGuardTask::DebugLog(CCircuitUnit* vip, const char* event) const
 			units.empty() ? "none" : (*units.begin())->GetCircuitDef()->GetDef()->GetName(),
 			lastAlly, lastEnemy, isVipSafe, (safeSince < 0) ? 0.f : float(frame - safeSince) / FRAMES_PER_SEC,
 			isVipRetreat, std::max(0.f, float(cooldownUntil - frame) / FRAMES_PER_SEC));
+}
+
+bool CFGuardTask::IsCalledAway(CCircuitUnit* unit, const AIFloat3& vipPos) const
+{
+	// Not near its vip, beside a fight on our ground (CMilitaryManager::IsFightNear) that isn't by its vip too: the
+	// fight its vip's slot opened for keeps it
+	const AIFloat3& pos = unit->GetPos(manager->GetCircuit()->GetLastFrame());
+	if (pos.SqDistance2D(vipPos) <= SQUARE(NEAR_VIP_DIST)) {
+		return false;
+	}
+	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	return militaryMgr->IsFightNear(cdef, pos) && !militaryMgr->IsFightNear(cdef, vipPos);
 }
 
 void CFGuardTask::Release()

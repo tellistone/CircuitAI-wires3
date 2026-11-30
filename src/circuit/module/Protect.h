@@ -137,6 +137,8 @@ public:
 	springai::AIFloat3 GetGather(const IFighterTask* task) const;
 	// Both committed to the same ward: they may merge
 	bool IsSameCommit(const IFighterTask* a, const IFighterTask* b) const;
+	// The goal of a ward in a go or gathering within its zone of pos (CMilitaryManager::IsFightNear)
+	bool IsWardNear(const springai::AIFloat3& pos) const;
 
 	/*
 	 * Raid incidents (quota.raid_defence)
