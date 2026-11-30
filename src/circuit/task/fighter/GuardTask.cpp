@@ -364,7 +364,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 			const IFighterTask* fightTask = static_cast<IFighterTask*>(curTask);
 			const FightType ft = fightTask->GetFightType();
 			const bool isFromGroup = isSummon && cfg.isFromGroups;
-			if ((ft == FightType::GUARD)
+			if ((ft == FightType::GUARD) || (ft == FightType::RAID_DEFEND)  // quota.raid_defence holds it at a post
 				|| ((ft == FightType::ATTACK) && !static_cast<CAttackTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
 				|| (isSummon && (ft == FightType::RAID) && (fightTask->GetAssignees().size() > 1)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()

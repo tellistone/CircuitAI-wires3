@@ -7,6 +7,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
+  default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our
+  raiders of its roles (guards and solo hunters counted too), rounded down to whole raiders, at its posts all game.
+  Once the ally team's mexes reach `mex_share` the threat-sized part ends as before, but the pickets stay and raids
+  on our ground are still answered (with `min_share` 0 everything ends there, as before). The pickets spread over
+  posts as a raid's share does (each at least `post_min` x one enemy raider), and the warm floor only applies while
+  the pickets can't hold a post. Posts weigh their undefended metal x (1 + its distance from our base / the farthest
+  site's), x2 for 3 min after a counted enemy hit a mex of the cluster, so pickets stand at the periphery and where
+  raids came. Raiders stay for a nearby fight: a raider within `protect.zone` of an answerable raid on our ground
+  takes no guard slot when it needs a task, and guards never pull a unit out of a defence group. Tier 2 takes a
+  fighting raid group only while a raid is on our ground. `RAIDDEF state` shows the pickets and the raider count.
+
 - **Energypylons wait for energy income (`economy.energy.pylon_energy_inc`, default 0 = off).** The grid linker
   (centre, node and link pieces over 100 metal) and build chains' `"pylon"` build no energypylon before average energy
   income x ecoFactor reaches it; the linker uses solars and winds until then. The grid link watchdog is not gated.

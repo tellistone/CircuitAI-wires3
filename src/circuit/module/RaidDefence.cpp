@@ -11,6 +11,7 @@
 #include "module/Frontline.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "setup/SetupManager.h"
 #include "map/InfluenceMap.h"
 #include "map/MapManager.h"
 #include "map/ThreatMap.h"
@@ -51,11 +52,14 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
 		, isOver(!cfg.isEnabled)
+		, isLate(false)
 		, threatT(0.f)
 		, threatB(0.f)
 		, threatBmax(0.f)
 		, oneRaider(0.f)
 		, needD(0.f)
+		, floorD(0.f)
+		, raiderCount(0)
 		, nextIncidentId(1)
 		, coverFrame(-COVER_FRAMES)
 		, stateLogFrame(-STATE_LOG_FRAMES)
@@ -147,9 +151,21 @@ void CRaidDefence::Update()
 		threatT += threat;
 		threatB = std::max(threatB, threat);
 	}
-	const float cap = cfg.maxShare * GetRaidStrength();
-	needD = std::min(cfg.margin * threatT, cap);
-	UpdateWarm(frame, cap);
+	// D: margin x T up to max_share of our raid groups, never below the standing pickets: min_share of all our raiders
+	// of the roles (guards and hunters too), in whole units at a raid group unit's mean strength. Once the window
+	// closed, the pickets alone
+	int units = 0;
+	const float strength = GetRaidStrength(&units);
+	floorD = (units > 0) ? std::floor(cfg.minShare * raiderCount + 0.01f) * strength / units : 0.f;
+	if (isLate) {
+		needD = floorD;
+		isWarm = false;
+	} else {
+		const float cap = cfg.maxShare * strength;
+		needD = std::min(cfg.margin * threatT, cap);
+		UpdateWarm(frame, cap);
+		needD = std::max(needD, floorD);
+	}
 
 	UpdateReserve(frame, rep);
 	UpdateResponse(frame, rep);
@@ -159,6 +175,9 @@ void CRaidDefence::Update()
 void CRaidDefence::CheckWindow(int frame)
 {
 	// One-off, as quota.solo_hunt's switch: once the ally team's finished mexes reach mex_share of the map's spots
+	if (isLate) {
+		return;
+	}
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	metalMgr->MarkAllyMexes();
 	const int spotCount = metalMgr->GetSpots().size();
@@ -166,11 +185,16 @@ void CRaidDefence::CheckWindow(int frame)
 	if (share < cfg.mexShare) {
 		return;
 	}
+	isLate = true;
+	const bool isPickets = (cfg.minShare > 0.f);
+	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f%s", frame / FRAMES_PER_SEC,
+			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare, isPickets ? "; standing pickets stay" : "");
+	if (isPickets) {
+		return;  // the reserve shrinks to the pickets through Release; raids are still answered
+	}
 	isOver = true;
 	incidents.clear();
 	threatT = threatB = needD = 0.f;
-	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
-			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
 	ReleaseAll(frame);
 }
 
@@ -207,6 +231,7 @@ CCircuitUnit* CRaidDefence::ScanRaiders()
 		entry.second = (entry.second == nullptr) ? unit : entry.second;
 		++entry.first;
 	}
+	raiderCount = raiders;
 	if (raiders > 0) {
 		shareSum += (float)defending / raiders;
 		++shareSamples;
@@ -425,17 +450,22 @@ const CRaidDefence::SAsset* CRaidDefence::FindUndefended(const AIFloat3& pos, fl
 	return best;
 }
 
-float CRaidDefence::GetRaidStrength() const
+float CRaidDefence::GetRaidStrength(int* outUnits) const
 {
 	float sum = 0.f;
+	int units = 0;
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
 		for (const IFighterTask* t : militaryMgr->GetTasks(type)) {
 			const ISquadTask* g = static_cast<const ISquadTask*>(t);
 			if (!g->IsDead() && (g->GetLeader() != nullptr)) {
 				sum += g->GetSafeThreat();
+				units += g->GetAssignees().size();
 			}
 		}
+	}
+	if (outUnits != nullptr) {
+		*outUnits = units;
 	}
 	return sum;
 }
@@ -731,6 +761,7 @@ void CRaidDefence::RefreshPosts(int frame, CCircuitUnit* rep)
 		AIFloat3 pos;
 		float value;
 		int pocket;
+		int cluster;  // -1: a factory
 	};
 	std::vector<SSite> sites;
 	std::map<int, size_t> clusterSites;  // cluster -> index in sites
@@ -746,9 +777,9 @@ void CRaidDefence::RefreshPosts(int frame, CCircuitUnit* rep)
 				continue;
 			}
 			clusterSites[a.cluster] = sites.size();
-			sites.push_back({metalClusters[a.cluster].position, a.value, a.pocket});
+			sites.push_back({metalClusters[a.cluster].position, a.value, a.pocket, a.cluster});
 		} else {
-			sites.push_back({a.pos, a.value, a.pocket});
+			sites.push_back({a.pos, a.value, a.pocket, -1});
 		}
 	}
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
@@ -756,6 +787,19 @@ void CRaidDefence::RefreshPosts(int frame, CCircuitUnit* rep)
 	sites.erase(std::remove_if(sites.begin(), sites.end(), [terrainMgr, rep, range](const SSite& s) {
 		return !terrainMgr->CanMobileReachAt(rep->GetArea(), s.pos, range);
 	}), sites.end());
+	// Exposure: the periphery and the clusters raided lately weigh more, so pickets stand where raids come
+	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
+	float maxDist = 1.f;
+	for (const SSite& s : sites) {
+		maxDist = std::max(maxDist, s.pos.distance2D(basePos));
+	}
+	for (SSite& s : sites) {
+		s.value *= 1.f + FAR_MOD * s.pos.distance2D(basePos) / maxDist;
+		auto it = raidedFrames.find(s.cluster);
+		if ((it != raidedFrames.end()) && (frame - it->second <= RAIDED_FRAMES)) {
+			s.value *= RAIDED_MOD;
+		}
+	}
 	auto getCentre = [](const std::vector<const SSite*>& group, float& outValue) {
 		AIFloat3 sum = ZeroVector;
 		outValue = 0.f;
@@ -913,9 +957,9 @@ AIFloat3 CRaidDefence::GetPocketPost(int pocket, const AIFloat3& centre, CCircui
 
 void CRaidDefence::Split()
 {
-	// The posts, the most valuable first: H = min(D, margin x B) by value, each share at least post_min x oneRaider
-	// (the smallest folds into the nearest other while it is under that); D goes by those shares. The warm floor: all
-	// of it at the biggest post
+	// The posts, the most valuable first: H = min(D, margin x B), or the standing pickets if more, by value, each share
+	// at least post_min x oneRaider (the smallest folds into the nearest other while it is under that); D goes by
+	// those shares. The warm floor, while the pickets can't hold a post: all of it at the biggest post
 	const float minShare = cfg.postMin * oneRaider;
 	std::vector<SSlot*> posts;
 	for (SSlot& s : slots) {
@@ -929,12 +973,12 @@ void CRaidDefence::Split()
 	if (posts.empty()) {
 		return;
 	}
-	if (isWarm) {
+	if (isWarm && (floorD < minShare)) {
 		posts.front()->weight = 1.f;
 		warmSlotId = posts.front()->id;
 		return;
 	}
-	const float postShare = std::min(needD, cfg.margin * threatB);
+	const float postShare = std::max(std::min(needD, cfg.margin * threatB), floorD);
 	std::vector<float> values(posts.size());
 	for (size_t i = 0; i < posts.size(); ++i) {
 		values[i] = posts[i]->value;
@@ -1056,9 +1100,9 @@ void CRaidDefence::Rebalance(int frame)
 
 void CRaidDefence::Recruit(int frame)
 {
-	// Tier 2: raid groups within respond_sec of a slot short of strength by its travel map, fighting or not (the raid
-	// on our ground is the nearer job), and calm ones anywhere on our ground; nearest first. A whole group while it is
-	// at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the slot
+	// Tier 2: raid groups within respond_sec of a slot short of strength by its travel map, fighting ones only while a
+	// raid is on our ground (it is the nearer job), and calm ones anywhere on our ground; nearest first. A whole group
+	// while it is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the slot
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const float respondSec = militaryMgr->GetProtect()->GetRespondSec();
 	auto isShort = [](const SSlot& s) { return s.have < s.need; };
@@ -1086,7 +1130,9 @@ void CRaidDefence::Recruit(int frame)
 		float sec;
 		SSlot* slot = FindNearestSlot(leader->GetArea(), leader->GetCircuitDef()->GetMobileId(), pos,
 				group->GetLowestSpeed(), isShort, &sec);
-		if ((slot != nullptr) && ((sec <= respondSec) || ((group->GetTarget() == nullptr) && IsOurGround(pos)))) {
+		// Fighting: only for a raid on our ground (the standing pickets don't pull a group out of its fight)
+		const bool isCalm = (group->GetTarget() == nullptr);
+		if ((slot != nullptr) && (isCalm || (threatT > 0.f)) && ((sec <= respondSec) || (isCalm && IsOurGround(pos)))) {
 			cands.push_back({group, slot, sec});
 		}
 	}
@@ -1490,12 +1536,30 @@ void CRaidDefence::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	if (cdef->IsMex() || cdef->IsBuilder()) {  // mexes, constructors and the commander, factories
 		attackers[attacker->GetId()] = circuit->GetLastFrame();
 	}
+	const CCircuitDef* edef = attacker->GetCircuitDef();
+	if (cdef->IsMex() && (edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
+		const int cluster = circuit->GetMetalManager()->FindNearestCluster(unit->GetPos(circuit->GetLastFrame()));
+		if (cluster >= 0) {
+			raidedFrames[cluster] = circuit->GetLastFrame();  // its post weighs more (RefreshPosts)
+		}
+	}
 }
 
 bool CRaidDefence::IsRecentAttacker(ICoreUnit::Id id, int frame) const
 {
 	auto it = attackers.find(id);
 	return (it != attackers.end()) && (frame - it->second <= ATTACKER_FRAMES);
+}
+
+bool CRaidDefence::IsRaidNear(const AIFloat3& pos) const
+{
+	if (!IsOn()) {
+		return false;
+	}
+	const float zone = circuit->GetMilitaryManager()->GetProtect()->GetZone();
+	return std::any_of(incidents.begin(), incidents.end(), [&pos, zone](const SIncident& inc) {
+		return inc.isAnswerable && (inc.pos.SqDistance2D(pos) <= SQUARE(zone));
+	});
 }
 
 void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
@@ -1568,9 +1632,10 @@ void CRaidDefence::LogState(int frame)
 				slot.pos.x, slot.pos.z, slot.have, slot.need, (slot.id == warmSlotId) ? " warm" : "");
 		slotList += entry;
 	}
-	circuit->LOG("RAIDDEF state: T %.1f, B %.1f (c %.2f), Bmax %.1f, one raider %.1f, D %.1f%s, R %.1f; clusters %i "
-			"defended, %i not; posts (have/need): %s; incidents: %s", threatT, threatB,
-			(threatT > 0.f) ? threatB / threatT : 0.f, threatBmax, oneRaider, needD, isWarm ? " (warm)" : "", reserveR,
+	circuit->LOG("RAIDDEF state: T %.1f, B %.1f (c %.2f), Bmax %.1f, one raider %.1f, D %.1f%s (pickets %.1f of %u "
+			"raiders%s), R %.1f; clusters %i defended, %i not; posts (have/need): %s; incidents: %s", threatT, threatB,
+			(threatT > 0.f) ? threatB / threatT : 0.f, threatBmax, oneRaider, needD, isWarm ? " (warm)" : "", floorD,
+			raiderCount, isLate ? ", late" : "", reserveR,
 			defended, undefended, slotList.empty() ? "none" : slotList.c_str(), list.empty() ? "none" : list.c_str());
 }
 

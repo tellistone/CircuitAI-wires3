@@ -837,6 +837,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.mexShare = num("mex_share", 0.33f, 0.f, 1.f);
 			cfg.margin = num("margin", 1.3f, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", 0.6f, 0.f, 1.f);
+			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
 			cfg.postMin = num("post_min", 1.25f, 0.f, 10.f);
 			cfg.reactSec = num("react_sec", 8.f, 1.f, 60.f);
 		}
@@ -5008,9 +5009,12 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		// orders. Neither takes guard slots
 		task = IFighterTask::IsArmedUnit(cdef) ? EnqueueAttackBound(unit) : EnqueueTask(IFighterTask::FightType::SUPPORT);
 	} else {
-		// Any configured role may take a free guard slot (a constructor under threat now); else, quota.raid_defence
-		// (tier 1): while the reserve is short, a new raider defends
-		task = FindGuardTask(unit);
+		// Any configured role may take a free guard slot (a constructor under threat now), unless it is a raider beside
+		// a raid on our ground (quota.raid_defence: it stays for that fight); else, quota.raid_defence (tier 1): while
+		// the reserve is short, a new raider defends
+		const bool isRaidNear = raidDefence->IsRole(cdef)
+				&& raidDefence->IsRaidNear(unit->GetPos(circuit->GetLastFrame()));
+		task = isRaidNear ? nullptr : FindGuardTask(unit);
 		if (task == nullptr) {
 			task = raidDefence->MakeTask(unit);
 		}
