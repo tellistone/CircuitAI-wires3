@@ -2589,10 +2589,12 @@ void CEconomyManager::UpdateEconomy()
 		pullMtoS = mspInfo.fraction * (mexCount - mspInfo.mex) + mspInfo.pull;
 	}
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	// ms_pull_income: metal income without reclaim; ms_pull_army: known enemy army metal value per enemy team over
-	// ours (hidden enemies fading), from ms_pull_army.since and while any enemy army is known
+	// ms_pull_income: metal income without reclaim, its curve's income points divided by our allied team size (alive
+	// players), so each player of a team game reads them as a share of the 1v1 values; ms_pull_army: known enemy army
+	// metal value per enemy team over ours (hidden enemies fading), from ms_pull_army.since and while any enemy army is known
 	const float ecoIncome = GetEcoMetalIncome();
-	mspIncomeMult = utils::eval_curve(mspIncomeCurve, ecoIncome);
+	const int allySize = std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
+	mspIncomeMult = utils::eval_curve(mspIncomeCurve, ecoIncome * allySize);
 	const bool isArmyOn = (ecoFrame >= mspArmyFrame);
 	float enemyMetal = 0.f, ourMetal = 0.f;
 	const float armyRatio = isArmyOn ? militaryMgr->GetEnemyArmyRatio(enemyMetal, ourMetal) : -1.f;
@@ -2602,8 +2604,8 @@ void CEconomyManager::UpdateEconomy()
 	mspArmyRatio = armyRatio;
 	if (ecoFrame >= mspLogFrame) {
 		mspLogFrame = ecoFrame + FRAMES_PER_SEC * 30;
-		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)",
-				pullMtoS, basePull, mspIncomeMult, ecoIncome, mspArmyMult, armyRatio, enemyMetal, ourMetal,
+		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)",
+				pullMtoS, basePull, mspIncomeMult, ecoIncome, allySize, mspArmyMult, armyRatio, enemyMetal, ourMetal,
 				isArmyOn ? "" : ", before since");
 	}
 	// Public chat when ms_pull has moved by ms_pull_chat (relative) since the last line, at most every 20 s; the first

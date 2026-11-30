@@ -245,7 +245,9 @@
 
 	// Multipliers on ms_pull (lower ms_pull = more metal to factories): [[<x>, <multiplier>], ...], linear between
 	// points and clamped at the ends; [] = off. A missing key uses the defaults shown.
-	// ms_pull_income: x = metal income without reclaim (mex + overdrive + constructor share), from the start
+	// ms_pull_income: x = metal income without reclaim (mex + overdrive + constructor share), from the start. The x
+	// points are for one player and are divided by our allied team size (alive players): in a 2-player team
+	// [[30, 1.0], [160, 0.7]] reads as [[15, 1.0], [80, 0.7]]
 	"ms_pull_income": [[30, 1.0], [160, 0.7]],
 	// ms_pull_army: x = metal value of the known enemy mobile army per enemy team / our army's metal value (no
 	// constructors or commanders on either side), from <since> seconds of game time and while any enemy army is known
