@@ -80,8 +80,8 @@ struct STerrainMapArea;
  *   groups (at any distance while T > 0 or outnumbered, else within respond_sec or on our ground), guards of the
  *   roles while T > 0 or outnumbered (not one interposing, released lately, or whose vip is beside a raid), and
  *   fighting raid groups within respond_sec of such a post beside a raid, nearest first; a whole group while it is
- *   at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a raid group fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in
- *   a raid rally, or with scouts.
+ *   at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a raid group fleeing, committed
+ *   by quota.protect, released within RELEASE_IMMUNE_FRAMES, in a raid rally, or with scouts.
  * - Every SPLIT_FRAMES a calm group whose post keeps its need without it moves to the nearest post short of
  *   strength. A group without a post takes the nearest one short of strength, else the nearest post.
  * - Release while R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups back to raiding (a new raid group each), those
