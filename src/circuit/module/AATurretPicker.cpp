@@ -89,6 +89,7 @@ void CAATurretPicker::ReadConfig()
 	c.interval = std::max(aa.get("interval", c.interval).asFloat(), 1.f);
 	c.minValue = std::max(aa.get("min_value", c.minValue).asFloat(), 0.f);
 	c.overlap = std::min(std::max(aa.get("overlap", c.overlap).asFloat(), 0.f), 1.f);
+	c.coverRange = std::min(std::max(aa.get("cover_range", c.coverRange).asFloat(), 0.f), 1.f);
 	c.umbrella = std::max(aa.get("umbrella", c.umbrella).asFloat(), 0.f);
 	c.line = std::max(aa.get("line", c.line).asFloat(), 0.f);
 
@@ -150,8 +151,9 @@ void CAATurretPicker::ReadConfig()
 	}
 
 	circuit->LOG("AA TURRET config: %s, %i defs, factor %.2f, mobile_share %.2f, every %.0f s, min_value %.2f, "
-			"overlap %.2f, umbrella %.2f, line %.2f, %i fliers ignored", c.isEnable ? "on" : "off", (int)c.defs.size(),
-			c.factor, c.mobileShare, c.interval, c.minValue, c.overlap, c.umbrella, c.line, (int)c.ignoreAir.size());
+			"overlap %.2f within %.2f of air range, umbrella %.2f, line %.2f, %i fliers ignored",
+			c.isEnable ? "on" : "off", (int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue, c.overlap,
+			c.coverRange, c.umbrella, c.line, (int)c.ignoreAir.size());
 }
 
 int CAATurretPicker::GetIntervalFrames() const
@@ -252,8 +254,10 @@ void CAATurretPicker::GatherEnemies(SCheck& check) const
 void CAATurretPicker::GatherOurs(SCheck& check) const
 {
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
+	// An AA turret covers the buildings within cover_range of its air range: at the edge of its range a bomber gets its
+	// bombs off before it is shot down
 	auto addCover = [this, &check](const AIFloat3& pos, const CCircuitDef* cdef, float share) {
-		const float range = cdef->GetMaxRange(CCircuitDef::RangeType::AIR);
+		const float range = cdef->GetMaxRange(CCircuitDef::RangeType::AIR) * config.coverRange;
 		if (range > 0.f) {
 			check.cover.push_back({pos, SQUARE(range), std::min(GetMix(check, cdef), 1.f) * share});
 		}
@@ -337,7 +341,9 @@ void CAATurretPicker::GatherOurs(SCheck& check) const
 			b.z += pos.z * value;
 		}
 		if (isBuilt && (turretPicker != nullptr) && turretPicker->IsGroundGun(cdef)) {
-			check.guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND), cost});
+			// turret.cover_range: a ground turret covers a building, an AA turret too, only that near
+			check.guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND)
+					* turretPicker->GetConfig().coverRange, cost});
 		}
 	}
 	check.players = std::max((int)teams.size(), 1);
@@ -532,7 +538,8 @@ CAATurretPicker::SResult CAATurretPicker::Search(SCheck& check, const std::vecto
 		});
 	};
 
-	// (d) Overlap: each bucket x overlap^c, c its cover from allied AA and our jobs, each min(M, 1)
+	// (d) Overlap: each bucket x overlap^c, c its cover from allied AA and our jobs (within cover_range of their air
+	// range), each min(M, 1)
 	for (auto& kv : check.buckets) {
 		SBucket& b = kv.second;
 		float c = 0.f;
