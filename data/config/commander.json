@@ -104,6 +104,10 @@
 			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
 			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
 			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
+			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
+			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
+			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
+			// for repair
 			"hide": {
 				"time": 360,  // seconds
 				"threat": 30,
@@ -248,6 +252,10 @@
 			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
 			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
 			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
+			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
+			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
+			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
+			// for repair
 			"hide": {
 				"time": 600,  // seconds
 				"threat": 50,
@@ -385,6 +393,10 @@
 			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
 			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
 			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
+			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
+			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
+			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
+			// for repair
 			"hide": {
 				"time": 140,  // seconds
 				"threat": 70,
@@ -517,6 +529,10 @@
 			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
 			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
 			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
+			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
+			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
+			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
+			// for repair
 			"hide": {
 				"time": 480,  // seconds
 				"threat": 50,

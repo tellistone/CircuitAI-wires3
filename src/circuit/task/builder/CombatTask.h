@@ -22,10 +22,6 @@ public:
 	virtual void Start(CCircuitUnit* unit) override;
 	virtual void Update() override;
 
-	// The builder retreat, as on a job (CBuilderManager::IsWorkerRetreat): not the army's, which fights on while the
-	// target is in range
-	virtual void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker) override;
-
 protected:
 	virtual CRetreatTask* EnqueueRetreat() override;  // the builder's retreat
 

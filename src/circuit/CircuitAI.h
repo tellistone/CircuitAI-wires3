@@ -250,10 +250,6 @@ public:
 	void BindUnitToWeaponDefs(CCircuitDef::Id unitDefId, const std::set<CWeaponDef::Id>& weaponDefs, bool isMobile);
 	// The one unit type that has this weapon (one mobile type, else the only type), -1 if none or several
 	CCircuitDef::Id GetWeaponOwnerId(CWeaponDef::Id weaponDefId) const;
-	// A weapon some unit type fires (not a death blast)
-	bool IsUnitWeapon(CWeaponDef::Id weaponDefId) const {
-		return IsValidWeaponDefId(weaponDefId) && !weaponToUnitDefs[weaponDefId].ids.empty();
-	}
 private:
 	void InitWeaponDefs();
 	WeaponDefs weaponDefs;  // owner
