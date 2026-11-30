@@ -448,7 +448,9 @@ void CSetPiece::JoinArty(int frame)
 	int joined = 0;
 	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
 		CArtilleryTask* task = static_cast<CArtilleryTask*>(t);
-		if (task->IsDead() || task->GetAssignees().empty() || HasArty(task) || task->IsFleeing()) {
+		if (task->IsDead() || task->GetAssignees().empty() || HasArty(task) || task->IsFleeing()
+			|| (lateJoins.find(task) != lateJoins.end()))  // left this run (LeaveArty)
+		{
 			continue;
 		}
 		CCircuitUnit* unit = *task->GetAssignees().begin();
@@ -474,6 +476,7 @@ void CSetPiece::JoinArty(int frame)
 void CSetPiece::LeaveArty(const IFighterTask* task)
 {
 	if (arties.erase(task) > 0) {
+		lateJoins.insert(task);  // not again this run: a spot without a route would bring it back every 6 s
 		++stats.artyLeaves;
 		circuit->LOG("SETPIECE arty: one leaves, no firing spot on the target or route to one (%i in all)",
 				static_cast<int>(arties.size()));

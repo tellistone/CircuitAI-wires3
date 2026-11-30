@@ -60,13 +60,13 @@ private:
 
 	// Shooting and walking to firing spots
 	void Execute(CCircuitUnit* unit, bool isUpdating);
-	bool IsInSetPiece() const;  // committed to the running set piece (CSetPiece::HasArty)
 	// Shell target now: our own attack order (60 s), the walk on hold
 	void OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame);
 	// FindTarget for a set piece's artillery: the member to shell in range (GetArtyRank: turrets and shielded ones
-	// first; mobile ones only from the go), then (anti-heavy) the heavies it hunts, a shut pop-up last, then the
-	// nearest; a long reload fires only at what it sees; none while it stands in threat (IsThreatOk).
-	// enemyPositions: every member it can hit, in range too, for its firing spots
+	// first; mobile ones only from the go, once seen in the last 3 s), then (anti-heavy) the heavies it hunts, a shut
+	// pop-up last, then the nearest; a long reload fires only at what it sees, anti-heavy not at one the others'
+	// ready shots kill; none while it stands in threat (IsThreatOk). enemyPositions: the members of the highest rank
+	// present that it can hit, in range too, for its firing spots
 	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// Before the set piece's go: return fire (no shot of its own at a member that may not be shelled yet); its own
 	// fire state otherwise

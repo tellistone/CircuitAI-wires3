@@ -154,16 +154,13 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 	// Plain artillery the same after our own Stop (a shielded mobile's hold): a new task would only send it again.
 	// A set piece's artillery always: a new task would lose the set piece
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC) || IsInSetPiece()) {
+	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC)
+		|| manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this))
+	{
 		unit->ForceUpdate(frame);
 		return;
 	}
 	RemoveAssignee(unit);
-}
-
-bool CArtilleryTask::IsInSetPiece() const
-{
-	return manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this);
 }
 
 void CArtilleryTask::OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame)
@@ -310,7 +307,8 @@ bool CArtilleryTask::HasSetPieceSpot(CCircuitUnit* unit)
 CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat3& pos)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
-	const CSetPiece* setPiece = circuit->GetMilitaryManager()->GetSetPiece();
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	const bool notAW = !cdef->HasAntiWater();
 	const int canTargetCat = cdef->GetTargetCategory();
@@ -323,6 +321,7 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 
 	enemyPositions.clear();
 	ignoredQuarries.clear();
+	int goalRank = 0;
 	using Rank = std::tuple<int, bool, bool, float>;
 	Rank bestRank;
 	CEnemyInfo* bestTarget = nullptr;
@@ -339,10 +338,25 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 		if ((rank == 0) || (edef == nullptr) || edef->IsAbleToFly() || ((edef->GetCategory() & canTargetCat) == 0)) {
 			continue;
 		}
-		enemyPositions.push_back(enemy->GetPos());  // in range too: where it stands may be no firing spot
+		// Walk goals, in range too (where it stands may be no firing spot): those of the highest rank present, so it
+		// heads for what it would shell first (turrets, and from the go shielded units, while any are left), not a
+		// mobile one it may not shell yet. A long reload doesn't wait by a building only radar sees (FindHeavyTarget)
+		if ((rank >= goalRank) && (!isSeenOnly || edef->IsMobile() || enemy->IsInLOS())) {
+			if (rank > goalRank) {
+				goalRank = rank;
+				enemyPositions.clear();
+			}
+			enemyPositions.push_back(enemy->GetPos());
+		}
+		// Shot: one it may shell, in range; a mobile one seen in the last 3 s (a radar dot never seen is a miss for a
+		// slow shell, IsShieldTarget), a long reload only what it sees; anti-heavy: not one the others' ready shots
+		// kill (FindHeavyTarget)
 		const float sqDist = pos.SqDistance2D(enemy->GetPos());
 		if ((rank < 2) || (sqDist >= ((enemy->GetId() == heldId) ? sqHeldRange : SQUARE(range)))
-			|| (isSeenOnly && !enemy->IsInLOS()))
+			|| (edef->IsMobile() && !enemy->IsSeenInLos(frame, FRAMES_PER_SEC * 3))
+			|| (isSeenOnly && !enemy->IsInLOS())
+			|| (isAntiHeavy && (militaryMgr->GetAhReadyDamage(enemy, this)
+				> 1.1f * (enemy->GetHealth() + enemy->GetShieldPower()))))
 		{
 			continue;
 		}
