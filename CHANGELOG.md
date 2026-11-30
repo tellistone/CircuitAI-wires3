@@ -22,9 +22,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   take past their flee zones (scars still count), kept up while that cover stays under E. With a counted raider also
   within `siege_comm_dist` (800) of the factory, our commander goes there by that job and builds it, slowly while
   metal is short; with none to build, it fights at home where `IsHomeFight` lets it. Tier 2 takes calm raid groups at
-  any distance while a raid is on our ground or we're outnumbered (else as before), and raider guards not holding off an enemy then too
-  (not one released in the last 30 s or whose builder is beside a raid); guard slots no longer pull units out of
-  defence groups. `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.
+  any distance while a raid is on our ground or we're outnumbered (else as before), and raider guards not holding off
+  an enemy then too (not one released in the last 30 s or whose builder is beside a raid); guard slots no longer pull
+  units out of defence groups. `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.
 
 - **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
   default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our
