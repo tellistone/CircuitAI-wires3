@@ -7,6 +7,19 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The grid linker's pylon thresholds are config keys.** `economy.energy.pylon_inc` sets the least average metal income
+  before the grid linker builds a piece that costs over 100 metal (energypylon): `center` (a pylon at a cluster's centre,
+  was 15% of its cost, 30), `node` (a piece joining a cluster's mexes, was 10%, 20) and `link` (a piece between
+  clusters, was 20%, 40). Below them it uses solars and winds. The defaults keep the old behaviour. `link_inc` (when
+  the linker starts at all) was already a key. The fill has no income threshold.
+
+- **More income thresholds scale with team size (ecoFactor).** Like `income_tier`, `unlock_after` and `super`, these
+  now compare metal income x ecoFactor (`economy.eps_step`: 1 in a 1v1, 1.6 in a 4v4): `link_inc`, `pylon_inc`,
+  `factory_income`, the geo `morph` income, `heavy_income` (the ally team's income), `creep_income`, and the hard-coded
+  10 m/s gates on the mex chain's turrets and terraform, the preventive turret after a sighting, and economy morphs.
+  The energy planner's income (job budget, and when geo, fusion and singu are quick enough to build) is now x
+  `economy.energy.factor` x ecoFactor. No change in a 1v1.
+
 - **`plant` ignores Claw mines.** A mobile building (`customParams.mobilebuilding`: Claw mines, silo missiles,
   terraform points, the temporary shield) never plants a unit, even as its target: a constant stream of Claws kept the
   Crabe in place. It still shoots them. No config key (`plant.ignore` from the first version is gone).

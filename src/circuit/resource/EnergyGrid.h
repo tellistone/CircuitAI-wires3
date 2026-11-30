@@ -99,11 +99,11 @@ private:
 	CEnergyNode* FindNodeDef(CCircuitDef*& outDef, springai::AIFloat3& outPos, CEnergyNode* node);
 	CEnergyLink* FindLinkDef(CCircuitDef*& outDef, springai::AIFloat3& outPos, CEnergyLink* link);
 	// A grid linker piece from the head at pos0 towards the one at pos1: of the pylon defs, the longest reach
-	// (range x reachMul) the gap still exceeds, else the shortest; one too dear for income (cost over 100 and above
-	// income / incomeMul) or with no site that links and gets closer (FindLinkSite) gives way to the next.
+	// (range x reachMul) the gap still exceeds, else the shortest; one too dear for income (cost over 100 metal while
+	// metal income is below minInc: economy.energy.pylon_inc) or with no site that links and gets closer (FindLinkSite) gives way to the next.
 	// outPos invalid = none
 	void FindPieceDef(CCircuitDef*& outDef, springai::AIFloat3& outPos, const springai::AIFloat3& pos0, float range0,
-			const springai::AIFloat3& pos1, float range1, float reachMul, float incomeMul);
+			const springai::AIFloat3& pos1, float range1, float reachMul, float minInc);
 	struct SPiece {  // a grid building, or one to be: where, and its link range
 		springai::AIFloat3 pos;
 		float range;

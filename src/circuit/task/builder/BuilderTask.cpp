@@ -780,7 +780,7 @@ void IBuilderTask::ExecuteChain(SBuildChain* chain)
 		// This frame's mark may predate our mex: count it, or its cluster isn't ours yet (own_clusters)
 		circuit->GetMetalManager()->MarkAllyMexes(true);
 		CEconomyManager* economyMgr = circuit->GetEconomyManager();
-		const float metalIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome());
+		const float metalIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome()) * economyMgr->GetEcoFactor();
 		if (metalIncome > 10) {
 			circuit->GetMilitaryManager()->MakeDefence(buildPos);
 		} else {
@@ -793,7 +793,8 @@ void IBuilderTask::ExecuteChain(SBuildChain* chain)
 	}
 
 	if (chain->isTerra) {
-		if (circuit->GetEconomyManager()->GetAvgMetalIncome() > 10) {
+		CEconomyManager* economyMgr = circuit->GetEconomyManager();
+		if (economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor() > 10) {
 			circuit->GetBuilderManager()->EnqueueTerraform(IBuilderTask::Priority::HIGH, target);
 		}
 	}

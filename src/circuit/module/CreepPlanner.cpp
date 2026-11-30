@@ -65,7 +65,7 @@ void CCreepPlanner::Update()
 
 	MakeLanes();
 	// Steps queued or under way at once: turret.creep_builders, plus one per turret.creep_income metal/s
-	const float income = circuit->GetEconomyManager()->GetAvgMetalIncome();
+	const float income = circuit->GetEconomyManager()->GetAvgMetalIncome() * circuit->GetEconomyManager()->GetEcoFactor();
 	const int most = std::max(cfg.creepBuilders, 0) + ((cfg.creepIncome > 0.f) ? int(income / cfg.creepIncome) : 0);
 	OrderSteps(most);
 

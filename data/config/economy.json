@@ -29,7 +29,8 @@
 			"energyfusion": [4],
 			"energywind": [20]
 		},
-		// income factor for energy, time is in seconds
+		// income factor for energy, time is in seconds; with ecoFactor it scales min(metal, energy) income for the energy
+		// job budget and for which energy is quick enough to build (geo, fusion, singu: cost x 16 < 40 x scaled income^2)
 		// [[<start_factor>, <start_time>], [<end_factor>, <end_time>]]
 		"factor": [[0.15, 1], [7.0, 3600]],
 
@@ -40,7 +41,7 @@
 			// "high" ranks it with mex jobs for builders and gives it resources before normal jobs. It drops to normal
 			// while metal stalls, so mexes come first then. Energy short: high whatever this says
 			"priority": "high",
-			"morph": [30.0, 900]  // [<min avg metal income>, <earliest second>]: morph one finished energygeo at a time into energyheavygeo; income -1 = never
+			"morph": [30.0, 900]  // [<min avg metal income x ecoFactor>, <earliest second>]: morph one finished energygeo at a time into energyheavygeo; income -1 = never
 		},
 
 		// Built behind the base, as far from the enemy as allowed, instead of at the nearest mex spot.
@@ -95,11 +96,16 @@
 			"radius": 1500
 		},
 
-		"link_inc": 16.0,  // minimum metal-income for energy linking
+		"link_inc": 16.0,  // the grid linker (pieces that join mexes and clusters) starts once min(metal, energy) income x ecoFactor reaches this
+		// Least metal income (avg, x ecoFactor) before the grid linker builds a piece that costs over 100 metal (energypylon); below it,
+		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
+		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
+		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
 		"pylon": ["energypylon", "energysolar", "energywind"]
 	},
 
-	// Scales metal income
+	// Scales metal income for income thresholds (factory income_tier, response unlock_after, super, link_inc, pylon_inc,
+	// factory_income, geo morph, behaviour heavy_income and creep_income, the mex chain's porc and terra, morphs)
 	// ecoFactor = teamSize*eps_step+(1-eps_step)
 	"eps_step": 0.2,
 
@@ -270,7 +276,7 @@
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
 	"switch": [800, 900],
-	// Minimum factory count: at least floor(<metal income without reclaim> / factory_income) factories (finished and
+	// Minimum factory count: at least floor(<metal income without reclaim> x ecoFactor / factory_income) factories (finished and
 	// queued); below it a new factory is due at once, as when the switch timer runs out (one at a time, the type chosen
 	// as for a switch; a due factory, by either rule, is tried at most every 30 s). Unlike a switch, which goes toward
 	// the front, it goes to the cluster nearest our base without a factory (else the base itself), as a HIGH job.
