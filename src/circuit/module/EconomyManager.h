@@ -72,6 +72,16 @@ public:
 	float GetPylonIncNode() const { return pylonIncNode * GetPylonIncMult(); }
 	float GetPylonIncLink() const { return pylonIncLink * GetPylonIncMult(); }
 	float GetPylonIncMult() const;
+	// An energypylon from the grid linker or a build chain's "pylon" (not the grid link watchdog): avg metal income
+	// x ecoFactor at least minMetalInc, and avg energy income x ecoFactor at least economy.energy.pylon_energy_inc
+	bool CanAffordPylon(float minMetalInc) {
+		return (GetAvgMetalIncome() * ecoFactor >= minMetalInc) && (GetAvgEnergyIncome() * ecoFactor >= pylonEnergyInc);
+	}
+	// The energy planner's limit for this def on this map type (economy.energy.land/water), 0 = not built
+	int GetEnergyLimit(CCircuitDef* cdef) const {
+		auto it = engyLimits.find(cdef);
+		return (it != engyLimits.end()) ? it->second : 0;
+	}
 	void AddEnergyDefs(const std::set<CCircuitDef*>& buildDefs);  // add available energy defs
 	void RemoveEnergyDefs(const std::set<CCircuitDef*>& buildDefs);
 	CCircuitDef* GetDefaultDef() const { return defaultDef; }
@@ -290,6 +300,7 @@ private:
 	float pylonIncCenter;  // economy.energy.pylon_inc.center
 	float pylonIncNode;  // economy.energy.pylon_inc.node
 	float pylonIncLink;  // economy.energy.pylon_inc.link
+	float pylonEnergyInc;  // economy.energy.pylon_energy_inc
 	std::vector<std::pair<float, float>> pylonIncCurve;  // economy.energy.pylon_inc_time: x = game seconds
 	std::set<CCircuitDef*> fillDefs;  // economy.energy.fill.unit
 	std::set<CCircuitDef*> baseOnlyDefs;  // economy.energy.base_only.unit
@@ -471,12 +482,14 @@ private:
 		int pylons;  // pylons queued for it since it was last powered
 		springai::AIFloat3 pylonPos;  // our queued pylon's position, -RgtVector = none
 		int grid;  // the game's gridNumber the queued pylon grows
+		bool isProducer;  // grid_link.producers: linked while its grid has no mex (not by lowpower)
 	};
 	std::map<ICoreUnit::Id, SGridLink> gridLinks;
 	void WatchGridLink(CCircuitUnit* unit);  // a grid consumer of ours, from its nanoframe on
 	void AbortGridPylon(const SGridLink& info);  // its queued pylon, unless started
 	int gridLinkMaxPylons;  // most pylons per consumer, 0 = watchdog off
 	float gridLinkMargin;  // capacity needed = margin x neededlink
+	std::set<CCircuitDef*> gridLinkProducers;  // economy.energy.grid_link.producers
 	void UpdateGridLinks();
 	bool LinkToGrid(CCircuitUnit* unit, SGridLink& info);  // queues a pylon or finds it already in reach; false = can't
 	IBuilderTask* FindGridPylonTask(const springai::AIFloat3& pos) const;

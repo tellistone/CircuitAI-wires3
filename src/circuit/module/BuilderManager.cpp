@@ -439,6 +439,18 @@ void CBuilderManager::ReadConfig()
 	const Json::Value& cond = root["porcupine"]["superweapon"]["condition"];
 	super.minIncome = cond.get((unsigned)0, 50.f).asFloat();
 	super.maxTime = cond.get((unsigned)1, 300.f).asFloat();
+	Json::Value firstDefault;
+	firstDefault["energyfusion"] = 2;
+	firstDefault["energysingu"] = 1;
+	const Json::Value first = root["porcupine"]["superweapon"].get("energy_first", firstDefault);
+	for (const std::string& name : first.isObject() ? first.getMemberNames() : Json::Value::Members()) {
+		CCircuitDef* cdef = circuit->GetCircuitDef(name.c_str());
+		if (cdef == nullptr) {
+			circuit->LOG("CONFIG %s: superweapon.energy_first has unknown UnitDef '%s'", cfgName.c_str(), name.c_str());
+		} else {
+			super.energyFirst.emplace_back(cdef, std::max(first[name].asInt(), 0));
+		}
+	}
 
 	IBuilderTask::BuildName& buildNames = IBuilderTask::GetBuildNames();
 	const Json::Value& build = root["build_chain"];
@@ -1955,7 +1967,8 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 		}
 		if ((buildDef != nullptr) && (buildDef->GetCostM() < super.maxTime * metalIncome)) {
 			if (tasks.empty()) {
-				if (buildDef->IsAvailable(circuit->GetLastFrame()) && militaryMgr->IsNeedBigGun(buildDef)) {
+				// Big energy first (porcupine.superweapon.energy_first): only a new one waits, one under way is finished
+				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)) {
 					return EnqueueBigGun(IBuilderTask::Priority::NORMAL, buildDef, militaryMgr->GetBigGunPos(buildDef));
 				}
 			} else {
@@ -1965,6 +1978,21 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 	}
 
 	return EnqueuePatrol(IBuilderTask::Priority::LOW, position, .0f, patrolFrames);
+}
+
+bool CBuilderManager::IsSuperEnergyReady() const
+{
+	// Big energy first, up to the def's energy limit: one the planner never builds (not in this map type's list,
+	// limit 0) or we can't build yet (tech, unit limit) doesn't hold superweapons back
+	const int frame = circuit->GetLastFrame();
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	for (const auto& kv : super.energyFirst) {
+		const int count = std::min(kv.second, economyMgr->GetEnergyLimit(kv.first));
+		if ((kv.first->GetCount() < count) && kv.first->IsAvailable(frame)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void CBuilderManager::PromoteEscalation(IBuilderTask* task)
@@ -2034,6 +2062,9 @@ IBuilderTask* CBuilderManager::StartEscalation(int kind)
 {
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	if (kind == 0) {
+		if (!IsSuperEnergyReady()) {  // big energy first (porcupine.superweapon.energy_first); its singus go ahead
+			return nullptr;
+		}
 		SEscProject& project = escProjects[kind];
 		const bool isFrontOk = !project.isFrontStale;
 		CCircuitDef* superDef = militaryMgr->DiceEscalationSuper(isFrontOk);
@@ -2203,7 +2234,7 @@ void CBuilderManager::UpdateEscalation(bool isOn)
 			project.startFrame = -1;
 			project.isLogged = false;
 		} else if (!project.isLogged) {
-			circuit->LOG("ESCALATION: no %s to start (limits, or no site or grid)", (kind == 0) ? "superweapon" : "singu");
+			circuit->LOG("ESCALATION: no %s to start (limits, big energy first, or no site or grid)", (kind == 0) ? "superweapon" : "singu");
 			project.isLogged = true;
 		}
 	}
