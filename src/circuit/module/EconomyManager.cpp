@@ -1375,7 +1375,7 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 
 	// Same income test as other energy, but always with the full time budget: the stall budget (a quarter)
 	// needs an income only a late game has, which is why a stall never queued a geo
-	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor;
+	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor * ecoFactor;
 	const int frame = circuit->GetLastFrame();
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
@@ -1414,7 +1414,7 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// with the shortage and caps energy at 1-2 jobs. ZK's high build priority gives energy jobs the scarce energy
 	// first, so in a shortage budget by metal income instead: enough jobs to soak up the energy and spare metal.
 	// Not while metal stalls too: that metal is short as well, and energy jobs would take it from mex jobs.
-	metalIncome = std::min(metalIncome, energyIncome) * energyFactor;
+	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * ecoFactor;
 	if (isEnergyStalling && !IsMetalStall()) {
 		metalIncome = std::max(metalIncome, GetAvgMetalIncome());
 	}

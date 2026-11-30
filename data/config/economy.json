@@ -29,7 +29,8 @@
 			"energyfusion": [4],
 			"energywind": [20]
 		},
-		// income factor for energy, time is in seconds
+		// income factor for energy, time is in seconds; with ecoFactor it scales min(metal, energy) income for the energy
+		// job budget and for which energy is quick enough to build (geo, fusion, singu: cost x 16 < 40 x scaled income^2)
 		// [[<start_factor>, <start_time>], [<end_factor>, <end_time>]]
 		"factor": [[0.15, 1], [7.0, 3600]],
 

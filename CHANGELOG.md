@@ -17,7 +17,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   now compare metal income x ecoFactor (`economy.eps_step`: 1 in a 1v1, 1.6 in a 4v4): `link_inc`, `pylon_inc`,
   `factory_income`, the geo `morph` income, `heavy_income` (the ally team's income), `creep_income`, and the hard-coded
   10 m/s gates on the mex chain's turrets and terraform, the preventive turret after a sighting, and economy morphs.
-  No change in a 1v1.
+  The energy planner's income (job budget, and when geo, fusion and singu are quick enough to build) is now x
+  `economy.energy.factor` x ecoFactor. No change in a 1v1.
 
 - **`plant` ignores Claw mines.** A mobile building (`customParams.mobilebuilding`: Claw mines, silo missiles,
   terraform points, the temporary shield) never plants a unit, even as its target: a constant stream of Claws kept the
