@@ -26,7 +26,9 @@ namespace circuit {
  * keeps to ~90% of its range and backs off from a heavy that closes in, apart from other anti-heavy groups
  * (antiheavy.group_spacing, CMilitaryManager::GetAhClaims); after each shot it steps back (UpdateScoot,
  * antiheavy.artillery_scoot). With no heavy to shoot it walks to a covered firing spot by one, else holds at a covered
- * spot in range of an enemy near our army, the front (or walks to one), else follows the army (WalkAntiHeavy)
+ * spot in range of an enemy near our army, the front (or walks to one), else follows the army (WalkAntiHeavy).
+ * A set piece's artillery (CSetPiece::HasArty), either mode: the same rules, with the target's members as its targets
+ * (FindSetPieceTarget); with no firing spot on them, or no route to one, it leaves the set piece
  */
 class CArtilleryTask: public IFighterTask {
 public:
@@ -44,6 +46,9 @@ public:
 
 	bool IsAntiHeavy() const { return isAntiHeavy; }
 	bool IsFleeing() const { return isFleeing; }
+	// CSetPiece::ForEachArty: a firing spot on the running set piece's members (FindFireSpot), here or to walk to; none
+	// found: not looked for again for 6 s
+	bool HasSetPieceSpot(CCircuitUnit* unit);
 	// Walking a route of ours (to a firing spot, the front or its army slot): where it ends; else where it stands
 	virtual void AddSpreadClaims(F3Vec& outClaims) const override;
 	CMilitaryManager::AhNote GetAhActivity() const;  // for the ANTIHEAVY log line
@@ -58,15 +63,11 @@ private:
 	bool IsInSetPiece() const;  // committed to the running set piece (CSetPiece::HasArty)
 	// Shell target now: our own attack order (60 s), the walk on hold
 	void OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame);
-	// A set piece's artillery (CSetPiece::HasArty): its target's members only, no cover needed (the wave is its
-	// escort), standing in threat or not. In range: the best one it may shell (GetArtyRank), else hold there (the go
-	// comes). Out of range of all: a route into range of the nearest at once (enemyPositions), ending threat-free
-	// (ApplyTargetPath); none: hold, look again in 6 s
-	void ExecuteSetPiece(CCircuitUnit* unit, bool isUpdating);
-	// The member to shell: turrets and shielded ones first, then (anti-heavy) the heavies it hunts, a shut pop-up last,
-	// then the nearest; a long reload fires only at what it sees. outIsInRange: a member in range, one it may shell or
-	// not. enemyPositions: the members out of range
-	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos, bool& outIsInRange);
+	// FindTarget for a set piece's artillery: the member to shell in range (GetArtyRank: turrets and shielded ones
+	// first; mobile ones only from the go), then (anti-heavy) the heavies it hunts, a shut pop-up last, then the
+	// nearest; a long reload fires only at what it sees; none while it stands in threat (IsThreatOk).
+	// enemyPositions: every member it can hit, in range too, for its firing spots
+	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// Before the set piece's go: return fire (no shot of its own at a member that may not be shelled yet); its own
 	// fire state otherwise
 	void SetSetPieceHold(CCircuitUnit* unit, bool isOn);
@@ -81,9 +82,9 @@ private:
 	void StopAttack(CCircuitUnit* unit);  // cancel our attack order, if one is live
 	// isAttacking: on while enemy isn't null; anti-heavy: return fire and ZK's set-target on enemy while on
 	void SetAttacking(CCircuitUnit* unit, CEnemyInfo* enemy);
-	// What a firing route is for: the task's targets (enemyPositions: buildings, anti-heavy: heavies), or (anti-heavy)
-	// the front (frontGoals)
-	enum Goal: int { TARGET = 0, FRONT = 1 };
+	// What a firing route is for: the task's targets (enemyPositions: buildings, anti-heavy: heavies), (anti-heavy) the
+	// front (frontGoals), or a set piece's members
+	enum Goal: int { TARGET = 0, FRONT = 1, SET_PIECE = 2 };
 	// Path query to the nearest of goals (firing cells, or targets with cover off), under the route cap
 	void RunFireQuery(CCircuitUnit* unit, float goalRange, const F3Vec& goals, Goal goal, bool isUpdating);
 	void ApplyTargetPath(const CQueryPathMulti* query, bool isUpdating, Goal goal);
@@ -145,11 +146,16 @@ private:
 	// (enemyPositions), else at the front (FillFrontGoals), held where it stands if it is one; else behind the army
 	// (FallbackStay)
 	void WalkAntiHeavy(CCircuitUnit* unit, float range, bool isUpdating);
-	// Hold here if this is a firing spot (IsFireSpotValid, isHereSpot: worked out once per Execute) in range of one of
-	// goals, else walk to the nearest covered one (after a search that found nothing, none of that goal for 6 s).
+	// Hold here if this is a firing spot in range of one of goals, else walk to the nearest one (FindFireSpot).
 	// false: none
 	bool SeekFireSpot(CCircuitUnit* unit, float range, const F3Vec& goals, Goal goal, std::optional<bool>& isHereSpot,
 			bool isUpdating);
+	// A firing spot in range of one of goals: HERE (IsFireSpotValid where it stands; isHereSpot: worked out once per
+	// Execute), else WALK to the nearest of firePositions within outRange (covered cells, FillCoveredSpots; cover off:
+	// goals, any cell in range), else NONE (after a search that found nothing, none of that goal for 6 s)
+	enum class Spot { NONE, HERE, WALK };
+	Spot FindFireSpot(CCircuitUnit* unit, float range, const F3Vec& goals, Goal goal, std::optional<bool>& isHereSpot,
+			float& outRange);
 	// frontGoals: the enemies of frontEnemies within range + ally_radius of where the army is (safePositions), those in
 	// LOS if any, else radar dots. Cover off (ally_threat < 0): none
 	const F3Vec& FillFrontGoals(float range);
@@ -188,7 +194,7 @@ private:
 	std::shared_ptr<PathInfo> firePath;  // route to the current firing spot
 	Goal routeGoal = TARGET;  // what firePath is for
 	const IFighterTask* armyGroup = nullptr;  // anti-heavy: the attack group followed (only compared)
-	int searchFrame[2] = {0, 0};  // anti-heavy: no firing-spot search for that Goal before this frame
+	int searchFrame[3] = {0, 0, 0};  // anti-heavy, a set piece's: no firing-spot search for that Goal before this frame
 	int replanFrame = 0;  // re-plan that route in full after this frame
 	bool isFleeing = false;
 	int fleeFrame = 0;  // re-plan the flee after this frame
