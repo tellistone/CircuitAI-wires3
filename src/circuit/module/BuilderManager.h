@@ -472,6 +472,11 @@ public:
 	// Its attack's duel is still won at 1.0x where it stands (isAlpha: their D-gun taken as ready): neither the flee
 	// nor the health retreat (with isAlpha) takes it out; both commanders walk at about the same speed
 	bool IsCommDuelHeld(CCircuitUnit* unit, bool isAlpha);
+	// Our commander hit by what its flee doesn't see (CCircuitAI::UnitDamaged, enemy fire only): an armed enemy
+	// building, or an attacker out of radar and LOS (or a still radar blip) placed by its weapon's range along the hit's
+	// direction. Its zone is a seen danger for COMM_HIT_FRAMES (UpdateCommDangers): the flee leaves it, and jobs and
+	// the commander attack keep off it
+	void NoteCommHit(CCircuitUnit* unit, CEnemyInfo* attacker, CWeaponDef::Id weaponId, const springai::AIFloat3& dir);
 
 	// A builder's damage rule (IBuilderTask::OnUnitDamaged, the commander attack): at or below its retreat health, or
 	// disarmed, true (it retreats); else a repair request for a heavy or priority-repair unit under 90%
@@ -508,6 +513,13 @@ private:
 		ICoreUnit::Id id;
 		springai::AIFloat3 pos;
 		float sqRadius;
+	};
+	// Where something hit our commander that its flee doesn't see (NoteCommHit), till endFrame
+	struct SCommHit {
+		springai::AIFloat3 pos;  // the attacker's
+		float range;  // its weapon's
+		float threat;  // a building's, or COMM_HIT_THREAT (unseen: no cover beats it)
+		int endFrame;
 	};
 	// A spot a builder other than a commander fled from: every such builder's jobs keep off it until endFrame
 	struct SFleeScar {
@@ -547,6 +559,9 @@ private:
 		float dangerRange = 0.f;  // its weapon range
 		bool isAir = false;  // it is a gunship
 		float own = 0.f;  // its own cover power (power x sqrt(health %))
+		// A commander at its retreat health, or disarmed: it leaves for repair once a danger is near (UpdateCommFlee),
+		// and takes no home fight and no job a danger reaches, whatever its cover
+		bool isHurt = false;
 		float cover = 0.f;  // it and allies within flee_ally_radius, when allZone has any (stops once it covers all)
 		int escapeFrame = -1;  // HasCommEscape evaluated at
 		bool isEscape = false;
@@ -642,6 +657,8 @@ private:
 	void StartCommFlee(CCircuitUnit* unit, SCommState* state);
 	void ContinueCommFlee(CCircuitUnit* unit, CRetreatTask* retreat, SCommState* state);
 	void LogFlee(CCircuitUnit* unit, const char* event, const SCommState* state) const;
+	// A hurt commander (SCommState::isHurt) with a danger near: to repair, out of its commander attack too
+	void StartCommRetreat(CCircuitUnit* unit, SCommState* state);
 	/*
 	 * Commander attack
 	 */
@@ -714,6 +731,7 @@ private:
 	std::vector<SCommShield> commShields;  // UpdateCommDangers: enemy area shields
 	int commDangerFrame;  // frame commDangers was built at
 	std::vector<SFleeScar> fleeScars;  // StartCommFlee adds them, UpdateCommDangers drops expired ones
+	std::vector<SCommHit> commHits;  // NoteCommHit adds them, UpdateCommDangers drops expired ones
 	std::vector<SCommCover> commCovers;
 	int commCoverFrame;  // frame commCovers was built at
 	F3Vec commFleeSpots;  // FindCommFleeGoal scratch

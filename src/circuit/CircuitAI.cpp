@@ -1035,6 +1035,11 @@ int CCircuitAI::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker, int weapon
 		militaryManager->AddRaidDamage(unit, attackerDefId, damage);
 	}
 
+	// Our commander hit by what its flee doesn't see (a building, an unseen attacker): its next flee pass counts it
+	if ((builderManager != nullptr) && !isFriendlyFire) {
+		builderManager->NoteCommHit(unit, attacker, weaponId, dir);
+	}
+
 	for (auto& module : modules) {
 		module->UnitDamaged(unit, attacker);
 	}

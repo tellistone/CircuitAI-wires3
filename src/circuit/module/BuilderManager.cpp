@@ -75,6 +75,9 @@ static constexpr float COMM_ESCAPE_MIN = DEFAULT_SLACK * 4;  // a flee goal near
 static constexpr float COMM_END_COVER_MOD = 1.25f;  // ending a flee, starting a home fight or a job in a flee zone on cover needs this x the enemy threat covered
 static constexpr int COMM_STATE_FRAMES = 4;  // the danger list, cover list and each commander's state are reused this long
 static constexpr int COMM_DANGER_MEMORY = FRAMES_PER_SEC * 5;  // jobs and morph starts keep a danger this long after it left radar and LOS
+static constexpr int COMM_HIT_FRAMES = FRAMES_PER_SEC * 60;  // a hit the flee doesn't see (NoteCommHit) is a danger this long
+static constexpr float COMM_HIT_THREAT = 1e6f;  // an unseen attacker's threat: no cover beats it, nothing of ours sees it to shoot
+static constexpr size_t COMM_HIT_MAX = 16;  // hits kept at most (the oldest goes)
 static constexpr int BUILDER_SCAR_FRAMES = FRAMES_PER_SEC * 5;  // other builders all keep jobs off a spot one of them fled from this long
 static constexpr int BUILDER_CORNER_TIMEOUT = FRAMES_PER_SEC * 30;  // an unstarted cornered defence nobody builds is dropped after this
 static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered builder's next defence costs at most this x the first that can hit
@@ -2375,11 +2378,12 @@ void CBuilderManager::UpdateEscort()
  */
 bool CBuilderManager::IsHomeFight(CCircuitUnit* unit)
 {
-	// An armed builder near base with a weaker enemy group close by fights. A commander only where it wouldn't flee,
-	// with the flee's end margin (1.25x covered) so a fight it starts doesn't turn into a flee at the first hit;
-	// with nowhere better to go it fights anyway
+	// An armed builder near base with a weaker enemy group close by fights, but not at its retreat health. A commander
+	// only where it wouldn't flee, with the flee's end margin (1.25x covered) so a fight it starts doesn't turn into a
+	// flee at the first hit; with nowhere better to go it fights anyway
 	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
-	if ((unit->GetCircuitDef()->GetPower() <= THREAT_MIN)
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	if ((cdef->GetPower() <= THREAT_MIN) || (unit->GetHealthPercent() <= cdef->GetRetreat())
 		|| (pos.SqDistance2D(circuit->GetSetupManager()->GetBasePos()) >= SQUARE(circuit->GetMilitaryManager()->GetBaseDefRange()))
 		|| !circuit->GetEnemyManager()->IsEnemyNear(pos, circuit->GetThreatMap()->GetUnitThreat(unit) * 1.5f))
 	{
@@ -2536,6 +2540,12 @@ void CBuilderManager::UpdateCommDangers()
 		commDangers.push_back({enemy->GetPos(), range, threat, isAir, isSeen, isStatic, enemy->GetId(), isComm,
 				GetEnemyDps(enemy)});
 	}
+	// Hits on a commander its flee doesn't see (NoteCommHit): seen dangers while they last (id -1: no enemy)
+	commHits.erase(std::remove_if(commHits.begin(), commHits.end(),
+			[frame](const SCommHit& hit) { return hit.endFrame <= frame; }), commHits.end());
+	for (const SCommHit& hit : commHits) {
+		commDangers.push_back({hit.pos, hit.range, hit.threat, false, true, false, -1, false, 0.f});
+	}
 }
 
 bool CBuilderManager::IsCommSafe(const AIFloat3& pos, float margin)
@@ -2614,6 +2624,8 @@ CBuilderManager::SCommState* CBuilderManager::GetCommState(CCircuitUnit* unit)
 	state.nearZone = state.wideZone = state.allZone = state.attackZone = SCommZone();
 	state.cover = 0.f;  // dangerPos and isAir stay from the last refresh that saw a danger (see SCommState)
 	state.own = IFighterTask::GetCoverPower(unit);
+	state.isHurt = state.IsComm() && ((unit->GetHealthPercent() <= unit->GetCircuitDef()->GetRetreat())
+			|| unit->IsDisarmed(frame));
 	const float margin = state.cfg.margin;
 	const AIFloat3& pos = unit->GetPos(frame);
 	UpdateCommDangers();
@@ -2651,10 +2663,12 @@ CBuilderManager::SCommState* CBuilderManager::GetCommState(CCircuitUnit* unit)
 		// The builder itself included. Enough once it passes the highest bar any check sets
 		const float enough = state.allZone.threat * COMM_END_COVER_MOD + state.cfg.allyThreat;
 		state.cover = GetCommCover(pos, state.cfg.allyRadius, -1, enough);
-		// quota.set_piece: in a set piece's fight, its groups present cover it too (itself included)
+		// quota.set_piece: in a set piece's fight, its groups present within flee_ally_radius cover it too (itself
+		// included)
 		const CAttackTask* attack = CAttackTask::GetCommAttackOf(unit);
 		if (attack != nullptr) {
-			state.cover = std::max(state.cover, circuit->GetMilitaryManager()->GetSetPiece()->GetPresentStrength(attack));
+			state.cover = std::max(state.cover, circuit->GetMilitaryManager()->GetSetPiece()->GetPresentStrength(attack,
+					pos, state.cfg.allyRadius));
 		}
 	}
 	return &state;
@@ -2692,7 +2706,8 @@ bool CBuilderManager::GetCommView(CCircuitUnit* unit, float radius, SCommView& o
 	UpdateCommDangers();
 	for (const SCommDanger& danger : commDangers) {
 		const float sqDist = pos.SqDistance2D(danger.pos);
-		if (!danger.isSeen || (sqDist > sqRadius) || (isSetPiece && setPiece->IsMember(danger.id))) {
+		// Not a hit (id -1, NoteCommHit): the protect answers what it sees
+		if (!danger.isSeen || (danger.id < 0) || (sqDist > sqRadius) || (isSetPiece && setPiece->IsMember(danger.id))) {
 			continue;
 		}
 		out.danger += danger.threat;
@@ -2772,8 +2787,8 @@ bool CBuilderManager::IsCommJobSafe(const SCommState* state, const AIFloat3& pos
 	if (zone.count == 0) {
 		return true;
 	}
-	if (state->cfg.allyThreat < 0.f) {
-		return false;
+	if (state->isHurt || (state->cfg.allyThreat < 0.f)) {
+		return false;  // a hurt commander: no job a danger reaches, whatever its cover
 	}
 	const float need = zone.threat * COMM_END_COVER_MOD + state->cfg.allyThreat;
 	return (state->own >= need)
@@ -2789,8 +2804,11 @@ IBuilderTask* CBuilderManager::MakeCommDefence(CCircuitUnit* unit, SCommState* s
 	// Other builders also help one started in the danger's flee zone on their side of it (no nearer the danger than
 	// they are, and nearer them than the danger), only help or build one that can hit the danger and outranges it
 	// from behind them (else none), and keep it as cornerTask, to finish it (StartCommFlee)
+	// None against an unseen attacker's hit (NoteCommHit): no turret here would see it to shoot
 	const bool isBuilder = !state->IsComm();
-	if (IsBuildingDefence(unit) || (isBuilder ? IsMetalStalling() : circuit->GetEconomyManager()->IsMetalEmpty())) {
+	if (IsBuildingDefence(unit) || (isBuilder ? IsMetalStalling() : circuit->GetEconomyManager()->IsMetalEmpty())
+		|| (state->wideZone.threat >= COMM_HIT_THREAT))
+	{
 		return nullptr;
 	}
 	const int frame = circuit->GetLastFrame();
@@ -2959,6 +2977,13 @@ void CBuilderManager::UpdateCommFlee()
 		}
 		if (type != IUnitTask::Type::RETREAT) {
 			SCommState* state = GetCommState(unit);
+			// Hurt (at its retreat health, or disarmed) with a danger near, recently seen ones and hits included: off to
+			// repair whatever it is doing (idle, a home fight, a job), not only once hit on a job. A duel it is winning
+			// keeps it, as on a hit (CAttackTask::OnCommDamaged)
+			if (state->isHurt && (state->allZone.count > 0) && !IsCommDuelHeld(unit, true)) {
+				StartCommRetreat(unit, state);
+				continue;
+			}
 			StartCommFlee(unit, state);
 			// The flee declined (the task stands): a commander may attack (commander.json attack), every 2 s
 			if (state->IsComm() && (unit->GetTask() == task) && (++state->attackTick % COMM_ATTACK_TICKS == 0)) {
@@ -3589,6 +3614,69 @@ void CBuilderManager::LogFlee(CCircuitUnit* unit, const char* event, const SComm
 				 state->allZone.threat, state->cover);
 }
 
+void CBuilderManager::StartCommRetreat(CCircuitUnit* unit, SCommState* state)
+{
+	CAttackTask* attack = CAttackTask::GetCommAttackOf(unit);
+	if (attack != nullptr) {
+		attack->EndComm(CommEnd::RETREAT);  // its log line and cooldown say why
+	}
+	AssignTask(unit, EnqueueRetreat());
+	LogFlee(unit, "hurt: retreat", state);
+}
+
+void CBuilderManager::NoteCommHit(CCircuitUnit* unit, CEnemyInfo* attacker, CWeaponDef::Id weaponId, const AIFloat3& dir)
+{
+	auto it = comms.find(unit);
+	if ((it == comms.end()) || !it->second.IsComm()) {
+		return;
+	}
+	const CCircuitDef* edef = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
+	if ((edef != nullptr) && (edef->IsMobile() || (CAttackTask::GetCommAttackOf(unit) != nullptr))) {
+		return;  // an identified mobile one is in radar or LOS: the flee sees it; a commander attack judges buildings
+	}
+	const int frame = circuit->GetLastFrame();
+	SCommHit hit;
+	hit.endFrame = frame + COMM_HIT_FRAMES;
+	if (edef != nullptr) {  // an armed building
+		hit.pos = attacker->GetPos();
+		hit.range = std::max(edef->GetMaxRange(CCircuitDef::RangeType::LAND),
+				edef->GetMaxRange(CCircuitDef::RangeType::WATER));
+		hit.threat = attacker->GetThreat();
+	} else {  // unseen, or a radar blip standing still: by its weapon, a unit's (not a death blast), not a plane's
+		if (!circuit->IsUnitWeapon(weaponId) || ((attacker == nullptr) && (dir == ZeroVector))) {
+			return;
+		}
+		const CCircuitDef::Id ownerId = circuit->GetWeaponOwnerId(weaponId);
+		if ((ownerId >= 0) && circuit->GetCircuitDef(ownerId)->IsAbleToFly()) {
+			return;  // a bomber: the protect's anti-air answers it
+		}
+		hit.range = circuit->GetWeaponDef(weaponId)->GetRange();
+		hit.pos = (attacker != nullptr) ? attacker->GetPos()
+				: CTerrainManager::CorrectPosition(unit->GetPos(frame), dir, hit.range);  // as CCircuitAI::CreateFakeEnemy
+		hit.threat = COMM_HIT_THREAT;
+	}
+	// The same attacker again (within a quarter of its range): renewed in place
+	auto same = std::find_if(commHits.begin(), commHits.end(), [&hit](const SCommHit& h) {
+		return h.pos.SqDistance2D(hit.pos) <= SQUARE(0.25f * std::max(h.range, hit.range));
+	});
+	if (same != commHits.end()) {
+		*same = hit;
+	} else if (commHits.size() < COMM_HIT_MAX) {
+		commHits.push_back(hit);
+	} else {
+		*std::min_element(commHits.begin(), commHits.end(), [](const SCommHit& a, const SCommHit& b) {
+			return a.endFrame < b.endFrame;
+		}) = hit;
+	}
+	commDangerFrame = -1;  // the next flee pass sees it
+	it->second.frame = -1;
+	if (isFleeLog) {
+		circuit->LOG("COMM HIT | %s | id: %i | frame: %i | by %s at (%.0f, %.0f), range %.0f",
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), frame,
+				(edef != nullptr) ? edef->GetDef()->GetName() : "an unseen attacker", hit.pos.x, hit.pos.z, hit.range);
+	}
+}
+
 /*
  * Commander attack (commander.json "attack")
  */
@@ -3703,7 +3791,9 @@ bool CBuilderManager::IsCommWalkCovered(CCircuitUnit* comm, SCommState* state, c
 	static std::vector<const SCommDanger*> dangers;  // NOTE: micro-opt
 	dangers.clear();
 	for (const SCommDanger& d : commDangers) {
-		if ((d.id != duelId) && (start.SqDistance2D(d.pos) <= SQUARE(length + d.range + state->wideMargin))) {
+		if (((duelId < 0) || (d.id != duelId))
+			&& (start.SqDistance2D(d.pos) <= SQUARE(length + d.range + state->wideMargin)))
+		{
 			dangers.push_back(&d);
 		}
 	}

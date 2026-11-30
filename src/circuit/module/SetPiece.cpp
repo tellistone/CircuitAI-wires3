@@ -364,17 +364,21 @@ bool CSetPiece::IsTargetMember(const IFighterTask* task, const CEnemyInfo* enemy
 	return (c != nullptr) && !IsWaiting(*c, circuit->GetLastFrame());
 }
 
-float CSetPiece::GetPresentStrength(const IFighterTask* task) const
+float CSetPiece::GetPresentStrength(const IFighterTask* task, const AIFloat3& pos, float radius) const
 {
-	// Raw strength (GetRallyStrength), as the commander's flee weighs its cover
+	// Raw strength (GetRallyStrength), as the commander's flee weighs its cover; only groups near enough to cover it
 	const SCommit* c = FindCommit(task);
 	if (c == nullptr) {
 		return 0.f;
 	}
-	float sum = c->isPresent ? 0.f : c->task->GetRallyStrength();
+	const int frame = circuit->GetLastFrame();
+	float sum = c->task->GetRallyStrength();
 	for (const auto& kv : commits) {
-		if (kv.second.isPresent) {
-			sum += kv.second.task->GetRallyStrength();
+		const ISquadTask* t = kv.second.task;
+		if (kv.second.isPresent && (t != c->task) && (t->GetLeader() != nullptr)
+			&& (t->GetLeader()->GetPos(frame).SqDistance2D(pos) <= SQUARE(radius)))
+		{
+			sum += t->GetRallyStrength();
 		}
 	}
 	return sum;

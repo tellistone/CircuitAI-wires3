@@ -61,6 +61,13 @@ void CCombatTask::Update()
 	}
 }
 
+void CCombatTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
+{
+	if (manager->GetCircuit()->GetBuilderManager()->IsWorkerRetreat(unit)) {
+		manager->AssignTask(unit, EnqueueRetreat());
+	}
+}
+
 CRetreatTask* CCombatTask::EnqueueRetreat()
 {
 	return manager->GetCircuit()->GetBuilderManager()->EnqueueRetreat();
