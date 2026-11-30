@@ -82,6 +82,8 @@ public:
 	float GetTeamMetalIncome() const;  // the ally team's mex, overdrive and misc metal (ZK's overdrive gadget), else ours
 	float GetAvgEnergyIncome() const { return energyIncome; }
 	float GetEcoFactor() const { return ecoFactor; }
+	// Seconds of income a job may cost and still be repaired or assisted (MAX_BUILD_SEC x economy.build_sec curve)
+	float GetMaxBuildSec() const;
 	float GetPullMtoS() const { return pullMtoS; }
 	// economy.chat: public chat lines for testing (ms_pull_chat, the threat floor's Defending / Attacking)
 	bool IsChat() const { return isChat; }
@@ -384,6 +386,8 @@ private:
 	std::vector<std::pair<float, float>> mspIncomeCurve;
 	std::vector<std::pair<float, float>> mspArmyCurve;
 	int mspArmyFrame;
+	std::vector<std::pair<float, float>> buildSecCurve;  // economy.build_sec.curve: x = game seconds
+	int buildSecFrame;  // economy.build_sec.since, in frames
 	float mspIncomeMult;
 	float mspArmyMult;
 	int mspLogFrame;  // next periodic MS_PULL log line
