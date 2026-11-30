@@ -78,6 +78,7 @@ CEconomyManager::CEconomyManager(CCircuitAI* circuit)
 		, metalProduced(.0f)
 		, metalUsed(.0f)
 		, mspArmyFrame(0)
+		, buildSecFrame(0)
 		, mspIncomeMult(1.f)
 		, mspArmyMult(1.f)
 		, mspLogFrame(0)
@@ -523,6 +524,13 @@ void CEconomyManager::Init()
 		const bool isArmy = army.isObject();
 		mspArmyCurve = readCurve(isArmy ? army["curve"] : Json::Value(), "economy.ms_pull_army.curve", {{0.5f, 1.3f}, {2.f, 0.7f}});
 		mspArmyFrame = std::max(isArmy ? army.get("since", 300.f).asFloat() : 300.f, 0.f) * FRAMES_PER_SEC;
+		const Json::Value& buildSec = econ["build_sec"];
+		if (!buildSec.isNull() && !buildSec.isObject()) {
+			circuit->LOG("CONFIG %s: economy.build_sec must be {\"since\", \"curve\"}, off", cfgName.c_str());
+		}
+		const bool isBuildSec = buildSec.isObject();
+		buildSecCurve = readCurve(isBuildSec ? buildSec["curve"] : Json::Value(), "economy.build_sec.curve", {});
+		buildSecFrame = std::max(isBuildSec ? buildSec.get("since", 0.f).asFloat() : 0.f, 0.f) * FRAMES_PER_SEC;
 		isChat = econ.get("chat", false).asBool();
 		mspChatChange = isChat ? std::max(econ.get("ms_pull_chat", 0.25f).asFloat(), 0.f) : 0.f;
 	}
@@ -2515,6 +2523,13 @@ void CEconomyManager::OpenStrategy(const CCircuitDef* facDef, const AIFloat3& po
 		}
 		factoryMgr->EnqueueTask(priotiry, buildDef, pos, recruit, 128.f);
 	}
+}
+
+float CEconomyManager::GetMaxBuildSec() const
+{
+	const int frame = circuit->GetLastFrame();
+	return (frame < buildSecFrame) ? MAX_BUILD_SEC
+			: MAX_BUILD_SEC * utils::eval_curve(buildSecCurve, (float)frame / FRAMES_PER_SEC);
 }
 
 float CEconomyManager::GetEcoMetalIncome() const

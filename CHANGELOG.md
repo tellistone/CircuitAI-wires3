@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A time curve on the 40 s build cap (`economy.build_sec`).** `curve` ([[<game seconds>, <multiplier>], ...]) multiplies
+  the 40 s of income (x ecoFactor) a job may cost and still be repaired or assisted by caretakers, or finished when
+  abandoned (else reclaimed). Before `since` seconds the multiplier is 1. Not the energy planner's quick-to-build test,
+  nor reclaim. Default off.
+
 - **The grid linker's pylon thresholds are config keys.** `economy.energy.pylon_inc` sets the least average metal income
   before the grid linker builds a piece that costs over 100 metal (energypylon): `center` (a pylon at a cluster's centre,
   was 15% of its cost, 30), `node` (a piece joining a cluster's mexes, was 10%, 20) and `link` (a piece between
