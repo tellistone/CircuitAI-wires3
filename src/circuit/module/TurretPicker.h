@@ -62,7 +62,8 @@ struct STurretOrder {
  *      x (1 - turret.choke_depth x its distance / range): worth the most on the choke, so a turret stands at it, not
  *      just reaching it with its outer range
  * each one the def hits, in a clear line of fire (high-arc: any), and halved for every tower of ours or an ally's,
- * queued too, that covers it already and hits it. F, the front, is the known enemy buildings' influence at the spot,
+ * queued too, that covers it already and hits it (an A building only within turret.cover_range x the tower's range of
+ * it). F, the front, is the known enemy buildings' influence at the spot,
  * 2 x (1 - d / 2048) each (the enemy territory layer's), over the highest among the candidates. V, the view
  * (turret.view), is the share of its range circle's ground in a clear line of fire from it. A spot must be
  * within the radius, within defence.infl_rad of a building of ours or an ally's (constructors left out), buildable
@@ -89,6 +90,7 @@ public:
 		float chokeEcon = 1.f;  // x our economy, split among the current line chokes by traffic, added to C
 		float chokeEnemy = 400.f;  // metal an enemy line choke adds to C
 		float chokeCap = 1000.f;  // the most C one choke carries; 0 = no cap
+		float coverRange = 0.5f;  // share of a tower's range within which it covers a building of ours or an ally's
 		// Armed statics that defend nothing in the field: no tower covering a target, nor a defence to the callers
 		std::vector<CCircuitDef*> notDefence;
 		// Callers (CBuilderManager::UpdateTurrets)
