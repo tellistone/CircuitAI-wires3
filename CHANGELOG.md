@@ -7,6 +7,20 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: answer an early raider rush on the base (`quota.raid_defence`, no new keys).** Each second, E = the
+  threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer) / the ally
+  team's players, against our armed mobiles' power, commanders aside (`CRaidDefence::SSiege`). While E is above it,
+  factories that make raiders drop every other order (a unit in progress too, refunded by the engine) and make raiders
+  only at high priority, ahead of the queue and the economy waits; D loses its `max_share` cap; and
+  `porcupine.prevent` is 1.0 for new rolls until 60 s after it ends. While outnumbered and E is above the turret cover at
+  our factory nearest the raiders, one defence at a time is sited on that factory on the raiders' side at NOW priority
+  (`CBuilderManager::MakeSiegeDefence`, turret spend `siege`, walked to on reach only like a cornered one), kept up
+  while that cover stays under E. With a counted raider also within 800 of the factory, our commander goes there by
+  that job and builds it while metal lasts, else fights there (`MakeSiegeTask`), until the cover catches up. Tier 2
+  now takes calm raid groups and calm raider guards at any distance (fighting raid groups still only within
+  `protect.respond_sec` of a post beside a raid), and guard slots no longer pull units out of defence groups.
+  `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.
+
 - **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
   default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our
   raiders of its roles (guards and solo hunters counted too), rounded down to whole raiders, at its posts until the

@@ -424,6 +424,11 @@ public:
 	 */
 	// DefaultMakeTask sends this armed builder to fight at home (IBuilderTask::Reevaluate re-plans on the same test)
 	bool IsHomeFight(CCircuitUnit* unit);
+	// quota.raid_defence's siege (CRaidDefence::SSiege): a commander called to the factory (Reevaluate re-plans on it)
+	bool IsSiegeCall(CCircuitUnit* unit) const;
+	// ... a defence sited on factory, on dangerPos's side: one at a time (one there already is returned, raised to NOW),
+	// NOW for any builder to take or help. nullptr: none to build
+	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
 	// An uncovered danger (recently seen ones included) within the wide (stop-fleeing) line: no morph now
 	bool IsCommInDanger(CCircuitUnit* unit);
 	/*
@@ -623,6 +628,9 @@ private:
 	// The danger exits every pick starts with: true when one decides, outTask then its task, or nullptr to keep at the
 	// current one (a defence it was cornered into, or is building)
 	bool MakeDangerTask(CCircuitUnit* unit, SCommState* commState, IUnitTask*& outTask);
+	// IsSiegeCall: the factory's defence job, built while metal lasts; at the factory with none to build, a fight.
+	// nullptr: neither (it isn't there yet and there is no job to take it there)
+	IUnitTask* MakeSiegeTask(CCircuitUnit* unit);
 	// A walking builder in the opening: the danger exits, then a pick only while a NOW job or a stall fix it could
 	// take waits, kept only if it is one
 	IUnitTask* MakeUrgentTask(CCircuitUnit* unit, const IBuilderTask* current);

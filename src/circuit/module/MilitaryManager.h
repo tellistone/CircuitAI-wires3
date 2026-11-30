@@ -229,7 +229,8 @@ public:
 	 * cap if need be (the account then stops filling until it is spent below the cap), so a lost position can be
 	 * rebuilt
 	 */
-	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, _SIZE_};
+	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, SIEGE,
+		_SIZE_};
 	class TurretScope {  // the spender of the DEFENCE jobs queued while it lives
 	public:
 		TurretScope(CMilitaryManager* mgr, TurretSpend spend) : mgr(mgr), prev(mgr->turretSpend) { mgr->turretSpend = spend; }
@@ -1070,6 +1071,7 @@ private:
 	std::vector<SPreventRoll> preventRolls;  // by cluster
 	// Rolls when due; sightDef != nullptr: a sighting (raise only; a flying one makes the first slot prevent.airDef)
 	unsigned GetPreventCount(int cluster, CCircuitDef* sightDef, bool& outIsAir);
+	float GetPreventBase() const;  // prevent, or CRaidDefence::SIEGE_PREVENT while IsPreventCut
 	void UpdatePreventSight();
 	float amountFactor;
 	struct STurretBudget {

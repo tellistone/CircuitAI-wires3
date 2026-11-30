@@ -89,7 +89,10 @@ public:
 	// Any of the economy.json constructor rules asks for one more (buildDef from its factory at pos); outWhy: the
 	// first rule that asked
 	bool IsBuilderNeeded(CCircuitDef* buildDef, const springai::AIFloat3& pos, BuilderWhy* outWhy = nullptr) const;
-	CRecruitTask* UpdateFirePower(CCircuitUnit* unit);
+	// isRaiderOnly: quota.raid_defence outnumbered (CRaidDefence::SSiege): only a raider, at high priority; nullptr: none
+	CRecruitTask* UpdateFirePower(CCircuitUnit* unit, bool isRaiderOnly = false);
+	// quota.raid_defence outnumbered: the factories that make raiders drop every other order, a unit in progress too
+	void AbortNonRaiders();
 	// While paused for escalation (CBuilderManager::IsEscalationBusy): anti-air the response wants (RoleProbability),
 	// one at a time, queued as RecruitType::AA, which the pause lets through
 	CRecruitTask* UpdateEscalationAA(CCircuitUnit* unit);
