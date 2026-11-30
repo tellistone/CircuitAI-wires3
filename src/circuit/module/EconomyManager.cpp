@@ -78,9 +78,14 @@ CEconomyManager::CEconomyManager(CCircuitAI* circuit)
 		, metalProduced(.0f)
 		, metalUsed(.0f)
 		, mspArmyFrame(0)
+		, mspMexFrame(0)
 		, buildSecFrame(0)
 		, mspIncomeMult(1.f)
 		, mspArmyMult(1.f)
+		, mspMexMult(1.f)
+		, mspMexX(0.f)
+		, mspMapMult(1.f)
+		, mspMapX(0.f)
 		, mspLogFrame(0)
 		, mspArmyRatio(-1.f)
 		, isChat(false)
@@ -524,6 +529,16 @@ void CEconomyManager::Init()
 		const bool isArmy = army.isObject();
 		mspArmyCurve = readCurve(isArmy ? army["curve"] : Json::Value(), "economy.ms_pull_army.curve", {{0.5f, 1.3f}, {2.f, 0.7f}});
 		mspArmyFrame = std::max(isArmy ? army.get("since", 300.f).asFloat() : 300.f, 0.f) * FRAMES_PER_SEC;
+		// ms_pull_mex: as build_chain.json porcupine.budget.mex; ms_pull_map: x = map player density (as
+		// response.<role>.density_curve); missing or [] = x1
+		mspMexCurve = readCurve(econ["ms_pull_mex"], "economy.ms_pull_mex", {});
+		mspMexMult = utils::eval_curve(mspMexCurve, 0.f);
+		const std::vector<std::pair<float, float>> mapCurve = readCurve(econ["ms_pull_map"], "economy.ms_pull_map", {});
+		// Map player density: shortest edge x half the longest (area / 2) in 512-elmo squares / allied team size
+		mspMapX = CMilitaryManager::GetMapDensity(circuit);
+		mspMapMult = utils::eval_curve(mapCurve, mspMapX);
+		circuit->LOG("MS_PULL config: map x%.2f (density %.1f), mex curve (%u points)",
+				mspMapMult, mspMapX, (unsigned)mspMexCurve.size());
 		const Json::Value& buildSec = econ["build_sec"];
 		if (!buildSec.isNull() && !buildSec.isObject()) {
 			circuit->LOG("CONFIG %s: economy.build_sec must be {\"since\", \"curve\"}, off", cfgName.c_str());
@@ -2614,14 +2629,24 @@ void CEconomyManager::UpdateEconomy()
 	float enemyMetal = 0.f, ourMetal = 0.f;
 	const float armyRatio = isArmyOn ? militaryMgr->GetEnemyArmyRatio(enemyMetal, ourMetal) : -1.f;
 	mspArmyMult = (armyRatio >= 0.f) ? utils::eval_curve(mspArmyCurve, armyRatio) : 1.f;
+	// ms_pull_mex: ally-team finished mexes over all metal spots, every 10 s (MarkAllyMexes walks every spot)
+	if (!mspMexCurve.empty() && (ecoFrame >= mspMexFrame)) {
+		mspMexFrame = ecoFrame + FRAMES_PER_SEC * 10;
+		CMetalManager* mm = circuit->GetMetalManager();
+		mm->MarkAllyMexes();
+		const size_t spotCount = mm->GetSpots().size();
+		mspMexX = (spotCount > 0) ? float(mm->GetMexCount()) / spotCount : 0.f;
+		mspMexMult = utils::eval_curve(mspMexCurve, mspMexX);
+	}
 	const float basePull = pullMtoS;
-	pullMtoS *= mspIncomeMult * mspArmyMult;
+	pullMtoS *= mspIncomeMult * mspArmyMult * mspMexMult * mspMapMult;
 	mspArmyRatio = armyRatio;
 	if (ecoFrame >= mspLogFrame) {
 		mspLogFrame = ecoFrame + FRAMES_PER_SEC * 30;
-		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)",
+		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)"
+				" x mex %.2f (ally %.0f%%) x map %.2f (density %.1f)",
 				pullMtoS, basePull, mspIncomeMult, ecoIncome, allySize, mspArmyMult, armyRatio, enemyMetal, ourMetal,
-				isArmyOn ? "" : ", before since");
+				isArmyOn ? "" : ", before since", mspMexMult, mspMexX * 100.f, mspMapMult, mspMapX);
 	}
 	// Public chat when ms_pull has moved by ms_pull_chat (relative) since the last line, at most every 20 s; the first
 	// value is only noted. A float compare, so a value that moved and came back posts nothing
@@ -2646,6 +2671,9 @@ void CEconomyManager::UpdateEconomy()
 					+ utils::float_to_string(ourMetal, "%.0f") + " metal = "
 					+ utils::float_to_string(std::min(armyRatio, 99.f), "%.2f") + ")"
 				: (isArmyOn ? std::string(" (no enemy army known)") : std::string(" (before since)"));
+		msg += " x mex " + utils::float_to_string(mspMexMult, "%.2f")
+				+ utils::int_to_string(int(100 * mspMexX), " (ally %i%%)")
+				+ " x map " + utils::float_to_string(mspMapMult, "%.2f");
 		circuit->GetGame()->SendTextMessage(msg.c_str(), 0);
 	}
 }
