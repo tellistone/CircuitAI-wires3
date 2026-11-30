@@ -146,14 +146,11 @@ protected:
 	// Is enemy's death explosion a blast for this melee unit (quota.attack_melee_blast): it deals at least that x the
 	// unit's health and reaches its close spots. Never for a mobile bomb, whose own death is its weapon
 	bool IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// Unarmed shielder: an assault, riot, scout or raider with a real gun against an enemy type that
-	// carries a shield and no weapon (shield constructor, shield generator). Its shield soaks shots from range, so the
-	// unit closes in as if melee (close spots, inside the bubble) instead
+	// An armed ground assault, riot, scout or raider on an enemy type with a shield and no weapon (shield constructor)
+	// whose shield its normal spots may be outside: it closes in as a melee unit does (IsCloseSpot), inside the bubble
 	bool IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// Picks firing spots as a melee unit on this enemy: the melee tag, or IsShieldDive
-	bool IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// Does a melee unit close in on this enemy (close spots, with melee spots on)? Not on a blast its weapon reaches
-	// past (a normal firing spot, as ranged units pick); on a blast it can't fire at from outside it still does
+	// Does a melee unit or a shield diver close in on this enemy (close spots, with melee spots on)? Not on a blast its
+	// weapon reaches past (a normal firing spot, as ranged units pick); on a blast it can't fire at from outside it does
 	bool IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// How many melee units of this kind may close in on enemy at once: bodies round its close-spot ring, at most
 	// quota.attack_melee_max

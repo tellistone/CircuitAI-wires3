@@ -1087,11 +1087,7 @@ void CRaidTask::AttackDirect(int frame)
 		unit->GetTravelAct()->StateWait();
 		fireSpots.erase(unit);
 		if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
-			if (IsShieldDive(unit, target)) {
-				unit->AttackCloseIn(target, targetTile, frame + FRAMES_PER_SEC * 60);  // inside its shield, as melee
-			} else {
-				unit->Attack(target, targetTile, frame + FRAMES_PER_SEC * 60);
-			}
+			unit->Attack(target, targetTile, frame + FRAMES_PER_SEC * 60, IsShieldDive(unit, target));
 		}
 	}
 }

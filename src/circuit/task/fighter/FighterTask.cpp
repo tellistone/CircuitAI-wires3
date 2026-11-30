@@ -417,9 +417,7 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 			} break;
 			default: {  // no usable range (or melee spots off)
 				fireSpots.erase(unit);
-				if (IsShieldDive(unit, target)) {
-					unit->AttackCloseIn(target, targetTile, timeout);  // inside its shield, as melee closes in
-				} else if (isDirect) {
+				if (isDirect) {
 					unit->Attack(target, targetTile, timeout);  // keeps target priority
 				} else {
 					unit->Attack(target->GetFightPos(), target, targetTile, timeout);
@@ -556,13 +554,12 @@ float IFighterTask::GetFireRange(CCircuitUnit* unit, const CEnemyInfo* enemy) co
 
 float IFighterTask::GetSpotRange(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
-	if (!IsCloseIn(unit, enemy)) {
-		return GetFireRange(unit, enemy);
+	if (IsCloseSpot(unit, enemy)) {
+		return GetCloseRange(unit, enemy);
 	}
-	// Melee: a close spot, unless the target is a blast it can fire at from outside (IsCloseSpot), then a normal
-	// one. Melee spots off: 0, no usable range (direct Attack, as before)
-	const float closeRange = GetCloseRange(unit, enemy);
-	return ((closeRange > 0.f) && !IsCloseSpot(unit, enemy)) ? GetFireRange(unit, enemy) : closeRange;
+	// Melee spots off: 0 for a melee unit, no usable range (direct Attack, as before)
+	const bool isOff = unit->GetCircuitDef()->IsAttrMelee() && (GetCloseRange(unit, enemy) <= 0.f);
+	return isOff ? 0.f : GetFireRange(unit, enemy);
 }
 
 float IFighterTask::GetCloseRange(CCircuitUnit* unit, const CEnemyInfo* enemy) const
@@ -592,20 +589,16 @@ bool IFighterTask::IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 {
 	const CCircuitDef* cdef = unit->GetCircuitDef();
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	return (edef != nullptr) && (edef->GetMaxShield() > 0.f) && !IsArmedUnit(edef)
-		&& IsArmedUnit(cdef) && !cdef->IsAbleToFly()
-		&& (cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider());
-}
-
-bool IFighterTask::IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const
-{
-	return unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy);
+	return (edef != nullptr) && (edef->GetMaxShield() > 0.f) && !IsArmedUnit(edef) && IsArmedUnit(cdef)
+		&& !cdef->IsAbleToFly()
+		&& (cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider())
+		&& (GetFireRange(unit, enemy) * FIRE_BAND_MAX > edef->GetShieldRadius());  // else its spots are inside already
 }
 
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
-	return IsCloseIn(unit, enemy) && (GetCloseRange(unit, enemy) > 0.f)
+	return (unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
 		&& !(IsMeleeBlast(unit, enemy)
 			&& (GetFireRange(unit, enemy) * FIRE_RADIUS > enemy->GetCircuitDef()->GetDeathAoe()));
 }
@@ -639,10 +632,9 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	bool isAnyElsewhere = false;  // a unit on another target: it may keep it
 	for (const SFireClaim& c : claims) {
 		CCircuitUnit* unit = c.unit;
-		// Melee tag only: a unit closing in on an unarmed shielder (IsShieldDive) is ranged against anything else,
-		// so it is never spread to the enemies around it
-		if (!unit->GetCircuitDef()->IsAttrMelee() || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr) || IsScooting(unit) || IsOutOfReach(unit, frame)
-			|| IsEscortUnit(unit))
+		// Melee tag only: a shield diver (IsShieldDive) is ranged against the enemies around its target
+		if (!unit->GetCircuitDef()->IsAttrMelee() || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
+			|| IsScooting(unit) || IsOutOfReach(unit, frame) || IsEscortUnit(unit))
 		{
 			continue;
 		}
@@ -772,11 +764,10 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		return FireSpot::SPOT;
 	}
 	CThreatMap* threatMap = circuit->GetThreatMap();
-	// Kited enemies' keep-out discs: no spot inside one, whatever the target (melee close spots have none)
+	// Kited enemies' keep-out discs: no spot inside one, whatever the target, close spots of a shield diver too (melee
+	// units have none)
 	std::vector<SKiteDisc> discs;
-	if (!isClose) {
-		GetKiteDiscs(unit, discs);
-	}
+	GetKiteDiscs(unit, discs);
 	bool isKiteDropped = false;  // a candidate fell in a disc
 	const float strength = std::max(claims[self].power, THREAT_MIN);
 	const float wThreat = circuit->GetMilitaryManager()->GetAttackSpotThreat();
