@@ -840,6 +840,12 @@ void CMilitaryManager::ReadConfig()
 			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
 			cfg.postMin = num("post_min", 1.25f, 0.f, 10.f);
 			cfg.reactSec = num("react_sec", 8.f, 1.f, 60.f);
+			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
+			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
+			cfg.siegeCommDist = num("siege_comm_dist", 800.f, 0.f, 5000.f);
+			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);
+			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
+			cfg.siegePreventFrames = int(num("siege_prevent_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		}
 		if (cfg.isEnabled && !protect->IsEnabled()) {
 			circuit->LOG("CONFIG %s: quota.raid_defence is on but quota.protect is off: posts only, raids "
@@ -2795,7 +2801,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 	b.balance -= cost;
 	task->SetCharge(cost, static_cast<int>(turretSpend));
 	if ((turretSpend != TurretSpend::OTHER) && (turretSpend != TurretSpend::CORNERED)
-		&& (turretSpend != TurretSpend::GUARD))
+		&& (turretSpend != TurretSpend::SIEGE) && (turretSpend != TurretSpend::GUARD))
 	{
 		b.askCost = 0.f;  // a waiting spender got its tower (the others never wait)
 		b.askFrame = -1;
@@ -2805,7 +2811,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 const char* CMilitaryManager::GetSpendName(int spend)
 {
 	static const char* names[] = {"other", "porc", "prevent (free)", "picker", "cornered", "base", "guard", "escort", "hub",
-			"creep"};
+			"creep", "siege"};
 	return ((spend >= 0) && (spend < static_cast<int>(TurretSpend::_SIZE_))) ? names[spend] : "?";
 }
 
@@ -3130,12 +3136,18 @@ float CMilitaryManager::GetBuiltCoverCost(int cluster, bool isWater) const
 	return cost;
 }
 
+float CMilitaryManager::GetPreventBase() const
+{
+	// quota.raid_defence outnumbered by raiders on our ground, and a minute after: more free towers on new rolls
+	return raidDefence->IsPreventCut(circuit->GetLastFrame()) ? raidDefence->GetConfig().siegePrevent : prevent.base;
+}
+
 unsigned CMilitaryManager::GetPreventCount(int cluster, CCircuitDef* sightDef, bool& outIsAir)
 {
 	// Preventive towers for a cluster outside porc mode (see SPrevent)
 	if ((cluster < 0) || (cluster >= (int)preventRolls.size())) {  // before Init
 		outIsAir = false;
-		return (unsigned)prevent.base;
+		return (unsigned)GetPreventBase();
 	}
 	SPreventRoll& roll = preventRolls[cluster];
 	const int frame = circuit->GetLastFrame();
@@ -3154,7 +3166,8 @@ unsigned CMilitaryManager::GetPreventCount(int cluster, CCircuitDef* sightDef, b
 	const float mexMult = utils::eval_curve(prevent.mexCurve, mexX);
 	UpdateTurretBudget();  // porcupine.budget.army: free towers slow with the account's own
 	const float armyMult = turretBudget.armyMult;
-	const float chance = prevent.base * prevent.mapMult * mexMult * armyMult;
+	const float base = GetPreventBase();
+	const float chance = base * prevent.mapMult * mexMult * armyMult;
 	const float whole = std::floor(chance);
 	// One throw per cluster: fresh dice on every re-roll and sighting, with towers never called off, gave nearly
 	// every cluster the best of many throws. Shared by the ally team, so a new owner rolls the same count
@@ -3171,7 +3184,7 @@ unsigned CMilitaryManager::GetPreventCount(int cluster, CCircuitDef* sightDef, b
 	circuit->LOG("PREVENT cluster %i (%s%s%s): %.2f x map %.2f (%.0f) x mex %.2f (%.0f%%) x army %.2f = %.2f, dice %.2f"
 			" -> %i (was %i)%s",
 			cluster, why, (sightDef != nullptr) ? " " : "", (sightDef != nullptr) ? sightDef->GetDef()->GetName() : "",
-			prevent.base, prevent.mapMult, prevent.mapX, mexMult, mexX * 100.f, armyMult, chance, dice, count, prevCount,
+			base, prevent.mapMult, prevent.mapX, mexMult, mexX * 100.f, armyMult, chance, dice, count, prevCount,
 			outIsAir ? ", air: first slot is prevent_air" : "");
 	return count;
 }

@@ -1516,11 +1516,82 @@ bool CBuilderManager::MakeDangerTask(CCircuitUnit* unit, SCommState* commState, 
 			return true;
 		}
 	}
+	if (IsSiegeCall(unit)) {
+		outTask = MakeSiegeTask(unit);
+		if (outTask != nullptr) {
+			return true;
+		}
+	}
 	if (IsHomeFight(unit)) {
 		outTask = EnqueueCombat(1.5f);
 		return true;
 	}
 	return false;
+}
+
+bool CBuilderManager::IsSiegeJob(const IBuilderTask* task)
+{
+	return (task != nullptr) && (task->GetBuildType() == IBuilderTask::BuildType::DEFENCE)
+		&& (static_cast<const CBDefenceTask*>(task)->GetSpend() == static_cast<int>(CMilitaryManager::TurretSpend::SIEGE));
+}
+
+bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->IsRoleComm() && circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege().isCommCalled;
+}
+
+IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
+{
+	const CRaidDefence::SSiege& siege = circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege();
+	CCircuitUnit* factory = circuit->GetTeamUnit(siege.factoryId);
+	if (factory == nullptr) {
+		return nullptr;
+	}
+	// The defence job while there is one (ZK builds it as metal comes); none: MakeDangerTask's IsHomeFight fights
+	IBuilderTask* defence = MakeSiegeDefence(factory, siege.pos);
+	return ((defence != nullptr) && ((unit->GetTask() == defence) || defence->CanAssignTo(unit))) ? defence : nullptr;
+}
+
+IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIFloat3& dangerPos)
+{
+	// Just past the factory's footprint on the danger's side; the job's site is found within its shake
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& facPos = factory->GetPos(frame);
+	UnitDef* facDef = factory->GetCircuitDef()->GetDef();
+	const float offset = std::max(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2
+			+ circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig().siegeOffset;
+	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
+		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(offset * 2))) {
+			return t;  // one at a time
+		}
+	}
+	// The first one porcupine.land/water lists (its build order) that hits ground
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const bool isWater = circuit->GetTerrainManager()->IsDeepWaterAt(facPos);
+	CCircuitDef* buildDef = nullptr;
+	for (CCircuitDef* ddef : isWater ? militaryMgr->GetWaterDefenders() : militaryMgr->GetLandDefenders()) {
+		if (ddef->IsAvailable(frame) && ddef->IsAttacker() && IsHitFor(ddef, false, isWater)) {
+			buildDef = ddef;
+			break;
+		}
+	}
+	if (buildDef == nullptr) {
+		return nullptr;
+	}
+	AIFloat3 buildPos = facPos;
+	AIFloat3 away = dangerPos - facPos;
+	away.y = 0.f;
+	const float len = away.Length2D();
+	if (len > 1.f) {
+		buildPos += away / len * offset;
+	}
+	CTerrainManager::CorrectPosition(buildPos);
+	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::SIEGE);
+	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
+									 buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
+	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
+	circuit->LOG("RAIDDEF siege: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
+	return task;
 }
 
 IUnitTask* CBuilderManager::MakeUrgentTask(CCircuitUnit* unit, const IBuilderTask* current)
@@ -2800,8 +2871,10 @@ bool CBuilderManager::IsCommJobSafe(const SCommState* state, const AIFloat3& pos
 	const float line = isFightBack ? state->cfg.margin : state->wideMargin;
 	UpdateCommDangers();
 	SCommZone zone;
+	// A besieged factory's defence (MakeSiegeDefence): into the danger, as a cornered builder's; the scars still count
+	const bool isSiege = IsSiegeJob(task);
 	for (const SCommDanger& danger : commDangers) {
-		if (pos.SqDistance2D(danger.pos) <= SQUARE(danger.range + line)) {
+		if (!isSiege && (pos.SqDistance2D(danger.pos) <= SQUARE(danger.range + line))) {
 			zone.Add(danger.threat);
 		}
 	}

@@ -197,13 +197,15 @@ bool CBDefenceTask::IsReachable(CCircuitUnit* unit, const AIFloat3& endPos)
 {
 	// An armed tower is taken under threat (IsFightBack), so a builder with the flee on walks it by the pick's rule:
 	// reach, and its flee zones (known enemy turrets included); a cornered one's, built in the danger it is cornered by
-	// (MakeCommDefence), on reach only. Its flee still runs. Others keep the any-threat test
+	// (MakeCommDefence), and a besieged factory's (MakeSiegeDefence), on reach only. Its flee still runs. Others keep
+	// the any-threat test
 	CCircuitAI* circuit = manager->GetCircuit();
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	if (!IsFightBack() || !builderMgr->IsFleeOn(unit)) {
 		return IBuilderTask::IsReachable(unit, endPos);
 	}
-	const bool isCornered = (spend == static_cast<int>(CMilitaryManager::TurretSpend::CORNERED));
+	const bool isCornered = (spend == static_cast<int>(CMilitaryManager::TurretSpend::CORNERED))
+		|| (spend == static_cast<int>(CMilitaryManager::TurretSpend::SIEGE));
 	return circuit->GetTerrainManager()->CanReachAt(unit, endPos, unit->GetCircuitDef()->GetBuildDistance())
 		&& (isCornered || builderMgr->IsTurretJobSafe(unit, endPos, this));
 }

@@ -58,10 +58,10 @@ struct STerrainMapArea;
  *   DEFENDED_KEEP x Bmax or when one of those turrets is gone; none at all: undefended. Factories the same. Every
  *   asset in a pocket whose entrances the army holds (quota.hold_choke, CFrontline) is defended, and so is a
  *   constructor inside a defended cluster.
- * - D, the reserve's target strength: margin x T, at most max_share of our raid groups' strength (GetSafeThreat), never
- *   below the standing pickets: min_share of all our raiders of the roles in whole units, each at oneOurs (the
- *   reserve's strength per defending unit, a raid group unit's while none defends), so R meets them once that many
- *   defend.
+ * - D, the reserve's target strength: margin x T, at most max_share of our raid groups' strength (GetSafeThreat;
+ *   no cap while outnumbered, see Siege), never below the standing pickets: min_share of all our raiders of the roles
+ *   in whole units, each at oneOurs (the reserve's strength per defending unit, a raid group unit's while none
+ *   defends), so R meets them once that many defend.
  * Reserve (defence groups, CRaidDefendTask), its strength R the groups' GetSafeThreat summed:
  * - Posts (slots), at most MAX_SLOTS (the least valuable folds into the nearest other). A post per pocket (CChokeMap)
  *   holding undefended mex clusters or factories of ours (value: their metal x (1 + EXPOSED_MOD x d(our base) / (d(our
@@ -76,10 +76,12 @@ struct STerrainMapArea;
  *   posts by value, each share at least post_min x oneRaider (oneOurs until an enemy raider is seen; the smallest folds
  *   into the nearest other while it is under that); each second the posts share D by those weights.
  * - Recruit while R < RECRUIT_SHORT x D. Tier 1 (MakeTask, at once): a new raider that takes no free guard slot starts
- *   a group at the post short the most. Tier 2 (after TIER2_FRAMES): raid groups within respond_sec of a post short of
- *   strength (fighting ones only for a post beside a raid), and calm ones anywhere on our ground, nearest first; a
- *   whole group while it is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a group
- *   fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in a raid rally, or with scouts.
+ *   a group at the post short the most. Tier 2 (after TIER2_FRAMES): to the nearest post short of strength, calm raid
+ *   groups (at any distance while T > 0 or outnumbered, else within respond_sec or on our ground), guards of the
+ *   roles while T > 0 or outnumbered (not one interposing, released lately, or whose vip is beside a raid), and
+ *   fighting raid groups within respond_sec of such a post beside a raid, nearest first; a whole group while it is
+ *   at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a raid group fleeing, committed
+ *   by quota.protect, released within RELEASE_IMMUNE_FRAMES, in a raid rally, or with scouts.
  * - Every SPLIT_FRAMES a calm group whose post keeps its need without it moves to the nearest post short of
  *   strength. A group without a post takes the nearest one short of strength, else the nearest post.
  * - Release while R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups back to raiding (a new raid group each), those
@@ -89,7 +91,7 @@ struct STerrainMapArea;
  *   and pick new raiders first, but not a raider within protect's zone of an answerable incident (IsRaidNear): it joins
  *   the reserve even when that is full, at the nearest post. A guard more than 600 elmos from its vip, beside such a
  *   raid or a protect ward in a go or gathering that isn't by its vip too, goes back to defending
- *   (CFGuardTask::IsCalledAway).
+ *   (CFGuardTask::IsCalledAway). A guard slot never pulls a unit out of a defence group (CFGuardTask::Pull).
  * Response (quota.protect, which must be on): each answerable incident is a protect ward (CProtect::SetIncidents).
  * - Goal: the first undefended asset within GOAL_TRACK_DIST of the blob's track ahead, else the nearest, within
  *   protect's zone. It changes when it is gone or defended, or once another asset has been the better pick for
@@ -104,6 +106,23 @@ struct STerrainMapArea;
  * - Protect's danger is the blob's threat on our groups' measure (no raid_thr_mod, no count bonus).
  * Home ground: defence groups judge with quota.thr_mod.distance.raid_defend (the raid curve if unset); a fleeing
  * constructor may run to a post that holds defence groups (FillFleeSpots), so the raiders chasing it meet them.
+ * Siege (an early raider rush on our base), each second: E, the threat of enemy raiders and scouts (by enemy role,
+ * not flying) seen now on our static defence map (CInfluenceMap::GetAllyDefendInflAt: our and allied buildings,
+ * turrets and land constructors), divided by the ally team's players; against our armed mobiles' power that hits land
+ * (GetCoverPower), commanders aside.
+ * - Outnumbered (E > our mobiles, and the raiders' whole threat at least siege_min x the strongest counted enemy seen
+ *   so far, so a lone scout in the opening doesn't count; held siege_hold_sec after that last held): factories that
+ *   make raiders drop every other order, a unit in progress too, and make raiders only, at high priority, kept through
+ *   a metal shortage (CFactoryManager, CRecruitTask); D is no longer capped by max_share; porcupine.prevent is
+ *   siege_prevent for new rolls, until siege_prevent_sec after the test last held.
+ * - Factory short (outnumbered, E > the turret cover at our factory nearest a counted raider (GetCoverAt), and that
+ *   raider within 2 x siege_comm_dist; the factory kept while short): a defence sited on that factory toward that
+ *   raider (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
+ *   constructors past their flee zones (scars still count) (CBuilderManager::MakeSiegeDefence); kept up while the
+ *   cover stays under E, outnumbered or not.
+ * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
+ *   commander goes to the factory by that defence job and builds it, slowly while metal is short; with none to
+ *   build, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
  * Logs: RAIDDEF state every 10 s while there is something to show, RAIDDEF recruit and release, RAIDDEF minute every
  * minute.
  */
@@ -119,6 +138,13 @@ public:
 		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
 		float postMin = 1.25f;
 		float reactSec = 8.f;
+		// Siege
+		float siegeMin = 2.f;  // siege_min: E counts once the raiders' threat reaches this many of the strongest one
+		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
+		float siegeCommDist = 800.f;  // siege_comm_dist: a counted raider this near the factory calls the commander
+		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
+		float siegePrevent = 1.f;  // siege_prevent: porcupine.prevent while outnumbered ...
+		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after
 	};
 	// An asset of ours this second
 	struct SAsset {
@@ -185,6 +211,23 @@ public:
 	// It hit one of our mexes, constructors or factories within the last ATTACKER_FRAMES
 	bool IsRecentAttacker(ICoreUnit::Id id, int frame) const;
 
+	// Siege, each second while on (see above)
+	struct SSiege {
+		float enemy = 0.f;  // E: per player of the ally team
+		float mobile = 0.f;  // our armed mobiles' power, commanders aside
+		float cover = 0.f;  // the turret cover at the factory
+		ICoreUnit::Id factoryId = -1;  // our factory nearest the raiders; -1: none
+		springai::AIFloat3 pos;  // the counted raider nearest the factory
+		bool isOutnumbered = false;  // E > mobile
+		bool isShort = false;  // a defence at the factory is due
+		bool isCommCalled = false;
+	};
+	const SSiege& GetSiege() const { return siege; }
+	// porcupine.prevent is siege_prevent while outnumbered and siege_prevent_sec after
+	bool IsPreventCut(int frame) const {
+		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
+	}
+
 	float GetT() const { return threatT; }
 	float GetB() const { return threatB; }
 	float GetBmax() const { return threatBmax; }
@@ -242,6 +285,7 @@ private:
 	static constexpr float GOAL_TRACK_SPEED = 0.5f;  // a blob slower than this (elmos per frame) has no track: nearest
 	static constexpr int GOAL_SWITCH_FRAMES = FRAMES_PER_SEC * 3;
 	static constexpr float GATHER_STEP = 150.f;
+
 	static constexpr int GATHER_KEEP_FRAMES = FRAMES_PER_SEC * 3;
 
 	struct SCounted;
@@ -281,6 +325,7 @@ private:
 	bool IsPocketHeld(int pocket) const;  // the army holds all its entrances (CFrontline::GetHolds)
 	float GetCoverAt(const springai::AIFloat3& pos, std::vector<ICoreUnit::Id>* outTurrets) const;
 	bool IsCoverKept(const std::vector<ICoreUnit::Id>& turrets) const;  // none of them gone
+	void UpdateSiege(int frame);
 	void LogState(int frame);
 
 	// Reserve
@@ -342,6 +387,9 @@ private:
 
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	std::unordered_map<int, int> raidedFrames;  // metal cluster -> the frame a counted enemy last hit a mex there
+	SSiege siege;
+	float oneSiege;  // the most threat one counted enemy has shown (siege_min)
+	int outnumberedFrame;  // the last frame the outnumbered test passed; -1: never
 	int stateLogFrame;
 
 	// Reserve

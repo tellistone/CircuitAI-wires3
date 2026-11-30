@@ -18,6 +18,7 @@
 #include "module/SpotScorer.h"
 #include "resource/MetalManager.h"
 #include "task/fighter/DefendTask.h"
+#include "task/fighter/GuardTask.h"
 #include "task/fighter/RaidDefendTask.h"
 #include "terrain/ChokeMap.h"
 #include "terrain/TerrainManager.h"
@@ -63,6 +64,8 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, oneOurs(0.f)
 		, nextIncidentId(1)
 		, coverFrame(-COVER_FRAMES)
+		, oneSiege(0.f)
+		, outnumberedFrame(-1)
 		, stateLogFrame(-STATE_LOG_FRAMES)
 		, nextSlotId(1)
 		, postFrame(-POST_FRAMES)
@@ -124,7 +127,7 @@ void CRaidDefence::Update()
 	}
 
 	CCircuitUnit* rep = ScanRaiders();
-	if (frame - coverFrame >= COVER_FRAMES) {
+	if ((frame - coverFrame >= COVER_FRAMES) || siege.isShort) {  // a defence going up at the factory counts at once
 		coverFrame = frame;
 		UpdateCover(frame);
 	}
@@ -135,6 +138,7 @@ void CRaidDefence::Update()
 	CollectEnemies(frame, all, ground);
 	UpdateBmax(all);
 	UpdateIncidents(frame, ground);
+	UpdateSiege(frame);
 
 	// An incident whose protect ward has been in a no-go for NOGO_HALF_FRAMES counts at half its threat
 	const CProtect* protect = circuit->GetMilitaryManager()->GetProtect();
@@ -155,7 +159,8 @@ void CRaidDefence::Update()
 	const float strength = GetRaidStrength(&units);
 	oneOurs = (defendingCount > 0) ? reserveR / defendingCount : (units > 0) ? strength / units : 0.f;
 	floorD = std::floor(cfg.minShare * raiderCount + 0.01f) * oneOurs;
-	needD = std::max(std::min(cfg.margin * threatT, cfg.maxShare * strength), floorD);
+	const float cap = siege.isOutnumbered ? std::numeric_limits<float>::max() : cfg.maxShare * strength;
+	needD = std::max(std::min(cfg.margin * threatT, cap), floorD);
 
 	UpdateReserve(frame, rep);
 	UpdateResponse(frame, rep);
@@ -175,6 +180,7 @@ void CRaidDefence::CheckWindow(int frame)
 	isOver = true;
 	incidents.clear();
 	threatT = threatB = needD = floorD = 0.f;
+	siege = SSiege();
 	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
 			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
 	ReleaseAll(frame);
@@ -476,6 +482,84 @@ bool CRaidDefence::IsCoverKept(const std::vector<ICoreUnit::Id>& ids) const
 	return std::all_of(ids.begin(), ids.end(), [this](ICoreUnit::Id id) {
 		return circuit->GetFriendlyUnit(id) != nullptr;
 	});
+}
+
+void CRaidDefence::UpdateSiege(int frame)
+{
+	// E: enemy raiders and scouts seen now on our static defence map (the defend layer), per player of the ally team.
+	// A siege needs at least siege_min x the strongest one seen so far, whatever the share
+	CInfluenceMap* inflMap = circuit->GetInflMap();
+	static std::vector<std::pair<AIFloat3, float>> raiders;  // NOTE: micro-opt
+	raiders.clear();
+	float enemy = 0.f;
+	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
+		const CEnemyUnit* e = kv.second;
+		const CCircuitDef* edef = e->GetCircuitDef();
+		if ((edef == nullptr) || edef->IsAbleToFly() || !e->IsInRadarOrLOS() || e->IsBeingBuilt()
+			|| (e->GetThreat() <= 0.f)
+			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
+			|| (inflMap->GetAllyDefendInflAt(e->GetPos()) <= INFL_EPS))
+		{
+			continue;
+		}
+		enemy += e->GetThreat();
+		oneSiege = std::max(oneSiege, e->GetThreat());
+		raiders.push_back(std::make_pair(e->GetPos(), e->GetThreat()));
+	}
+	SSiege next;
+	next.enemy = enemy / std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
+	for (CCircuitUnit* unit : circuit->GetMilitaryManager()->GetArmy()) {
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if (cdef->IsMobile() && cdef->HasAntiLand() && !cdef->IsRoleComm()) {
+			next.mobile += IFighterTask::GetCoverPower(unit);
+		}
+	}
+	// Held siege_hold_sec after the test last passed, so a raider stepping out of sight doesn't flip it
+	if ((next.enemy > next.mobile) && (enemy >= cfg.siegeMin * oneSiege)) {
+		outnumberedFrame = frame;
+	}
+	next.isOutnumbered = (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegeHoldFrames);
+	// The factory nearest a counted raider, facing that raider; the one short kept while it is
+	float minSqDist = std::numeric_limits<float>::max();
+	CCircuitUnit* factory = nullptr;
+	CCircuitUnit* shortFactory = siege.isShort ? circuit->GetTeamUnit(siege.factoryId) : nullptr;
+	for (CCircuitUnit* f : (shortFactory != nullptr) ? std::vector<CCircuitUnit*>{shortFactory}
+			: circuit->GetFactoryManager()->GetFactoryUnits())
+	{
+		const AIFloat3& facPos = f->GetPos(frame);
+		for (const auto& r : raiders) {
+			const float sqDist = facPos.SqDistance2D(r.first);
+			if (sqDist < minSqDist) {
+				minSqDist = sqDist;
+				factory = f;
+				next.pos = r.first;
+			}
+		}
+	}
+	if (factory != nullptr) {
+		next.factoryId = factory->GetId();
+		next.cover = GetCoverAt(factory->GetPos(frame), nullptr);
+		// Started while outnumbered with a counted raider within 2 x siege_comm_dist, kept up while the cover stays
+		// under E; the commander kept while it is
+		const bool isClose = (minSqDist < SQUARE(2.f * cfg.siegeCommDist));
+		next.isShort = (next.enemy > next.cover) && ((next.isOutnumbered && isClose) || siege.isShort);
+		next.isCommCalled = next.isShort && (siege.isCommCalled || (minSqDist < SQUARE(cfg.siegeCommDist)));
+	}
+	if ((next.isOutnumbered != siege.isOutnumbered) || (next.isShort != siege.isShort)
+		|| (next.isCommCalled != siege.isCommCalled))
+	{
+		circuit->LOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f, factory %i cover %.1f:"
+				" outnumbered %i, defence %i, commander %i", next.enemy, enemy, circuit->GetAllyTeam()->GetAliveSize(),
+				cfg.siegeMin * oneSiege, next.mobile, next.factoryId, next.cover, next.isOutnumbered, next.isShort,
+				next.isCommCalled);
+	}
+	siege = next;
+	if (siege.isOutnumbered) {
+		circuit->GetFactoryManager()->AbortNonRaiders();
+	}
+	if (siege.isShort) {
+		circuit->GetBuilderManager()->MakeSiegeDefence(factory, siege.pos);
+	}
 }
 
 void CRaidDefence::UpdateCover(int frame)
@@ -1064,18 +1148,43 @@ void CRaidDefence::Rebalance(int frame)
 
 void CRaidDefence::Recruit(int frame)
 {
-	// Tier 2: raid groups within respond_sec of a slot short of strength by its travel map, fighting ones only for a
-	// slot beside a raid on our ground (the nearer job), and calm ones anywhere on our ground; nearest first. A whole group
-	// while it is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the slot
+	// Tier 2: to the nearest slot short of strength by its travel map, calm raid groups (during a raid at any distance,
+	// else within respond_sec or on our ground), calm guards of the roles during a raid, and fighting raid groups within
+	// respond_sec of it while it is beside a raid on our ground (the nearer job); nearest first. A whole group while it
+	// is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the slot
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const float respondSec = militaryMgr->GetProtect()->GetRespondSec();
 	auto isShort = [](const SSlot& s) { return s.have < s.need; };
 	struct SCand {
-		CRaidTask* group;
+		IFighterTask* group;
 		SSlot* slot;
 		float sec;
 	};
 	std::vector<SCand> cands;
+	// A raid on our ground (or outnumbered): calm units from anywhere. Else (the pickets) as near as a raid needs
+	const bool isRaid = (threatT > 0.f) || siege.isOutnumbered;
+	// Guards, during a raid: not one beside a raid by its vip, nor one released lately. Back to the slot pulls only
+	// from outside defence groups (CFGuardTask::Pull)
+	static const std::set<IFighterTask*> noGuards;
+	for (IFighterTask* t : isRaid ? militaryMgr->GetTasks(IFighterTask::FightType::GUARD) : noGuards) {
+		CFGuardTask* guard = static_cast<CFGuardTask*>(t);
+		if (guard->GetAssignees().empty() || guard->IsInterposing()) {  // interposing: busy with an enemy
+			continue;
+		}
+		CCircuitUnit* unit = *guard->GetAssignees().begin();
+		CAllyUnit* vip = circuit->GetFriendlyUnit(guard->GetVipId());
+		if (!IsRole(unit->GetCircuitDef()) || (unit->GetArea() == nullptr) || IsReleased(unit, frame)
+			|| ((vip != nullptr) && IsRaidNear(vip->GetPos(frame))))
+		{
+			continue;
+		}
+		float sec;
+		SSlot* slot = FindNearestSlot(unit->GetArea(), unit->GetCircuitDef()->GetMobileId(), unit->GetPos(frame),
+				unit->GetCircuitDef()->GetSpeed(), isShort, &sec);
+		if (slot != nullptr) {
+			cands.push_back({guard, slot, sec});
+		}
+	}
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::RAID)) {
 		CRaidTask* group = static_cast<CRaidTask*>(t);
 		CCircuitUnit* leader = group->GetLeader();
@@ -1096,8 +1205,8 @@ void CRaidDefence::Recruit(int frame)
 				group->GetLowestSpeed(), isShort, &sec);
 		// Fighting: only for a slot beside a raid (the standing pickets don't pull a group out of its fight)
 		const bool isCalm = (group->GetTarget() == nullptr);
-		if ((slot != nullptr) && (isCalm || IsRaidNear(slot->pos))
-			&& ((sec <= respondSec) || (isCalm && IsOurGround(pos))))
+		if ((slot != nullptr) && (isCalm ? (isRaid || (sec <= respondSec) || IsOurGround(pos))
+				: (IsRaidNear(slot->pos) && (sec <= respondSec))))
 		{
 			cands.push_back({group, slot, sec});
 		}
@@ -1111,17 +1220,21 @@ void CRaidDefence::Recruit(int frame)
 		if (!isShort(*c.slot)) {
 			continue;  // a nearer group filled it
 		}
-		const float strength = c.group->GetSafeThreat();
 		std::vector<CCircuitUnit*> taken(c.group->GetAssignees().begin(), c.group->GetAssignees().end());
 		const size_t total = taken.size();
+		const bool isGuard = (c.group->GetFightType() == IFighterTask::FightType::GUARD);
+		CRaidTask* raid = isGuard ? nullptr : static_cast<CRaidTask*>(c.group);
+		// A guard: a defending unit's mean each (the reserve's measure), its own power while none defends
+		const float strength = !isGuard ? raid->GetSafeThreat()
+				: (oneOurs > 0.f) ? oneOurs * total : IFighterTask::GetCoverPower(taken.front()) * total;
 		float takenStrength = strength;
-		if (strength > WHOLE_GROUP_MOD * shortfall) {
+		if (!isGuard && (strength > WHOLE_GROUP_MOD * shortfall)) {
 			const AIFloat3& slotPos = c.slot->pos;
 			std::sort(taken.begin(), taken.end(), [frame, &slotPos](CCircuitUnit* a, CCircuitUnit* b) {
 				return a->GetPos(frame).SqDistance2D(slotPos) < b->GetPos(frame).SqDistance2D(slotPos);
 			});
 			// A unit's share of the group's strength: its own (power x sqrt(health share)) in the group's measure
-			const float mod = strength / std::max(c.group->GetRallyStrength(), THREAT_MIN);
+			const float mod = strength / std::max(raid->GetRallyStrength(), THREAT_MIN);
 			takenStrength = 0.f;
 			size_t n = 0;
 			while ((n < taken.size()) && (takenStrength < shortfall)) {
@@ -1135,8 +1248,8 @@ void CRaidDefence::Recruit(int frame)
 		}
 		reserveR += takenStrength;
 		c.slot->have += takenStrength;
-		circuit->LOG("RAIDDEF recruit: %i of %i units of a raid group (%.1f) to slot #%i, R %.1f / D %.1f",
-				(int)taken.size(), (int)total, takenStrength, c.slot->id, reserveR, needD);
+		circuit->LOG("RAIDDEF recruit: %i of %i units of a %s (%.1f) to slot #%i, R %.1f / D %.1f",
+				(int)taken.size(), (int)total, isGuard ? "guard" : "raid group", takenStrength, c.slot->id, reserveR, needD);
 	}
 }
 

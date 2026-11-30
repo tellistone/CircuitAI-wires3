@@ -358,8 +358,8 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 		// Only units the AI controls that are idle, on a raid/defend task, or free to leave an attack group
 		// (CAttackTask::IsGuardPullable). Under guard.summon a raid group gives up a unit only as an attack group
 		// does: alone, or with from_groups while it isn't fighting and keeps quota.raid power without it. Never
-		// retreating or player-controlled (not FIGHTER/IDLE), already guarding, in a set piece (groups and artillery),
-		// or scouting (keeps the scout quota; under guard.summon, unless another one scouts on)
+		// retreating or player-controlled (not FIGHTER/IDLE), already guarding, defending (quota.raid_defence), in a set
+		// piece (groups and artillery), or scouting (keeps the scout quota; under guard.summon, unless another one scouts on)
 		IUnitTask* curTask = unit->GetTask();
 		if ((curTask == nullptr)
 			|| ((curTask->GetType() != IUnitTask::Type::FIGHTER) && (curTask->GetType() != IUnitTask::Type::IDLE))
@@ -374,7 +374,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 			const IFighterTask* fightTask = static_cast<IFighterTask*>(curTask);
 			const FightType ft = fightTask->GetFightType();
 			const bool isFromGroup = isSummon && cfg.isFromGroups;
-			if ((ft == FightType::GUARD)
+			if ((ft == FightType::GUARD) || (ft == FightType::RAID_DEFEND)
 				|| ((ft == FightType::ATTACK) && !static_cast<CAttackTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
 				|| (isSummon && (ft == FightType::RAID) && (fightTask->GetAssignees().size() > 1)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()
