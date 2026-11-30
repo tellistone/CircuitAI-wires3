@@ -767,7 +767,11 @@ private:
 	struct SSuper {
 		float minIncome;  // metal per second
 		float maxTime;  // seconds
+		// porcupine.superweapon.energy_first: <def> -> count; no superweapon from an idle builder before we have at
+		// least that many of each (nanoframes count), unless the def can't be built yet
+		std::vector<std::pair<CCircuitDef*, int>> energyFirst;
 	} super;
+	bool IsSuperEnergyReady() const;
 
 public:
 	void UpdateAreaUsers();

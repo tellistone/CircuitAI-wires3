@@ -354,6 +354,7 @@ void CEconomyManager::ReadConfig()
 	pylonIncCenter = pylonInc.get("center", 30.0f).asFloat();
 	pylonIncNode = pylonInc.get("node", 20.0f).asFloat();
 	pylonIncLink = pylonInc.get("link", 40.0f).asFloat();
+	pylonEnergyInc = energy.get("pylon_energy_inc", 100.0f).asFloat();
 
 	auto readDefs = [this, &cfgName](const Json::Value& names, std::set<CCircuitDef*>& outDefs) {
 		for (const Json::Value& name : names) {
@@ -1512,8 +1513,9 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 				break;
 			}
 		} else if (!isEnergyStalling) {
-			bestDef = nullptr;
-			break;
+			// At its limit: try the next one instead of stopping, so cheap energy at its limit doesn't hold back
+			// fusion and singu (bestDef keeps a dearer one that has room)
+			continue;
 		} else if ((hopeDef == nullptr) && (!isRear || utils::is_valid(GetRearPos(engy.cdef, unit)))) {
 			hopeDef = engy.cdef;
 			isLastHope = isLastHope && canQueue(hopeDef);

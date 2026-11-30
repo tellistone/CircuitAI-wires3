@@ -7,6 +7,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Energypylons wait for energy income (`economy.energy.pylon_energy_inc`, default 100).** The grid linker (centre,
+  node and link pieces over 100 metal) and build chains' `"pylon"` build no energypylon before average energy income x
+  ecoFactor reaches it; the linker uses solars and winds until then. The grid link watchdog is not gated. 0 = off.
+
+- **Fusion and singu before superweapons.** An idle builder draws no superweapon until we have
+  `porcupine.superweapon.energy_first` of each def (default 2 fusions and 1 singu, nanoframes counting; a def we can't
+  build yet doesn't hold it back; `{}` = off). And the energy planner no longer stops when an energy def is at its
+  limit while energy isn't short: it skips that def, so solars and winds at their limits no longer hold back a fusion
+  or singu that has room. Escalation mode is unchanged.
+
 - **Big energy is linked to the mex grid (`economy.energy.grid_link.producers`).** A finished fusion, heavy geo or singu
   of ours whose grid has no mex for two reads in a row (10 s apart) gets energypylons, as a grid consumer does (HIGH,
   one at a time, up to `max_pylons`), towards the nearest grid with a mex, so its energy overdrives mexes. Missing =

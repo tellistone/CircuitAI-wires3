@@ -439,6 +439,28 @@ void CBuilderManager::ReadConfig()
 	const Json::Value& cond = root["porcupine"]["superweapon"]["condition"];
 	super.minIncome = cond.get((unsigned)0, 50.f).asFloat();
 	super.maxTime = cond.get((unsigned)1, 300.f).asFloat();
+	{
+		const Json::Value& first = root["porcupine"]["superweapon"]["energy_first"];
+		Json::Value counts = first;
+		if (first.isNull()) {
+			counts["energyfusion"] = 2;
+			counts["energysingu"] = 1;
+		}
+		if (!counts.isObject()) {
+			circuit->LOG("CONFIG %s: porcupine.superweapon.energy_first must be {\"<def>\": <count>, ...}, off",
+					circuit->GetSetupManager()->GetConfigName().c_str());
+		} else {
+			for (const std::string& name : counts.getMemberNames()) {
+				CCircuitDef* cdef = circuit->GetCircuitDef(name.c_str());
+				if (cdef == nullptr) {
+					circuit->LOG("CONFIG %s: porcupine.superweapon.energy_first has unknown UnitDef '%s'",
+							circuit->GetSetupManager()->GetConfigName().c_str(), name.c_str());
+					continue;
+				}
+				super.energyFirst.emplace_back(cdef, std::max(counts[name].asInt(), 0));
+			}
+		}
+	}
 
 	IBuilderTask::BuildName& buildNames = IBuilderTask::GetBuildNames();
 	const Json::Value& build = root["build_chain"];
@@ -1940,7 +1962,7 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 				return task;
 			}
 		}
-	} else {
+	} else if (IsSuperEnergyReady()) {
 		CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 		buildDef = militaryMgr->GetBigGunDef();
 		const std::set<IBuilderTask*>& tasks = GetTasks(IBuilderTask::BuildType::BIG_GUN);
@@ -1965,6 +1987,18 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 	}
 
 	return EnqueuePatrol(IBuilderTask::Priority::LOW, position, .0f, patrolFrames);
+}
+
+bool CBuilderManager::IsSuperEnergyReady() const
+{
+	// Big energy first: a def we can't build yet (tech, not in the build list) doesn't hold superweapons back
+	const int frame = circuit->GetLastFrame();
+	for (const auto& kv : super.energyFirst) {
+		if ((kv.first->GetCount() < kv.second) && kv.first->IsAvailable(frame)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void CBuilderManager::PromoteEscalation(IBuilderTask* task)

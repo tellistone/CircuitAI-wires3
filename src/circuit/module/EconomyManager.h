@@ -72,6 +72,9 @@ public:
 	float GetPylonIncNode() const { return pylonIncNode * GetPylonIncMult(); }
 	float GetPylonIncLink() const { return pylonIncLink * GetPylonIncMult(); }
 	float GetPylonIncMult() const;
+	// economy.energy.pylon_energy_inc: avg energy income x ecoFactor before an energypylon is built by the grid
+	// linker or a build chain's "pylon" (not the grid link watchdog)
+	bool IsPylonEnergyReady() { return GetAvgEnergyIncome() * ecoFactor >= pylonEnergyInc; }
 	void AddEnergyDefs(const std::set<CCircuitDef*>& buildDefs);  // add available energy defs
 	void RemoveEnergyDefs(const std::set<CCircuitDef*>& buildDefs);
 	CCircuitDef* GetDefaultDef() const { return defaultDef; }
@@ -290,6 +293,7 @@ private:
 	float pylonIncCenter;  // economy.energy.pylon_inc.center
 	float pylonIncNode;  // economy.energy.pylon_inc.node
 	float pylonIncLink;  // economy.energy.pylon_inc.link
+	float pylonEnergyInc;  // economy.energy.pylon_energy_inc
 	std::vector<std::pair<float, float>> pylonIncCurve;  // economy.energy.pylon_inc_time: x = game seconds
 	std::set<CCircuitDef*> fillDefs;  // economy.energy.fill.unit
 	std::set<CCircuitDef*> baseOnlyDefs;  // economy.energy.base_only.unit

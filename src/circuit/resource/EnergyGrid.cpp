@@ -658,7 +658,8 @@ CEnergyNode* CEnergyGrid::FindNodeDef(CCircuitDef*& outDef, AIFloat3& outPos, CE
 	const CCircuitDef* pylonDef = economyMgr->GetPylonDef();
 	if (node->IsPylonable(economyMgr->GetPylonRange())
 		&& pylonDef->IsAvailable(circuit->GetLastFrame())
-		&& (economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor() > economyMgr->GetPylonIncCenter()))
+		&& (economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor() > economyMgr->GetPylonIncCenter())
+		&& economyMgr->IsPylonEnergyReady())
 	{
 		outDef = const_cast<CCircuitDef*>(pylonDef);
 		outPos = circuit->GetTerrainManager()->FindBuildSite(outDef, node->GetCenterPos(), economyMgr->GetPylonRange() * 0.5f,
@@ -702,7 +703,7 @@ void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIF
 		outDef = circuit->GetCircuitDef(it->second);
 		candDefs.erase(range);  // tried once
 		if ((outDef == nullptr) || !outDef->IsAvailable(frame)
-			|| ((metalIncome < minInc) && (outDef->GetCostM() > 100.f)))
+			|| ((outDef->GetCostM() > 100.f) && ((metalIncome < minInc) || !economyMgr->IsPylonEnergyReady())))
 		{
 			continue;
 		}

@@ -10,7 +10,8 @@
 	//   energywind = 874.999939
 	//   energysolar = 1750.000000
 	// When e-stalling AI will build bottom-most energy that didn't reach its limit.
-	// On normal AI will select top-most energy that it can build under 40 seconds.
+	// On normal AI will select top-most energy that it can build under 40 seconds, else the cheapest with room; a def at
+	// its limit is skipped (not a stop), so cheap energy at its limit leaves the dear ones to build.
 	// Geothermal (energygeo) is not part of that order: it is checked first and built on a free vent whenever it is
 	// under its limit and can be built in time (see "geo" below); no free vent or its limit never blocks other energy.
 	"energy": {
@@ -110,6 +111,9 @@
 		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
 		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
 		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
+		// And no energypylon (any piece over 100 metal) from the grid linker or a build chain's "pylon" before avg energy
+		// income x ecoFactor reaches this; solars and winds still link. Not the grid link watchdog. 0 = off
+		"pylon_energy_inc": 100.0,
 		// Multiplier on all three pylon_inc thresholds by game time: [[<seconds>, <multiplier>], ...], linear between
 		// points and clamped at the ends; [] or missing = 1. E.g. [[480, 1.0], [1200, 0.1]]: full until 8 min, a tenth
 		// from 20 min. Not on link_inc, which still decides when the linker starts at all

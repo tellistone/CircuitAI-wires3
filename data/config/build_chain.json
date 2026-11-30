@@ -106,6 +106,9 @@
 		"weight": [ 0.10,         0.20,        0.20,              0.10,     0.10,    0.10],
 
 		"condition": [16, 20000],  // [<Minimum income>, <maximum seconds to build>]
+		// Big energy first: an idle builder draws no superweapon before we have at least this many of each (nanoframes
+		// count), unless that def can't be built yet. Missing = this; {} = off. Not escalation mode (it has its own singus)
+		"energy_first": {"energyfusion": 2, "energysingu": 1},
 
 		// Cannons (Big Bertha, Disco Rave Party) go on the best spot within radius elmos of their old site: the most
 		// metal of known enemy buildings (and free metal spots on the enemy's half at half a mex's) in reach of a clear
