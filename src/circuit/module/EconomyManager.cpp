@@ -1792,7 +1792,7 @@ void CEconomyManager::UpdateGeoMorph()
 		}
 		geoMorphing = nullptr;  // stopped or refused: that geo isn't retried, let another one try
 	}
-	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() < geoMorphIncome) ||
+	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() * ecoFactor < geoMorphIncome) ||
 		IsMetalEmpty() || IsEnergyStalling() ||
 		std::any_of(geoMorphees.begin(), geoMorphees.end(), isMorphing))
 	{
@@ -1869,7 +1869,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
+			&& (GetEcoMetalIncome() * ecoFactor >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
@@ -1925,8 +1925,8 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// factory_income: one line per floor try, the factory queued or why none was
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
-			circuit->LOG("FACTORY_INCOME %s: %i factories at %.1f m (one per %.0f)", result,
-					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), factoryIncome);
+			circuit->LOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
+					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
 		}
 	};
 
@@ -2170,7 +2170,7 @@ IBuilderTask* CEconomyManager::UpdatePylonTasks()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if (metalIncome < pylonLinkInc) {
+	if (metalIncome * ecoFactor < pylonLinkInc) {
 		return nullptr;
 	}
 
@@ -2416,7 +2416,7 @@ void CEconomyManager::UpdateMorph()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if ((metalIncome < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
+	if ((metalIncome * ecoFactor < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
 		return;
 	}
 

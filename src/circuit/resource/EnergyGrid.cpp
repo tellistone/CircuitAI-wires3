@@ -658,7 +658,7 @@ CEnergyNode* CEnergyGrid::FindNodeDef(CCircuitDef*& outDef, AIFloat3& outPos, CE
 	const CCircuitDef* pylonDef = economyMgr->GetPylonDef();
 	if (node->IsPylonable(economyMgr->GetPylonRange())
 		&& pylonDef->IsAvailable(circuit->GetLastFrame())
-		&& (economyMgr->GetAvgMetalIncome() > economyMgr->GetPylonIncCenter()))
+		&& (economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor() > economyMgr->GetPylonIncCenter()))
 	{
 		outDef = const_cast<CCircuitDef*>(pylonDef);
 		outPos = circuit->GetTerrainManager()->FindBuildSite(outDef, node->GetCenterPos(), economyMgr->GetPylonRange() * 0.5f,
@@ -687,7 +687,7 @@ void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIF
 	outDef = nullptr;
 	outPos = -RgtVector;
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	const float metalIncome = economyMgr->GetAvgMetalIncome();
+	const float metalIncome = economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();  // as pylon_inc
 	const int frame = circuit->GetLastFrame();
 	const float sqDist = pos0.SqDistance2D(pos1);
 	const float maxRadius = economyMgr->GetPylonRange() * 0.5f;  // a failed search costs an engine call per open cell

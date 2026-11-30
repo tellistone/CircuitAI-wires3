@@ -2565,7 +2565,7 @@ void CMilitaryManager::MakeDefence(int cluster, const AIFloat3& pos, CCircuitDef
 	}
 	// A sighting on a half-taken cluster stays preventive below 10 m/s, as the mex chain only porcs those above it
 	if (isPorc && (sightDef != nullptr) && !mm->IsClusterQueued(cluster) && !mm->IsClusterFinished(cluster)
-		&& (std::min(em->GetAvgMetalIncome(), em->GetAvgEnergyIncome()) <= 10.f))
+		&& (std::min(em->GetAvgMetalIncome(), em->GetAvgEnergyIncome()) * em->GetEcoFactor() <= 10.f))
 	{
 		isPorc = false;
 	}
