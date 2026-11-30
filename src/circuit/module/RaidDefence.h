@@ -32,7 +32,7 @@ struct STerrainMapArea;
 
 /*
  * Raid defence (quota.raid_defence): early in the game a share of our raiders defends our mexes, constructors and
- * factories, sized by the enemy raider threat on our ground; standing pickets (min_share) hold posts all game.
+ * factories, sized by the enemy raider threat on our ground, with standing pickets (min_share) at its posts.
  * Updated once a second.
  * Measure:
  * - Counted enemies: a known type of an enemy role in enemy_roles, mobile, not flying, armed against land or water,
@@ -62,8 +62,6 @@ struct STerrainMapArea;
  *   never below the standing pickets: min_share of all our raiders of the roles, in whole units at a raid group
  *   unit's mean strength. Warm floor: for WARM_FRAMES after a wave (T back to 0), at least post_min x oneRaider, all
  *   at the biggest post while the pickets can't hold a post.
- * - The window: once the ally team's mexes reach mex_share, D is the pickets alone (raids are still answered); with
- *   min_share 0 everything ends (every group released).
  * Reserve (defence groups, CRaidDefendTask), its strength R the groups' GetSafeThreat summed:
  * - Posts (slots), at most MAX_SLOTS (the least valuable folds into the nearest other). A post per pocket (CChokeMap)
  *   holding undefended mex clusters or factories of ours (value: their metal x (1 + FAR_MOD x the distance from our
@@ -87,8 +85,10 @@ struct STerrainMapArea;
  * - Release while R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups back to raiding (a new raid group each), those
  *   without a post first, then those at posts that need nothing, then by the post's value, the warm floor's post
  *   last, never below D. Calm: no target, not fleeing, not committed by quota.protect (acting or gathering).
- * - Raider guards (guard.summon) stay on throughout and pick new raiders first, but not a raider within protect's
- *   zone of an answerable incident (IsRaidNear), and a guard never pulls a defence group's unit.
+ * - The window closing releases every group for good, the pickets too. Raider guards (guard.summon) stay on
+ *   throughout and pick new raiders first, but not a raider within protect's zone of an answerable incident
+ *   (IsRaidNear); a guard far from its vip beside one, or beside an active protect ward, goes back to defending
+ *   (CFGuardTask::IsCalledAway).
  * Response (quota.protect, which must be on): each answerable incident is a protect ward (CProtect::SetIncidents).
  * - Goal: the first undefended asset within GOAL_TRACK_DIST of the blob's track ahead, else the nearest, within
  *   protect's zone. It changes when it is gone or defended, or once another asset has been the better pick for
@@ -112,10 +112,10 @@ public:
 		bool isEnabled = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: counted in T
-		float mexShare = 0.33f;  // the threat-sized reserve ends once the ally team's finished mexes reach this share
+		float mexShare = 0.33f;  // off for good once the ally team's finished mexes reach this share of the spots
 		float margin = 1.3f;
 		float maxShare = 0.6f;
-		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders, all game
+		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
 		float postMin = 1.25f;
 		float reactSec = 8.f;
 	};
@@ -165,7 +165,7 @@ public:
 
 	const SConfig& GetConfig() const { return cfg; }
 	bool IsEnabled() const { return cfg.isEnabled; }
-	// Enabled, and the window still open (the ally team's mexes haven't reached mex_share yet) or standing pickets on
+	// Enabled, and the window still open (the ally team's mexes haven't reached mex_share yet)
 	bool IsOn() const { return cfg.isEnabled && !isOver; }
 	// An answerable raid on our ground within protect's zone of pos: a raider there doesn't leave for a guard slot
 	bool IsRaidNear(const springai::AIFloat3& pos) const;
@@ -313,8 +313,7 @@ private:
 
 	CCircuitAI* circuit;
 	SConfig cfg;
-	bool isOver;  // off for good: disabled, or the window closed with no standing pickets
-	bool isLate;  // the window closed: the reserve is the standing pickets alone (min_share)
+	bool isOver;  // the window closed
 
 	float threatT;
 	float threatB;

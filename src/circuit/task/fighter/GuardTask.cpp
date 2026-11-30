@@ -11,6 +11,7 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "module/RaidDefence.h"
 #include "module/SetPiece.h"
 #include "task/builder/BuilderTask.h"
 #include "task/fighter/AttackTask.h"
@@ -31,6 +32,7 @@ using namespace springai;
 
 #define GUARD_DEATH_COOLDOWN	(FRAMES_PER_SEC * 10)
 #define SLOW_GUARD_RANGE		600.f  // elmos: guard.summon takes a unit slower than the builder only this close
+#define NEAR_VIP_DIST			600.f  // elmos: a guard this near its vip stays for it whatever fight is beside it
 
 CFGuardTask::CFGuardTask(ITaskManager* mgr, CCircuitUnit* vip, float maxPower)
 		: IFighterTask(mgr, FightType::GUARD, 1.f)
@@ -131,6 +133,15 @@ void CFGuardTask::Update()
 		for (CCircuitUnit* unit : tmpUnits) {
 			if (!terrainMgr->CanReachAt(unit, vipPos, unit->GetCircuitDef()->GetMaxRange())) {
 				DebugLog(vip, "vip unreachable");
+				ReleaseUnit(unit);
+				continue;
+			}
+			if (IsCalledAway(unit, vipPos)) {
+				// Back to defending; banned for threat_cooldown so this slot or the next doesn't pull it straight back
+				const CMilitaryManager::SGuardCfg& cfg = static_cast<CMilitaryManager*>(manager)->GetGuardCfg();
+				static_cast<CMilitaryManager*>(manager)->BanGuard(unit,
+						(cfg.threatCooldown >= 0) ? cfg.threatCooldown : FRAMES_PER_SEC * 10);
+				DebugLog(vip, "guard called away");
 				ReleaseUnit(unit);
 				continue;
 			}
@@ -364,7 +375,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 			const IFighterTask* fightTask = static_cast<IFighterTask*>(curTask);
 			const FightType ft = fightTask->GetFightType();
 			const bool isFromGroup = isSummon && cfg.isFromGroups;
-			if ((ft == FightType::GUARD) || (ft == FightType::RAID_DEFEND)  // quota.raid_defence holds it at a post
+			if ((ft == FightType::GUARD)
 				|| ((ft == FightType::ATTACK) && !static_cast<CAttackTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
 				|| (isSummon && (ft == FightType::RAID) && (fightTask->GetAssignees().size() > 1)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()
@@ -377,7 +388,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 		}
 		const AIFloat3& unitPos = unit->GetPos(frame);
 		const float sqDist = pos.SqDistance2D(unitPos);
-		if (sqDist >= SQUARE(cfg.pullRange)) {
+		if ((sqDist >= SQUARE(cfg.pullRange)) || IsCalledAway(unit, pos)) {
 			continue;
 		}
 		const float speed = unit->GetCircuitDef()->GetSpeed();
@@ -551,6 +562,20 @@ void CFGuardTask::DebugLog(CCircuitUnit* vip, const char* event) const
 			units.empty() ? "none" : (*units.begin())->GetCircuitDef()->GetDef()->GetName(),
 			lastAlly, lastEnemy, isVipSafe, (safeSince < 0) ? 0.f : float(frame - safeSince) / FRAMES_PER_SEC,
 			isVipRetreat, std::max(0.f, float(cooldownUntil - frame) / FRAMES_PER_SEC));
+}
+
+bool CFGuardTask::IsCalledAway(CCircuitUnit* unit, const AIFloat3& vipPos) const
+{
+	// Not near its vip, and beside a fight on our ground: a raid quota.raid_defence answers (its roles), or an active
+	// quota.protect ward
+	const AIFloat3& pos = unit->GetPos(manager->GetCircuit()->GetLastFrame());
+	if (pos.SqDistance2D(vipPos) <= SQUARE(NEAR_VIP_DIST)) {
+		return false;
+	}
+	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
+	const CRaidDefence* raidDefence = militaryMgr->GetRaidDefence();
+	return (raidDefence->IsRole(unit->GetCircuitDef()) && raidDefence->IsRaidNear(pos))
+			|| militaryMgr->GetProtect()->IsWardNear(pos);
 }
 
 void CFGuardTask::Release()

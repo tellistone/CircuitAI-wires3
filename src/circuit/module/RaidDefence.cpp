@@ -52,7 +52,6 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
 		, isOver(!cfg.isEnabled)
-		, isLate(false)
 		, threatT(0.f)
 		, threatB(0.f)
 		, threatBmax(0.f)
@@ -152,20 +151,14 @@ void CRaidDefence::Update()
 		threatB = std::max(threatB, threat);
 	}
 	// D: margin x T up to max_share of our raid groups, never below the standing pickets: min_share of all our raiders
-	// of the roles (guards and hunters too), in whole units at a raid group unit's mean strength. Once the window
-	// closed, the pickets alone
+	// of the roles (guards and hunters too), in whole units at a raid group unit's mean strength
 	int units = 0;
 	const float strength = GetRaidStrength(&units);
 	floorD = (units > 0) ? std::floor(cfg.minShare * raiderCount + 0.01f) * strength / units : 0.f;
-	if (isLate) {
-		needD = floorD;
-		isWarm = false;
-	} else {
-		const float cap = cfg.maxShare * strength;
-		needD = std::min(cfg.margin * threatT, cap);
-		UpdateWarm(frame, cap);
-		needD = std::max(needD, floorD);
-	}
+	const float cap = cfg.maxShare * strength;
+	needD = std::min(cfg.margin * threatT, cap);
+	UpdateWarm(frame, cap);
+	needD = std::max(needD, floorD);
 
 	UpdateReserve(frame, rep);
 	UpdateResponse(frame, rep);
@@ -175,9 +168,6 @@ void CRaidDefence::Update()
 void CRaidDefence::CheckWindow(int frame)
 {
 	// One-off, as quota.solo_hunt's switch: once the ally team's finished mexes reach mex_share of the map's spots
-	if (isLate) {
-		return;
-	}
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	metalMgr->MarkAllyMexes();
 	const int spotCount = metalMgr->GetSpots().size();
@@ -185,16 +175,11 @@ void CRaidDefence::CheckWindow(int frame)
 	if (share < cfg.mexShare) {
 		return;
 	}
-	isLate = true;
-	const bool isPickets = (cfg.minShare > 0.f);
-	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f%s", frame / FRAMES_PER_SEC,
-			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare, isPickets ? "; standing pickets stay" : "");
-	if (isPickets) {
-		return;  // the reserve shrinks to the pickets through Release; raids are still answered
-	}
 	isOver = true;
 	incidents.clear();
-	threatT = threatB = needD = 0.f;
+	threatT = threatB = needD = floorD = 0.f;
+	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
+			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
 	ReleaseAll(frame);
 }
 
@@ -1633,9 +1618,9 @@ void CRaidDefence::LogState(int frame)
 		slotList += entry;
 	}
 	circuit->LOG("RAIDDEF state: T %.1f, B %.1f (c %.2f), Bmax %.1f, one raider %.1f, D %.1f%s (pickets %.1f of %u "
-			"raiders%s), R %.1f; clusters %i defended, %i not; posts (have/need): %s; incidents: %s", threatT, threatB,
+			"raiders), R %.1f; clusters %i defended, %i not; posts (have/need): %s; incidents: %s", threatT, threatB,
 			(threatT > 0.f) ? threatB / threatT : 0.f, threatBmax, oneRaider, needD, isWarm ? " (warm)" : "", floorD,
-			raiderCount, isLate ? ", late" : "", reserveR,
+			raiderCount, reserveR,
 			defended, undefended, slotList.empty() ? "none" : slotList.c_str(), list.empty() ? "none" : list.c_str());
 }
 

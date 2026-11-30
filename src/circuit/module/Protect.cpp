@@ -202,6 +202,13 @@ bool CProtect::IsSameCommit(const IFighterTask* a, const IFighterTask* b) const
 			&& (ia->second.ward == ib->second.ward) && (ia->second.side == ib->second.side);
 }
 
+bool CProtect::IsWardNear(const AIFloat3& pos) const
+{
+	return std::any_of(wards.begin(), wards.end(), [this, &pos](const std::pair<const int, SWard>& kv) {
+		return kv.second.isOn && utils::is_valid(kv.second.goal) && (kv.second.goal.SqDistance2D(pos) <= SQUARE(cfg.zone));
+	});
+}
+
 CProtect::SIncidentState CProtect::GetIncidentState(int incidentId) const
 {
 	SIncidentState state;
