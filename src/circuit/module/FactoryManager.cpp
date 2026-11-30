@@ -1781,7 +1781,7 @@ IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
 
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	CCircuitDef* terraDef = builderMgr->GetTerraDef();
-	const float maxCost = MAX_BUILD_SEC * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+	const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
 	float curCost = std::numeric_limits<float>::max();
 	bool isBuildHigh = false;
 	float curLoss = 0.f;

@@ -128,7 +128,7 @@ void CSRepairTask::Update()
 			// Check for units under construction
 			CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 			CBuilderManager* builderMgr = circuit->GetBuilderManager();
-			const float maxCost = MAX_BUILD_SEC * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+			const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
 			circuit->UpdateFriendlyUnits();
 			auto us = circuit->GetCallback()->GetFriendlyUnitsIn(nanoPos, radius * 0.9f);
 			for (Unit* u : us) {

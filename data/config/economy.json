@@ -264,6 +264,17 @@
 	// Missing or [] = x1
 	"ms_pull_map": [[64, 1.00], [256, 0.66]],
 
+	// build_sec: a multiplier on the 40 s cap on what is worth helping finish: a job can cost at most
+	// 40 x <multiplier> seconds of metal income (x ecoFactor). It applies to caretakers picking a unit to repair or
+	// assist (and static repair when metal is full), and to constructors finishing our abandoned buildings (else they
+	// reclaim them). Not to the energy planner's quick-to-build test, nor to reclaim. x = game seconds; before <since>
+	// seconds the multiplier is 1. "curve": [[<seconds>, <multiplier>], ...], linear between points and clamped at the
+	// ends; [] or missing = 1 (off)
+	"build_sec": {
+		"since": 0,
+		"curve": []
+	},
+
 	// Public chat lines for testing: the ms_pull line below and the threat floor's "Defending" / "Attacking"
 	// (behaviour.json quota.attack_threat_floor). The resign line "I am defeated." is always posted
 	"chat": false,
