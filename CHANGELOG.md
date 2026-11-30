@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The grid linker's pylon thresholds are config keys.** `economy.energy.pylon_inc` sets the least average metal income
+  before the grid linker builds a piece that costs over 100 metal (energypylon): `center` (a pylon at a cluster's centre,
+  was 15% of its cost, 30), `node` (a piece joining a cluster's mexes, was 10%, 20) and `link` (a piece between
+  clusters, was 20%, 40). Below them it uses solars and winds. The defaults keep the old behaviour. `link_inc` (when
+  the linker starts at all) was already a key. The fill has no income threshold.
+
 - **`plant` ignores Claw mines.** A mobile building (`customParams.mobilebuilding`: Claw mines, silo missiles,
   terraform points, the temporary shield) never plants a unit, even as its target: a constant stream of Claws kept the
   Crabe in place. It still shoots them. No config key (`plant.ignore` from the first version is gone).

@@ -95,7 +95,11 @@
 			"radius": 1500
 		},
 
-		"link_inc": 16.0,  // minimum metal-income for energy linking
+		"link_inc": 16.0,  // the grid linker (pieces that join mexes and clusters) starts once min(metal, energy) income reaches this
+		// Least metal income (avg) before the grid linker builds a piece that costs over 100 metal (energypylon); below it,
+		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
+		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
+		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
 		"pylon": ["energypylon", "energysolar", "energywind"]
 	},
 

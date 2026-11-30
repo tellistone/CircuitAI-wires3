@@ -344,6 +344,10 @@ void CEconomyManager::ReadConfig()
 	}
 
 	pylonLinkInc = energy.get("link_inc", 16.0f).asFloat();
+	const Json::Value& pylonInc = energy["pylon_inc"];
+	pylonIncCenter = pylonInc.get("center", 30.0f).asFloat();
+	pylonIncNode = pylonInc.get("node", 20.0f).asFloat();
+	pylonIncLink = pylonInc.get("link", 40.0f).asFloat();
 
 	auto readDefs = [this, &cfgName](const Json::Value& names, std::set<CCircuitDef*>& outDefs) {
 		for (const Json::Value& name : names) {

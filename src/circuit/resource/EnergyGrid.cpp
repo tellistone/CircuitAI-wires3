@@ -658,7 +658,7 @@ CEnergyNode* CEnergyGrid::FindNodeDef(CCircuitDef*& outDef, AIFloat3& outPos, CE
 	const CCircuitDef* pylonDef = economyMgr->GetPylonDef();
 	if (node->IsPylonable(economyMgr->GetPylonRange())
 		&& pylonDef->IsAvailable(circuit->GetLastFrame())
-		&& (economyMgr->GetAvgMetalIncome() > pylonDef->GetCostM() * 0.15f))
+		&& (economyMgr->GetAvgMetalIncome() > economyMgr->GetPylonIncCenter()))
 	{
 		outDef = const_cast<CCircuitDef*>(pylonDef);
 		outPos = circuit->GetTerrainManager()->FindBuildSite(outDef, node->GetCenterPos(), economyMgr->GetPylonRange() * 0.5f,
@@ -668,7 +668,7 @@ CEnergyNode* CEnergyGrid::FindNodeDef(CCircuitDef*& outDef, AIFloat3& outPos, CE
 
 	const CEnergyNode::SPylon& pylon0 = node->GetSourceHead();
 	const CEnergyNode::SPylon& pylon1 = node->GetTargetHead();
-	FindPieceDef(outDef, outPos, pylon0.pos, pylon0.range, pylon1.pos, pylon1.range, 1.f, 0.1f);
+	FindPieceDef(outDef, outPos, pylon0.pos, pylon0.range, pylon1.pos, pylon1.range, 1.f, circuit->GetEconomyManager()->GetPylonIncNode());
 	return node;
 }
 
@@ -676,12 +676,13 @@ CEnergyLink* CEnergyGrid::FindLinkDef(CCircuitDef*& outDef, AIFloat3& outPos, CE
 {
 	const CEnergyLink::SPylon* pylon0 = link->GetSourceHead();
 	const CEnergyLink::SPylon* pylon1 = link->GetTargetHead();
-	FindPieceDef(outDef, outPos, pylon0->pos, pylon0->range, pylon1->pos, pylon1->range, 1.2f, 0.2f);
+	FindPieceDef(outDef, outPos, pylon0->pos, pylon0->range, pylon1->pos, pylon1->range, 1.2f,
+				 circuit->GetEconomyManager()->GetPylonIncLink());
 	return link;
 }
 
 void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIFloat3& pos0, float range0,
-		const AIFloat3& pos1, float range1, float reachMul, float incomeMul)
+		const AIFloat3& pos1, float range1, float reachMul, float minInc)
 {
 	outDef = nullptr;
 	outPos = -RgtVector;
@@ -701,7 +702,7 @@ void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIF
 		outDef = circuit->GetCircuitDef(it->second);
 		candDefs.erase(range);  // tried once
 		if ((outDef == nullptr) || !outDef->IsAvailable(frame)
-			|| ((metalIncome < outDef->GetCostM() * incomeMul) && (outDef->GetCostM() > 100.f)))
+			|| ((metalIncome < minInc) && (outDef->GetCostM() > 100.f)))
 		{
 			continue;
 		}
