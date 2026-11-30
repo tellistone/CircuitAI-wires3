@@ -107,8 +107,8 @@ struct STerrainMapArea;
  * Home ground: defence groups judge with quota.thr_mod.distance.raid_defend (the raid curve if unset); a fleeing
  * constructor may run to a post that holds defence groups (FillFleeSpots), so the raiders chasing it meet them.
  * Siege (an early raider rush on our base), each second: E, the threat of enemy raiders and scouts (by enemy role,
- * not flying) seen now on our static defence map (CInfluenceMap::GetAllyStaticInflAt: our and allied buildings and
- * turrets, not constructors), divided by the ally team's players; against our armed mobiles' power that hits land
+ * not flying) seen now on our static defence map (CInfluenceMap::GetAllyDefendInflAt: our and allied buildings,
+ * turrets and land constructors), divided by the ally team's players; against our armed mobiles' power that hits land
  * (GetCoverPower), commanders aside.
  * - Outnumbered (E > our mobiles, and the raiders' whole threat at least siege_min x the strongest counted enemy seen
  *   so far, so a lone scout in the opening doesn't count; held siege_hold_sec after that last held): factories that

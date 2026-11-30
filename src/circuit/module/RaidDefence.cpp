@@ -486,8 +486,8 @@ bool CRaidDefence::IsCoverKept(const std::vector<ICoreUnit::Id>& ids) const
 
 void CRaidDefence::UpdateSiege(int frame)
 {
-	// E: enemy raiders and scouts seen now on our static defence map (buildings and turrets, not constructors), per
-	// player of the ally team. A siege needs at least siege_min x the strongest one seen so far, whatever the share
+	// E: enemy raiders and scouts seen now on our static defence map (the defend layer), per player of the ally team.
+	// A siege needs at least siege_min x the strongest one seen so far, whatever the share
 	CInfluenceMap* inflMap = circuit->GetInflMap();
 	static std::vector<std::pair<AIFloat3, float>> raiders;  // NOTE: micro-opt
 	raiders.clear();
@@ -498,7 +498,7 @@ void CRaidDefence::UpdateSiege(int frame)
 		if ((edef == nullptr) || edef->IsAbleToFly() || !e->IsInRadarOrLOS() || e->IsBeingBuilt()
 			|| (e->GetThreat() <= 0.f)
 			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
-			|| (inflMap->GetAllyStaticInflAt(e->GetPos()) <= INFL_EPS))
+			|| (inflMap->GetAllyDefendInflAt(e->GetPos()) <= INFL_EPS))
 		{
 			continue;
 		}

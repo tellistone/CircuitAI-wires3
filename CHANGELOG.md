@@ -8,8 +8,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Changed
 
 - **Raid defence: answer an early raider rush on the base (`quota.raid_defence.siege_*`, new keys).** Each second,
-  E = the threat of enemy raiders and scouts seen now on our static defence map (a new influence layer,
-  `GetAllyStaticInflAt`: around our and allied buildings and turrets, not constructors) / the ally team's players,
+  E = the threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer,
+  `GetAllyDefendInflAt`: around our and allied buildings, turrets and land constructors) / the ally team's players,
   against our armed mobiles' power that hits land, commanders aside (`CRaidDefence::SSiege`). Outnumbered: E above
   that, with the raiders' whole threat at least `siege_min` (2) x the strongest one seen so far, so a lone scout in the
   opening doesn't count; held `siege_hold_sec` (10) after. While outnumbered, factories that make raiders drop every

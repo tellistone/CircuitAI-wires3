@@ -45,8 +45,6 @@ public:
 	float GetEnemyInflAt(const springai::AIFloat3& position) const;
 	float GetAllyInflAt(const springai::AIFloat3& position) const;
 	float GetAllyDefendInflAt(const springai::AIFloat3& position) const;
-	// allyDefendInfl without the land constructors: our and allied buildings and static defences only
-	float GetAllyStaticInflAt(const springai::AIFloat3& position) const;
 	float GetInfluenceAt(const springai::AIFloat3& position) const;
 	// Our territory: our buildings (static defences too) and land constructors outweigh the enemy's known buildings
 	// by more than margin there. Every one of them counts the same (AddTerritory); enemy mobile units don't count
@@ -63,7 +61,6 @@ private:
 		FloatVec enemyInfl;
 		FloatVec allyInfl;
 		FloatVec allyDefendInfl;
-		FloatVec allyStaticInfl;
 		FloatVec allyTerritory;
 		FloatVec enemyTerritory;
 		FloatVec influence;
@@ -106,7 +103,6 @@ private:
 	float* drawEnemyInfl;
 	float* drawAllyInfl;
 	float* drawAllyDefendInfl;
-	float* drawAllyStaticInfl;
 	float* drawAllyTerritory;
 	float* drawEnemyTerritory;
 	float* drawInfluence;
@@ -120,7 +116,6 @@ private:
 	float* enemyInfl;
 	float* allyInfl;
 	float* allyDefendInfl;
-	float* allyStaticInfl;
 	float* allyTerritory;
 	float* enemyTerritory;
 	float* influence;
