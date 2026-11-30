@@ -1464,29 +1464,26 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 	return nullptr;
 }
 
+bool CFactoryManager::MakesRaiders(CCircuitUnit* unit) const
+{
+	if (unit == nullptr) {
+		return false;
+	}
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const int frame = circuit->GetLastFrame();
+	auto it = factoryDefs.find(unit->GetCircuitDef()->GetId());
+	return (it != factoryDefs.end()) && std::any_of(it->second.buildDefs.begin(), it->second.buildDefs.end(),
+			[militaryMgr, frame](const CCircuitDef* bd) { return militaryMgr->IsRaider(bd) && bd->IsAvailable(frame); });
+}
+
 void CFactoryManager::AbortNonRaiders()
 {
 	// An order's factory: the nearest one to it (orders are queued at their factory). Dropping the order clears the
 	// build queue, and the engine takes back a unit in progress and refunds its metal
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const int frame = circuit->GetLastFrame();
-	auto makesRaiders = [this, militaryMgr, frame](const AIFloat3& pos) {
-		const SFactory* fac = nullptr;
-		float minSqDist = std::numeric_limits<float>::max();
-		for (const SFactory& f : factories) {
-			const float sqDist = f.unit->GetPos(frame).SqDistance2D(pos);
-			if (sqDist < minSqDist) {
-				minSqDist = sqDist;
-				fac = &f;
-			}
-		}
-		auto it = (fac != nullptr) ? factoryDefs.find(fac->unit->GetCircuitDef()->GetId()) : factoryDefs.end();
-		return (it != factoryDefs.end()) && std::any_of(it->second.buildDefs.begin(), it->second.buildDefs.end(),
-				[militaryMgr, frame](const CCircuitDef* bd) { return militaryMgr->IsRaider(bd) && bd->IsAvailable(frame); });
-	};
 	const std::vector<CRecruitTask*> tasks = factoryTasks;  // AbortTask edits it
 	for (CRecruitTask* t : tasks) {
-		if (!militaryMgr->IsRaider(t->GetBuildDef()) && makesRaiders(t->GetPosition())) {
+		if (!militaryMgr->IsRaider(t->GetBuildDef()) && MakesRaiders(GetClosestFactory(t->GetPosition()))) {
 			circuit->LOG("FACTORY: siege drops %s", t->GetBuildDef()->GetDef()->GetName());
 			AbortTask(t);
 		}
@@ -1696,10 +1693,13 @@ IUnitTask* CFactoryManager::DefaultMakeTask(CCircuitUnit* unit)
 
 	} else {
 
-		// quota.raid_defence outnumbered by raiders on our ground: raiders only, ahead of the queue and the economy
-		task = circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege().isOutnumbered
-				? UpdateFirePower(unit, true)
-				: UpdateSpotsBuilder(unit);  // ahead of the queue
+		// quota.raid_defence outnumbered by raiders on our ground: raiders only, ahead of the queue and the economy; a
+		// factory that makes them but can't queue one now waits, else whatever it queued would be dropped next second
+		if (circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege().isOutnumbered && MakesRaiders(unit)) {
+			task = UpdateFirePower(unit, true);
+			return (task != nullptr) ? const_cast<IUnitTask*>(task) : EnqueueWait(false, FRAMES_PER_SEC);
+		}
+		task = UpdateSpotsBuilder(unit);  // ahead of the queue
 		// Escalation pause: queued army jobs wait, constructors and anti-air still get built
 		const bool isEscalation = circuit->GetBuilderManager()->IsEscalationBusy();
 		for (auto it = factoryTasks.begin(); (task == nullptr) && (it != factoryTasks.end()); ++it) {

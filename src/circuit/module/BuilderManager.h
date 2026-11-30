@@ -629,8 +629,7 @@ private:
 	// The danger exits every pick starts with: true when one decides, outTask then its task, or nullptr to keep at the
 	// current one (a defence it was cornered into, or is building)
 	bool MakeDangerTask(CCircuitUnit* unit, SCommState* commState, IUnitTask*& outTask);
-	// IsSiegeCall: the factory's defence job, built while metal lasts; at the factory with none to build, a fight.
-	// nullptr: neither (it isn't there yet and there is no job to take it there)
+	// IsSiegeCall: the factory's defence job while there is one; nullptr: none (MakeDangerTask's IsHomeFight fights)
 	IUnitTask* MakeSiegeTask(CCircuitUnit* unit);
 	// A walking builder in the opening: the danger exits, then a pick only while a NOW job or a stall fix it could
 	// take waits, kept only if it is one

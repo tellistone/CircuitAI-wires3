@@ -93,6 +93,7 @@ public:
 	CRecruitTask* UpdateFirePower(CCircuitUnit* unit, bool isRaiderOnly = false);
 	// quota.raid_defence outnumbered: the factories that make raiders drop every other order, a unit in progress too
 	void AbortNonRaiders();
+	bool MakesRaiders(CCircuitUnit* unit) const;  // a factory of ours with a raider (IsRaider) unlocked; nullptr: false
 	// While paused for escalation (CBuilderManager::IsEscalationBusy): anti-air the response wants (RoleProbability),
 	// one at a time, queued as RecruitType::AA, which the pause lets through
 	CRecruitTask* UpdateEscalationAA(CCircuitUnit* unit);

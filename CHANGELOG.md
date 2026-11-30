@@ -7,24 +7,24 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: answer an early raider rush on the base (`quota.raid_defence.siege_*`, new keys).** Each second,
-  E = the threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer,
+- **Raid defence: answer an early raider rush on the base (`quota.raid_defence.siege_*`, new keys).** Each second, E =
+  the threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer,
   `GetAllyDefendInflAt`: around our and allied buildings, turrets and land constructors) / the ally team's players,
   against our armed mobiles' power that hits land, commanders aside (`CRaidDefence::SSiege`). Outnumbered: E above
-  that, with the raiders' whole threat at least `siege_min` (2) x the strongest one seen so far, so a lone scout in the
-  opening doesn't count; held `siege_hold_sec` (10) after. While outnumbered, factories that make raiders drop every
-  other order (a unit in progress too, refunded by the engine) and make raiders only at high priority, ahead of the
-  queue and the economy waits and kept through a metal shortage; D loses its `max_share` cap; and `porcupine.prevent`
-  is `siege_prevent` (1.0) for new rolls until `siege_prevent_sec` (60) after. While outnumbered and E is above the
-  turret cover at our factory nearest a counted raider, one defence at a time is sited on that factory toward it,
-  `siege_offset` (48) elmos past its footprint, at NOW priority (`CBuilderManager::MakeSiegeDefence`, turret spend
-  `siege`), which constructors take past their flee zones (scars still count), kept up while that cover stays under
-  E. With a counted raider also within `siege_comm_dist` (800) of the factory, our commander goes there by that job
-  and builds it, while metal lasts once within `siege_near_dist` (400); else it fights at home where `IsHomeFight`
-  lets it. Tier 2 takes calm raid groups at any distance while a raid is on our ground or we're outnumbered (else as
-  before), and calm raider guards then too (not one released in the last 30 s or whose builder is beside a raid);
-  guard slots no longer pull units out of defence groups. `RAIDDEF siege` logs each change of state,
-  `FACTORY: siege drops` each dropped order.
+  that, with the raiders' whole threat at least `siege_min` (2) x the strongest one seen so far, so a lone scout in
+  the opening doesn't count; held `siege_hold_sec` (10) after. While outnumbered, factories that make raiders drop
+  every other order (a unit in progress too, refunded by the engine) and make raiders only at high priority, ahead of
+  the queue and the economy waits and kept through a metal shortage; D loses its `max_share` cap; and
+  `porcupine.prevent` is `siege_prevent` (1.0) for new rolls until `siege_prevent_sec` (60) after. While outnumbered,
+  E is above the turret cover at our factory nearest a counted raider and that raider is within 2 x `siege_comm_dist`
+  (that factory kept while short), one defence at a time is sited on that factory toward it, `siege_offset` (48) elmos
+  past its footprint, at NOW priority (`CBuilderManager::MakeSiegeDefence`, turret spend `siege`), which constructors
+  take past their flee zones (scars still count), kept up while that cover stays under E. With a counted raider also
+  within `siege_comm_dist` (800) of the factory, our commander goes there by that job and builds it, slowly while
+  metal is short; with none to build, it fights at home where `IsHomeFight` lets it. Tier 2 takes calm raid groups at
+  any distance while a raid is on our ground or we're outnumbered (else as before), and raider guards not holding off an enemy then too
+  (not one released in the last 30 s or whose builder is beside a raid); guard slots no longer pull units out of
+  defence groups. `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.
 
 - **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
   default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our

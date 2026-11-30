@@ -519,10 +519,13 @@ void CRaidDefence::UpdateSiege(int frame)
 		outnumberedFrame = frame;
 	}
 	next.isOutnumbered = (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegeHoldFrames);
-	// The factory nearest a counted raider, facing that raider
+	// The factory nearest a counted raider, facing that raider; the one short kept while it is
 	float minSqDist = std::numeric_limits<float>::max();
 	CCircuitUnit* factory = nullptr;
-	for (CCircuitUnit* f : circuit->GetFactoryManager()->GetFactoryUnits()) {
+	CCircuitUnit* shortFactory = siege.isShort ? circuit->GetTeamUnit(siege.factoryId) : nullptr;
+	for (CCircuitUnit* f : (shortFactory != nullptr) ? std::vector<CCircuitUnit*>{shortFactory}
+			: circuit->GetFactoryManager()->GetFactoryUnits())
+	{
 		const AIFloat3& facPos = f->GetPos(frame);
 		for (const auto& r : raiders) {
 			const float sqDist = facPos.SqDistance2D(r.first);
@@ -536,8 +539,10 @@ void CRaidDefence::UpdateSiege(int frame)
 	if (factory != nullptr) {
 		next.factoryId = factory->GetId();
 		next.cover = GetCoverAt(factory->GetPos(frame), nullptr);
-		// Started while outnumbered, kept up while the cover stays under E; the commander kept while it is
-		next.isShort = (next.enemy > next.cover) && (next.isOutnumbered || siege.isShort);
+		// Started while outnumbered with a counted raider within 2 x siege_comm_dist, kept up while the cover stays
+		// under E; the commander kept while it is
+		const bool isClose = (minSqDist < SQUARE(2.f * cfg.siegeCommDist));
+		next.isShort = (next.enemy > next.cover) && ((next.isOutnumbered && isClose) || siege.isShort);
 		next.isCommCalled = next.isShort && (siege.isCommCalled || (minSqDist < SQUARE(cfg.siegeCommDist)));
 	}
 	if ((next.isOutnumbered != siege.isOutnumbered) || (next.isShort != siege.isShort)
@@ -1163,7 +1168,7 @@ void CRaidDefence::Recruit(int frame)
 	static const std::set<IFighterTask*> noGuards;
 	for (IFighterTask* t : isRaid ? militaryMgr->GetTasks(IFighterTask::FightType::GUARD) : noGuards) {
 		CFGuardTask* guard = static_cast<CFGuardTask*>(t);
-		if (guard->GetAssignees().empty() || (guard->GetTarget() != nullptr)) {
+		if (guard->GetAssignees().empty() || guard->IsInterposing()) {  // interposing: busy with an enemy
 			continue;
 		}
 		CCircuitUnit* unit = *guard->GetAssignees().begin();

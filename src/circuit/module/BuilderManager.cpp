@@ -1542,19 +1542,14 @@ bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
 
 IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
 {
-	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	const CRaidDefence::SSiege& siege = raidDefence->GetSiege();
+	const CRaidDefence::SSiege& siege = circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege();
 	CCircuitUnit* factory = circuit->GetTeamUnit(siege.factoryId);
 	if (factory == nullptr) {
 		return nullptr;
 	}
-	// At the factory with metal empty: none (MakeDangerTask's IsHomeFight then fights, where it would win)
-	const int frame = circuit->GetLastFrame();
-	const float sqDist = unit->GetPos(frame).SqDistance2D(factory->GetPos(frame));
-	const bool isNear = sqDist < SQUARE(raidDefence->GetConfig().siegeNearDist);
+	// The defence job while there is one (ZK builds it as metal comes); none: MakeDangerTask's IsHomeFight fights
 	IBuilderTask* defence = MakeSiegeDefence(factory, siege.pos);
-	return ((defence != nullptr) && (!isNear || !circuit->GetEconomyManager()->IsMetalEmpty())
-			&& ((unit->GetTask() == defence) || defence->CanAssignTo(unit))) ? defence : nullptr;
+	return ((defence != nullptr) && ((unit->GetTask() == defence) || defence->CanAssignTo(unit))) ? defence : nullptr;
 }
 
 IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIFloat3& dangerPos)

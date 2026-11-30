@@ -77,9 +77,9 @@ struct STerrainMapArea;
  *   into the nearest other while it is under that); each second the posts share D by those weights.
  * - Recruit while R < RECRUIT_SHORT x D. Tier 1 (MakeTask, at once): a new raider that takes no free guard slot starts
  *   a group at the post short the most. Tier 2 (after TIER2_FRAMES): to the nearest post short of strength, calm raid
- *   groups (at any distance while T > 0 or outnumbered, else within respond_sec or on our ground), calm guards of the
- *   roles while T > 0 or outnumbered (not one released lately or whose vip is beside a raid), and fighting raid groups
- *   within respond_sec of such a post beside a raid, nearest first; a whole group while it is at most
+ *   groups (at any distance while T > 0 or outnumbered, else within respond_sec or on our ground), guards of the
+ *   roles while T > 0 or outnumbered (not one interposing, released lately, or whose vip is beside a raid), and
+ *   fighting raid groups within respond_sec of such a post beside a raid, nearest first; a whole group while it is at most
  *   WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a raid group fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in
  *   a raid rally, or with scouts.
  * - Every SPLIT_FRAMES a calm group whose post keeps its need without it moves to the nearest post short of
@@ -115,13 +115,14 @@ struct STerrainMapArea;
  *   make raiders drop every other order, a unit in progress too, and make raiders only, at high priority, kept through
  *   a metal shortage (CFactoryManager, CRecruitTask); D is no longer capped by max_share; porcupine.prevent is
  *   siege_prevent for new rolls, until siege_prevent_sec after the test last held.
- * - Factory short (outnumbered and E > the turret cover at our factory nearest a counted raider, GetCoverAt): a
- *   defence sited on that factory toward that raider (siege_offset past its footprint), one at a time at NOW priority
- *   for any builder to take or help, constructors past their flee zones (scars still count)
- *   (CBuilderManager::MakeSiegeDefence); kept up while the cover stays under E, outnumbered or not.
+ * - Factory short (outnumbered, E > the turret cover at our factory nearest a counted raider (GetCoverAt), and that
+ *   raider within 2 x siege_comm_dist; the factory kept while short): a defence sited on that factory toward that
+ *   raider (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
+ *   constructors past their flee zones (scars still count) (CBuilderManager::MakeSiegeDefence); kept up while the
+ *   cover stays under E, outnumbered or not.
  * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
- *   commander goes to the factory by that defence job and builds it, while metal lasts once within siege_near_dist;
- *   with none to build there, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
+ *   commander goes to the factory by that defence job and builds it, slowly while metal is short; with none to
+ *   build, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
  * Logs: RAIDDEF state every 10 s while there is something to show, RAIDDEF recruit and release, RAIDDEF minute every
  * minute.
  */
@@ -141,7 +142,6 @@ public:
 		float siegeMin = 2.f;  // siege_min: E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
 		float siegeCommDist = 800.f;  // siege_comm_dist: a counted raider this near the factory calls the commander
-		float siegeNearDist = 400.f;  // siege_near_dist: the commander is at the factory this near
 		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
 		float siegePrevent = 1.f;  // siege_prevent: porcupine.prevent while outnumbered ...
 		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after

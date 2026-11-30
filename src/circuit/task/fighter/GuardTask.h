@@ -36,6 +36,7 @@ public:
 	bool IsVipSafe() const { return isVipSafe; }
 	ICoreUnit::Id GetVipId() const { return vipId; }
 	bool IsGuardedPool() const { return isGuardedVip; }
+	bool IsInterposing() const { return isInterposing; }  // its guard holds a spot between the vip and an enemy
 
 private:
 	void CheckVip(CCircuitUnit* vip);

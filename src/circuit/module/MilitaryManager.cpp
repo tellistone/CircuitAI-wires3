@@ -843,7 +843,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
 			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.siegeCommDist = num("siege_comm_dist", 800.f, 0.f, 5000.f);
-			cfg.siegeNearDist = num("siege_near_dist", 400.f, 0.f, 5000.f);
 			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);
 			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
 			cfg.siegePreventFrames = int(num("siege_prevent_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
