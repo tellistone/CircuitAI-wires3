@@ -7,6 +7,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A time curve on the pylon thresholds (`economy.energy.pylon_inc_time`).** `[[<game seconds>, <multiplier>], ...]`
+  multiplies `pylon_inc`'s `center`, `node` and `link`, so the grid linker can turn to energypylons at a lower income
+  later in the game. Not `link_inc`. Default off.
+
 - **A time curve on the 40 s build cap (`economy.build_sec`).** `curve` ([[<game seconds>, <multiplier>], ...]) multiplies
   the 40 s of income (x ecoFactor) a job may cost and still be repaired or assisted by caretakers, or finished when
   abandoned (else reclaimed). Before `since` seconds the multiplier is 1. Not the energy planner's quick-to-build test,
