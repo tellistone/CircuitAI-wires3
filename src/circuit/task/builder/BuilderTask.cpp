@@ -735,7 +735,7 @@ void IBuilderTask::ExecuteChain(SBuildChain* chain)
 		bool foundPylon = false;
 		CEconomyManager* economyMgr = circuit->GetEconomyManager();
 		CCircuitDef* pylonDef = economyMgr->GetPylonDef();
-		if (pylonDef->IsAvailable(circuit->GetLastFrame()) && economyMgr->IsPylonEnergyReady()) {
+		if (pylonDef->IsAvailable(circuit->GetLastFrame()) && economyMgr->CanAffordPylon(0.f)) {
 			float ourRange = economyMgr->GetEnergyGrid()->GetPylonRange(buildDef->GetId());
 			float pylonRange = economyMgr->GetPylonRange();
 			float radius = pylonRange + ourRange;

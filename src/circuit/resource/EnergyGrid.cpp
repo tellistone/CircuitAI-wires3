@@ -652,14 +652,20 @@ const std::vector<CEnergyGrid::SGridNode>& CEnergyGrid::GetGridNodes()
 	return gridNodes;
 }
 
+const CEnergyGrid::SGridNode* CEnergyGrid::GetGridNode(ICoreUnit::Id unitId)
+{
+	const std::vector<SGridNode>& nodes = GetGridNodes();
+	auto it = gridNodeIndex.find(unitId);
+	return (it != gridNodeIndex.end()) ? &nodes[it->second] : nullptr;
+}
+
 CEnergyNode* CEnergyGrid::FindNodeDef(CCircuitDef*& outDef, AIFloat3& outPos, CEnergyNode* node)
 {
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const CCircuitDef* pylonDef = economyMgr->GetPylonDef();
 	if (node->IsPylonable(economyMgr->GetPylonRange())
 		&& pylonDef->IsAvailable(circuit->GetLastFrame())
-		&& (economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor() > economyMgr->GetPylonIncCenter())
-		&& economyMgr->IsPylonEnergyReady())
+		&& economyMgr->CanAffordPylon(economyMgr->GetPylonIncCenter()))
 	{
 		outDef = const_cast<CCircuitDef*>(pylonDef);
 		outPos = circuit->GetTerrainManager()->FindBuildSite(outDef, node->GetCenterPos(), economyMgr->GetPylonRange() * 0.5f,
@@ -688,7 +694,6 @@ void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIF
 	outDef = nullptr;
 	outPos = -RgtVector;
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	const float metalIncome = economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();  // as pylon_inc
 	const int frame = circuit->GetLastFrame();
 	const float sqDist = pos0.SqDistance2D(pos1);
 	const float maxRadius = economyMgr->GetPylonRange() * 0.5f;  // a failed search costs an engine call per open cell
@@ -703,7 +708,7 @@ void CEnergyGrid::FindPieceDef(CCircuitDef*& outDef, AIFloat3& outPos, const AIF
 		outDef = circuit->GetCircuitDef(it->second);
 		candDefs.erase(range);  // tried once
 		if ((outDef == nullptr) || !outDef->IsAvailable(frame)
-			|| ((outDef->GetCostM() > 100.f) && ((metalIncome < minInc) || !economyMgr->IsPylonEnergyReady())))
+			|| ((outDef->GetCostM() > 100.f) && !economyMgr->CanAffordPylon(minInc)))
 		{
 			continue;
 		}

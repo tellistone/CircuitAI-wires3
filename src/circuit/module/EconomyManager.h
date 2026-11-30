@@ -72,9 +72,16 @@ public:
 	float GetPylonIncNode() const { return pylonIncNode * GetPylonIncMult(); }
 	float GetPylonIncLink() const { return pylonIncLink * GetPylonIncMult(); }
 	float GetPylonIncMult() const;
-	// economy.energy.pylon_energy_inc: avg energy income x ecoFactor before an energypylon is built by the grid
-	// linker or a build chain's "pylon" (not the grid link watchdog)
-	bool IsPylonEnergyReady() { return GetAvgEnergyIncome() * ecoFactor >= pylonEnergyInc; }
+	// An energypylon from the grid linker or a build chain's "pylon" (not the grid link watchdog): avg metal income
+	// x ecoFactor at least minMetalInc, and avg energy income x ecoFactor at least economy.energy.pylon_energy_inc
+	bool CanAffordPylon(float minMetalInc) {
+		return (GetAvgMetalIncome() * ecoFactor >= minMetalInc) && (GetAvgEnergyIncome() * ecoFactor >= pylonEnergyInc);
+	}
+	// The energy planner's limit for this def on this map type (economy.energy.land/water), 0 = not built
+	int GetEnergyLimit(CCircuitDef* cdef) const {
+		auto it = engyLimits.find(cdef);
+		return (it != engyLimits.end()) ? it->second : 0;
+	}
 	void AddEnergyDefs(const std::set<CCircuitDef*>& buildDefs);  // add available energy defs
 	void RemoveEnergyDefs(const std::set<CCircuitDef*>& buildDefs);
 	CCircuitDef* GetDefaultDef() const { return defaultDef; }
@@ -486,7 +493,6 @@ private:
 	void UpdateGridLinks();
 	bool LinkToGrid(CCircuitUnit* unit, SGridLink& info);  // queues a pylon or finds it already in reach; false = can't
 	IBuilderTask* FindGridPylonTask(const springai::AIFloat3& pos) const;
-	bool IsOnMexGrid(CCircuitUnit* unit);  // a producer's grid has a mex (or it isn't in the snapshot yet)
 	// Open site behind the base (away from start->lane), min..max from the base, safe and, with a unit, reachable
 	// by it: linked to the grid if possible, else nearest straight back at max distance; -RgtVector if none.
 	// Sets info.facing

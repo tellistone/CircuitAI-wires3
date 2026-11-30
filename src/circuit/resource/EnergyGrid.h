@@ -92,6 +92,8 @@ public:
 	// for now (a closed solar, a stunned or morphing building) still count: each joins the grids it overlaps, which it
 	// links again when back on, and adds its energy to their capacity. Cached for 1 s
 	const std::vector<SGridNode>& GetGridNodes();
+	// Its node in GetGridNodes(), nullptr = not in it (not finished, not ours or allied, or newer than the snapshot)
+	const SGridNode* GetGridNode(ICoreUnit::Id unitId);
 
 	void SetAuthority(CCircuitAI* authority) { circuit = authority; }
 

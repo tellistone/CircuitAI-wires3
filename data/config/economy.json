@@ -72,7 +72,8 @@
 			"max_pylons": 6,  // most pylons per structure until it's powered (a producer: on a mex grid); 0 = off
 			"margin": 1.1,  // grid capacity needed = margin x neededlink
 			// Big energy of ours on a grid with no mex (its energy overdrives nothing) for 2 reads in a row, 10 s apart,
-			// gets HIGH pylons the same way towards the nearest grid with a mex. Missing = these three; [] = off
+			// gets pylons the same way towards the nearest grid with a mex, at NORMAL and at most half its cost in pylons
+			// (up to max_pylons). Missing = these three; [] = off
 			"producers": ["energyfusion", "energyheavygeo", "energysingu"]
 		},
 
@@ -112,8 +113,8 @@
 		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
 		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
 		// And no energypylon (any piece over 100 metal) from the grid linker or a build chain's "pylon" before avg energy
-		// income x ecoFactor reaches this; solars and winds still link. Not the grid link watchdog. 0 = off
-		"pylon_energy_inc": 100.0,
+		// income x ecoFactor reaches this; solars and winds still link. Not the grid link watchdog. 0 or missing = off
+		"pylon_energy_inc": 0.0,
 		// Multiplier on all three pylon_inc thresholds by game time: [[<seconds>, <multiplier>], ...], linear between
 		// points and clamped at the ends; [] or missing = 1. E.g. [[480, 1.0], [1200, 0.1]]: full until 8 min, a tenth
 		// from 20 min. Not on link_inc, which still decides when the linker starts at all
