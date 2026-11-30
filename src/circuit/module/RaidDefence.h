@@ -58,36 +58,37 @@ struct STerrainMapArea;
  *   DEFENDED_KEEP x Bmax or when one of those turrets is gone; none at all: undefended. Factories the same. Every
  *   asset in a pocket whose entrances the army holds (quota.hold_choke, CFrontline) is defended, and so is a
  *   constructor inside a defended cluster.
- * - D, the reserve's target strength: margin x T, at most max_share of our raid groups' strength (GetSafeThreat),
- *   never below the standing pickets: min_share of all our raiders of the roles, in whole units at a raid group
- *   unit's mean strength. Warm floor: for WARM_FRAMES after a wave (T back to 0), at least post_min x oneRaider, all
- *   at the biggest post while the pickets can't hold a post.
+ * - D, the reserve's target strength: margin x T, at most max_share of our raid groups' strength (GetSafeThreat), never
+ *   below the standing pickets: min_share of all our raiders of the roles in whole units, each at oneOurs (the
+ *   reserve's strength per defending unit, a raid group unit's while none defends), so R meets them once that many
+ *   defend.
  * Reserve (defence groups, CRaidDefendTask), its strength R the groups' GetSafeThreat summed:
  * - Posts (slots), at most MAX_SLOTS (the least valuable folds into the nearest other). A post per pocket (CChokeMap)
- *   holding undefended mex clusters or factories of ours (value: their metal x (1 + FAR_MOD x the distance from our
- *   base / the farthest site's), x RAIDED_MOD for RAIDED_FRAMES after a counted enemy hit a mex of the cluster): at its
- *   busiest entrance's hold spot (CSpotScorer, as CFrontline holds) when it has 1 or 2 entrances and the spot has no
- *   threat, kept there while its threat stays under the post's need; else at the value-weighted centre. On open ground
- *   a cluster joins the nearest post within POST_JOIN_SEC, else opens one. Re-placed every POST_FRAMES, moved only
- *   beyond POST_MOVE_DIST; a new post count waits POST_COUNT_FRAMES.
+ *   holding undefended mex clusters or factories of ours (value: their metal x (1 + EXPOSED_MOD x d(our base) / (d(our
+ *   base) + d(nearest enemy base))), x RAIDED_MOD for RAIDED_FRAMES after a counted enemy hit a mex of the cluster): at
+ *   its busiest entrance's hold spot (CSpotScorer, as CFrontline holds) when it has 1 or 2 entrances and the spot has
+ *   no threat, kept there while its threat stays under the post's need; else at the value-weighted centre. On open
+ *   ground a cluster joins the nearest post within POST_JOIN_SEC, else opens one. Re-placed every POST_FRAMES, moved
+ *   only beyond POST_MOVE_DIST; a new post count waits POST_COUNT_FRAMES.
  * - Travel: every post has a threat-aware travel map (CTravelMap) for the most common movement type of our raiders
  *   of the roles, made again every POST_FRAMES.
  * - Split, every SPLIT_FRAMES and when a wave starts or ends: H = min(D, margin x B), or the pickets if more, for the
- *   posts by value, each share at least post_min x oneRaider (the smallest folds into the nearest other while it is
- *   under that); each second the posts share D by those weights.
+ *   posts by value, each share at least post_min x oneRaider (oneOurs until an enemy raider is seen; the smallest folds
+ *   into the nearest other while it is under that); each second the posts share D by those weights.
  * - Recruit while R < RECRUIT_SHORT x D. Tier 1 (MakeTask, at once): a new raider that takes no free guard slot starts
  *   a group at the post short the most. Tier 2 (after TIER2_FRAMES): raid groups within respond_sec of a post short of
- *   strength (fighting ones only while T > 0), and calm ones anywhere on our ground, nearest first; a whole group while
- *   it is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a group fleeing, committed by
- *   quota.protect, released within RELEASE_IMMUNE_FRAMES, in a raid rally, or with scouts.
+ *   strength (fighting ones only for a post beside a raid), and calm ones anywhere on our ground, nearest first; a
+ *   whole group while it is at most WHOLE_GROUP_MOD x the shortfall, else its units nearest the post. Never a group
+ *   fleeing, committed by quota.protect, released within RELEASE_IMMUNE_FRAMES, in a raid rally, or with scouts.
  * - Every SPLIT_FRAMES a calm group whose post keeps its need without it moves to the nearest post short of
  *   strength. A group without a post takes the nearest one short of strength, else the nearest post.
  * - Release while R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups back to raiding (a new raid group each), those
- *   without a post first, then those at posts that need nothing, then by the post's value, the warm floor's post
- *   last, never below D. Calm: no target, not fleeing, not committed by quota.protect (acting or gathering).
- * - The window closing releases every group for good, the pickets too. Raider guards (guard.summon) stay on
- *   throughout and pick new raiders first, but not a raider within protect's zone of an answerable incident
- *   (IsRaidNear); a guard far from its vip beside one, or beside an active protect ward, goes back to defending
+ *   without a post first, then those at posts that need nothing, then by the post's value, never below D. Calm: no
+ *   target, not fleeing, not committed by quota.protect (acting or gathering).
+ * - The window closing releases every group for good, the pickets too. Raider guards (guard.summon) stay on throughout
+ *   and pick new raiders first, but not a raider within protect's zone of an answerable incident (IsRaidNear): it joins
+ *   the reserve even when that is full, at the nearest post. A guard more than 600 elmos from its vip, beside such a
+ *   raid or a protect ward in a go or gathering that isn't by its vip too, goes back to defending
  *   (CFGuardTask::IsCalledAway).
  * Response (quota.protect, which must be on): each answerable incident is a protect ward (CProtect::SetIncidents).
  * - Goal: the first undefended asset within GOAL_TRACK_DIST of the blob's track ahead, else the nearest, within
@@ -194,8 +195,9 @@ public:
 	const std::vector<SIncident>& GetIncidents() const { return incidents; }
 
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
-	// roles starts a defence group at the post short the most that it can reach. nullptr: not wanted
-	IFighterTask* MakeTask(CCircuitUnit* unit);
+	// roles starts a defence group at the post short the most that it can reach; beside a raid (isRaidNear), even a
+	// full reserve takes it. nullptr: not wanted
+	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
 	const std::vector<SSlot>& GetSlots() const { return slots; }
 	const SSlot* FindSlot(int id) const;  // nullptr: no such slot (any more)
 	bool HasRoom(int slotId) const;  // the slot holds less than it needs
@@ -219,8 +221,7 @@ private:
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr int COVER_FRAMES = FRAMES_PER_SEC * 5;  // the turret cover test's interval
 	static constexpr int STATE_LOG_FRAMES = FRAMES_PER_SEC * 10;
-	static constexpr int WARM_FRAMES = FRAMES_PER_SEC * 60;
-	static constexpr float FAR_MOD = 1.f;  // a site's value x (1 + this x its distance from base / the farthest site's)
+	static constexpr float EXPOSED_MOD = 2.f;  // a site's value x (1 + this x its exposure, 0 at our base, 1 at theirs)
 	static constexpr float RAIDED_MOD = 2.f;  // ... x this while a raider hit a mex of its cluster in RAIDED_FRAMES
 	static constexpr int RAIDED_FRAMES = FRAMES_PER_SEC * 180;
 	static constexpr size_t MAX_SLOTS = 6;
@@ -283,7 +284,6 @@ private:
 	void LogState(int frame);
 
 	// Reserve
-	void UpdateWarm(int frame, float cap);
 	void UpdateReserve(int frame, CCircuitUnit* rep);
 	void RefreshPosts(int frame, CCircuitUnit* rep);
 	springai::AIFloat3 GetPocketPost(int pocket, const springai::AIFloat3& centre, CCircuitUnit* rep,
@@ -322,6 +322,8 @@ private:
 	float needD;
 	float floorD;  // standing pickets: min_share of our raiders, in whole units
 	unsigned int raiderCount;  // our raiders of the roles, whatever their task (ScanRaiders)
+	unsigned int defendingCount;  // ... of them in defence groups
+	float oneOurs;  // one of our raiders' strength (GetSafeThreat's measure): the reserve's mean per defending unit
 	int nextIncidentId;
 	std::vector<SIncident> incidents;  // threat descending
 	std::unordered_map<ICoreUnit::Id, int> groundFrames;  // enemy id -> the frame it was last on our ground
@@ -349,15 +351,11 @@ private:
 	int pendingPostCount;  // a new post count (-1: none), and since when (POST_COUNT_FRAMES)
 	int pendingPostFrame;
 	int splitFrame;
-	float splitD;  // D at the last split, and the warm floor then
-	bool splitWarm;
+	float splitD;  // D and the pickets at the last split: a wave starts or ends when D leaves the pickets or meets them
+	float splitFloorD;
 	float reserveR;
 	int shortFrame;  // R < RECRUIT_SHORT x D since this frame; -1: not short
 	int surplusFrame;  // R > D / RELEASE_RATIO since this frame; -1: no surplus
-	bool isWaveOn;  // T above 0 at the last update
-	int warmFrame;  // the last wave's end; -1: none
-	bool isWarm;
-	int warmSlotId;  // the warm floor's post
 	std::unordered_map<ICoreUnit::Id, int> releasedFrames;  // unit id -> the frame it was released
 
 	// RAIDDEF minute

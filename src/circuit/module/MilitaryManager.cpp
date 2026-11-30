@@ -4183,6 +4183,11 @@ IFighterTask* CMilitaryManager::GetGuardTask(CCircuitUnit* unit) const
 	return (it != guardTasks.end()) ? it->second : nullptr;
 }
 
+bool CMilitaryManager::IsFightNear(const CCircuitDef* cdef, const AIFloat3& pos) const
+{
+	return (raidDefence->IsRole(cdef) && raidDefence->IsRaidNear(pos)) || protect->IsWardNear(pos);
+}
+
 bool CMilitaryManager::IsGuardRole(CCircuitDef* cdef) const
 {
 	if (cdef->IsAttrGuarded()) {  // guarded units are protected, never protectors
@@ -5010,13 +5015,13 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		task = IFighterTask::IsArmedUnit(cdef) ? EnqueueAttackBound(unit) : EnqueueTask(IFighterTask::FightType::SUPPORT);
 	} else {
 		// Any configured role may take a free guard slot (a constructor under threat now), unless it is a raider beside
-		// a raid on our ground (quota.raid_defence: it stays for that fight); else, quota.raid_defence (tier 1): while
-		// the reserve is short, a new raider defends
+		// a raid on our ground (quota.raid_defence: it defends, staying for that fight); else, quota.raid_defence
+		// (tier 1): while the reserve is short, a new raider defends
 		const bool isRaidNear = raidDefence->IsRole(cdef)
 				&& raidDefence->IsRaidNear(unit->GetPos(circuit->GetLastFrame()));
 		task = isRaidNear ? nullptr : FindGuardTask(unit);
 		if (task == nullptr) {
-			task = raidDefence->MakeTask(unit);
+			task = raidDefence->MakeTask(unit, isRaidNear);
 		}
 		if (task != nullptr) {
 			// guard or defence group picked above

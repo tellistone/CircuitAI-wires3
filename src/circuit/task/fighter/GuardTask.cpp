@@ -11,7 +11,6 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
-#include "module/RaidDefence.h"
 #include "module/SetPiece.h"
 #include "task/builder/BuilderTask.h"
 #include "task/fighter/AttackTask.h"
@@ -566,16 +565,15 @@ void CFGuardTask::DebugLog(CCircuitUnit* vip, const char* event) const
 
 bool CFGuardTask::IsCalledAway(CCircuitUnit* unit, const AIFloat3& vipPos) const
 {
-	// Not near its vip, and beside a fight on our ground: a raid quota.raid_defence answers (its roles), or an active
-	// quota.protect ward
+	// Not near its vip, beside a fight on our ground (CMilitaryManager::IsFightNear) that isn't by its vip too: the
+	// fight its vip's slot opened for keeps it
 	const AIFloat3& pos = unit->GetPos(manager->GetCircuit()->GetLastFrame());
 	if (pos.SqDistance2D(vipPos) <= SQUARE(NEAR_VIP_DIST)) {
 		return false;
 	}
 	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
-	const CRaidDefence* raidDefence = militaryMgr->GetRaidDefence();
-	return (raidDefence->IsRole(unit->GetCircuitDef()) && raidDefence->IsRaidNear(pos))
-			|| militaryMgr->GetProtect()->IsWardNear(pos);
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	return militaryMgr->IsFightNear(cdef, pos) && !militaryMgr->IsFightNear(cdef, vipPos);
 }
 
 void CFGuardTask::Release()

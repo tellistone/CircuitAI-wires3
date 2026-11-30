@@ -10,15 +10,19 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
   default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our
   raiders of its roles (guards and solo hunters counted too), rounded down to whole raiders, at its posts until the
-  ally team's mexes reach `mex_share` (then everything ends as before, the pickets too). The pickets spread over posts
-  as a raid's share does (each at least `post_min` x one enemy raider), and the warm floor only applies while the
-  pickets can't hold a post. Posts weigh their undefended metal x (1 + its distance from our base / the farthest
-  site's), x2 for 3 min after a counted enemy hit a mex of the cluster, so pickets stand at the periphery and where
-  raids came. Raiders stay for a nearby fight: a raider within `protect.zone` of an answerable raid on our ground
-  takes no guard slot when it needs a task, and a guard more than 600 elmos from its constructor beside such a raid
-  (raider roles) or an active protect ward goes back to defending (banned from guard slots for
-  `guard.threat_cooldown`); guard slots don't pull such a unit either. Tier 2 takes a fighting raid group only while a
-  raid is on our ground. `RAIDDEF state` shows the pickets and the raider count.
+  ally team's mexes reach `mex_share` (then everything ends as before, the pickets too). The pickets are counted at
+  the reserve's own strength per defending unit, so they are met once that many raiders defend, however the raid
+  groups are grouped. They spread over posts as a raid's share does, each post at least `post_min` x one enemy raider
+  (one of ours until one is seen). The warm floor (one group at the biggest post for 60 s after a wave) is gone: the
+  pickets do its job. Posts weigh their undefended metal x (1 + 2 x exposure), exposure = d(our base) / (d(our base) +
+  d(nearest enemy base, `CChokeMap::GetEnemyBases`)), and x2 for 3 min after a counted enemy hit a mex of the cluster,
+  so pickets stand toward the enemy and where raids came. Raiders stay for a nearby fight: a raider within
+  `protect.zone` of an answerable raid on our ground takes no guard slot when it needs a task, and joins the reserve
+  even when it is full, at the nearest post (released once the raid is over). A guard more than 600 elmos from its
+  constructor, beside such a raid (raider roles) or a protect ward in a go or gathering
+  (`CMilitaryManager::IsFightNear`) that isn't by its constructor too, goes back to defending (banned from guard slots
+  for `guard.threat_cooldown`); guard slots don't pull such a unit either. Tier 2 takes a fighting raid group only for
+  a post beside a raid. `RAIDDEF state` shows the pickets and the raider count.
 
 - **Energypylons wait for energy income (`economy.energy.pylon_energy_inc`, default 0 = off).** The grid linker
   (centre, node and link pieces over 100 metal) and build chains' `"pylon"` build no energypylon before average energy
