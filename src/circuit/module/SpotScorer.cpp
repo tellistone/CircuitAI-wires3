@@ -577,14 +577,18 @@ std::vector<CTurretValue::STarget> CSpotScorer::MakeTargets(CCircuitDef* def, co
 void CSpotScorer::HalveCovered(std::vector<CTurretValue::STarget>& targets, const std::vector<STower>& towers) const
 {
 	// A choke by as much as the tower covers it (turret.choke_depth): halved by one standing on it, less by one
-	// reaching it with its outer range
+	// reaching it with its outer range. A building of ours or an ally's only within turret.cover_range of the tower's
+	// range: at the edge of its range a raider gets its shots in first
 	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
 	const float chokeDepth = picker->GetConfig().chokeDepth;
+	const float sqCover = SQUARE(picker->GetConfig().coverRange);
 	for (CTurretValue::STarget& t : targets) {
 		const AIFloat3 p(t.pos.x, t.pos.y, t.pos.z);
+		const bool isOurs = (t.kind == CTurretValue::Kind::ALLY) || (t.kind == CTurretValue::Kind::ECON);
 		for (const STower& tower : towers) {
 			const float sqDist = tower.pos.SqDistance2D(p);
-			if (picker->IsDefence(tower.def) && IsHit(tower.def, p) && (sqDist <= SQUARE(tower.range))
+			if (picker->IsDefence(tower.def) && IsHit(tower.def, p)
+				&& (sqDist <= SQUARE(tower.range) * (isOurs ? sqCover : 1.f))
 				&& (tower.isHighArc || IsClearLine(tower.pos, tower.emit, p)))
 			{
 				t.metal *= (t.kind == CTurretValue::Kind::CHOKE)
