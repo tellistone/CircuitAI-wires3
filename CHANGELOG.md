@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Rear energy looks further when the ideal band is full (`economy.energy.rear.<def>.relax`).** Fusion and singu sites
+  behind the base: when none fits min..max within 90 deg of straight back, up to `steps` more searches (default 2),
+  each with max x (1 + `grow` x step) (default 0.5) and the cone widened by `turn` degrees a step (default 30), before
+  falling back to cheaper energy. A `max` below `min` + 128 is now logged. `steps: 0` = the old behaviour.
+
 - **A time curve on the pylon thresholds (`economy.energy.pylon_inc_time`).** `[[<game seconds>, <multiplier>], ...]`
   multiplies `pylon_inc`'s `center`, `node` and `link`, so the grid linker can turn to energypylons at a lower income
   later in the game. Not `link_inc`. Default off.

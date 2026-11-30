@@ -51,6 +51,10 @@
 		// The site is the nearest open one (block_map.json's spacing: fusion and singu keep their blast radius off
 		// factories and each other) to a grid building behind the base when link is on, else to the point straight back
 		// at max distance. Reserved when queued; searched again every 10 s. No safe site: cheaper energy is built instead
+	// "relax": {"steps": 2, "grow": 0.5, "turn": 30} (the default): when no site, up to <steps> more searches, each with
+	// max distance x (1 + grow x step) and the "behind" cone widened by <turn> degrees a step (90 deg off straight back
+	// at first; with the default: 120 deg within 1.5 x max, then 150 deg within 2 x max). steps 0 = off. infolog: REAR
+	// line when a relaxed step found the site. max below min + 128 is raised to that (CONFIG line)
 		"rear": {
 			"energyfusion": {"min": 0, "max": 1200},
 			"energysingu": {"min": 800, "max": 1800}
