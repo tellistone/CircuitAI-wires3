@@ -277,27 +277,6 @@ void CSetPiece::ForEachCandidate(const Members& list, const SShape& s, int frame
 	});
 }
 
-template<typename F>
-void CSetPiece::ForEachArty(const Members& list, const SShape& s, int frame, F&& fn) const
-{
-	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
-		CArtilleryTask* task = static_cast<CArtilleryTask*>(t);
-		if (task->IsDead() || task->GetAssignees().empty() || HasArty(task) || task->IsFleeing()) {
-			continue;
-		}
-		CCircuitUnit* unit = *task->GetAssignees().begin();
-		const CCircuitDef* cdef = unit->GetCircuitDef();
-		const AIFloat3& pos = unit->GetPos(frame);
-		if (cdef->IsAbleToFly() || !IsInReach(s, pos, false) || (GetHitShare(unit, list) < SHARE)
-			|| !circuit->GetTerrainManager()->CanMobileReachAt(unit->GetArea(), s.centre, cdef->GetMaxRange())
-			|| (GetContactSec(s, unit, pos, std::max(cdef->GetSpeed(), 1.f)) > cfg.gatherSec))
-		{
-			continue;
-		}
-		fn(task);
-	}
-}
-
 CSetPiece::CSetPiece(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
@@ -467,20 +446,41 @@ void CSetPiece::JoinArty(int frame)
 		return;
 	}
 	int joined = 0;
-	ForEachArty(members, shape, frame, [&](CArtilleryTask* task) {
-		CommitArty(task, frame);
+	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ARTY)) {
+		CArtilleryTask* task = static_cast<CArtilleryTask*>(t);
+		if (task->IsDead() || task->GetAssignees().empty() || HasArty(task) || task->IsFleeing()
+			|| (lateJoins.find(task) != lateJoins.end()))  // left this run (LeaveArty)
+		{
+			continue;
+		}
+		CCircuitUnit* unit = *task->GetAssignees().begin();
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		const AIFloat3& pos = unit->GetPos(frame);
+		if (cdef->IsAbleToFly() || !IsInReach(shape, pos, false) || (GetHitShare(unit, members) < SHARE)
+			|| !circuit->GetTerrainManager()->CanMobileReachAt(unit->GetArea(), shape.centre, cdef->GetMaxRange())
+			|| (GetContactSec(shape, unit, pos, std::max(cdef->GetSpeed(), 1.f)) > cfg.gatherSec)
+			|| !task->HasSetPieceSpot(unit))  // last: it sweeps the cells around our units
+		{
+			continue;
+		}
+		arties.insert(task);
+		ForceUpdate(task, frame);  // its next decision is the set piece's
 		++joined;
-	});
+	}
 	if (joined > 0) {
+		stats.arties += joined;
 		circuit->LOG("SETPIECE arty: %i artillery units join (%i in all)", joined, static_cast<int>(arties.size()));
 	}
 }
 
-void CSetPiece::CommitArty(CArtilleryTask* task, int frame)
+void CSetPiece::LeaveArty(const IFighterTask* task)
 {
-	arties.insert(task);
-	++stats.arties;
-	ForceUpdate(task, frame);  // its next decision is the set piece's
+	if (arties.erase(task) > 0) {
+		lateJoins.insert(task);  // not again this run: a spot without a route would bring it back every 6 s
+		++stats.artyLeaves;
+		circuit->LOG("SETPIECE arty: one leaves, no firing spot on the target or route to one (%i in all)",
+				static_cast<int>(arties.size()));
+	}
 }
 
 void CSetPiece::WakeArty(int frame) const
@@ -776,10 +776,9 @@ bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector
 	}
 	TouchRoutes(s.centre, frame);  // its maps (if any) are read: kept, not made again
 	std::vector<SCandidate> groups;
-	std::vector<CArtilleryTask*> arty;
 	float power;
 	bool isContact;
-	if (!CollectCandidates(list, s, frame, groups, arty, power, isContact)) {
+	if (!CollectCandidates(list, s, frame, groups, power, isContact)) {
 		stats.contactSkips += isContact ? 1 : 0;
 		return false;
 	}
@@ -788,7 +787,7 @@ bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector
 	}
 	// It starts on route times: the first passes (straight lines) ask for the maps
 	if (std::all_of(groups.begin(), groups.end(), [](const SCandidate& c) { return c.isRouted; })) {
-		Start(list, s, groups, arty, power, frame);
+		Start(list, s, groups, power, frame);
 	} else {
 		std::vector<CCircuitUnit*> leads;
 		for (const SCandidate& c : groups) {
@@ -902,7 +901,7 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 }
 
 bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
-		std::vector<CArtilleryTask*>& outArty, float& outP, bool& outContact) const
+		float& outP, bool& outContact) const
 {
 	// Already in a fight with a group of ours: a set piece would pull its groups out of it (step backs, caught ones let
 	// go) and fall apart before the wave lands; the groups fight it as they would without one. A commander or a scout
@@ -943,13 +942,6 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 			}
 			isAnyGroup = true;
 		}
-	}
-	// Against turrets or shielded units, our artillery in reach joins too (it adds nothing to P)
-	outArty.clear();
-	if (isAnyGroup && IsArtyWanted(list)) {
-		ForEachArty(list, s, frame, [&](CArtilleryTask* task) {
-			outArty.push_back(task);
-		});
 	}
 	outP = p.Get(circuit->GetThreatMap());
 	return isAnyGroup;
@@ -1251,8 +1243,7 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, f
 	return taken;
 }
 
-void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups,
-		const std::vector<CArtilleryTask*>& arty, float power, int frame)
+void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups, float power, int frame)
 {
 	// Each group's point is where it stands, and its time is set at once (Time)
 	members = list;
@@ -1307,12 +1298,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 			Commit(c, frame);
 		}
 		Time(frame);
-		for (CArtilleryTask* task : arty) {
-			CommitArty(task, frame);
-		}
-		if (!arty.empty()) {
-			circuit->LOG("SETPIECE arty: %i artillery units join at the start", static_cast<int>(arty.size()));
-		}
+		JoinArty(frame);  // against turrets or shielded units (it adds nothing to P)
 	}
 	SetLabel();
 }
@@ -2396,13 +2382,14 @@ void CSetPiece::LogMinute()
 	}
 	circuit->LOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
-			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined; %i of our"
-			" buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i target-seconds skipped (one"
-			" of ours in contact)%s", stats.starts, stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps,
-			stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
-			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
-			stats.arties, stats.buildingsLost, (stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f,
-			stats.spreadMax, stats.spreads, stats.contactSkips, isRunning ? "; one running" : "");
+			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
+			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"
+			" target-seconds skipped (one of ours in contact)%s", stats.starts, stats.kills, stats.abandons,
+			stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips, stats.ringBacks, stats.ringIns,
+			stats.ringStops, stats.goes, stats.lateGoes, (stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f,
+			stats.rushes, stats.lateJoins, stats.follows, stats.arties, stats.artyLeaves, stats.buildingsLost,
+			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
+			stats.contactSkips, isRunning ? "; one running" : "");
 	stats = SStats();
 }
 

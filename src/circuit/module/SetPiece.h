@@ -23,7 +23,6 @@
 
 namespace circuit {
 
-class CArtilleryTask;
 class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
@@ -67,12 +66,16 @@ class IUnitTask;
  *    get to contact within gather_sec. P: their strength with one count bonus for all their units (anti-heavy squads
  *    add none). A set piece needs one group at least: scouts and commanders alone start none.
  *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
- *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T
- *    and in range within gather_sec joins, at the start and each second after while the target has them (JoinArty). It
- *    adds nothing to P (nor to the end test or a group's boost), it needs no cover (the wave is its escort), and it
- *    shells only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from
- *    beyond their range), mobile ones from the go (before it, return fire only). Out of range it walks into range of
- *    the nearest member at once, to a spot out of threat, else holds where it stands (CArtilleryTask::ExecuteSetPiece).
+ *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T,
+ *    in range within gather_sec and with a firing spot on the members by its own rules (HasSetPieceSpot) joins, at the
+ *    start and each second after while the target has them (JoinArty). It adds nothing to P (nor to the end test or a
+ *    group's boost). It keeps the artillery block's rules (cover, no threat, the flee line, the route cap) and shells
+ *    only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond
+ *    their range), mobile ones from the go (before it, return fire only) once seen in the last 3 s, with ZK's
+ *    set-target, not an attack order. It holds at a firing spot in range of the members of the highest rank present
+ *    (turrets, and from the go shielded units, while any are left), else walks to the nearest one; a search that
+ *    found nothing isn't made again for 6 s. With none, or no route to one, it leaves for the rest of the run
+ *    (LeaveArty) and does its own work again (CArtilleryTask::Execute).
  *    Start: P > ratio x T, and the strongest group's allowance at P / ratio passes the centre; ratio: start_ratio
  *    for a home target, away_start_ratio for an away one (kept from the start). enough_ratio above 0: the nearest
  *    (by walk) are taken till P is enough_ratio x ratio x T, and every other one as near as the last taken; the rest
@@ -226,10 +229,9 @@ public:
 	// Farther than comm_reach from the target's edge: a committed commander's leash
 	bool IsBeyondCommReach(const springai::AIFloat3& pos) const;
 	void OnTaskEnd(const IFighterTask* task);  // CMilitaryManager::DequeueTask: no pointer outlives its task
-	// Artillery (CArtilleryTask, a unit each; step 2): against a target with turrets or shielded units among its
-	// members, our artillery in reach joins (it adds nothing to P). It walks into range at once and shells the members,
-	// turrets and shielded ones first: turrets at any time, mobile ones from the go
+	// Artillery (step 2, the top comment)
 	bool HasArty(const IFighterTask* task) const { return arties.find(task) != arties.end(); }
+	void LeaveArty(const IFighterTask* task);  // no firing spot on the members, or no route to one: not again this run
 	bool IsArtyHeld() const { return goFrame < 0; }  // before the go: turrets only (return fire, no shot of its own)
 	// 0: not a member; 1: a member it may not shell yet (mobile, before the go); 2: one it may; 3: one it may, first (a
 	// turret, a shielded unit)
@@ -385,14 +387,10 @@ private:
 	// The groups that can join a target, and P. false: none, one on it (or with no pick) would take it alone, or
 	// (outContact) a group of ours is in contact with it already: a plan would pull groups out of a fight that is on
 	bool CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
-			std::vector<CArtilleryTask*>& outArty, float& outP, bool& outContact) const;
+			float& outP, bool& outContact) const;
 	bool IsArtyWanted(const Members& list) const;  // turrets or shielded units among them (and arty on)
-	// Our artillery not in it that can join: in reach of the target's edge, not fleeing, hitting half of T, in range
-	// within gather_sec (its route at its speed: contact for it is its range off the edge, beyond the target's)
-	template<typename F>
-	void ForEachArty(const Members& list, const SShape& s, int frame, F&& fn) const;
-	void JoinArty(int frame);  // the run's: those in reach now, against a target that still wants them
-	void CommitArty(CArtilleryTask* task, int frame);
+	// While the target wants them, the artillery that can join (step 2; contact for it: its range off the edge)
+	void JoinArty(int frame);
 	void WakeArty(int frame) const;  // its next decision now (the go, the end)
 	// task nullptr: lead is a commander, or a scout (scout: its task)
 	bool MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout, const Members& list, const SShape& s,
@@ -408,8 +406,7 @@ private:
 	// enough_ratio: the nearest groups till P is enough (and every other as near), if those pass the start test; their
 	// P (power: all of them, untouched)
 	float TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const;
-	void Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups,
-			const std::vector<CArtilleryTask*>& arty, float power, int frame);
+	void Start(const Members& list, const SShape& s, std::vector<SCandidate>& groups, float power, int frame);
 	ISquadTask* Commit(const SCandidate& c, int frame);  // its task (a commander's or scout's new one); nullptr: none
 
 	// Places
@@ -552,7 +549,7 @@ private:
 	SShape shape;
 	springai::AIFloat3 startCentre = -RgtVector;
 	std::unordered_map<const IFighterTask*, SCommit> commits;
-	std::unordered_set<const IFighterTask*> lateJoins;  // joined late, or let go: no (more) joins this run
+	std::unordered_set<const IFighterTask*> lateJoins;  // joined late, let go, or arty that left: none again this run
 	std::unordered_set<const IFighterTask*> arties;  // committed artillery (CArtilleryTask), a unit each
 	std::vector<SCooldown> cooldowns;
 	std::vector<SRoutes> routes;  // per target that passed on straight lines lately, the running one's kept fresh
@@ -574,6 +571,7 @@ private:
 		int rushes = 0;
 		int lateJoins = 0;  // groups joined after the start
 		int arties = 0;  // artillery units committed
+		int artyLeaves = 0;  // ... that left: no firing spot on the members, or no route to one
 		int follows = 0;  // held raid groups and gunships sent in behind the first contact ahead of them
 		int goes = 0;  // goes with every timed group near ...
 		int lateGoes = 0;  // ... and past the plan, some still on their way
