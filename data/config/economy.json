@@ -68,8 +68,11 @@
 		// margin x neededlink, until they are powered. Superweapons are only drawn while some grid has that much, and
 		// porc consumers are only built where such a grid is in reach of max_pylons
 		"grid_link": {
-			"max_pylons": 6,  // most pylons per structure until it's powered; 0 = off
-			"margin": 1.1  // grid capacity needed = margin x neededlink
+			"max_pylons": 6,  // most pylons per structure until it's powered (a producer: on a mex grid); 0 = off
+			"margin": 1.1,  // grid capacity needed = margin x neededlink
+			// Big energy of ours on a grid with no mex (its energy overdrives nothing) for 2 reads in a row, 10 s apart,
+			// gets HIGH pylons the same way towards the nearest grid with a mex. Missing = these three; [] = off
+			"producers": ["energyfusion", "energyheavygeo", "energysingu"]
 		},
 
 		// Cheap energy placement: energy jobs (and the mex build_chain's energy) of these defs go, within max_dist elmos

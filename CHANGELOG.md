@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Big energy is linked to the mex grid (`economy.energy.grid_link.producers`).** A finished fusion, heavy geo or singu
+  of ours whose grid has no mex for two reads in a row (10 s apart) gets energypylons, as a grid consumer does (HIGH,
+  one at a time, up to `max_pylons`), towards the nearest grid with a mex, so its energy overdrives mexes. Missing =
+  those three defs; `[]` = off.
+
 - **Rear energy looks further when the ideal band is full (`economy.energy.rear.<def>.relax`).** Fusion and singu sites
   behind the base: when none fits min..max within 90 deg of straight back, up to `steps` more searches (default 2),
   each with max x (1 + `grow` x step) (default 0.5) and the cone widened by `turn` degrees a step (default 30),

@@ -471,15 +471,18 @@ private:
 		int pylons;  // pylons queued for it since it was last powered
 		springai::AIFloat3 pylonPos;  // our queued pylon's position, -RgtVector = none
 		int grid;  // the game's gridNumber the queued pylon grows
+		bool isProducer;  // grid_link.producers: linked while its grid has no mex (not by lowpower)
 	};
 	std::map<ICoreUnit::Id, SGridLink> gridLinks;
 	void WatchGridLink(CCircuitUnit* unit);  // a grid consumer of ours, from its nanoframe on
 	void AbortGridPylon(const SGridLink& info);  // its queued pylon, unless started
 	int gridLinkMaxPylons;  // most pylons per consumer, 0 = watchdog off
 	float gridLinkMargin;  // capacity needed = margin x neededlink
+	std::set<CCircuitDef*> gridLinkProducers;  // economy.energy.grid_link.producers
 	void UpdateGridLinks();
 	bool LinkToGrid(CCircuitUnit* unit, SGridLink& info);  // queues a pylon or finds it already in reach; false = can't
 	IBuilderTask* FindGridPylonTask(const springai::AIFloat3& pos) const;
+	bool IsOnMexGrid(CCircuitUnit* unit);  // a producer's grid has a mex (or it isn't in the snapshot yet)
 	// Open site behind the base (away from start->lane), min..max from the base, safe and, with a unit, reachable
 	// by it: linked to the grid if possible, else nearest straight back at max distance; -RgtVector if none.
 	// Sets info.facing

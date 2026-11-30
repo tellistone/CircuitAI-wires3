@@ -375,6 +375,13 @@ void CEconomyManager::ReadConfig()
 		const Json::Value& gridLink = energy["grid_link"];
 		gridLinkMaxPylons = std::max(gridLink.get("max_pylons", 6).asInt(), 0);
 		gridLinkMargin = std::max(gridLink.get("margin", 1.1f).asFloat(), 1.f);
+		Json::Value producers = gridLink["producers"];
+		if (producers.isNull()) {
+			for (const char* name : {"energyfusion", "energyheavygeo", "energysingu"}) {
+				producers.append(name);
+			}
+		}
+		readDefs(producers, gridLinkProducers);
 	}
 
 	{
@@ -2308,10 +2315,16 @@ bool CEconomyManager::IsGridReachable(CCircuitDef* cdef, const AIFloat3& pos)
 
 void CEconomyManager::WatchGridLink(CCircuitUnit* unit)
 {
-	if ((gridLinkMaxPylons > 0) && IsGridConsumer(unit->GetCircuitDef())) {
+	if (gridLinkMaxPylons <= 0) {
+		return;
+	}
+	if (IsGridConsumer(unit->GetCircuitDef())) {
 		// Kept if already watched (created, then finished). First read after one slow update of the overdrive
 		// gadget: it marks every new consumer unpowered at first
-		gridLinks.emplace(unit->GetId(), SGridLink{0, circuit->GetLastFrame() + FRAMES_PER_SEC * 2, 0, 0, -RgtVector, 0});
+		gridLinks.emplace(unit->GetId(), SGridLink{0, circuit->GetLastFrame() + FRAMES_PER_SEC * 2, 0, 0, -RgtVector, 0, false});
+	} else if ((gridLinkProducers.find(unit->GetCircuitDef()) != gridLinkProducers.end()) && !unit->GetUnit()->IsBeingBuilt()) {
+		// Big energy, once finished (a nanoframe makes nothing): its energy only overdrives mexes on its own grid
+		gridLinks.emplace(unit->GetId(), SGridLink{0, circuit->GetLastFrame() + FRAMES_PER_SEC * 2, 0, 0, -RgtVector, 0, true});
 	}
 }
 
@@ -2352,16 +2365,16 @@ void CEconomyManager::UpdateGridLinks()
 		info.nextFrame = frame + FRAMES_PER_SEC * 10;
 		// Paralysed or disarmed: out of the grid for now, and its gridNumber is stale. Not a read
 		Unit* u = unit->GetUnit();
-		if (CEnergyGrid::IsOffGrid(u, true)) {
+		if (CEnergyGrid::IsOffGrid(u, !info.isProducer)) {
 			continue;
 		}
-		if (u->GetRulesParamFloat("lowpower", 0.f) <= 0.f) {
+		if (info.isProducer ? IsOnMexGrid(unit) : (u->GetRulesParamFloat("lowpower", 0.f) <= 0.f)) {
 			info.darkReads = 0;
 			info.pylons = 0;
 			info.backoff = 0;
 			continue;
 		}
-		// Two unpowered reads in a row (10 s apart): a stunned fusion or a wind lull doesn't spend pylons
+		// Two unpowered (producer: mex-less) reads in a row (10 s apart): a stunned fusion or a wind lull doesn't spend pylons
 		if (++info.darkReads < 2) {
 			continue;
 		}
@@ -2397,9 +2410,13 @@ bool CEconomyManager::LinkToGrid(CCircuitUnit* unit, SGridLink& info)
 		}
 	}
 	const float need = energyGrid->GetNeededLink(unit->GetCircuitDef()->GetId()) * gridLinkMargin;
+	// A producer's target: another grid with a mex, so its energy overdrives them
+	auto isTarget = [&info, need](const CEnergyGrid::SGridNode& b) {
+		return info.isProducer ? (b.mexCount > 0) : (b.capacity >= need);
+	};
 
 	// Closest pair: a building in its own grid (itself, our earlier pylons, a mex it touches) and one of another grid
-	// with enough energy. Never towards its own grid: pylons can't help a grid that is short of energy
+	// with enough energy (a producer's: with a mex). Never towards its own grid: pylons can't help a grid that is short of energy
 	const CEnergyGrid::SGridNode* from = nullptr;
 	const CEnergyGrid::SGridNode* to = nullptr;
 	float minGap = std::numeric_limits<float>::max();
@@ -2408,7 +2425,7 @@ bool CEconomyManager::LinkToGrid(CCircuitUnit* unit, SGridLink& info)
 			continue;
 		}
 		for (const CEnergyGrid::SGridNode& b : nodes) {
-			if ((b.grid == ourGrid) || (b.capacity < need)) {
+			if ((b.grid == ourGrid) || !isTarget(b)) {
 				continue;
 			}
 			const float gap = a.pos.distance2D(b.pos) - a.range - b.range;
@@ -2448,6 +2465,16 @@ bool CEconomyManager::LinkToGrid(CCircuitUnit* unit, SGridLink& info)
 	info.grid = ourGrid;
 	++info.pylons;
 	return true;
+}
+
+bool CEconomyManager::IsOnMexGrid(CCircuitUnit* unit)
+{
+	// As the snapshot has it; not in it (just paralysed, or the snapshot predates it) counts as on: read again later
+	const std::vector<CEnergyGrid::SGridNode>& nodes = energyGrid->GetGridNodes();
+	auto it = std::find_if(nodes.begin(), nodes.end(), [unit](const CEnergyGrid::SGridNode& n) {
+		return n.id == unit->GetId();
+	});
+	return (it == nodes.end()) || (it->mexCount > 0);
 }
 
 IBuilderTask* CEconomyManager::FindGridPylonTask(const AIFloat3& pos) const
