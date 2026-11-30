@@ -383,9 +383,9 @@ private:
 	// {"since": <seconds>, "curve": [[<enemy/ours army metal>, <mult>], ...]} from that game time; empty curve = 1
 	std::vector<std::pair<float, float>> mspIncomeCurve;
 	std::vector<std::pair<float, float>> mspArmyCurve;
-	// ms_pull_mex [[<ally mex share 0..1>, <mult>], ...]: ally-team finished mexes / all metal spots, read every 10 s;
-	// ms_pull_map [[<map area per player>, <mult>], ...]: 512-elmo squares / our allied team size, fixed at the start.
-	// As build_chain.json porcupine.budget mex and map
+	// ms_pull_mex [[<ally mex share 0..1>, <mult>], ...]: ally-team finished mexes / all metal spots, read every 10 s
+	// (as build_chain.json porcupine.budget.mex); ms_pull_map [[<map player density>, <mult>], ...]: shortest edge x
+	// half the longest in 512-elmo squares / our allied team size (CMilitaryManager::GetMapDensity), fixed at the start
 	std::vector<std::pair<float, float>> mspMexCurve;
 	int mspArmyFrame;
 	int mspMexFrame;  // next ms_pull_mex read
@@ -394,7 +394,7 @@ private:
 	float mspMexMult;
 	float mspMexX;  // last ally mex share read
 	float mspMapMult;
-	float mspMapX;  // map area per player
+	float mspMapX;  // map player density
 	int mspLogFrame;  // next periodic MS_PULL log line
 	float mspArmyRatio;  // last army ratio read, < 0 = off
 	bool isChat;  // economy.chat

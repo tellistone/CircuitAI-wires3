@@ -528,14 +528,15 @@ void CEconomyManager::Init()
 		const bool isArmy = army.isObject();
 		mspArmyCurve = readCurve(isArmy ? army["curve"] : Json::Value(), "economy.ms_pull_army.curve", {{0.5f, 1.3f}, {2.f, 0.7f}});
 		mspArmyFrame = std::max(isArmy ? army.get("since", 300.f).asFloat() : 300.f, 0.f) * FRAMES_PER_SEC;
-		// ms_pull_mex, ms_pull_map: as build_chain.json porcupine.budget mex and map; missing or [] = x1
+		// ms_pull_mex: as build_chain.json porcupine.budget.mex; ms_pull_map: x = map player density (as
+		// response.<role>.density_curve); missing or [] = x1
 		mspMexCurve = readCurve(econ["ms_pull_mex"], "economy.ms_pull_mex", {});
 		mspMexMult = utils::eval_curve(mspMexCurve, 0.f);
 		const std::vector<std::pair<float, float>> mapCurve = readCurve(econ["ms_pull_map"], "economy.ms_pull_map", {});
-		const float mapSize = (circuit->GetMap()->GetWidth() / 64) * (circuit->GetMap()->GetHeight() / 64);  // 512-elmo squares
-		mspMapX = mapSize / std::max<float>(circuit->GetAllyTeam()->GetSize(), 1.f);
+		// Map player density: shortest edge x half the longest (area / 2) in 512-elmo squares / allied team size
+		mspMapX = CMilitaryManager::GetMapDensity(circuit);
 		mspMapMult = utils::eval_curve(mapCurve, mspMapX);
-		circuit->LOG("MS_PULL config: map x%.2f (%.0f per player on our team), mex curve (%u points)",
+		circuit->LOG("MS_PULL config: map x%.2f (density %.1f), mex curve (%u points)",
 				mspMapMult, mspMapX, (unsigned)mspMexCurve.size());
 		isChat = econ.get("chat", false).asBool();
 		mspChatChange = isChat ? std::max(econ.get("ms_pull_chat", 0.25f).asFloat(), 0.f) : 0.f;
@@ -2628,7 +2629,7 @@ void CEconomyManager::UpdateEconomy()
 	if (ecoFrame >= mspLogFrame) {
 		mspLogFrame = ecoFrame + FRAMES_PER_SEC * 30;
 		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)"
-				" x mex %.2f (ally %.0f%%) x map %.2f (%.0f per player)",
+				" x mex %.2f (ally %.0f%%) x map %.2f (density %.1f)",
 				pullMtoS, basePull, mspIncomeMult, ecoIncome, allySize, mspArmyMult, armyRatio, enemyMetal, ourMetal,
 				isArmyOn ? "" : ", before since", mspMexMult, mspMexX * 100.f, mspMapMult, mspMapX);
 	}

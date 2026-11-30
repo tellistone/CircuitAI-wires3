@@ -259,8 +259,9 @@
 	// ms_pull_mex: x = ally-team finished mexes / all metal spots (0..1), read every 10 s, as build_chain.json
 	// porcupine.budget.mex. Missing or [] = x1
 	"ms_pull_mex": [[0.20, 0.50], [0.6, 1.34]],
-	// ms_pull_map: x = map area in 512-elmo squares / our allied team size, fixed at the start, as build_chain.json
-	// porcupine.budget.map. Missing or [] = x1
+	// ms_pull_map: x = map player density, the shortest edge x half the longest in 512-elmo squares / our allied team
+	// size (16x16 1v1 = 128, 8x8 5v5 = 6.4), fixed at the start, as behaviour.json response.<role>.density_curve.
+	// Missing or [] = x1
 	"ms_pull_map": [[64, 1.00], [256, 0.66]],
 
 	// Public chat lines for testing: the ms_pull line below and the threat floor's "Defending" / "Attacking"
