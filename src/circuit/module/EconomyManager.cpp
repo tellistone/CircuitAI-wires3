@@ -545,6 +545,7 @@ void CEconomyManager::Init()
 		}
 		const bool isBuildSec = buildSec.isObject();
 		buildSecCurve = readCurve(isBuildSec ? buildSec["curve"] : Json::Value(), "economy.build_sec.curve", {});
+		pylonIncCurve = readCurve(econ["energy"]["pylon_inc_time"], "economy.energy.pylon_inc_time", {});
 		buildSecFrame = std::max(isBuildSec ? buildSec.get("since", 0.f).asFloat() : 0.f, 0.f) * FRAMES_PER_SEC;
 		isChat = econ.get("chat", false).asBool();
 		mspChatChange = isChat ? std::max(econ.get("ms_pull_chat", 0.25f).asFloat(), 0.f) : 0.f;
@@ -2538,6 +2539,11 @@ void CEconomyManager::OpenStrategy(const CCircuitDef* facDef, const AIFloat3& po
 		}
 		factoryMgr->EnqueueTask(priotiry, buildDef, pos, recruit, 128.f);
 	}
+}
+
+float CEconomyManager::GetPylonIncMult() const
+{
+	return utils::eval_curve(pylonIncCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC);
 }
 
 float CEconomyManager::GetMaxBuildSec() const

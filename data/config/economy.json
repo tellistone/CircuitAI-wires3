@@ -101,6 +101,10 @@
 		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
 		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
 		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
+		// Multiplier on all three pylon_inc thresholds by game time: [[<seconds>, <multiplier>], ...], linear between
+		// points and clamped at the ends; [] or missing = 1. E.g. [[480, 1.0], [1200, 0.1]]: full until 8 min, a tenth
+		// from 20 min. Not on link_inc, which still decides when the linker starts at all
+		"pylon_inc_time": [],
 		"pylon": ["energypylon", "energysolar", "energywind"]
 	},
 
