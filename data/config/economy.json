@@ -256,13 +256,19 @@
 		"since": 300,
 		"curve": [[0.5, 1.3], [2.0, 0.7]]
 	},
+	// ms_pull_mex: x = ally-team finished mexes / all metal spots (0..1), read every 10 s, as build_chain.json
+	// porcupine.budget.mex. Missing or [] = x1
+	"ms_pull_mex": [[0.20, 0.50], [0.6, 1.34]],
+	// ms_pull_map: x = map area in 512-elmo squares / our allied team size, fixed at the start, as build_chain.json
+	// porcupine.budget.map. Missing or [] = x1
+	"ms_pull_map": [[64, 1.00], [256, 0.66]],
 
 	// Public chat lines for testing: the ms_pull line below and the threat floor's "Defending" / "Attacking"
 	// (behaviour.json quota.attack_threat_floor). The resign line "I am defeated." is always posted
 	"chat": false,
 
 	// Public chat line "ms_pull: <value> = base <b> (mex <our mexes / all spots>%) x income <i> (<metal income> m/s) x army <a>
-	// (enemy <metal per enemy team> / ours <metal> metal = <ratio>)" when ms_pull has moved by this share
+	// (enemy <metal per enemy team> / ours <metal> metal = <ratio>) x mex <m> (ally <ally mexes / all spots>%) x map <p>" when ms_pull has moved by this share
 	// since the last line (0.25 = 25%), at most every 20 s; 0 = off; only with "chat": true
 	"ms_pull_chat": 0.25,
 
