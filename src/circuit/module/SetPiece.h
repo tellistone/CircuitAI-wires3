@@ -55,7 +55,9 @@ class IUnitTask;
  *    Its core: the shortest-ranged members holding 75% of its threat, every turret among them. A mobile member that
  *    outranges the core (a lone artillery unit in a raider blob) is an outlier: in T and R, but it makes no contact
  *    (the start's veto, the timing, the gate, early contact, the step back's clearance), so the wave lands together
- *    where the fight is rather than at the outlier's range, and each group then reaches its own range at once.
+ *    where the fight is rather than at the outlier's range, and each group then reaches its own range at once. In a run
+ *    the core's range is kept while the members within it hold 60% to 75% of the threat, so one member out of sight, or
+ *    a passer-by, doesn't flip an outlier into the core (every group in its reach in early contact at once) and back.
  * 2. Groups: attack and raid groups that can reach it (gunships if they hit ground), anti-heavy squads, our
  *    commanders on our ground only (the commander attack's gates, CBuilderManager::IsSetPieceFree), and (scouts) our
  *    armed ground scouts that aren't fleeing (CScoutTask::GetSetPieceUnit), each a raid group of its own once
@@ -93,11 +95,11 @@ class IUnitTask;
  *    moves no plan. They go by their clock once no group ahead of them is left on its way, or 15 s past their plan.
  *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front, nor an
  *    outlier: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
- *    their own fire rules). Waiting out of every member's range + 100 (outliers too: in one's reach it judges its
- *    escape alone, as near an outside enemy) and of every outside armed enemy's, its escape judges with P (GetHoldMod):
- *    threat on the map runs past weapon range, and the target's fringe there would send it running from the point it
- *    waits at. It walks to a new point on a route capped for its own strength; when none gets there, on one with threat
- *    as a cost only, else straight.
+ *    their own fire rules). Waiting out of every member's range + 100 (outliers too, but not at the gate, often in
+ *    one's reach, nor for gunships: in one's reach it judges its escape alone, as near an outside enemy) and of every
+ *    outside armed enemy's, its escape judges with P (GetHoldMod): threat on the map runs past weapon range, and the
+ *    target's fringe there would send it running from the point it waits at. It walks to a new point on a route capped
+ *    for its own strength; when none gets there, on one with threat as a cost only, else straight.
  *    The closing ring: each timed group holds its time to contact at the plan's clock (its planned contact - now) or
  *    its hold (its walk at its timing; 8 s at least against a target on the move), the less. It keeps its distance,
  *    in time, as the target moves, till the clock comes down to it, then closes with the slowest group: waiting, it
@@ -353,8 +355,9 @@ private:
 	bool IsShieldMember(const CEnemyInfo* enemy, int frame) const;
 	// The target's own units' centre (threat-weighted; not the joiners'), and their mean velocity; invalid: none
 	springai::AIFloat3 GetCentre(const Members& list, springai::AIFloat3* outVel = nullptr) const;
-	// fallback: the centre when none of the target's own units is in list (invalid: an empty shape)
-	SShape MakeShape(const Members& list, int frame, const springai::AIFloat3& fallback) const;
+	// fallback: the centre when none of the target's own units is in list (invalid: an empty shape); lastCore: a run's
+	// last core range, kept while between the 60% and 75% cuts (< 0: none, the 75% cut)
+	SShape MakeShape(const Members& list, int frame, const springai::AIFloat3& fallback, float lastCore = -1.f) const;
 	// T's members, a flat count with nothing kept: every armed enemy known within 800 elmos of the centre; at the scan
 	// as each second after, so the start's T is the run's. firsts: the target's own units (the rest are joiners)
 	Members GetArea(const springai::AIFloat3& centre, const std::unordered_set<ICoreUnit::Id>& firsts, int frame) const;

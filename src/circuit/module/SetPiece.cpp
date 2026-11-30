@@ -85,7 +85,8 @@ static constexpr int HOLD_MIN_FRAMES = FRAMES_PER_SEC * 8;  // the ring: a waiti
                                                             // contact at least, against a target on the move ...
 static constexpr int SHIFT_FRAMES = FRAMES_PER_SEC * 3;  // ... and moves its point (or stops on its way) once per this
 static constexpr float CONTACT_SLACK = 100.f;  // contact: a member's range + this off a group's front
-static constexpr float CORE_SHARE = 0.75f;  // the core: the shortest-ranged members holding this share of the threat
+static constexpr float CORE_SHARE = 0.75f;  // the core: the shortest-ranged members holding this threat share ...
+static constexpr float CORE_KEEP_SHARE = 0.6f;  // ... in a run, its last range while they hold this share at least
 static constexpr float PICK_REACH = 200.f;  // the outside enemies around a group: within its range + this
 static constexpr float APPROACH_DIST = 16.f;  // a released group this much nearer than a second ago approaches
 static constexpr int ROUTE_FRAMES = FRAMES_PER_SEC * 5;  // a target's travel maps are made again this often ...
@@ -580,7 +581,7 @@ AIFloat3 CSetPiece::GetCentre(const Members& list, AIFloat3* outVel) const
 	return (weight > 0.f) ? (sum / weight) : AIFloat3(-RgtVector);
 }
 
-CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIFloat3& fallback) const
+CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIFloat3& fallback, float lastCore) const
 {
 	// The centre and pace: the target's own units' (GetCentre), so joiners don't walk it into the army behind
 	SShape s;
@@ -611,13 +612,21 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		}
 	}
 	std::sort(mobiles.begin(), mobiles.end());
+	float low = s.coreRange;  // the cut at CORE_KEEP_SHARE (so far: the turrets' longest)
+	float high = s.coreRange;  // ... at CORE_SHARE
 	for (const auto& m : mobiles) {
 		if (covered >= CORE_SHARE * total) {
 			break;
 		}
+		if (covered < CORE_KEEP_SHARE * total) {
+			low = std::max(low, m.first);
+		}
 		covered += m.second;
-		s.coreRange = std::max(s.coreRange, m.first);
+		high = std::max(high, m.first);
 	}
+	// In a run, its last range while that is between the two cuts: one member out of sight or a passer-by doesn't
+	// flip an outlier into the core (every group in its reach in early contact at once) and back
+	s.coreRange = (lastCore < 0.f) ? high : utils::clamp(lastCore, low, high);
 	float count = 0.f;  // the count weight
 	for (const auto& kv : list) {
 		const CEnemyInfo* e = kv.second.isShield ? nullptr : circuit->GetEnemyInfo(kv.first);
@@ -1362,7 +1371,7 @@ void CSetPiece::UpdateTarget(int frame)
 		seenThreats[kv.first] = kv.second.threat;
 	}
 	const bool isHome = shape.isHome;  // its start's: its ratios don't change on the way
-	shape = MakeShape(members, frame, shape.centre);
+	shape = MakeShape(members, frame, shape.centre, shape.coreRange);
 	shape.isHome = isHome;
 }
 
@@ -1488,10 +1497,12 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 			c.releaseFrame = frame;  // waiting and in contact near its time: it joins now
 		}
 		const bool isWaiting = IsWaiting(c, frame);
-		// Waiting out of the target's weapons (an outlier's too) and of any outside armed enemy's: its escape judges
-		// with P (GetHoldMod), so it doesn't run from the target's fringe on the threat map (threat runs past weapon
-		// range) while it waits
-		c.isHold = isWaiting && !isMemberContact && !shape.IsInOutlierReach(c.front, CONTACT_SLACK)
+		// Waiting out of the target's weapons and of any outside armed enemy's: its escape judges with P (GetHoldMod),
+		// so it doesn't run from the target's fringe on the threat map (threat runs past weapon range) while it waits.
+		// In an outlier's reach it judges alone (shelled at its point), but not at the gate, which is often in one's
+		// reach (the go is seconds off), nor a gunship (the reach is a ground weapon's)
+		c.isHold = isWaiting && !isMemberContact
+				&& (c.isGated || c.isGunship || !shape.IsInOutlierReach(c.front, CONTACT_SLACK))
 				&& !outside().isInReach;
 		if (!isWaiting && !c.isReleased) {
 			Release(c, frame);  // at its time
