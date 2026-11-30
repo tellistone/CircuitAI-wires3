@@ -414,6 +414,7 @@ void CEconomyManager::ReadConfig()
 		info.relaxSteps = std::max(relax.get("steps", 2).asInt(), 0);
 		info.relaxGrow = std::max(relax.get("grow", 0.5f).asFloat(), 0.f);
 		info.relaxTurn = utils::clamp(relax.get("turn", 30.f).asFloat(), 0.f, 90.f);
+		info.isAnywhere = relax.get("anywhere", true).asBool();
 		info.pos = -RgtVector;
 		info.facing = UNIT_COMMAND_BUILD_NO_FACING;
 		info.nextFrame = 0;
@@ -1666,7 +1667,22 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 			return pos;
 		}
 	}
-	return -RgtVector;
+	if (!info.isAnywhere) {
+		return -RgtVector;
+	}
+	// Last: no direction, distance or ally-zone rule, the open site nearest the base. FindBuildSite still keeps
+	// block_map spacing (the blast radius), buildable and safe ground; the builder must reach it
+	CTerrainManager::TerrainPredicate isReach = [terrainMgr, unit](const AIFloat3& p) {
+		return (unit == nullptr) || terrainMgr->CanReachAtSafe(unit, p, unit->GetCircuitDef()->GetBuildDistance());
+	};
+	const float radius = std::max(terrainMgr->GetTerrainWidth(), terrainMgr->GetTerrainHeight());
+	AIFloat3 from = basePos;
+	CTerrainManager::CorrectPosition(from);
+	const AIFloat3 pos = terrainMgr->FindBuildSite(cdef, from, radius, info.facing, isReach);
+	if (utils::is_valid(pos)) {
+		circuit->LOG("REAR %s: anywhere, %.0f from the base", cdef->GetDef()->GetName(), pos.distance2D(basePos));
+	}
+	return pos;
 }
 
 AIFloat3 CEconomyManager::FindRearPosIn(CCircuitDef* cdef, SRearInfo& info, CCircuitUnit* unit, const AIFloat3& basePos,

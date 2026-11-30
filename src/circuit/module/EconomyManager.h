@@ -455,6 +455,7 @@ private:
 		int relaxSteps;
 		float relaxGrow;
 		float relaxTurn;  // degrees
+		bool isAnywhere;  // relax.anywhere: last, the open site nearest the base, any direction and distance
 		springai::AIFloat3 pos;  // cached site, -RgtVector = none
 		int facing;  // towards the front, for pos
 		int nextFrame;  // when to search again
