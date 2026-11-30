@@ -51,6 +51,13 @@ class IUnitTask;
  *    stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and turrets)
  *    whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an army parked
  *    just off our ground, the turrets covering the fight. T under min_threat: no set piece.
+ *    Raid only (every group a ground raid group or a scout: IsRaid; an attack group, gunships, an anti-heavy squad or
+ *    a commander make it mixed): it is judged as raid groups see enemies. T on the raid view (each member's and
+ *    outside enemy's threat x its raid_thr_mod, the count bonus with its raid count weights: SShape::GetDanger), and
+ *    no target with a mobile riot among its members (the riot role among its roles; a riot turret counts in T in
+ *    full). Each strength test judges the groups it is given on their own view (IsStrongEnough). A mixed pool short on
+ *    the plain view is tried again with its raid groups and scouts alone. A raid-only wave takes raid joins only; a
+ *    mixed one whose other groups are let go or lost turns raid only, and stays so (isRaidOnly).
  *    Its core: the shortest-ranged members holding 75% of its threat, every turret among them. A mobile member that
  *    outranges the core (a lone artillery unit in a raider blob) is an outlier: in T and R, but it makes no contact
  *    (the start's veto, the timing, the gate, early contact, the step back's clearance), so the wave lands together
@@ -145,13 +152,14 @@ class IUnitTask;
  * 5. Revert: before its first contact, a group whose pick is an armed enemy outside the target leaves (unless the
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. One let go doesn't join again.
- * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); nothing known within 800
+ * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); raid only, a mobile riot
+ *    among the members (cleared if the kills already make it so); nothing known within 800
  *    elmos of its centre, or none of its own units (its members at the start) in the count for 3 s: cleared once the
  *    kills come to half of the start's threat, else lost; no group left; nothing fought or approached for stall_sec,
  *    with no group waiting for its time; the target 1500 elmos from its start (a home one: and off our ground). Its
  *    groups go back to their own decisions (their own fire states), its commanders to their jobs (CommEnd::SET_PIECE),
- *    and its members get a cooldown: cooldown_sec, doubled after each abandon or stall in a row on that target (up to
- *    4x, away 8x; kept 5 minutes past its end), reset by a clear.
+ *    and its members get a cooldown: cooldown_sec, doubled after each abandon, stall or riot end in a row on that
+ *    target (up to 4x, away 8x; kept 5 minutes past its end), reset by a clear.
  * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
  *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
  *    An enemy passing by counts only while it is there. The centre follows the target's own units: joiners count in
@@ -237,12 +245,14 @@ public:
 	void OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker);
 
 private:
-	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS};
+	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS, RIOT, COUNT};
 	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, COUNT};  // LOST: its task ended (OnTaskEnd)
 	struct SMember {
 		float threat;
+		float raidThreat = 0.f;  // on the raid view: x its type's raid_thr_mod
 		float range;  // its ground weapon range
 		bool isTurret;
+		bool isRiot = false;  // a mobile unit with the riot role among its roles (raid only: no start, an end)
 		bool isJoiner = false;  // not one of the target's own units (GetArea): in T, but the centre follows the others
 		bool isShield = false;  // an unarmed shield (Aspis, a shield building): no threat and not in the shape
 	};
@@ -257,9 +267,14 @@ private:
 		float threat = 0.f;  // its members' summed
 		float danger = 0.f;  // T: threat x count bonus + the outside enemies whose weapons reach into its zone
 		float outside = 0.f;  // ... that last part (the log's and chat's)
+		float raidDanger = 0.f;  // the same on the raid view: x raid_thr_mod, raid count weights
+		float raidOutside = 0.f;
 		int outsideCount = 0;
 		bool isParked = true;
 		bool isHome = true;  // on our ground (its blob pass's; a set piece keeps its start's)
+		bool isRiot = false;  // a member's SMember::isRiot
+		float GetDanger(bool isRaid) const { return isRaid ? raidDanger : danger; }  // T on a view
+		float GetOutside(bool isRaid) const { return isRaid ? raidOutside : outside; }
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
 		std::vector<std::pair<springai::AIFloat3, float>> discs;  // its core members: pos, range
 		std::vector<std::pair<springai::AIFloat3, float>> outliers;  // the rest: pos, range
@@ -394,12 +409,16 @@ private:
 			int frame, SCandidate& out) const;
 	float GetHitShare(const CCircuitUnit* lead, const Members& list) const;  // of the members' threat it can hit
 	float GetStartRatio(const SShape& s) const { return s.isHome ? cfg.startRatio : cfg.awayRatio; }
-	// P over its start ratio x T, and the strongest group's allowance at P / that ratio passes the centre
-	bool IsStrongEnough(float power, const SShape& s, const ISquadTask* strongest) const;
-	// ... with the strongest of groups (a group, not a commander or scout alone, nor an anti-heavy squad)
+	// A ground raid group, or a scout (a raid stint): it judges on the raid view
+	static bool IsRaid(const SCandidate& c);
+	static bool IsRaidOnly(const std::vector<SCandidate>& groups);
+	// P over its start ratio x T on the groups' view (isRaid: raid groups and scouts only, never against a riot), and
+	// the strongest group's allowance at P / that ratio passes the centre
+	bool IsStrongEnough(float power, const SShape& s, bool isRaid, const ISquadTask* strongest) const;
+	// ... with the strongest of groups (a group, not a commander or scout alone, nor an anti-heavy squad), their view
 	bool IsStrongEnough(float power, const SShape& s, const std::vector<SCandidate>& groups) const;
-	// P past which no more groups are taken (enough_ratio x the start ratio x T); 0: off
-	float GetEnough(const SShape& s) const;
+	// P past which no more groups are taken (enough_ratio x the start ratio x T on a view); 0: off
+	float GetEnough(const SShape& s, bool isRaid) const;
 	// enough_ratio: the nearest groups till P is enough (and every other as near), if those pass the start test; their
 	// P (power: all of them, untouched)
 	float TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const;
@@ -504,6 +523,7 @@ private:
 	SConfig cfg;
 
 	bool isRunning = false;
+	bool isRaidOnly = false;  // the running wave: raid groups and scouts only (IsRaid): T on the raid view, no riot
 	bool isNotReadyLogged = false;
 	int startFrame = -1;
 	int arriveFrame = -1;  // the wave's planned arrival (Time; moved back by slips)
@@ -575,6 +595,7 @@ private:
 		float gateWaitSum = 0.f;  // the longest wait at the gate, per go
 		int buildingsLost = 0;  // our buildings the targets killed
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
+		int riotSkips = 0;  // ... raid groups and scouts only, and a mobile riot among its members
 		int spreads = 0;  // ends with 2+ timed arrivals
 		float spreadSum = 0.f;
 		float spreadMax = 0.f;
