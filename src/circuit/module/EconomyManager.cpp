@@ -403,8 +403,18 @@ void CEconomyManager::ReadConfig()
 		const Json::Value& r = rear[name];
 		SRearInfo info;
 		info.minDist = std::max(r.get("min", 0.f).asFloat(), 0.f);
-		info.maxDist = std::max(r.get("max", 1200.f).asFloat(), info.minDist + SQUARE_SIZE * 16);
+		info.maxDist = r.get("max", 1200.f).asFloat();
+		if (info.maxDist < info.minDist + SQUARE_SIZE * 16) {
+			circuit->LOG("CONFIG %s: economy.energy.rear.%s max %.0f is below min %.0f + 128, using %.0f", cfgName.c_str(),
+					name.c_str(), info.maxDist, info.minDist, info.minDist + SQUARE_SIZE * 16);
+			info.maxDist = info.minDist + SQUARE_SIZE * 16;
+		}
 		info.isLink = r.get("link", true).asBool();
+		const Json::Value& relax = r["relax"];
+		info.relaxSteps = std::max(relax.get("steps", 2).asInt(), 0);
+		info.relaxGrow = std::max(relax.get("grow", 0.5f).asFloat(), 0.f);
+		info.relaxTurn = utils::clamp(relax.get("turn", 30.f).asFloat(), 0.f, 90.f);
+		info.isAnywhere = relax.get("anywhere", true).asBool();
 		info.pos = -RgtVector;
 		info.facing = UNIT_COMMAND_BUILD_NO_FACING;
 		info.nextFrame = 0;
@@ -1645,15 +1655,51 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 			? ((frontDir.x > 0.f) ? UNIT_FACING_EAST : UNIT_FACING_WEST)
 			: ((frontDir.z > 0.f) ? UNIT_FACING_SOUTH : UNIT_FACING_NORTH);
 
-	// A site behind the base (within 90 deg of straight back), min..max from it, out of allies' zones (as the
+	// The configured band first, then (rear.relax) further out and wider round the sides, a step at a time
+	for (int step = 0; step <= info.relaxSteps; ++step) {
+		const float maxDist = info.maxDist * (1.f + info.relaxGrow * step);
+		const AIFloat3 pos = FindRearPosIn(cdef, info, unit, basePos, frontDir, maxDist, info.relaxTurn * step);
+		if (utils::is_valid(pos)) {
+			if (step > 0) {
+				circuit->LOG("REAR %s: relaxed %i step(s), within %.0f and %.0f deg of the back", cdef->GetDef()->GetName(),
+						step, maxDist, 90.f + info.relaxTurn * step);
+			}
+			return pos;
+		}
+	}
+	if (!info.isAnywhere) {
+		return -RgtVector;
+	}
+	// Last: no direction, distance or ally-zone rule, the open site nearest the base. FindBuildSite still keeps
+	// block_map spacing (the blast radius), buildable and safe ground; the builder must reach it
+	CTerrainManager::TerrainPredicate isReach = [terrainMgr, unit](const AIFloat3& p) {
+		return (unit == nullptr) || terrainMgr->CanReachAtSafe(unit, p, unit->GetCircuitDef()->GetBuildDistance());
+	};
+	const float radius = std::max(terrainMgr->GetTerrainWidth(), terrainMgr->GetTerrainHeight());
+	AIFloat3 from = basePos;
+	CTerrainManager::CorrectPosition(from);
+	const AIFloat3 pos = terrainMgr->FindBuildSite(cdef, from, radius, info.facing, isReach);
+	if (utils::is_valid(pos)) {
+		circuit->LOG("REAR %s: anywhere, %.0f from the base", cdef->GetDef()->GetName(), pos.distance2D(basePos));
+	}
+	return pos;
+}
+
+AIFloat3 CEconomyManager::FindRearPosIn(CCircuitDef* cdef, SRearInfo& info, CCircuitUnit* unit, const AIFloat3& basePos,
+		const AIFloat3& frontDir, float maxDist, float turnDeg)
+{
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	// A site behind the base (within 90 + turnDeg deg of straight back), min..maxDist from it, out of allies' zones (as the
 	// mex-spot placement), the builder can reach. FindBuildSite adds the rest: block_map spacing (fusion and
 	// singu: their blast radius, against our, allies' and reserved buildings), buildable and safe, nearest first
 	const float sqMin = SQUARE(info.minDist);
-	const float sqMax = SQUARE(info.maxDist);
-	auto isRear = [terrainMgr, unit, &basePos, &frontDir, sqMin, sqMax](const AIFloat3& p) {
+	const float sqMax = SQUARE(maxDist);
+	const float sinTurn = std::sin(turnDeg * float(M_PI) / 180.f);  // forward of sideways by up to turnDeg
+	auto isRear = [terrainMgr, unit, &basePos, &frontDir, sqMin, sqMax, sinTurn](const AIFloat3& p) {
 		const AIFloat3 d = p - basePos;
 		const float sqDist = d.SqLength2D();
-		return (sqDist >= sqMin) && (sqDist <= sqMax) && (d.dot2D(frontDir) <= 0.f) && !terrainMgr->IsZoneAlly(p)
+		return (sqDist >= sqMin) && (sqDist <= sqMax) && (d.dot2D(frontDir) <= std::sqrt(sqDist) * sinTurn)
+			&& !terrainMgr->IsZoneAlly(p)
 			&& ((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, p, unit->GetCircuitDef()->GetBuildDistance()));
 	};
 
@@ -1675,7 +1721,7 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 			const float link = ourRange + grid->GetPylonRange(udef->GetId());
 			const float back = -(pos - basePos).dot2D(frontDir);
 			const float dist = pos.distance2D(basePos);
-			if ((back > -link) && (dist > info.minDist - link) && (dist < info.maxDist + link)) {
+			if ((back > -link - dist * sinTurn) && (dist > info.minDist - link) && (dist < maxDist + link)) {
 				nodes.push_back({pos, link, back});
 			}
 		}
@@ -1698,10 +1744,10 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 	}
 
 	// No link (or none possible): the site nearest the point straight back at max distance
-	AIFloat3 ideal = basePos - frontDir * info.maxDist;
+	AIFloat3 ideal = basePos - frontDir * maxDist;
 	CTerrainManager::CorrectPosition(ideal);
 	CTerrainManager::TerrainPredicate predicate = isRear;
-	return terrainMgr->FindBuildSite(cdef, ideal, info.maxDist, info.facing, predicate);
+	return terrainMgr->FindBuildSite(cdef, ideal, maxDist, info.facing, predicate);
 }
 
 void CEconomyManager::UpdateGeoSpots()

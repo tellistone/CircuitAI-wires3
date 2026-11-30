@@ -450,6 +450,12 @@ private:
 		float minDist;  // min distance from the base position
 		float maxDist;  // max distance from the base position
 		bool isLink;  // prefer spots whose pylon range touches our (or an ally's) grid
+		// relax: when no site, up to <relaxSteps> more searches, each with max distance x (1 + grow x step) and the
+		// "behind" cone widened by turn degrees a step (90 deg off straight back at first)
+		int relaxSteps;
+		float relaxGrow;
+		float relaxTurn;  // degrees
+		bool isAnywhere;  // relax.anywhere: last, the open site nearest the base, any direction and distance
 		springai::AIFloat3 pos;  // cached site, -RgtVector = none
 		int facing;  // towards the front, for pos
 		int nextFrame;  // when to search again
@@ -478,6 +484,9 @@ private:
 	// by it: linked to the grid if possible, else nearest straight back at max distance; -RgtVector if none.
 	// Sets info.facing
 	springai::AIFloat3 FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircuitUnit* unit);
+	// One search of FindRearPos: within maxDist of the base, at most 90 + turnDeg degrees off straight back
+	springai::AIFloat3 FindRearPosIn(CCircuitDef* cdef, SRearInfo& info, CCircuitUnit* unit, const springai::AIFloat3& basePos,
+									 const springai::AIFloat3& frontDir, float maxDist, float turnDeg);
 };
 
 } // namespace circuit
