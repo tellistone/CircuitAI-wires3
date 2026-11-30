@@ -179,6 +179,10 @@ public:
 
 	void Attack(CEnemyInfo* enemy, int timeout);
 	void Attack(CEnemyInfo* enemy, int tile, int timeout);  // direct Attack first, no fight-move on the way
+	// As a melee unit attacks, whatever its tag: walk onto the target's position first, then Attack it (a ranged
+	// unit closing in on an unarmed shielder, IFighterTask::IsShieldDive)
+	void AttackCloseIn(CEnemyInfo* enemy, int timeout);
+	void AttackCloseIn(CEnemyInfo* enemy, int tile, int timeout);
 	void Attack(const springai::AIFloat3& position, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int tile, int timeout);
@@ -203,6 +207,7 @@ public:
 	int GetTargetTile() const { return targetTile; }
 
 private:
+	void AttackEnemy(CEnemyInfo* enemy, int timeout, bool isCloseIn);  // Attack, AttackCloseIn
 	int GetReloadFrame(int frame);  // main weapon's reload frame, read once a frame; needs weapon != nullptr
 
 	// NOTE: taskFrame assigned on task change and OnUnitIdle to workaround idle spam.

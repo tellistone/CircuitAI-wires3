@@ -417,7 +417,9 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 			} break;
 			default: {  // no usable range (or melee spots off)
 				fireSpots.erase(unit);
-				if (isDirect) {
+				if (IsShieldDive(unit, target)) {
+					unit->AttackCloseIn(target, targetTile, timeout);  // inside its shield, as melee closes in
+				} else if (isDirect) {
 					unit->Attack(target, targetTile, timeout);  // keeps target priority
 				} else {
 					unit->Attack(target->GetFightPos(), target, targetTile, timeout);
@@ -554,7 +556,7 @@ float IFighterTask::GetFireRange(CCircuitUnit* unit, const CEnemyInfo* enemy) co
 
 float IFighterTask::GetSpotRange(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
-	if (!unit->GetCircuitDef()->IsAttrMelee()) {
+	if (!IsCloseIn(unit, enemy)) {
 		return GetFireRange(unit, enemy);
 	}
 	// Melee: a close spot, unless the target is a blast it can fire at from outside (IsCloseSpot), then a normal
@@ -586,10 +588,24 @@ bool IFighterTask::IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 		&& (edef->GetDeathAoe() > GetCloseRange(unit, enemy) * FIRE_RADIUS);  // reaches its close spots
 }
 
+bool IFighterTask::IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	return (edef != nullptr) && (edef->GetMaxShield() > 0.f) && !IsArmedUnit(edef)
+		&& IsArmedUnit(cdef) && !cdef->IsAbleToFly()
+		&& (cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider());
+}
+
+bool IFighterTask::IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	return unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy);
+}
+
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
-	return unit->GetCircuitDef()->IsAttrMelee() && (GetCloseRange(unit, enemy) > 0.f)
+	return IsCloseIn(unit, enemy) && (GetCloseRange(unit, enemy) > 0.f)
 		&& !(IsMeleeBlast(unit, enemy)
 			&& (GetFireRange(unit, enemy) * FIRE_RADIUS > enemy->GetCircuitDef()->GetDeathAoe()));
 }
@@ -623,7 +639,9 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	bool isAnyElsewhere = false;  // a unit on another target: it may keep it
 	for (const SFireClaim& c : claims) {
 		CCircuitUnit* unit = c.unit;
-		if (!IsCloseSpot(unit, target) || (unit->Blocker() != nullptr) || IsScooting(unit) || IsOutOfReach(unit, frame)
+		// Melee tag only: a unit closing in on an unarmed shielder (IsShieldDive) is ranged against anything else,
+		// so it is never spread to the enemies around it
+		if (!unit->GetCircuitDef()->IsAttrMelee() || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr) || IsScooting(unit) || IsOutOfReach(unit, frame)
 			|| IsEscortUnit(unit))
 		{
 			continue;

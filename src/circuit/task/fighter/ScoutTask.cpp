@@ -523,6 +523,8 @@ void CScoutTask::AttackTarget(CCircuitUnit* unit, const AIFloat3& firePos, int f
 		)
 	} else if (unit->GetCircuitDef()->IsAttrMelee()) {
 		unit->Attack(target, timeout);  // melee units have to close in anyway
+	} else if (IsShieldDive(unit, target)) {
+		unit->AttackCloseIn(target, timeout);  // an unarmed shielder: inside its shield, as melee
 	} else {
 		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);

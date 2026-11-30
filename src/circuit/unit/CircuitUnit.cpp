@@ -488,13 +488,29 @@ void CCircuitUnit::CmdTerraform(std::vector<float>&& params)
 
 void CCircuitUnit::Attack(CEnemyInfo* enemy, int timeout)
 {
+	AttackEnemy(enemy, timeout, circuitDef->IsAttrMelee());
+}
+
+void CCircuitUnit::AttackCloseIn(CEnemyInfo* enemy, int timeout)
+{
+	AttackEnemy(enemy, timeout, true);
+}
+
+void CCircuitUnit::AttackCloseIn(CEnemyInfo* enemy, int tile, int timeout)
+{
+	targetTile = tile;
+	AttackEnemy(enemy, timeout, true);
+}
+
+void CCircuitUnit::AttackEnemy(CEnemyInfo* enemy, int timeout, bool isCloseIn)
+{
 	target = enemy;
 	if (IsPlantHeld(enemy)) {
 		return;
 	}
 	TRY_UNIT(manager->GetCircuit(), this,
 		const AIFloat3& pos = enemy->GetPos();
-		if (circuitDef->IsAttrMelee()) {
+		if (isCloseIn) {
 			CmdMoveOrJumpTo(pos, timeout);
 			unit->Attack(enemy->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 		} else {
