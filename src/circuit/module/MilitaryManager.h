@@ -227,7 +227,7 @@ public:
 	 * Preventive towers (a cluster outside porc mode) are free, and only logged. A finished armed defence of ours that
 	 * dies to a known mobile killer that doesn't outrange it (CanFightBack) pays loss_refund x its charge back, past the
 	 * cap if need be (the account then stops filling until it is spent below the cap), so a lost position can be
-	 * rebuilt
+	 * rebuilt. A finished mex of ours that dies, to anything, pays mex_loss metal in, past the cap too
 	 */
 	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, SIEGE,
 		_SIZE_};
@@ -1078,6 +1078,7 @@ private:
 		float share = 0.1f;
 		float bankSec = 60.f;
 		float lossRefund = 2.f;  // x the charge of a finished turret of ours that dies
+		float mexLoss = 0.f;  // metal paid in when a finished mex of ours dies
 		int waitFrames = FRAMES_PER_SEC * 120;  // budget.wait_sec: the most a base or hub turret waits for the balance
 		int sinceFrame = FRAMES_PER_SEC * 120;  // budget.since (IsTurretEarly)
 		float mapX = 0.f;  // map area in 512-elmo squares / players on our team
@@ -1099,6 +1100,7 @@ private:
 		int curveFrame = -1;  // the next refresh of mexMult, armyMult and ratioMult
 		float lost = 0.f;  // since the last log line: what the lost turrets cost, and what they paid back
 		float lossPaid = 0.f;
+		int mexesLost = 0;  // since the last log line: finished mexes of ours that died, mex_loss paid for each
 		float balance = 0.f;
 		float rate = 0.f;  // metal/s, as last filled
 		int frame = -1;
