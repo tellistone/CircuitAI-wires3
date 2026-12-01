@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Turret budget: a lost mex pays the account (`porcupine.budget.mex_loss`, new, 50).** A finished mex of ours that
+  dies, whatever killed it (an unseen killer too; a capture isn't a death), pays `mex_loss` metal into the turret
+  account, past the cap if need be, as `loss_refund` does. Missing key: 0 (off), so `previous` is unchanged. The
+  TURRET BUDGET line logs `mexes lost <n> (paid <metal>)` for the last minute.
+
 - **Raid defence: answer an early raider rush on the base (`quota.raid_defence.siege_*`, new keys).** Each second, E =
   the threat of enemy raiders and scouts seen now on our static defence map (the influence map's defend layer,
   `GetAllyDefendInflAt`: around our and allied buildings, turrets and land constructors) / the ally team's players,

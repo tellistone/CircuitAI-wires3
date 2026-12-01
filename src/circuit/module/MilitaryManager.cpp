@@ -1408,6 +1408,7 @@ void CMilitaryManager::ReadConfig()
 	tb.share = std::max(budget.get("share", tb.share).asFloat(), 0.f);
 	tb.bankSec = std::max(budget.get("bank_sec", tb.bankSec).asFloat(), 1.f);
 	tb.lossRefund = std::max(budget.get("loss_refund", tb.lossRefund).asFloat(), 0.f);
+	tb.mexLoss = std::max(budget.get("mex_loss", tb.mexLoss).asFloat(), 0.f);
 	tb.balance = std::max(budget.get("start", tb.balance).asFloat(), 0.f);
 	tb.waitFrames = int(std::max(budget.get("wait_sec", tb.waitFrames / FRAMES_PER_SEC).asFloat(), 0.f) * FRAMES_PER_SEC);
 	tb.sinceFrame = int(ReadMapSeconds(circuit, budget["since"], "porcupine.budget.since", tb.sinceFrame / FRAMES_PER_SEC)
@@ -1425,10 +1426,10 @@ void CMilitaryManager::ReadConfig()
 	tb.mexMult = utils::eval_curve(tb.mexCurve, 0.f);
 	circuit->LOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team)"
 			" x mex curve (%u points) x army curve (%u points, from %i s) x army_ratio curve (%u points, from %i s),"
-			" bank %.0f s, loss refund x%.1f, planned towers from %i s",
+			" bank %.0f s, loss refund x%.1f, mex loss %.0f, planned towers from %i s",
 			tb.share, tb.mapMult, tb.mapX, (unsigned)tb.mexCurve.size(), (unsigned)tb.armyCurve.size(),
 			tb.armySince / FRAMES_PER_SEC, (unsigned)tb.ratioCurve.size(), tb.ratioSince / FRAMES_PER_SEC,
-			tb.bankSec, tb.lossRefund, tb.sinceFrame / FRAMES_PER_SEC);
+			tb.bankSec, tb.lossRefund, tb.mexLoss, tb.sinceFrame / FRAMES_PER_SEC);
 
 	const Json::Value& base = porc["base"];
 	baseDefence.reserve(base.size());
@@ -1756,6 +1757,12 @@ int CMilitaryManager::UnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 			turretBudget.balance += turretBudget.lossRefund * charged;
 			turretBudget.lossPaid += turretBudget.lossRefund * charged;
 		}
+	}
+	// porcupine.budget.mex_loss: a finished mex of ours that dies, to anything (an unseen killer too), pays mex_loss
+	// in, past the cap if need be. A capture isn't a death (UnitCaptured)
+	if (tdef->IsMex() && !unit->GetUnit()->IsBeingBuilt()) {
+		turretBudget.balance += turretBudget.mexLoss;
+		++turretBudget.mexesLost;
 	}
 
 	auto search = destroyedHandler.find(unit->GetCircuitDef()->GetId());
@@ -2765,10 +2772,12 @@ void CMilitaryManager::UpdateTurretBudget()
 		}
 		circuit->LOG("TURRET BUDGET %.0f m (%.2f m/s = %.2f x %.1f income x ms_pull %.2f x map %.2f x mex %.2f (%.0f%%)"
 				" x army %.2f (turrets %.2f x army) x army_ratio %.2f (enemy/ours %.2f)), last minute charged %.0f,"
-				" refunded %.0f, lost %.0f (paid back %.0f), crowd credit %.0f: %s", b.balance,
+				" refunded %.0f, lost %.0f (paid back %.0f), mexes lost %i (paid %.0f), crowd credit %.0f: %s", b.balance,
 				rate, b.share, em->GetAvgMetalIncome(), pull, b.mapMult, b.mexMult, b.mexX * 100.f, b.armyMult, b.armyX,
-				b.ratioMult, std::min(b.ratioX, 99.f), total, b.refunded, b.lost, b.lossPaid, b.crowdCredit, spent.empty() ? "nothing" : spent.c_str());
+				b.ratioMult, std::min(b.ratioX, 99.f), total, b.refunded, b.lost, b.lossPaid, b.mexesLost,
+				b.mexesLost * b.mexLoss, b.crowdCredit, spent.empty() ? "nothing" : spent.c_str());
 		b.refunded = b.lost = b.lossPaid = b.crowdCredit = 0.f;
+		b.mexesLost = 0;
 	}
 }
 
