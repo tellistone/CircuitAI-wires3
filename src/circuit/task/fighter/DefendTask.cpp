@@ -265,8 +265,7 @@ bool CDefendTask::FindTarget()
 	const float sqBaseRange = SQUARE(baseRange);
 	// quota.raid_defence: an anchored solo hunter hunts only within anchor_leash + its range of its site
 	CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	AIFloat3 anchorSpot, anchorSite;
-	const bool isAnchored = isSolo && raidDefence->GetAnchor(leader, anchorSpot, anchorSite);
+	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
 	const float sqLeash = SQUARE(raidDefence->GetConfig().anchorLeash + weaponRange);
 
 	CEnemyInfo* bestTarget = nullptr;
@@ -285,7 +284,7 @@ bool CDefendTask::FindTarget()
 		const AIFloat3& ePos = enemy->GetPos();
 		if ((inflMap->GetAllyDefendInflAt(ePos) < INFL_EPS)
 			|| !terrainMgr->CanMoveToPos(area, ePos)
-			|| (isAnchored && (anchorSite.SqDistance2D(ePos) > sqLeash)))
+			|| ((anchor != nullptr) && (anchor->site.SqDistance2D(ePos) > sqLeash)))
 		{
 			continue;
 		}
@@ -424,8 +423,7 @@ void CDefendTask::FallbackPatrol()
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& startPos = leader->GetPos(frame);
 	const float sqNear = SQUARE(DEFAULT_SLACK * 4);
-	AIFloat3 anchorSpot, anchorSite;
-	const bool isAnchored = circuit->GetMilitaryManager()->GetRaidDefence()->GetAnchor(leader, anchorSpot, anchorSite);
+	const bool isAnchored = (circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader) != nullptr);
 	const AIFloat3 park = circuit->GetMilitaryManager()->GetSoloPark(this, leader);
 	if (utils::is_valid(park)) {
 		if (startPos.SqDistance2D(park) < (isAnchored ? SQUARE(DEFAULT_SLACK) : sqNear)) {

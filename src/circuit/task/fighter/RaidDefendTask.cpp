@@ -31,16 +31,14 @@ CRaidDefendTask::~CRaidDefendTask()
 bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	const IUnitTask* task = unit->GetTask();
-	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(1000.f)) || (task == nullptr)
-		|| (task->GetType() != IUnitTask::Type::FIGHTER)
-		|| (static_cast<const IFighterTask*>(task)->GetFightType() != FightType::RAID_DEFEND))
+	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(1000.f))
+		|| !IsOnFightTask(unit, FightType::RAID_DEFEND))
 	{
 		return false;
 	}
 	// A merge: two groups of one body (scouts aside: one each), or committed to the same protect ward, become one
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
-	const CRaidDefendTask* group = static_cast<const CRaidDefendTask*>(task);
+	const CRaidDefendTask* group = static_cast<const CRaidDefendTask*>(unit->GetTask());
 	const bool isSameBody = (group->GetOrder().body == order.body) && (order.body != CRaidDefence::SCOUT_BODY);
 	return (group->GetLeader() == unit) && !militaryMgr->IsScouting(unit)
 			&& IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio) && IsSpeedSpreadOk(unit)

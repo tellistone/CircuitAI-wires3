@@ -64,6 +64,7 @@ public:
 	bool IsSquadThreat() const { return isSquad && (areaPower * 2.f <= attackPower); }
 	// The unit's task IsSquadThreat: its routes use the squad threat layers (CPathFinder)
 	static bool IsSquadThreat(CCircuitUnit* unit);
+	static bool IsOnFightTask(const CCircuitUnit* unit, FightType type);  // the unit is on a fighter task of this type
 	// Route this unit on the cloak (decloak-range) layer with no threat cap: it is cloaked (not under water without
 	// sonar stealth) and its task trusts the cloak (CAntiHeavyTask: mines and the cloak_route attribute only)
 	virtual bool IsCloakRoute(CCircuitUnit* unit) const;

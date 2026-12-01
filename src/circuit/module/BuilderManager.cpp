@@ -1615,17 +1615,9 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitD
 {
 	// Just past the factory's footprint on the danger's side; the job's site is found within its shake
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
-	const float offset = GetSiegeOffset(factory);
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	AIFloat3 buildPos = facPos;
-	AIFloat3 away = dangerPos - facPos;
-	away.y = 0.f;
-	const float len = away.Length2D();
-	if (len > 1.f) {
-		buildPos += away / len * offset;
-	}
+	AIFloat3 buildPos = utils::get_step_2d(facPos, dangerPos, GetSiegeOffset(factory));
 	CTerrainManager::CorrectPosition(buildPos);
-	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::RAID);
+	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::RAID);
 	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
 			buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it

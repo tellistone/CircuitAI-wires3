@@ -15,6 +15,7 @@
 
 #include "AIFloat3.h"
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <unordered_map>
@@ -224,8 +225,17 @@ public:
 	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
 	// The fire sacks: the builder flee's extra spots, a defence group's escape
 	void FillFleeSpots(F3Vec& out) const;
-	// quota.solo_hunt: where the hunter waits, and its leash's centre (its site). false: not anchored
-	bool GetAnchor(const CCircuitUnit* hunter, springai::AIFloat3& outSpot, springai::AIFloat3& outSite) const;
+	// A solo hunter's (quota.solo_hunt)
+	struct SAnchor {
+		int siteId = -1;
+		springai::AIFloat3 spot = -RgtVector;  // where it waits
+		springai::AIFloat3 site = -RgtVector;  // its leash's centre
+		int candSiteId = -1;  // a swap since candFrame
+		int candFrame = -1;
+		int backId = -1;  // fallen back to this site (turrets or a factory; its own first); -1: not
+		int GetHoldId() const { return (backId >= 0) ? backId : siteId; }  // the site it holds
+	};
+	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
 	// Where it is called: the site's factory (outIsFactory), else its static nearest the raid; nullptr: none
@@ -279,6 +289,7 @@ private:
 		float main = 0.f;  // the main body: at its fire sack while withdrawing, else wherever it gets there in time
 		float force = 0.f;  // the enemy's (GetForceAt)
 		float biggest = 0.f;  // the biggest tracked raid's force that reaches it within horizon_sec; none: Bmax
+		float exposure = 0.f;  // value x how much sooner the earliest raid (or phantom) gets there than the main body
 		float early = std::numeric_limits<float>::max();  // the earliest raid's tE (rushes too), and its spot
 		springai::AIFloat3 earlyPos = -RgtVector;
 		float earlyAny = std::numeric_limits<float>::max();  // ... with the phantoms in standby
@@ -286,6 +297,7 @@ private:
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetShortfall() const { return force - cover - anchors - comm - main; }
+		float GetCof(float strength) const { return (strength + cover + anchors + comm) / std::max(force, THREAT_MIN); }
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type
 	};
 	// The main body or a detachment
@@ -316,15 +328,6 @@ private:
 		springai::AIFloat3 pos;
 		float range;
 		float power;
-	};
-	// A solo hunter's
-	struct SAnchor {
-		int siteId = -1;
-		springai::AIFloat3 spot = -RgtVector;
-		springai::AIFloat3 site = -RgtVector;  // its leash's centre
-		int candSiteId = -1;  // a swap since candFrame
-		int candFrame = -1;
-		int backId = -1;  // fallen back to this site (turrets or a factory; its own first); -1: not
 	};
 	struct SCall {
 		ICoreUnit::Id commId = -1;
@@ -357,6 +360,7 @@ private:
 	bool IsInTime(const SSite& site, CCircuitUnit* unit, float earliest) const {
 		return GetArriveSec(site, unit) <= earliest;
 	}
+	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
 	float GetSoonestAttractive(const SRaid& r) const;  // its tE to the attractive site it reaches soonest
@@ -392,7 +396,7 @@ private:
 
 	// Strongpoints
 	void UpdateAnchors(int frame);
-	void UpdateAnchor(CCircuitUnit* hunter, SAnchor& a, const std::vector<float>& exposure, int frame);
+	void UpdateAnchor(CCircuitUnit* hunter, SAnchor& a, int frame);
 	void UpdateCall(int frame);
 	void UpdateFortify();
 

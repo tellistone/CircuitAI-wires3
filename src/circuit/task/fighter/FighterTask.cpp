@@ -1163,6 +1163,13 @@ bool IFighterTask::IsSquadThreat(CCircuitUnit* unit)
 			&& static_cast<IFighterTask*>(task)->IsSquadThreat();
 }
 
+bool IFighterTask::IsOnFightTask(const CCircuitUnit* unit, FightType type)
+{
+	const IUnitTask* task = unit->GetTask();
+	return (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
+		&& (static_cast<const IFighterTask*>(task)->GetFightType() == type);
+}
+
 bool IFighterTask::IsCloakRoute(CCircuitUnit* unit) const
 {
 	// As CPathFinder::FillMapData: cloak doesn't work under water (sonar), there it routes on the usual layer

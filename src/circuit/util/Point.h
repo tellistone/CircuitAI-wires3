@@ -36,6 +36,14 @@ static inline bool is_valid(const springai::AIFloat3& pos)
 	return pos.x != -RgtVector.x;
 }
 
+// pos moved dist toward to, on the ground plane (y kept); pos itself when to is (almost) there
+static inline springai::AIFloat3 get_step_2d(const springai::AIFloat3& pos, const springai::AIFloat3& to, float dist)
+{
+	const springai::AIFloat3 dir(to.x - pos.x, 0.f, to.z - pos.z);
+	const float len = dir.Length2D();
+	return (len > 1.f) ? springai::AIFloat3(pos + dir * (dist / len)) : pos;
+}
+
 // Squared 2D distance from p to the segment a-b
 static inline float sq_dist_to_segment_2d(const springai::AIFloat3& p, const springai::AIFloat3& a,
 		const springai::AIFloat3& b)

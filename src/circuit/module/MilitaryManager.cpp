@@ -2318,10 +2318,8 @@ void CMilitaryManager::UpdateSoloHunt()
 	// back by MakeTask
 	for (auto it = soloCommitIds.begin(); it != soloCommitIds.end();) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(*it);
-		IUnitTask* task = (unit != nullptr) ? unit->GetTask() : nullptr;
-		const bool isAttack = (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
-				&& (static_cast<IFighterTask*>(task)->GetFightType() == IFighterTask::FightType::ATTACK);
-		if (isAttack && static_cast<ISquadTask*>(task)->IsCommitted()) {
+		const bool isAttack = (unit != nullptr) && IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::ATTACK);
+		if (isAttack && static_cast<ISquadTask*>(unit->GetTask())->IsCommitted()) {
 			++it;
 			continue;
 		}
@@ -2352,10 +2350,10 @@ void CMilitaryManager::UpdateSoloHunt()
 AIFloat3 CMilitaryManager::GetSoloPark(const IFighterTask* task, CCircuitUnit* leader)
 {
 	// quota.raid_defence: its anchor while the plan has one for it
-	AIFloat3 anchor, site;
-	if (raidDefence->GetAnchor(leader, anchor, site)) {
+	const CRaidDefence::SAnchor* anchor = raidDefence->FindAnchor(leader);
+	if (anchor != nullptr) {
 		soloParks.erase(task);
-		return anchor;
+		return anchor->spot;
 	}
 	const CChokeMap* chokeMap = circuit->GetChokeMap();
 	const std::vector<CFrontline::SFront>& front = frontline->GetFront();
@@ -3670,18 +3668,10 @@ bool CMilitaryManager::IsRaider(const CCircuitDef* cdef) const
 	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(RAIDER);
 }
 
-// The unit is on a fighter task of this type
-static bool IsOnFightTask(const CCircuitUnit* unit, IFighterTask::FightType type)
-{
-	const IUnitTask* task = unit->GetTask();
-	return (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
-		&& (static_cast<const IFighterTask*>(task)->GetFightType() == type);
-}
-
 bool CMilitaryManager::IsScouting(const CCircuitUnit* unit) const
 {
 	// On a scout task, or on a raid stint (CScoutTask: no safe route to its spot), which comes back to scouting
-	return IsOnFightTask(unit, IFighterTask::FightType::SCOUT) || IsScoutStint(unit);
+	return IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::SCOUT) || IsScoutStint(unit);
 }
 
 void CMilitaryManager::SetScoutStint(const CCircuitUnit* unit, int endFrame)
@@ -3786,7 +3776,9 @@ void CMilitaryManager::UpdateMexBonus(SUnitQuota& quota, bool isRaider)
 		auto it = refUnits.find(cdef->GetMobileId());
 		if (it == refUnits.end()) {
 			refUnits[cdef->GetMobileId()] = unit;
-		} else if (IsOnFightTask(unit, fightType) && !IsOnFightTask(it->second, fightType)) {
+		} else if (IFighterTask::IsOnFightTask(unit, fightType)
+			&& !IFighterTask::IsOnFightTask(it->second, fightType))
+		{
 			it->second = unit;  // a unit already on that task is the best stand-in
 		}
 	}
