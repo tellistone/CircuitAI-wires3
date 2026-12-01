@@ -7,6 +7,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Turret budget starts at 200 (`porcupine.budget.start`, was 90).** Base towers due before `since` (120 s), such
+  as the Lotus at 10 s, wait until then, so the 200 is there when planned towers may first spend it.
+
 - **The grid gets finished before more big energy.**
   - A grid linker piece with no nanoframe `economy.energy.link_stuck_sec` (default 30) after it was queued no longer
     holds back the clusters behind it: the linker plans past it, and it goes HIGH until built. Before, a queued piece

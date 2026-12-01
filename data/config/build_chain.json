@@ -85,7 +85,7 @@
 	// of ours: the curve's last point), every 10 s; x1 before <army_ratio_since> seconds of game time and while no
 	// enemy army is known. The preventive chance doesn't take it. E.g. "army_ratio": [[0.5, 0.7], [2, 1.5]] spends
 	// more on turrets when behind, less when ahead.
-	// <start>: metal the account holds at the start, so the first base tower goes on time.
+	// <start>: metal the account holds at the start, there when <since> lets planned towers spend it.
 	// <since>: seconds of game time (or a [[<map size>, <seconds>], ...] curve, as economy.json mex_escort) before
 	// planned towers may spend it: porc, the base timetable (a base tower due
 	// earlier, such as the Lotus at 10 s, waits until then, and wait_sec counts from then), hub towers, the creep,
@@ -94,7 +94,7 @@
 	// goes to mexes. Preventive towers are free and never wait. 0 = off.
 	// Missing keys: 0.1, 60 s, 2, mex_loss 0, x1 curves, start 0, wait_sec 120, since 120, army_since 0 and army_ratio_since 0. Logged once a minute as
 	// TURRET BUDGET, with the spend by spender and turrets lost
-	"budget": {"share": 0.1, "bank_sec": 60, "loss_refund": 2, "mex_loss": 50, "start": 90, "wait_sec": 120, "since": 120,
+	"budget": {"share": 0.1, "bank_sec": 60, "loss_refund": 2, "mex_loss": 50, "start": 200, "wait_sec": 120, "since": 120,
 		"map": [[64, 1.00], [256, 0.66]],
 		"mex": [[0.33, 1.00], [0.66, 1.00]],
 		"army": [[0.25, 1.00], [0.35, 0.34]], "army_since": 300},

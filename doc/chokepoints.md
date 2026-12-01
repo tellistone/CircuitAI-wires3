@@ -494,7 +494,7 @@ cost in it and takes the turret's cost out. The creep, mex escort, base timetabl
 for it too: a hub turret out of its chain, queued once covered while its building stands. A base or hub turret waits
 on its own, never holding up another entry, and for `wait_sec` (120 s) at most, then goes anyway. Cornered and radar
 guard towers are charged but never wait, so they can take it below zero; preventive and anti-air-only towers are
-free. The account starts at `start` (90), so the first base Lotus goes at 10 s. A finished turret of ours
+free. The account starts at `start` (200), there when `since` lets the base timetable spend it. A finished turret of ours
 that dies to a known mobile killer that doesn't outrange it pays `loss_refund` (2) x its cost back, past the cap if
 need be, and a finished mex of ours that dies, to anything, pays `mex_loss` (50) in, past the cap too. So at 0.1,
 ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else spends.
