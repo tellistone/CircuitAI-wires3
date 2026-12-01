@@ -50,7 +50,8 @@ class IUnitTask;
  *    its front + 100): a plan would pull groups out of a fight that is on. A commander or scout in contact neither
  *    stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and turrets)
  *    whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an army parked
- *    just off our ground, the turrets covering the fight. T under min_threat: no set piece.
+ *    just off our ground, the turrets covering the fight. T under min_threat (a number, or a curve by game minute:
+ *    GetMinThreat): no set piece.
  *    Raid only (every group a ground raid group or a scout: IsRaid; an attack group, gunships, an anti-heavy squad or
  *    a commander make it mixed): it is judged as raid groups see enemies. T on the raid view (each member's and
  *    outside enemy's threat x its raid_thr_mod, the count bonus with its raid count weights: SShape::GetDanger), and
@@ -179,7 +180,9 @@ public:
 		bool isLogOnly = false;
 		bool isLabel = true;  // the map label at its target
 		bool isChat = true;  // each one's outcome in public chat
-		float minThreat = 30.f;  // T under this: no set piece
+		// T under this: no set piece. [game minute, T] points, linear between them and flat past the ends (a number in
+		// the config: one point)
+		std::vector<std::pair<float, float>> minThreat = {{0.f, 30.f}};
 		bool isScouts = true;  // our armed ground scouts join too
 		bool isArty = true;  // our artillery joins against turrets and shielded units
 		float reach = 3000.f;  // a group's leader within this of the target's edge
@@ -391,6 +394,7 @@ private:
 	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P
 	// The start test on one target, and its start (or its maps asked for). false: it doesn't start, try the next
 	bool TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame);
+	float GetMinThreat(int frame) const;  // min_threat at this game time
 	// Within reach of s's edge (a commander: comm_reach, and only on our ground)
 	bool IsInReach(const SShape& s, const springai::AIFloat3& pos, bool isComm) const;
 	// The joiners in reach of s (IsInReach) together, one count bonus: P never passes it

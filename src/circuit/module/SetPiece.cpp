@@ -762,11 +762,16 @@ std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
 	return ours;
 }
 
+float CSetPiece::GetMinThreat(int frame) const
+{
+	return utils::eval_curve(cfg.minThreat, float(frame) / (FRAMES_PER_SEC * 60), 30.f);
+}
+
 bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame)
 {
 	// Too small to bother, or more than all of us in reach could start on (before the candidate pass, which costs; on
 	// the lower view, as raid groups alone may judge it on the raid view: not against a riot)
-	if (!utils::is_valid(s.centre) || (s.danger < cfg.minThreat)
+	if (!utils::is_valid(s.centre) || (s.danger < GetMinThreat(frame))
 		|| (GetStartRatio(s) * (s.isRiot ? s.danger : std::min(s.danger, s.raidDanger)) >= GetReachPower(ours, s))
 		|| IsSkipped(list, s.threat, frame))
 	{
@@ -2435,13 +2440,15 @@ void CSetPiece::LogMinute()
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
 			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
 			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"
-			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only)%s", stats.starts,
+			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only); min_threat %.1f%s",
+			stats.starts,
 			stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips,
 			stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
 			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
 			stats.arties, stats.artyLeaves, stats.buildingsLost,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
-			stats.contactSkips, stats.riotSkips, isRunning ? "; one running" : "");
+			stats.contactSkips, stats.riotSkips, GetMinThreat(circuit->GetLastFrame()),
+			isRunning ? "; one running" : "");
 	stats = SStats();
 }
 

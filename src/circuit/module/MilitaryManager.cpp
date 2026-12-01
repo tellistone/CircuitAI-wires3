@@ -779,7 +779,21 @@ void CMilitaryManager::ReadConfig()
 			cfg.isLogOnly = flag("log_only", false);
 			cfg.isLabel = flag("label", true);
 			cfg.isChat = flag("chat", true);
-			cfg.minThreat = num("min_threat", 30.f, 0.f, 10000.f);
+			// min_threat: a number, or a curve by game time ([[game minute, T 0..10000], ...]; none valid: 30)
+			const Json::Value& minThreat = q["min_threat"];
+			if (minThreat.isArray()) {
+				cfg.minThreat.clear();
+				ReadCurve(circuit, minThreat, "quota.set_piece.min_threat", "game minute", cfg.minThreat);
+				for (auto& pt : cfg.minThreat) {
+					pt.second = std::min(pt.second, 10000.f);
+				}
+				if (cfg.minThreat.empty()) {
+					circuit->LOG("CONFIG %s: quota.set_piece.min_threat has no valid point, using 30", cfgName.c_str());
+					cfg.minThreat = {{0.f, 30.f}};
+				}
+			} else {
+				cfg.minThreat = {{0.f, num("min_threat", 30.f, 0.f, 10000.f)}};
+			}
 			cfg.isScouts = flag("scouts", true);
 			cfg.isArty = flag("arty", true);
 			cfg.reach = num("reach", 3000.f, 500.f, 10000.f);
