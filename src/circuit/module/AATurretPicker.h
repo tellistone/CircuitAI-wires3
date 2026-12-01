@@ -33,12 +33,12 @@ class CEnemyInfo;
  *      anti_air units within 1500 elmos of our base position, the most of it seen in the last 60 s (an army stepping
  *      out of base doesn't open the budget). Allies' AA is left out. Nothing is built until net covers the cheapest AA
  *      def we can build, and nothing is ever cancelled, so our AA follows the peak of enemy air
- *   worth: A, the ally team's building value within the def's air range (cost x behaviour.json aa_value, a nanoframe at
- *      max(progress, 0.5) of that; anti_air statics left out), each building's value x overlap^c, c the cover it has
- *      from allied AA turrets and our AA jobs within cover_range x their air range of it, each counted min(M, 1), a
- *      nanoframe nobody of ours builds at its progress of that. A >= min_value x cost
+ *   worth: A, the ally team's building value within protect_range x the def's air range (cost x behaviour.json
+ *      aa_value, a nanoframe at max(progress, 0.5) of that; anti_air statics left out), each building's value x
+ *      overlap^c, c the cover it has from allied AA turrets and our AA jobs, each counted min(M, 1), a nanoframe nobody
+ *      of ours builds at its progress of that. A >= min_value x cost
  *   rank: A x U x L / (1 + walk / 2000). U = 1 + umbrella x min(G / cost, 1), G the finished allied ground turrets'
- *      metal whose land range x turret.cover_range covers the spot. L = 1 + 2 x line within 600 elmos of a live enemy line choke, 1 + line of
+ *      metal whose land range covers the spot. L = 1 + 2 x line within 600 elmos of a live enemy line choke, 1 + line of
  *      a live choke of our current line, else 1. walk: to our nearest constructor
  *   M, the air mix: each def's mix curve of [enemy unit cost, multiplier], averaged over the enemy air by metal
  *   hard rules, on the best-ranked cells 256 elmos apart: not masked, not on a lane, out of the ground-only threat (an
@@ -63,7 +63,7 @@ public:
 		float interval = 10.f;  // seconds
 		float minValue = 1.f;
 		float overlap = 0.5f;
-		float coverRange = 0.5f;  // share of an AA turret's air range within which it covers a building
+		float protectRange = 0.5f;  // share of a def's air range within which it protects a building (A)
 		float umbrella = 0.5f;
 		float line = 0.25f;
 	};
@@ -83,16 +83,14 @@ private:
 		springai::AIFloat3 pos;
 		float sqReach;
 	};
-	struct SBucket {  // the ally team's buildings in one 256-elmo cell
-		float value = 0.f;  // cost x aa_value
-		float x = 0.f;  // value-weighted
-		float z = 0.f;
+	struct SAsset {  // one of the ally team's buildings
 		springai::AIFloat3 pos;
-		float disc = 0.f;  // value x overlap^cover
+		float value;  // cost x aa_value
+		float disc;  // value x overlap^cover
 	};
 	struct SCover {  // an allied AA turret or our AA job
 		springai::AIFloat3 pos;
-		float sqRange;  // of cover_range x its air range
+		float sqRange;
 		float weight;  // min(M, 1)
 	};
 	struct SGun {
@@ -145,7 +143,7 @@ private:
 		int ownUnstarted = 0;
 		float target = 0.f;
 		float net = 0.f;
-		std::unordered_map<int, SBucket> buckets;
+		std::vector<SAsset> assets;
 		std::vector<SCover> cover;
 		std::vector<SGun> guns;
 		std::vector<SWorker> workers;
@@ -156,6 +154,7 @@ private:
 
 	void ReadConfig();
 	bool IsAATower(const CCircuitDef* cdef) const;
+	float GetProtectRange(const CCircuitDef* def) const;  // protect_range x its air range: the reach of its A
 	static const SWorker* NearestWorker(const SCheck& check, const springai::AIFloat3& pos, CCircuitDef* def);
 	// An identified enemy that may shoot a builder at a spot: outReach its land range + margin
 	bool IsGroundThreat(const CEnemyInfo* enemy, int frame, float& outReach) const;
@@ -175,7 +174,6 @@ private:
 	SConfig config;
 	int gridW;  // 128-elmo cells
 	int gridH;
-	int bucketW;  // 256-elmo cells
 	struct SSample {
 		int frame;
 		float target;

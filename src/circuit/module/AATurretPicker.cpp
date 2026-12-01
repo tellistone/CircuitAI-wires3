@@ -40,7 +40,6 @@ namespace circuit {
 using namespace springai;
 
 #define CELL			128.f  // the raster grid of A and G
-#define BUCKET			256.f  // assets are summed per cell of this, at their value-weighted centre
 #define SPACING			256.f  // between the cells tried for one def
 #define MAX_TRIED		64  // cells tried per def
 #define MAX_COSTLY		8  // of them that reach the site and reach tests
@@ -65,7 +64,6 @@ CAATurretPicker::CAATurretPicker(CCircuitAI* circuit)
 {
 	gridW = std::max(int(std::ceil(CTerrainManager::GetTerrainWidth() / CELL)), 1);
 	gridH = std::max(int(std::ceil(CTerrainManager::GetTerrainHeight() / CELL)), 1);
-	bucketW = std::max(int(std::ceil(CTerrainManager::GetTerrainWidth() / BUCKET)), 1);
 	ReadConfig();
 }
 
@@ -89,7 +87,7 @@ void CAATurretPicker::ReadConfig()
 	c.interval = std::max(aa.get("interval", c.interval).asFloat(), 1.f);
 	c.minValue = std::max(aa.get("min_value", c.minValue).asFloat(), 0.f);
 	c.overlap = std::min(std::max(aa.get("overlap", c.overlap).asFloat(), 0.f), 1.f);
-	c.coverRange = std::min(std::max(aa.get("cover_range", c.coverRange).asFloat(), 0.f), 1.f);
+	c.protectRange = std::min(std::max(aa.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.umbrella = std::max(aa.get("umbrella", c.umbrella).asFloat(), 0.f);
 	c.line = std::max(aa.get("line", c.line).asFloat(), 0.f);
 
@@ -151,9 +149,15 @@ void CAATurretPicker::ReadConfig()
 	}
 
 	circuit->LOG("AA TURRET config: %s, %i defs, factor %.2f, mobile_share %.2f, every %.0f s, min_value %.2f, "
-			"overlap %.2f within %.2f of air range, umbrella %.2f, line %.2f, %i fliers ignored",
-			c.isEnable ? "on" : "off", (int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue, c.overlap,
-			c.coverRange, c.umbrella, c.line, (int)c.ignoreAir.size());
+			"protect_range %.2f, overlap %.2f, umbrella %.2f, line %.2f, %i fliers ignored", c.isEnable ? "on" : "off",
+			(int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue, c.protectRange, c.overlap, c.umbrella,
+			c.line, (int)c.ignoreAir.size());
+}
+
+float CAATurretPicker::GetProtectRange(const CCircuitDef* def) const
+{
+	// At the edge of its range a bomber gets its bombs off before it is shot down: A counts only the buildings nearer
+	return def->GetMaxRange(CCircuitDef::RangeType::AIR) * config.protectRange;
 }
 
 int CAATurretPicker::GetIntervalFrames() const
@@ -254,10 +258,8 @@ void CAATurretPicker::GatherEnemies(SCheck& check) const
 void CAATurretPicker::GatherOurs(SCheck& check) const
 {
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
-	// An AA turret covers the buildings within cover_range of its air range: at the edge of its range a bomber gets its
-	// bombs off before it is shot down
 	auto addCover = [this, &check](const AIFloat3& pos, const CCircuitDef* cdef, float share) {
-		const float range = cdef->GetMaxRange(CCircuitDef::RangeType::AIR) * config.coverRange;
+		const float range = cdef->GetMaxRange(CCircuitDef::RangeType::AIR);
 		if (range > 0.f) {
 			check.cover.push_back({pos, SQUARE(range), std::min(GetMix(check, cdef), 1.f) * share});
 		}
@@ -333,24 +335,13 @@ void CAATurretPicker::GatherOurs(SCheck& check) const
 		}
 		const float value = cost * cdef->GetAAValue() * (isBuilt ? 1.f : std::max(unit->GetBuildProgress(), FRAME_FLOOR));
 		if (value > 0.f) {
-			const int bx = std::min(std::max(int(pos.x / BUCKET), 0), bucketW - 1);
-			const int bz = std::max(int(pos.z / BUCKET), 0);
-			SBucket& b = check.buckets[bz * bucketW + bx];
-			b.value += value;
-			b.x += pos.x * value;
-			b.z += pos.z * value;
+			check.assets.push_back({pos, value, value});
 		}
 		if (isBuilt && (turretPicker != nullptr) && turretPicker->IsGroundGun(cdef)) {
-			// turret.cover_range: a ground turret covers a building, an AA turret too, only that near
-			check.guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND)
-					* turretPicker->GetConfig().coverRange, cost});
+			check.guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND), cost});
 		}
 	}
 	check.players = std::max((int)teams.size(), 1);
-	for (auto& kv : check.buckets) {
-		SBucket& b = kv.second;
-		b.pos = AIFloat3(b.x / b.value, 0.f, b.z / b.value);
-	}
 
 	for (CCircuitUnit* worker : builderMgr->GetWorkers()) {
 		check.workers.push_back({worker, worker->GetPos(frame)});
@@ -538,29 +529,27 @@ CAATurretPicker::SResult CAATurretPicker::Search(SCheck& check, const std::vecto
 		});
 	};
 
-	// (d) Overlap: each bucket x overlap^c, c its cover from allied AA and our jobs (within cover_range of their air
-	// range), each min(M, 1)
-	for (auto& kv : check.buckets) {
-		SBucket& b = kv.second;
+	// (d) Overlap: each building x overlap^c, c its cover from allied AA and our jobs, each min(M, 1)
+	for (SAsset& a : check.assets) {
 		float c = 0.f;
 		for (const SCover& t : check.cover) {
-			if (t.pos.SqDistance2D(b.pos) <= t.sqRange) {
+			if (t.pos.SqDistance2D(a.pos) <= t.sqRange) {
 				c += t.weight;
 			}
 		}
-		b.disc = b.value * std::pow(config.overlap, c);
+		a.disc = a.value * std::pow(config.overlap, c);
 	}
-	// (a) A per distinct air range, (b) G, rasterised once
+	// (a) A per distinct protect range, (b) G, rasterised once
 	std::unordered_map<int, std::vector<float>> aGrids;
 	for (CCircuitDef* def : defs) {
-		const int range = int(def->GetMaxRange(CCircuitDef::RangeType::AIR));
+		const int range = int(GetProtectRange(def));
 		if ((range <= 0) || (aGrids.find(range) != aGrids.end())) {
 			continue;
 		}
 		std::vector<float>& grid = aGrids[range];
 		grid.assign(cells, 0.f);
-		for (const auto& kv : check.buckets) {
-			raster(grid, kv.second.pos, range, kv.second.disc);
+		for (const SAsset& a : check.assets) {
+			raster(grid, a.pos, range, a.disc);
 		}
 	}
 	std::vector<float> gGrid(cells, 0.f);
@@ -572,7 +561,7 @@ CAATurretPicker::SResult CAATurretPicker::Search(SCheck& check, const std::vecto
 	std::string reasons;
 	int rejects[Reject::_SIZE_] = {0};
 	for (CCircuitDef* def : defs) {
-		auto it = aGrids.find(int(def->GetMaxRange(CCircuitDef::RangeType::AIR)));
+		auto it = aGrids.find(int(GetProtectRange(def)));
 		if (it == aGrids.end()) {
 			continue;
 		}
@@ -636,7 +625,7 @@ CAATurretPicker::SPick CAATurretPicker::SearchDef(SCheck& check, CCircuitDef* de
 	pick.candidates = cands.size();
 	std::sort(cands.begin(), cands.end(), [](const SCand& a, const SCand& b) { return a.rank > b.rank; });
 
-	// The hard rules, best rank first, on cells 256 elmos apart: the best sit at the value centroid, often a packed
+	// The hard rules, best rank first, on cells 256 elmos apart: the best sit at a peak of value, often a packed
 	// base where neighbours fail for the same reason. The cheap ones on up to MAX_TRIED cells, the site and reach
 	// tests on MAX_COSTLY of them
 	CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
@@ -717,11 +706,11 @@ void CAATurretPicker::Queue(SCheck& check, const SPick& pick, const std::string&
 	task->SetBuildPos(pick.site);
 	queuedMetal += def->GetCostM();
 
-	const float sqRange = SQUARE(def->GetMaxRange(CCircuitDef::RangeType::AIR));
+	const float sqRange = SQUARE(GetProtectRange(def));
 	float raw = 0.f;  // A before the overlap discount
-	for (const auto& kv : check.buckets) {
-		if (kv.second.pos.SqDistance2D(pick.site) <= sqRange) {
-			raw += kv.second.value;
+	for (const SAsset& a : check.assets) {
+		if (a.pos.SqDistance2D(pick.site) <= sqRange) {
+			raw += a.value;
 		}
 	}
 	const char* lineName[] = {"none", "our line", "enemy line"};

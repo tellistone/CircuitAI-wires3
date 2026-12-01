@@ -21,6 +21,13 @@ inline float SqDist2D(const CTurretValue::SPos& a, const CTurretValue::SPos& b)
 	return (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
 }
 
+// Clamped here too: the choke overlay's live setter skips the config's clamp
+inline float SqProtect(const CTurretValue::SParams& p)
+{
+	const float reach = p.range * std::min(std::max(p.protect, 0.f), 1.f);
+	return reach * reach;
+}
+
 inline float LeanAndWalk(const CTurretValue::SCandidate& c, const CTurretValue::SParams& p, float frontNorm,
 		float& outFront)
 {
@@ -40,13 +47,16 @@ CTurretValue::STerms CTurretValue::Evaluate(const SCandidate& c, const std::vect
 {
 	STerms t;
 	const float sqRange = p.range * p.range;
+	const float sqProtect = SqProtect(p);
 	float heightSum = 0.f;
 	int count = 0;
 	float econ = 0.f;  // our economy buildings in range
 	float chokeEcon = 0.f;  // the part of C that is our economy
 	for (const STarget& target : targets) {
 		const float sqDist = SqDist2D(c.pos, target.pos);
-		if ((target.metal <= 0.f) || (sqDist > sqRange) || !isClear(c.pos, target.pos)) {
+		if ((target.metal <= 0.f) || (sqDist > (IsProtected(target.kind) ? sqProtect : sqRange))
+			|| !isClear(c.pos, target.pos))
+		{
 			continue;
 		}
 		switch (target.kind) {
@@ -94,6 +104,7 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 	SResult result;
 	result.frontNorm = FrontNorm(candidates);
 	const float sqRange = p.range * p.range;
+	const float sqProtect = SqProtect(p);
 	const float heightMax = 1.f + std::max(p.heightBonus, 0.f);
 	const float viewMax = 1.f + std::max(p.view, 0.f);
 	struct SBound {
@@ -108,7 +119,7 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 		float choke = 0.f;
 		for (const STarget& target : targets) {
 			const float sqDist = SqDist2D(c.pos, target.pos);
-			if ((target.metal > 0.f) && (sqDist <= sqRange)) {
+			if ((target.metal > 0.f) && (sqDist <= (IsProtected(target.kind) ? sqProtect : sqRange))) {
 				if (target.kind == Kind::CHOKE) {
 					choke = std::max(choke, ChokeWorth(target.metal, sqDist, p.range, p.chokeDepth));
 				} else {

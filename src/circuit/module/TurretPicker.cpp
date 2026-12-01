@@ -81,7 +81,7 @@ void CTurretPicker::ReadConfig()
 	c.chokeEcon = turret.get("choke_econ", c.chokeEcon).asFloat();
 	c.chokeEnemy = turret.get("choke_enemy", c.chokeEnemy).asFloat();
 	c.chokeCap = turret.get("choke_cap", c.chokeCap).asFloat();
-	c.coverRange = std::min(std::max(turret.get("cover_range", c.coverRange).asFloat(), 0.f), 1.f);
+	c.protectRange = std::min(std::max(turret.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.isAfterFlee = turret.get("after_flee", c.isAfterFlee).asBool();
 	c.afterFleeSince = turret.get("after_flee_since", c.afterFleeSince).asFloat();
 	c.defendedRadius = turret.get("defended_radius", c.defendedRadius).asFloat();
@@ -666,9 +666,7 @@ CTurretPicker::SSpotShare CTurretPicker::GetSpotShare(CCircuitDef* def, const AI
 	const SGather gather = Gather(centre, radius, def->GetMaxRange(), -RgtVector, false);
 	SSpotShare share;
 	for (const CTurretValue::STarget& t : MakeTargets(def, gather)) {
-		if ((t.kind == CTurretValue::Kind::ALLY) || (t.kind == CTurretValue::Kind::ECON)
-			|| (t.kind == CTurretValue::Kind::CHOKE))
-		{
+		if (CTurretValue::IsProtected(t.kind) || (t.kind == CTurretValue::Kind::CHOKE)) {
 			share.targets.push_back(t);
 		}
 	}
@@ -699,11 +697,15 @@ float CTurretPicker::TrafficMetal(float amount, float range, float weight) const
 
 std::vector<CTurretValue::STarget> CTurretPicker::MakeTargets(CCircuitDef* def, const SGather& gather) const
 {
+	// Out of reach of every candidate (all within gather.radius of the centre): a protected target beyond
+	// turret.protect_range x range of them, any other beyond range
 	const float range = std::max(def->GetMaxRange(), 1.f);
 	const float sqReach = SQUARE(gather.radius + range);
+	const float sqProtectReach = SQUARE(gather.radius + range * config.protectRange);
 	std::vector<CTurretValue::STarget> targets;
 	for (const CTurretValue::STarget& r : gather.raws) {
-		if ((SQUARE(r.pos.x - gather.centre.x) + SQUARE(r.pos.z - gather.centre.z) > sqReach)
+		const float sqDist = SQUARE(r.pos.x - gather.centre.x) + SQUARE(r.pos.z - gather.centre.z);
+		if ((sqDist > (CTurretValue::IsProtected(r.kind) ? sqProtectReach : sqReach))
 			|| !CSpotScorer::IsHit(def, r.pos))
 		{
 			continue;
@@ -856,6 +858,7 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.front = config.front;
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
+	p.protect = config.protectRange;
 	p.minBase = config.minValue * def->GetCostM();
 	p.refineStep = CELL * 0.25f;
 	return p;

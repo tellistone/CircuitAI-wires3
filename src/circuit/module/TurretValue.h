@@ -65,6 +65,7 @@ public:
 		float front = 1.f;  // turret.front
 		float view = 1.f;  // turret.view
 		float chokeDepth = 0.f;  // turret.choke_depth: C x (1 - this x the choke's distance / range)
+		float protect = 1.f;  // turret.protect_range: A (ALLY, ECON) only within this x range
 		float travel = 1000.f;  // constructor walk that halves a spot's rank
 		float minBase = 0.f;  // turret.min_value x the def's cost
 		float refineStep = 16.f;  // elmos to each corner of the best few
@@ -88,9 +89,11 @@ public:
 		bool IsFound() const { return !scored.empty() && scored.front().isWorth; }
 	};
 
-	// viewOf: V, read only for a spot with a base (nullptr: V = 1 everywhere)
+	// A target a spot protects (ours and allies' buildings, our economy): counted only within SParams::protect x range
+	static bool IsProtected(Kind kind) { return (kind == Kind::ALLY) || (kind == Kind::ECON); }
 	// C of a choke target sqDist away: its metal, less the farther it is in range (turret.choke_depth, 0 to 1)
 	static float ChokeWorth(float metal, float sqDist, float range, float depth);
+	// viewOf: V, read only for a spot with a base (nullptr: V = 1 everywhere)
 	static STerms Evaluate(const SCandidate& c, const std::vector<STarget>& targets, const SParams& p, float frontNorm,
 			const ClearFn& isClear, const ViewFn& viewOf = nullptr);
 	// Best upper bound first: the targets in range with no line test, x the full height bonus, x the spot's own front,
