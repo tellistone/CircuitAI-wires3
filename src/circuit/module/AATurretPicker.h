@@ -83,12 +83,10 @@ private:
 		springai::AIFloat3 pos;
 		float sqReach;
 	};
-	struct SBucket {  // the ally team's buildings in one 256-elmo cell
-		float value = 0.f;  // cost x aa_value
-		float x = 0.f;  // value-weighted
-		float z = 0.f;
+	struct SAsset {  // one of the ally team's buildings
 		springai::AIFloat3 pos;
-		float disc = 0.f;  // value x overlap^cover
+		float value;  // cost x aa_value
+		float disc;  // value x overlap^cover
 	};
 	struct SCover {  // an allied AA turret or our AA job
 		springai::AIFloat3 pos;
@@ -145,7 +143,7 @@ private:
 		int ownUnstarted = 0;
 		float target = 0.f;
 		float net = 0.f;
-		std::unordered_map<int, SBucket> buckets;
+		std::vector<SAsset> assets;
 		std::vector<SCover> cover;
 		std::vector<SGun> guns;
 		std::vector<SWorker> workers;
@@ -176,7 +174,6 @@ private:
 	SConfig config;
 	int gridW;  // 128-elmo cells
 	int gridH;
-	int bucketW;  // 256-elmo cells
 	struct SSample {
 		int frame;
 		float target;

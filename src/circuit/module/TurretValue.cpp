@@ -21,12 +21,7 @@ inline float SqDist2D(const CTurretValue::SPos& a, const CTurretValue::SPos& b)
 	return (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
 }
 
-// A target a spot protects (ours and allies' buildings, our economy): counted only within turret.protect_range
-inline bool IsProtected(CTurretValue::Kind kind)
-{
-	return (kind == CTurretValue::Kind::ALLY) || (kind == CTurretValue::Kind::ECON);
-}
-
+// Clamped here too: the choke overlay's live setter skips the config's clamp
 inline float SqProtect(const CTurretValue::SParams& p)
 {
 	const float reach = p.range * std::min(std::max(p.protect, 0.f), 1.f);

@@ -26,13 +26,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   an enemy then too (not one released in the last 30 s or whose builder is beside a raid); guard slots no longer pull
   units out of defence groups. `RAIDDEF siege` logs each change of state, `FACTORY: siege drops` each dropped order.
 
-- **A turret protects only the buildings within half its range (`turret.protect_range` and
-  `aa_turret.protect_range`, new, 0.5).** At the edge of a turret's range a raider or bomber gets its shots in before
-  it is shot down, so a spot's protection value (A) counts an allied building only within this share of the turret's
-  range: ground turrets by their range (the turret picker and the spot scorer's guard spots), AA turrets by their air
-  range. Fewer spots now reach `min_value`. 1 restores the old behaviour. This replaces `cover_range`, which applied the
-  same share to towers already covering a building; cover halving, the AA overlap discount and the AA umbrella are back
-  on the full range.
+- **A turret protects only the buildings within half its range (`turret.protect_range` and `aa_turret.protect_range`,
+  new, 0.5).** At the edge of a turret's range a raider or bomber gets its shots in before it is shot down, so a spot's
+  protection value (A) counts an allied building only within this share of the turret's range: ground turrets by their
+  range (the turret picker and the spot scorer's guard spots), AA turrets by their air range. Fewer spots now reach
+  `min_value`. 1 restores the old behaviour, 0.1 is the least. The choke overlay sets the ground one live
+  (`choke_overlay set turret.protect_range <share>`). This replaces `cover_range`, which applied the same share to
+  towers already covering a building; cover halving, the AA overlap discount and the AA umbrella are back on the full
+  range. The AA picker now counts each building at its own position: the 256-elmo squares it summed them in put a
+  Hacksaw's half range (245 elmos) wrong on about a quarter of the spots that pass.
 - **Raid defence: standing pickets on exposed mexes (`quota.raid_defence.min_share`, new, 0.2 in behaviour.json;
   default 0 = off).** The reserve no longer waits for a raid to start: it holds at least `min_share` of all our
   raiders of its roles (guards and solo hunters counted too), rounded down to whole raiders, at its posts until the
