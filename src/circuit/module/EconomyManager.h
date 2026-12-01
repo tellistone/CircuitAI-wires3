@@ -62,6 +62,8 @@ public:
 	springai::Resource* GetEnergyRes() const { return energyRes; }
 	CEnergyGrid* GetEnergyGrid() const { return energyGrid; }
 	CCircuitDef* GetMexDef() const { return mexDef; }
+	// One of the energy producers the economy builds (economy.energy), whatever is available now
+	bool IsEnergyDef(CCircuitDef* cdef) const { return energyDefs.GetAll().count(cdef) > 0; }
 	// The cheapest energy that can stand at pos; isOrFill: else the cheapest fill def, which the fill places itself
 	CCircuitDef* GetLowEnergy(const springai::AIFloat3& pos, float& outMake, bool isOrFill = false) const;
 	CCircuitDef* GetPylonDef() const { return pylonDef; }

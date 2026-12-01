@@ -62,6 +62,8 @@ protected:
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
 	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base
 	virtual springai::AIFloat3 GetFleeHaven() const;
+	// Is the escape off (a fight it was ordered into)? Default: no
+	virtual bool IsEscapeOff() const { return false; }
 
 	CMilitaryManager* GetMilitaryMgr() const;
 	bool IsInRally() const;  // a raid rally is on and we are its host or a joiner
@@ -105,7 +107,7 @@ protected:
 	// danger on the stretch ahead or to any unit
 	void PlanRoamRoute(int frame, bool isKeep);
 	void ApplyRaidPath(const CQueryPathSingle* query);
-	// Wait at a spot (CRaidDefendTask's post, quota.protect's gathering post): within PARK_RADIUS a small patrol there
+	// Wait at a spot (CRaidDefendTask's goal, a set piece's point): within PARK_RADIUS a small patrol there
 	// (Park), else the roam route there, kept while the spot stays within REPATH_DIST of its goal. No path queries
 	// while it waits
 	void WaitAt(int frame, const springai::AIFloat3& spot);

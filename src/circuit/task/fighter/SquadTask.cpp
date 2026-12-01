@@ -161,11 +161,6 @@ bool ISquadTask::IsProtecting() const
 	return static_cast<CMilitaryManager*>(manager)->GetProtect()->IsActing(this);
 }
 
-bool ISquadTask::IsGathering() const
-{
-	return utils::is_valid(static_cast<CMilitaryManager*>(manager)->GetProtect()->GetGather(this));
-}
-
 bool ISquadTask::IsInSetPiece() const
 {
 	return static_cast<CMilitaryManager*>(manager)->GetSetPiece()->Has(this);
@@ -178,9 +173,7 @@ float ISquadTask::GetHoldSafeThreat() const
 
 AIFloat3 ISquadTask::GetWaitPos() const
 {
-	const CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
-	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
-	return setPiece->Has(this) ? setPiece->GetWait(this) : militaryMgr->GetProtect()->GetGather(this);
+	return static_cast<CMilitaryManager*>(manager)->GetSetPiece()->GetWait(this);
 }
 
 AIFloat3 ISquadTask::GetCommitGoal() const

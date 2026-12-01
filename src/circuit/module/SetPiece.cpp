@@ -14,6 +14,7 @@
 #include "setup/SetupManager.h"
 #include "task/fighter/ArtilleryTask.h"
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/DefendTask.h"
 #include "task/fighter/RaidTask.h"
 #include "task/fighter/ScoutTask.h"
 #include "task/fighter/SquadTask.h"
@@ -46,7 +47,7 @@ static constexpr float MERGE_DIST = 800.f;  // blobs with seeds this close are o
 static constexpr float JOIN_DIST = 800.f;  // T counts the armed enemies this near the centre, afresh each second
 static constexpr int ABANDON_GRACE = FRAMES_PER_SEC * 3;  // P under abandon_ratio x T this long abandons; none of the
                                                           // target's own units in the count this long ends it
-static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a raid incident) from this share on; half of
+static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a tracked raid) from this share on; half of
                                       // T; this share of the start's threat killed clears it
 static constexpr float BACK_CLEAR = 250.f;  // a step back's point: its front this far past every member's range (an
                                             // idle enemy on manoeuvre chases to its range + 200)
@@ -100,7 +101,7 @@ static constexpr int MAX_AWAY_STREAK = 3;  // ... an away target's up to 8x
 
 // By EndWhy, and by RevertWhy: the log's name, the chat's text
 static const char* const END_NAMES[] = {"log only", "cleared", "lost", "abandon", "stall", "left", "no groups",
-		"riot"};
+		"riot", "rush"};
 static const char* const REVERT_NAMES[] = {"late", "engaged", "pick", "protect", "lost"};
 static const char* const REVERT_TEXTS[] = {"late", "caught in a fight", "pulled off by other enemies", "to protect",
 		"lost"};
@@ -145,6 +146,12 @@ static float GetJoinerBase(const ISquadTask* task, CCircuitUnit* lead, const CSc
 static bool IsRallyHost(const CMilitaryManager* militaryMgr, const ISquadTask* task)
 {
 	return (task == militaryMgr->GetRallyHost()) || (task == militaryMgr->GetRaidRallyHost());
+}
+
+// A quota.solo_hunt hunter (the only defend task among the joiners): it joins only a rush (CSetPiece::IsRush)
+static bool IsSoloHunter(const ISquadTask* task)
+{
+	return (task != nullptr) && (task->GetFightType() == IFighterTask::FightType::DEFEND);
 }
 
 // Its next decision now, not at its next update
@@ -235,11 +242,12 @@ void CSetPiece::ForEachJoiner(int frame, F&& fn) const
 {
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	for (IFighterTask::FightType type : {IFighterTask::FightType::ATTACK, IFighterTask::FightType::RAID,
-		IFighterTask::FightType::AH})
+		IFighterTask::FightType::AH, IFighterTask::FightType::DEFEND})
 	{
 		for (IFighterTask* t : militaryMgr->GetTasks(type)) {
 			ISquadTask* task = static_cast<ISquadTask*>(t);
-			if (!task->IsDead() && (task->GetLeader() != nullptr)) {
+			const bool isOk = (type != IFighterTask::FightType::DEFEND) || static_cast<CDefendTask*>(t)->IsSolo();
+			if (isOk && !task->IsDead() && (task->GetLeader() != nullptr)) {
 				fn(task, task->GetLeader(), static_cast<CScoutTask*>(nullptr));
 			}
 		}
@@ -273,8 +281,8 @@ void CSetPiece::ForEachCandidate(const Members& list, const SShape& s, int frame
 		// A commander through the commander attack's gates too
 		SCandidate c;
 		const bool isCandidate = MakeCandidate(task, lead, scout, list, s, frame, c)
-				&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead));
-		isDone = !fn(isContact, task != nullptr, isCandidate ? &c : nullptr);
+				&& ((task != nullptr) || (scout != nullptr) || builderMgr->IsSetPieceFree(lead, IsRush(s)));
+		isDone = !fn(isContact, (task != nullptr) && !IsSoloHunter(task), isCandidate ? &c : nullptr);
 	});
 }
 
@@ -295,6 +303,8 @@ void CSetPiece::Update()
 	UpdateHeld(frame);
 	if (!isRunning) {
 		Scan(frame);
+	} else if (!shape.isHome && (goFrame < 0) && circuit->GetMilitaryManager()->GetRaidDefence()->IsRushOn()) {
+		End(EndWhy::RUSH, frame);  // a rush on our ground comes first (one fighting already finishes)
 	} else {
 		UpdateTarget(frame);
 		if (isRunning) {
@@ -534,6 +544,7 @@ bool CSetPiece::GetMemberInfo(const CEnemyInfo* enemy, int frame, SMember& out) 
 	out.range = edef->GetMaxRange(CCircuitDef::RangeType::LAND);
 	out.isTurret = isTurret;
 	out.isRiot = !isTurret && edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RIOT);
+	out.isComm = !isTurret && edef->IsRoleComm();
 	return true;
 }
 
@@ -629,6 +640,7 @@ CSetPiece::SShape CSetPiece::MakeShape(const Members& list, int frame, const AIF
 		raidThreat += kv.second.raidThreat;
 		raidCount += e->GetData()->GetRaidCountWeight();
 		s.isRiot |= kv.second.isRiot;
+		s.isComm |= kv.second.isComm;
 		s.range = std::max(s.range, kv.second.range);
 		s.spread = std::max(s.spread, dist);
 		if (s.IsOutlier(kv.second)) {
@@ -900,23 +912,28 @@ bool CSetPiece::IsSkipped(const Members& list, float threat, int frame) const
 			return true;
 		}
 	}
-	// A raid the raid defence answers: half its members in an answerable incident
+	// A raid the raid defence answers: half its members in a raid it tracks (a rush is ours: IsRush)
 	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
 	if (!raidDefence->IsOn()) {
 		return false;
 	}
-	for (const CRaidDefence::SIncident& inc : raidDefence->GetIncidents()) {
-		if (!inc.isAnswerable) {
+	for (const CRaidDefence::SRaid& r : raidDefence->GetRaids()) {
+		if (!r.isTracked || r.isRush) {
 			continue;
 		}
-		const size_t shared = std::count_if(list.begin(), list.end(), [&inc](const Members::value_type& kv) {
-			return std::binary_search(inc.members.begin(), inc.members.end(), kv.first);
+		const size_t shared = std::count_if(list.begin(), list.end(), [&r](const Members::value_type& kv) {
+			return std::binary_search(r.members.begin(), r.members.end(), kv.first);
 		});
 		if (shared >= SHARE * list.size()) {
 			return true;
 		}
 	}
 	return false;
+}
+
+bool CSetPiece::IsRush(const SShape& s) const
+{
+	return s.isHome && (s.isComm || s.isRiot) && circuit->GetMilitaryManager()->GetRaidDefence()->IsOn();
 }
 
 bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
@@ -952,15 +969,15 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 			continue;
 		}
 		p.Add(c.base, c.count);
-		if (c.task != nullptr) {
+		if ((c.task != nullptr) && !IsSoloHunter(c.task)) {  // a solo hunter keeps to its anchor
 			const CEnemyInfo* pick = c.task->GetTarget();
 			if (((pick == nullptr) || (list.find(pick->GetId()) != list.end()))
 				&& !c.task->IsRejectedAt(s.centre, c.task->GetSafeThreat()))
 			{
 				return false;
 			}
-			isAnyGroup = true;
 		}
+		isAnyGroup |= (c.task != nullptr);
 	}
 	outP = p.Get(circuit->GetThreatMap());
 	return isAnyGroup;
@@ -974,11 +991,15 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	const bool isComm = isUnit && (scout == nullptr);
 	const bool isAntiHeavy = !isUnit && (task->GetFightType() == IFighterTask::FightType::AH);
 	const bool isGunship = cdef->IsAbleToFly();
+	const bool isRush = IsRush(s);
+	// A ground raid group away while the raid defence's main body is short: the defence fills first
+	const bool isRaidHeld = !s.isHome && !isUnit && !isGunship && (task->GetFightType() == IFighterTask::FightType::RAID)
+			&& circuit->GetMilitaryManager()->GetRaidDefence()->IsShort();
 	const AIFloat3& pos = lead->GetPos(frame);
-	// Gunships that hit ground; anti-heavy squads that walk (not bombers, not mines); commanders on our ground only; in
-	// reach, and able to get there
+	// Gunships that hit ground; anti-heavy squads that walk (not bombers, not mines); commanders on our ground only;
+	// solo hunters against a rush only; in reach, and able to get there
 	if ((isGunship && (isAntiHeavy || !cdef->HasAntiLand())) || (isAntiHeavy && cdef->IsRoleMine())
-		|| !IsInReach(s, pos, isComm)
+		|| (IsSoloHunter(task) && !isRush) || isRaidHeld || !IsInReach(s, pos, isComm)
 		|| (!isGunship && !circuit->GetTerrainManager()->CanMobileReachAt(lead->GetArea(), s.centre, cdef->GetMaxRange())))
 	{
 		return false;
@@ -987,7 +1008,7 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	// scouts: their callers' gates)
 	if (!isUnit) {
 		const CEnemyInfo* target = task->GetTarget();
-		if (task->IsFleeing(frame) || task->IsProtectCommitted() || IsRallyHost(circuit->GetMilitaryManager(), task)
+		if (task->IsFleeing(frame) || task->IsProtecting() || IsRallyHost(circuit->GetMilitaryManager(), task)
 			|| (task->IsFighting() && (list.find(target->GetId()) == list.end())))
 		{
 			return false;
@@ -1012,6 +1033,7 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	out.isGunship = isGunship;
 	out.isAntiHeavy = isAntiHeavy;
 	out.isRouted = isGunship || (GetMap(s.centre, lead, true) != nullptr);
+	out.isFirst = isRush && (isComm || IsSoloHunter(task));
 	return true;
 }
 
@@ -1203,6 +1225,11 @@ bool CSetPiece::IsRaid(const SCandidate& c)
 			|| ((c.task != nullptr) && !c.isGunship && (c.task->GetFightType() == IFighterTask::FightType::RAID));
 }
 
+bool CSetPiece::IsTakenBefore(const SCandidate& a, const SCandidate& b)
+{
+	return (a.isFirst != b.isFirst) ? a.isFirst : (a.goSec < b.goSec);
+}
+
 bool CSetPiece::IsRaidOnly(const std::vector<SCandidate>& groups)
 {
 	return std::all_of(groups.begin(), groups.end(), IsRaid);
@@ -1235,17 +1262,16 @@ float CSetPiece::GetEnough(const SShape& s, bool isRaid) const
 
 float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, float power) const
 {
-	// Nearest first (by walk) till P is enough and a group (not commanders or scouts alone) is in, then every other one
-	// as near as the last taken (it adds no wait). The rest stay free; kept only if the nearest pass the start test
-	// themselves (their strongest's allowance at their P, on their own view), else all are taken
+	// A rush's own answer first (commanders, solo hunters), then the nearest (by walk), till P is enough and a group
+	// (not commanders or scouts alone) is in, then every other one as near as the last taken (it adds no wait). The
+	// rest stay free; kept only if the nearest pass the start test themselves (their strongest's allowance at their P,
+	// on their own view), else all are taken
 	const float enough = GetEnough(s, IsRaidOnly(groups));
 	if ((enough <= 0.f) || (power <= enough)) {
 		return power;
 	}
 	std::vector<SCandidate> sorted = groups;
-	std::stable_sort(sorted.begin(), sorted.end(), [](const SCandidate& a, const SCandidate& b) {
-		return a.goSec < b.goSec;
-	});
+	std::stable_sort(sorted.begin(), sorted.end(), IsTakenBefore);
 	const CThreatMap* threatMap = circuit->GetThreatMap();
 	SPower p;
 	bool isAnyGroup = false;
@@ -1342,7 +1368,12 @@ ISquadTask* CSetPiece::Commit(const SCandidate& c, int frame)
 	if (c.scout != nullptr) {  // a scout: a raid group of its own (a raid stint)
 		task = c.scout->StartRaidStint(c.lead);
 	} else if (task == nullptr) {  // a commander: a commander attack of its own, with no target yet
-		task = circuit->GetBuilderManager()->StartSetPieceAttack(c.lead);
+		task = circuit->GetBuilderManager()->StartSetPieceAttack(c.lead, IsRush(shape));
+	} else if (IsSoloHunter(task)) {  // a solo hunter: a one-unit attack group, alone again after (UpdateSoloHunt)
+		CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+		task = static_cast<ISquadTask*>(militaryMgr->EnqueueTask(IFighterTask::FightType::ATTACK));
+		militaryMgr->NoteSoloCommit(c.lead);
+		militaryMgr->AssignTask(c.lead, task);  // the unit leaves: its hunt ends
 	}
 	if (task == nullptr) {
 		return nullptr;
@@ -1470,7 +1501,7 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 		if (lead == nullptr) {
 			continue;  // aborting
 		}
-		if (task->IsProtectCommitted()) {
+		if (task->IsProtecting()) {
 			gone.emplace_back(task, RevertWhy::PROTECT);
 			continue;
 		}
@@ -2112,9 +2143,7 @@ void CSetPiece::Join(int frame)
 	if (!unrouted.empty()) {
 		RefreshRoutes(shape.centre, unrouted, frame);
 	}
-	std::stable_sort(joins.begin(), joins.end(), [](const SCandidate& a, const SCandidate& b) {
-		return a.goSec < b.goSec;
-	});
+	std::stable_sort(joins.begin(), joins.end(), IsTakenBefore);
 	for (const SCandidate& cand : joins) {
 		if ((enough > 0.f) && (p.Get(threatMap) >= enough)) {
 			break;
@@ -2302,6 +2331,9 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 		} break;
 		case EndWhy::RIOT: {
 			snprintf(text, sizeof(text), "aborted, a riot unit is in the target (raid groups only)");
+		} break;
+		case EndWhy::RUSH: {
+			snprintf(text, sizeof(text), "called off, a rush on our ground comes first");
 		} break;
 		default: {
 			snprintf(text, sizeof(text), "ended (%s)", END_NAMES[static_cast<size_t>(why)]);

@@ -7,6 +7,36 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence is one plan: a main body that screens, intercepts, counterattacks and withdraws by the correlation
+  of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`: `cof_attack`,
+  `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`,
+  `horizon_sec`, `strongpoint_build_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`, `siege_offset`,
+  `siege_build_sec`, retired).**
+  - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
+    the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
+    (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
+  - Sites (factories, mex clusters, energy; at most 6) each keep a threat-aware travel map, read both ways: our time
+    to a site, and a raid's (at its fastest member's speed, less the time it has been out of sight). A raid that
+    reaches a site within `horizon_sec` (15) is tracked and counts in T.
+  - The defence groups are one main body. It withdraws to the best fire sack it reaches first, counterattacks a raid
+    engaged at a strongpoint, intercepts the raid it beats in the open that reaches an attractive site soonest, and
+    else screens from the spot that leaves the least value late, out of every raid's range plus `screen_margin_sec`
+    (2) of its travel. With no raid tracked it screens against phantoms at our current line's chokes. Other raids in
+    sight get detachments. Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal,
+    the raid they may attack and whether the fight is the plan's, and judges them with the strength it counts there.
+  - Solo hunters are anchored at the most exposed site (the factory first), within `anchor_leash` (400) of it. The
+    commander is called to a site that would be short without it, and builds the factory's turret there. A raided
+    factory short of cover gets a turret facing the raid when the constructors that get there first can finish it
+    in time, with constructors pulled till it builds in `strongpoint_build_sec` (10).
+  - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
+    than the main body.
+  - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
+    called) and solo hunters join it first, and it calls off an away set piece that hasn't reached its go. While the
+    reserve is short, set pieces take no raid groups away from our ground.
+  - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
+    Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E, the raider-only factories and
+    the free targets by the factory.
+
 - **Raid defence siege: known raiders count, constructors commit to the factory's defence, and enemies by the
   factory are free targets (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, `siege_lost_sec`, new keys).**
   - E counts the threat of known enemy raiders and scouts in sight, or out of it for under `siege_lost_sec` (60),
