@@ -11,6 +11,7 @@
 #include "map/ThreatMap.h"
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
+#include "module/RaidDefence.h"
 #include "terrain/TerrainManager.h"
 #include "setup/SetupManager.h"
 #include "unit/action/TravelAction.h"
@@ -1182,6 +1183,11 @@ float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 {
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
+}
+
+float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetFreeThreatAt(unit, pos);
 }
 
 float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, float exclThreat) const

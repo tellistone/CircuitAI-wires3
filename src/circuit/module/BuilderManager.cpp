@@ -963,15 +963,9 @@ void CBuilderManager::PullRepairer(IBuilderTask* task, CCircuitUnit* target)
 	float minSqDist = SQUARE(prioRepairRange);
 	for (CCircuitUnit* worker : workers) {
 		IUnitTask* curTask = worker->GetTask();
-		if ((worker == target)
-			|| ((curTask->GetType() != IUnitTask::Type::BUILDER) && (curTask->GetType() != IUnitTask::Type::IDLE))
-			|| !task->CanAssignTo(worker))
-		{
-			continue;
-		}
-		if ((curTask->GetType() == IUnitTask::Type::BUILDER)
-			&& ((curTask->GetPriority() == IBuilderTask::Priority::NOW)  // already on urgent work
-				|| (static_cast<IBuilderTask*>(curTask)->GetBuildType() == IBuilderTask::BuildType::REPAIR)))  // keep repairs stable
+		if ((worker == target) || !IsPullable(curTask) || !task->CanAssignTo(worker)
+			|| ((curTask->GetType() == IUnitTask::Type::BUILDER)  // keep repairs stable
+				&& (static_cast<IBuilderTask*>(curTask)->GetBuildType() == IBuilderTask::BuildType::REPAIR)))
 		{
 			continue;
 		}
@@ -993,6 +987,12 @@ void CBuilderManager::PullRepairer(IBuilderTask* task, CCircuitUnit* target)
 	if (bestWorker != nullptr) {
 		AssignTask(bestWorker, task);
 	}
+}
+
+bool CBuilderManager::IsPullable(const IUnitTask* task)
+{
+	return (task->GetType() == IUnitTask::Type::IDLE)
+		|| ((task->GetType() == IUnitTask::Type::BUILDER) && (task->GetPriority() != IBuilderTask::Priority::NOW));
 }
 
 void CBuilderManager::OnPrioRepairLeash(ICoreUnit::Id unitId, int cooldown)
@@ -1529,10 +1529,25 @@ bool CBuilderManager::MakeDangerTask(CCircuitUnit* unit, SCommState* commState, 
 	return false;
 }
 
-bool CBuilderManager::IsSiegeJob(const IBuilderTask* task)
+bool CBuilderManager::IsSiegeJob(const IUnitTask* task)
 {
-	return (task != nullptr) && (task->GetBuildType() == IBuilderTask::BuildType::DEFENCE)
-		&& (static_cast<const CBDefenceTask*>(task)->GetSpend() == static_cast<int>(CMilitaryManager::TurretSpend::SIEGE));
+	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::BUILDER)) {
+		return false;
+	}
+	const IBuilderTask* bTask = static_cast<const IBuilderTask*>(task);
+	return (bTask->GetBuildType() == IBuilderTask::BuildType::DEFENCE)
+		&& (static_cast<const CBDefenceTask*>(bTask)->GetSpend() == static_cast<int>(CMilitaryManager::TurretSpend::SIEGE));
+}
+
+bool CBuilderManager::IsAtSiegeJob(CCircuitUnit* unit) const
+{
+	const IUnitTask* task = unit->GetTask();
+	if (!IsSiegeJob(task)) {
+		return false;
+	}
+	const float dist = circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig().siegeZeroDist;
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	return static_cast<const IBuilderTask*>(task)->GetTaskPos().SqDistance2D(pos) < SQUARE(dist);
 }
 
 bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
@@ -1592,6 +1607,47 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIF
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
 	circuit->LOG("RAIDDEF siege: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
 	return task;
+}
+
+void CBuilderManager::PullSiegeBuilders(IBuilderTask* task, CCircuitUnit* factory)
+{
+	// Constructors (not the commander: IsSiegeCall) within 2 x siege_comm_dist of the factory, nearest first, off any
+	// job but an urgent one, part-built ones too, until the defence's builders build it in siege_build_sec; past the
+	// usual cap on one job's build power (IBuilderTask::CanAssignTo's MIN_BUILD_SEC)
+	const CRaidDefence::SConfig& cfg = circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig();
+	if (cfg.siegeBuildSec <= 0.f) {
+		return;
+	}
+	const float needPower = task->GetBuildDef()->GetBuildTime() / cfg.siegeBuildSec;
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = task->GetTaskPos();
+	const float maxSqDist = SQUARE(2.f * cfg.siegeCommDist);
+	std::vector<std::pair<float, CCircuitUnit*>> candidates;
+	for (CCircuitUnit* worker : workers) {
+		IUnitTask* curTask = worker->GetTask();
+		if ((curTask == task) || worker->GetCircuitDef()->IsRoleComm() || !IsPullable(curTask)
+			|| ((task->GetTarget() == nullptr) && !worker->GetCircuitDef()->CanBuild(task->GetBuildDef())))
+		{
+			continue;
+		}
+		const float sqDist = factory->GetPos(frame).SqDistance2D(worker->GetPos(frame));
+		if (sqDist < maxSqDist) {
+			candidates.push_back(std::make_pair(sqDist, worker));
+		}
+	}
+	std::sort(candidates.begin(), candidates.end());
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	for (const auto& c : candidates) {
+		CCircuitUnit* worker = c.second;
+		if (task->GetBuildPower() >= needPower) {
+			break;
+		}
+		if (IsCommJobSafe(GetCommState(worker), pos, task)
+			&& terrainMgr->CanReachAt(worker, pos, worker->GetCircuitDef()->GetBuildDistance()))
+		{
+			AssignTask(worker, task);
+		}
+	}
 }
 
 IUnitTask* CBuilderManager::MakeUrgentTask(CCircuitUnit* unit, const IBuilderTask* current)
@@ -3093,8 +3149,8 @@ void CBuilderManager::StartCommFlee(CCircuitUnit* unit, SCommState* state)
 	// else stays at it (IsHomeFight lets it fight at home).
 	// Other builders finish the defence they were cornered into rather than leave it half-built when the danger
 	// moves and opens an escape: only a health retreat, or metal running out, takes them off it
-	// A commander attack's winning duel doesn't (IsCommDuelHeld)
-	if (!state->IsExposed(state->nearZone, 1.f) || IsCommDuelHeld(unit, false)) {
+	// A commander attack's winning duel doesn't (IsCommDuelHeld), nor a besieged factory's defence once at it
+	if (!state->IsExposed(state->nearZone, 1.f) || IsCommDuelHeld(unit, false) || IsAtSiegeJob(unit)) {
 		return;
 	}
 	if (IsFinishingDefence(unit, state)) {

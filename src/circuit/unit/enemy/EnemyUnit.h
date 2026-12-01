@@ -142,6 +142,7 @@ public:
 		return IsInLOS() || (IsInRadar() && (lastLos >= 0) && (frame - lastLos < frames));
 	}
 	int GetLastSeen() const { return lastSeen; }
+	int GetLastLos() const { return lastLos; }
 	// In radar or LOS, or out of both for less than frames (lastSeen: the frame it left radar): still there, as far
 	// as we can tell. A short gap (radar edge, a jammer) doesn't count as gone
 	bool IsRecentlySeen(int frame, int frames) const {

@@ -11,6 +11,7 @@
 #include "map/ThreatMap.h"
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
+#include "module/RaidDefence.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "unit/action/DGunAction.h"
@@ -147,7 +148,9 @@ CEnemyInfo* CCombatTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 			continue;
 		}
 
-		const float power = threatMap->GetThreatAt(ePos);
+		// Without the enemies by our factory (quota.raid_defence.siege_zero_dist: thr_mod 0 for target picks)
+		const float power = std::max(0.f, threatMap->GetThreatAt(ePos)
+				- circuit->GetMilitaryManager()->GetRaidDefence()->GetFreeThreatAt(unit, ePos));
 		if ((maxPower <= power)
 			|| (inflMap->GetAllyDefendInflAt(ePos) < INFL_EPS)
 			|| !terrainMgr->CanMoveToPos(area, ePos))

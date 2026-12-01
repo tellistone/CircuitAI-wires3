@@ -620,7 +620,7 @@ bool CRaidTask::FindTarget()
 			checkPower *= circuit->GetMilitaryManager()->GetBaseThrBonus(sqEBDist);  // quota.thr_mod.base_bonus near base
 			sqCheckSpeed *= 2.f;
 		}
-		const float power = GetTaskThreatAt(leader, ePos);
+		const float power = GetTargetThreatAt(leader, ePos);
 		if (checkPower <= power) {
 			continue;
 		}

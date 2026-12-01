@@ -106,20 +106,27 @@ struct STerrainMapArea;
  * - Protect's danger is the blob's threat on our groups' measure (no raid_thr_mod, no count bonus).
  * Home ground: defence groups judge with quota.thr_mod.distance.raid_defend (the raid curve if unset); a fleeing
  * constructor may run to a post that holds defence groups (FillFleeSpots), so the raiders chasing it meet them.
- * Siege (an early raider rush on our base), each second: E, the threat of enemy raiders and scouts (by enemy role,
- * not flying) seen now on our static defence map (CInfluenceMap::GetAllyDefendInflAt: our and allied buildings,
- * turrets and land constructors), divided by the ally team's players; against our armed mobiles' power that hits land
- * (GetCoverPower), commanders aside.
+ * Siege (an early raider rush on our base), each second: E, the threat of known enemy raiders and scouts (by enemy
+ * role, not flying), in sight or out of it for under siege_lost_sec, wherever last seen, divided by the ally team's
+ * players; against our armed mobiles' power that hits land (GetCoverPower), commanders aside.
  * - Outnumbered (E > our mobiles, and the raiders' whole threat at least siege_min x the strongest counted enemy seen
  *   so far, so a lone scout in the opening doesn't count; held siege_hold_sec after that last held): factories that
  *   make raiders drop every other order, a unit in progress too, and make raiders only, at high priority, kept through
  *   a metal shortage (CFactoryManager, CRecruitTask); D is no longer capped by max_share; porcupine.prevent is
  *   siege_prevent for new rolls, until siege_prevent_sec after the test last held.
- * - Factory short (outnumbered, E > the turret cover at our factory nearest a counted raider (GetCoverAt), and that
- *   raider within 2 x siege_comm_dist; the factory kept while short): a defence sited on that factory toward that
- *   raider (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
- *   constructors past their flee zones (scars still count) (CBuilderManager::MakeSiegeDefence); kept up while the
- *   cover stays under E, outnumbered or not.
+ * - Factory short (outnumbered, and near, the threat of the counted raiders in sight within 2 x siege_comm_dist of our
+ *   factory nearest one, above its turret cover (GetCoverAt); the factory kept while short, and near as last seen
+ *   while none is in sight): a defence sited on that factory toward the nearest raider (its last spot while none is
+ *   in sight; siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
+ *   constructors past their flee zones (scars still count), and once within siege_zero_dist of it never fleeing from
+ *   danger (a health retreat still does) (CBuilderManager::MakeSiegeDefence, IsAtSiegeJob); kept up while the cover
+ *   stays under near, outnumbered or not. Constructors within 2 x siege_comm_dist, nearest first, are pulled off any
+ *   job but an urgent one, part-built ones too, until the job's builders build it in siege_build_sec, past the usual
+ *   cap on one job's build power (CBuilderManager::PullSiegeBuilders).
+ * - Factory ground (raid defence on, outnumbered or not): enemy mobiles within siege_zero_dist of our factory have
+ *   thr_mod 0 for target picks while there (GetFreeThreatAt: their threat comes off the threat the fighter tasks' and
+ *   the commander's combat target tests read, anywhere; others' threat stays); routes, flee and every other threat
+ *   read are unchanged, and E still counts them.
  * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
  *   commander goes to the factory by that defence job and builds it, slowly while metal is short; with none to
  *   build, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
@@ -145,6 +152,10 @@ public:
 		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
 		float siegePrevent = 1.f;  // siege_prevent: porcupine.prevent while outnumbered ...
 		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after
+		float siegeBuildSec = 10.f;  // siege_build_sec: constructors pulled to the defence until they build it this fast
+		float siegeZeroDist = 460.f;  // siege_zero_dist: an enemy mobile this near our factory has thr_mod 0 for target
+		// picks; a constructor on the factory's defence doesn't flee within it of the job
+		int siegeLostFrames = FRAMES_PER_SEC * 60;  // siege_lost_sec: a raider out of sight this long leaves E
 	};
 	// An asset of ours this second
 	struct SAsset {
@@ -217,12 +228,16 @@ public:
 		float mobile = 0.f;  // our armed mobiles' power, commanders aside
 		float cover = 0.f;  // the turret cover at the factory
 		ICoreUnit::Id factoryId = -1;  // our factory nearest the raiders; -1: none
-		springai::AIFloat3 pos;  // the counted raider nearest the factory
+		springai::AIFloat3 pos;  // the counted raider nearest the factory (its last spot while none is in sight)
+		float nearThreat = 0.f;  // near: the counted raiders' threat in sight within 2 x siege_comm_dist of the factory
 		bool isOutnumbered = false;  // E > mobile
 		bool isShort = false;  // a defence at the factory is due
 		bool isCommCalled = false;
 	};
 	const SSiege& GetSiege() const { return siege; }
+	// siege_zero_dist: the threat at pos (as unit sees it) of the enemy mobiles that near our factories this second,
+	// which have thr_mod 0 for target picks; a pick takes it off the threat it reads
+	float GetFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// porcupine.prevent is siege_prevent while outnumbered and siege_prevent_sec after
 	bool IsPreventCut(int frame) const {
 		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
@@ -388,6 +403,7 @@ private:
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	std::unordered_map<int, int> raidedFrames;  // metal cluster -> the frame a counted enemy last hit a mex there
 	SSiege siege;
+	std::vector<ICoreUnit::Id> freeEnemies;  // the enemy mobiles by our factories, this second (GetFreeThreatAt)
 	float oneSiege;  // the most threat one counted enemy has shown (siege_min)
 	int outnumberedFrame;  // the last frame the outnumbered test passed; -1: never
 	int stateLogFrame;
