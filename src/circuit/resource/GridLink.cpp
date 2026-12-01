@@ -11,6 +11,7 @@ namespace circuit {
 
 IGridLink::IGridLink()
 		: isBeingBuilt(false)
+		, isStuck(false)
 		, isFinished(false)
 		, isValid(true)
 {

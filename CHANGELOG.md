@@ -7,6 +7,17 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The grid gets finished before more big energy.**
+  - A grid linker piece with no nanoframe `economy.energy.link_stuck_sec` (default 30) after it was queued no longer
+    holds back the clusters behind it: the linker plans past it, and it goes HIGH until built. Before, a queued piece
+    blocked them until it was built or dropped after 5 minutes.
+  - When the base's own cluster isn't in the grid plan yet (a spot not ours, or its piece pending), the linker starts
+    from the nearest cluster that is, instead of building nothing.
+  - `economy.energy.overflow` (`{"waste": 5, "high_inc": 250, "hold": ["energyfusion", "energysingu"]}`): while the game
+    wastes more than `waste` E/s of our energy (the overdrive gadget's `OD_team_energyWaste`, our share, averaged over
+    about 10 s; off again below half), linker pieces are HIGH once avg energy income x ecoFactor reaches `high_inc`, and
+    the energy planner starts no `hold` def unless energy is short. Escalation mode's singus aren't held.
+
 - **Turret budget: a lost mex pays the account (`porcupine.budget.mex_loss`, new, 50).** A finished mex of ours that
   dies, whatever killed it (an unseen killer too; a capture isn't a death), pays `mex_loss` metal into the turret
   account, past the cap if need be, as `loss_refund` does. Missing key: 0 (off), so `previous` is unchanged. The

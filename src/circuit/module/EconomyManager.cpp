@@ -24,6 +24,7 @@
 #include "task/RetreatTask.h"
 #include "task/builder/BuildChain.h"
 #include "task/builder/EnergyTask.h"
+#include "task/builder/PylonTask.h"
 #include "CircuitAI.h"
 #include "util/GameAttribute.h"
 #include "util/Scheduler.h"
@@ -350,6 +351,7 @@ void CEconomyManager::ReadConfig()
 	}
 
 	pylonLinkInc = energy.get("link_inc", 16.0f).asFloat();
+	linkStuckFrames = std::max(energy.get("link_stuck_sec", 30).asInt(), 0) * FRAMES_PER_SEC;
 	const Json::Value& pylonInc = energy["pylon_inc"];
 	pylonIncCenter = pylonInc.get("center", 30.0f).asFloat();
 	pylonIncNode = pylonInc.get("node", 20.0f).asFloat();
@@ -383,6 +385,19 @@ void CEconomyManager::ReadConfig()
 			}
 		}
 		readDefs(producers, gridLinkProducers);
+	}
+
+	{
+		const Json::Value& over = energy["overflow"];
+		overflow.waste = std::max(over.get("waste", 5.f).asFloat(), 0.f);
+		overflow.highInc = over.get("high_inc", 250.f).asFloat();
+		Json::Value hold = over["hold"];
+		if (hold.isNull()) {
+			for (const char* name : {"energyfusion", "energysingu"}) {
+				hold.append(name);
+			}
+		}
+		readDefs(hold, overflow.hold);
 	}
 
 	{
@@ -764,6 +779,13 @@ void CEconomyManager::UpdateResourceIncome()
 		energyIncome += energyIncomes[i];
 	}
 	energyIncome /= INCOME_SAMPLES;
+
+	// Energy wasted: the overdrive gadget couldn't spend it on mexes on its grid nor refund it into storage.
+	// On above waste, off below half of it
+	const float allies = std::max(circuit->GetTeam()->GetRulesParamFloat("OD_allies", 1.f), 1.f);
+	const float waste = std::max(circuit->GetTeam()->GetRulesParamFloat("OD_team_energyWaste", 0.f), 0.f) / allies;
+	overflow.avgWaste += (waste - overflow.avgWaste) * 0.1f;
+	overflow.isOverflow = (overflow.waste > 0.f) && (overflow.avgWaste > overflow.waste * (overflow.isOverflow ? 0.5f : 1.f));
 
 	metalProduced += metalIncome * metalMod;
 	metalUsed += economy->GetUsage(metalRes);
@@ -1492,9 +1514,10 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 		// Rear energy is built behind the base, so the builder's own spot doesn't matter: it needs a free rear spot
 		const bool isRear = IsRearDef(engy.cdef);
 		if (!engy.cdef->IsAvailable(frame) || IsGeoDef(engy.cdef)
-			|| (!isRear && !terrainMgr->CanBeBuiltAtSafe(engy.cdef, position)))
+			|| (!isRear && !terrainMgr->CanBeBuiltAtSafe(engy.cdef, position))
+			|| (!isEnergyStalling && IsEnergyOverflow() && (overflow.hold.find(engy.cdef) != overflow.hold.end())))
 		{
-			continue;
+			continue;  // energy.overflow.hold: more of it would be wasted too, finish the grid first
 		}
 
 		if (engy.cdef->GetCount() < engy.data.limit) {
@@ -2240,9 +2263,37 @@ bool CEconomyManager::IsAllowedAt(CCircuitDef* cdef, const AIFloat3& pos) const
 	return pos.SqDistance2D(circuit->GetSetupManager()->GetBasePos()) < SQUARE(radius);
 }
 
+void CEconomyManager::UpdateLinkerPieces()
+{
+	const int frame = circuit->GetLastFrame();
+	const bool isRush = IsEnergyOverflow() && (overflow.highInc >= 0.f) && (GetAvgEnergyIncome() * ecoFactor >= overflow.highInc);
+	for (IBuilderTask* task : circuit->GetBuilderManager()->GetTasks(IBuilderTask::BuildType::PYLON)) {
+		CBPylonTask* pylonTask = static_cast<CBPylonTask*>(task);
+		IGridLink* link = pylonTask->GetLink();
+		if (link == nullptr) {  // the grid link watchdog's
+			continue;
+		}
+		// No nanoframe yet after link_stuck_sec: the linker plans past it, and it stays HIGH until done
+		const bool isStuck = (linkStuckFrames > 0) && (task->GetTarget() == nullptr)
+				&& (frame - pylonTask->GetQueuedFrame() >= linkStuckFrames);
+		link->SetStuck(isStuck);  // read by the next search's tree filter
+		if (isStuck) {
+			pylonTask->Promote();
+		}
+		const IBuilderTask::Priority priority = (isRush || pylonTask->IsPromoted()) ? IBuilderTask::Priority::HIGH
+				: IBuilderTask::Priority::NORMAL;
+		if (task->GetPriority() != priority) {
+			task->ChangePriority(priority);
+		}
+	}
+}
+
 IBuilderTask* CEconomyManager::UpdatePylonTasks()
 {
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
+	if (energyGrid != nullptr) {
+		UpdateLinkerPieces();
+	}
 	if (!builderMgr->CanEnqueueTask()) {
 		return nullptr;
 	}
@@ -2273,6 +2324,7 @@ IBuilderTask* CEconomyManager::UpdatePylonTasks()
 		// Exactly there (CEnergyGrid::FindLinkSite's site links), reserved now so the next search skips it
 		IBuilderTask* task = builderMgr->EnqueuePylon(IBuilderTask::Priority::NORMAL, buildDef, buildPos, link, buildDef->GetCostM());
 		task->SetBuildPos(buildPos);
+		UpdateLinkerPieces();  // HIGH at once while overflowing
 		LogEnergyJob(buildDef, "linker", buildPos);
 		return task;
 	} else {
