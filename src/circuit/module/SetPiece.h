@@ -78,8 +78,9 @@ class IUnitTask;
  *    Raid defence leaves it to the set piece, which answers it with our commanders and riots: our commanders (one the
  *    raid defence has called too, and one on an urgent job) and our solo hunters (quota.solo_hunt, the defence's
  *    anchors; each a one-unit attack group once committed, which hunts alone again after: UpdateSoloHunt) join it,
- *    taken first. A solo hunter in contact neither stops it nor joins, as a commander. It comes first: a rush on our
- *    ground ends a running away set piece that hasn't reached its go (RUSH); one already fighting finishes.
+ *    taken first. A solo hunter in contact neither stops it nor joins, as a commander. It comes first: while a rush is
+ *    on our ground no away target is scanned, and it ends a running away set piece that hasn't reached its go (RUSH);
+ *    one already fighting finishes.
  *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
  *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T,
  *    in range within gather_sec and with a firing spot on the members by its own rules (HasSetPieceSpot) joins, at the

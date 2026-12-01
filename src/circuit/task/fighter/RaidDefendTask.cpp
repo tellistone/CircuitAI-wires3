@@ -112,10 +112,24 @@ void CRaidDefendTask::OnNoTarget(bool isContestedAllowed)
 
 AIFloat3 CRaidDefendTask::GetFleeHaven() const
 {
-	// The nearest fire sack, else the raid's haven
+	// The nearest fire sack nearer than the raid's haven with no more threat there (not past the raid), and not one it
+	// stands in (Flee: no escape there); else the raid's haven
+	const AIFloat3 haven = CRaidTask::GetFleeHaven();
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
-	const AIFloat3 sack = GetMilitaryMgr()->GetRaidDefence()->GetFleeHaven(pos);
-	return utils::is_valid(sack) ? sack : CRaidTask::GetFleeHaven();
+	const float havenThreat = GetTaskThreatAt(leader, haven);
+	static F3Vec sacks;  // NOTE: micro-opt
+	sacks.clear();
+	GetMilitaryMgr()->GetRaidDefence()->FillFleeSpots(sacks);
+	AIFloat3 best = haven;
+	float minSqDist = pos.SqDistance2D(haven);
+	for (const AIFloat3& sack : sacks) {
+		const float sqDist = pos.SqDistance2D(sack);
+		if ((sqDist >= SQUARE(FLEE_HOME_DIST)) && (sqDist < minSqDist) && (GetTaskThreatAt(leader, sack) <= havenThreat)) {
+			minSqDist = sqDist;
+			best = sack;
+		}
+	}
+	return best;
 }
 
 } // namespace circuit

@@ -717,7 +717,9 @@ void CSetPiece::Scan(int frame)
 	std::vector<Members> targets;
 	AddTargets(true, ours, frame, targets);
 	const size_t homeCount = targets.size();
-	AddTargets(false, ours, frame, targets);
+	if (!circuit->GetMilitaryManager()->GetRaidDefence()->IsRushOn()) {
+		AddTargets(false, ours, frame, targets);  // a rush on our ground comes first
+	}
 
 	// Home targets first, then the hottest: the first that passes starts (one set piece at a time)
 	std::vector<std::pair<const Members*, SShape>> picks;

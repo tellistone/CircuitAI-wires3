@@ -23,8 +23,8 @@ namespace circuit {
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands); any in its protect ward's zone. A scout's group takes none
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
- * - escape: off in a fight the plan ordered (an attack, a counterattack, the hold at a fire sack); else it runs to the
- *   nearest fire sack (CRaidDefence::GetFleeHaven)
+ * - escape: off in a fight the plan ordered (an attack, the hold at a fire sack that holds), unless committed to a ward;
+ *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven
  * - within FIGHT_RADIUS of its goal it judges with the strength the plan counts there (GetPlanBoost: the body there,
  *   the turret cover, the anchored riots and commander)
  * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its goal (CRaidTask::WaitAt). Committed
@@ -50,7 +50,7 @@ protected:
 	virtual bool HasRoom() const override { return false; }  // units join only by the plan (recruits, merges)
 	virtual ISquadTask* GetRaidMergeTask() override;
 	virtual bool IsChaseAllowed() const override { return false; }
-	virtual bool IsEscapeOff() const override { return order.isFight; }
+	virtual bool IsEscapeOff() const override { return order.isFight && !IsCommitted(); }
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
 	virtual bool IsContestedAllowed() const override { return false; }

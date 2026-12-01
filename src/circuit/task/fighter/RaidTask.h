@@ -60,8 +60,10 @@ protected:
 	virtual bool IsContestedAllowed() const { return true; }
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
-	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base
+	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within
+	// FLEE_HOME_DIST of it: running gets us nowhere
 	virtual springai::AIFloat3 GetFleeHaven() const;
+	static constexpr float FLEE_HOME_DIST = 400.f;
 	// Is the escape off (a fight it was ordered into)? Default: no
 	virtual bool IsEscapeOff() const { return false; }
 

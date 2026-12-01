@@ -432,9 +432,9 @@ public:
 	IBuilderTask* FindSiegeDefence(CCircuitUnit* factory) const;
 	// The turret it builds at pos: the first one porcupine.land/water lists (its build order) that hits ground
 	CCircuitDef* GetSiegeDefenceDef(const springai::AIFloat3& pos) const;
-	// ... sited at factory's edge toward dangerPos: one at a time (the one there is returned), NOW for any builder to
-	// take or help, past its flee zones (IsCommJobSafe). nullptr: none to build
-	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
+	// That turret at factory's edge toward dangerPos (the caller checks there's none yet: one at a time), NOW for any
+	// builder to take or help, past its flee zones (IsCommJobSafe)
+	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const springai::AIFloat3& dangerPos);
 	static bool IsSiegeJob(const IUnitTask* task);  // MakeSiegeDefence's
 	// On that job and within siege_zero_dist of its site: no flee from danger (a health retreat still)
 	bool IsAtSiegeJob(CCircuitUnit* unit) const;

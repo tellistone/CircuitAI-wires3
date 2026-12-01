@@ -1611,15 +1611,10 @@ CCircuitDef* CBuilderManager::GetSiegeDefenceDef(const AIFloat3& pos) const
 	return nullptr;
 }
 
-IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIFloat3& dangerPos)
+IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const AIFloat3& dangerPos)
 {
 	// Just past the factory's footprint on the danger's side; the job's site is found within its shake
-	IBuilderTask* task = FindSiegeDefence(factory);
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
-	CCircuitDef* buildDef = GetSiegeDefenceDef(facPos);
-	if ((task != nullptr) || (buildDef == nullptr)) {
-		return task;  // one at a time
-	}
 	const float offset = GetSiegeOffset(factory);
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	AIFloat3 buildPos = facPos;
@@ -1631,8 +1626,8 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, const AIF
 	}
 	CTerrainManager::CorrectPosition(buildPos);
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::RAID);
-	task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
-					   buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
+	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
+			buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
 	circuit->LOG("RAIDDEF fortify: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
 	return task;

@@ -1146,7 +1146,7 @@ bool CRaidTask::Flee(int frame)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	const AIFloat3 dest = GetFleeHaven();
-	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(400.f)) {
+	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(FLEE_HOME_DIST)) {
 		// End the "keep running" hold, but keep the 4 s cautious window of the last escape
 		fleeFrame = std::min(fleeFrame, frame);
 		return false;  // danger at home: running gets us nowhere
