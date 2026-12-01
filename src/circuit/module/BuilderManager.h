@@ -429,7 +429,8 @@ public:
 	// ... a defence sited on factory, toward dangerPos: one at a time (the siege one there is returned), NOW for any
 	// builder to take or help, past its flee zones (IsCommJobSafe). nullptr: none to build
 	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
-	static bool IsSiegeJob(const IBuilderTask* task);  // MakeSiegeDefence's
+	static bool IsSiegeJob(const IUnitTask* task);  // MakeSiegeDefence's
+	void PullSiegeBuilders(IBuilderTask* task, CCircuitUnit* factory);
 	// An uncovered danger (recently seen ones included) within the wide (stop-fleeing) line: no morph now
 	bool IsCommInDanger(CCircuitUnit* unit);
 	/*

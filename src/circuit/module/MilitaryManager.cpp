@@ -846,6 +846,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);
 			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
 			cfg.siegePreventFrames = int(num("siege_prevent_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
+			cfg.siegeBuildSec = num("siege_build_sec", 10.f, 0.f, 600.f);
+			cfg.siegeZeroDist = num("siege_zero_dist", 460.f, 0.f, 5000.f);
 		}
 		if (cfg.isEnabled && !protect->IsEnabled()) {
 			circuit->LOG("CONFIG %s: quota.raid_defence is on but quota.protect is off: posts only, raids "

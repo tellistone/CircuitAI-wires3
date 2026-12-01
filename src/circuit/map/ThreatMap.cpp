@@ -8,6 +8,9 @@
 #include "map/ThreatMap.h"
 #include "map/MapManager.h"
 #include "module/AllyCover.h"
+#include "module/FactoryManager.h"
+#include "module/MilitaryManager.h"
+#include "module/RaidDefence.h"
 #include "setup/SetupManager.h"
 #include "task/UnitTask.h"
 #include "task/fighter/FighterTask.h"
@@ -186,6 +189,15 @@ void CThreatMap::EnqueueUpdate()
 	CCircuitAI* circuit = manager->GetCircuit();
 	areaData = circuit->GetTerrainManager()->GetAreaData();
 	drawFrame = circuit->GetLastFrame();
+	// quota.raid_defence on: an enemy mobile unit near our factory adds no threat while there (it is ours to fight)
+	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+	zeroDist = raidDefence->IsOn() ? raidDefence->GetConfig().siegeZeroDist : 0.f;
+	zeroSpots.clear();
+	if (zeroDist > 0.f) {
+		for (CCircuitUnit* factory : circuit->GetFactoryManager()->GetFactoryUnits()) {
+			zeroSpots.push_back(factory->GetPos(drawFrame));
+		}
+	}
 
 	circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>(&CThreatMap::Update, this),
 											 std::make_shared<CGameTask>(&CThreatMap::Apply, this));
@@ -928,7 +940,15 @@ void CThreatMap::Update()
 	CEnemyManager* enemyMgr = manager->GetCircuit()->GetEnemyManager();
 
 	for (const SEnemyData& e : enemyMgr->GetHostileDatas()) {
-		AddEnemyUnit(e);
+		const bool isZero = (e.cdef != nullptr) && e.cdef->IsMobile()
+				&& std::any_of(zeroSpots.begin(), zeroSpots.end(), [this, &e](const AIFloat3& spot) {
+					return spot.SqDistance2D(e.pos) < SQUARE(zeroDist);
+				});
+		if (isZero) {
+			AddDecloaker(e);  // threat 0 by our factory; it still decloaks
+		} else {
+			AddEnemyUnit(e);
+		}
 	}
 	hostileCount = enemyMgr->GetHostileDatas().size();
 

@@ -7,6 +7,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence siege: all known raiders count, constructors commit to the factory's defence, and the factory's
+  ground is ours (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, new keys).**
+  - E counts the threat of every known enemy raider and scout, wherever last seen, not only those seen now on the
+    defend layer. Only those not lost from sight pick the factory and the defence's side.
+  - Constructors on the factory's defence no longer flee from danger (a health retreat still takes them off it).
+  - Each second the defence is due, constructors within 2 x `siege_comm_dist` of the factory, nearest first, are
+    pulled off any job but an urgent one, part-built ones too, until those on the job build it in `siege_build_sec`
+    (10; 0: none pulled) (`CBuilderManager::PullSiegeBuilders`). The commander still comes only when called.
+  - While raid defence is on, an enemy mobile unit within `siege_zero_dist` (460; 0: off) of our factory adds no
+    threat to the threat map while there (`CThreatMap::Update`), so our units path, build and fight by it as if it
+    were none. E still counts it.
+
 - **The grid gets finished before more big energy.**
   - A grid linker piece with no nanoframe `economy.energy.link_stuck_sec` (default 30) after it was queued no longer
     holds back the clusters behind it: the linker plans past it, and it goes HIGH until built. Before, a queued piece

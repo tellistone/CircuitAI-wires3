@@ -106,20 +106,24 @@ struct STerrainMapArea;
  * - Protect's danger is the blob's threat on our groups' measure (no raid_thr_mod, no count bonus).
  * Home ground: defence groups judge with quota.thr_mod.distance.raid_defend (the raid curve if unset); a fleeing
  * constructor may run to a post that holds defence groups (FillFleeSpots), so the raiders chasing it meet them.
- * Siege (an early raider rush on our base), each second: E, the threat of enemy raiders and scouts (by enemy role,
- * not flying) seen now on our static defence map (CInfluenceMap::GetAllyDefendInflAt: our and allied buildings,
- * turrets and land constructors), divided by the ally team's players; against our armed mobiles' power that hits land
- * (GetCoverPower), commanders aside.
+ * Siege (an early raider rush on our base), each second: E, the threat of all known enemy raiders and scouts (by enemy
+ * role, not flying, wherever last seen), divided by the ally team's players; against our armed mobiles' power that
+ * hits land (GetCoverPower), commanders aside.
  * - Outnumbered (E > our mobiles, and the raiders' whole threat at least siege_min x the strongest counted enemy seen
  *   so far, so a lone scout in the opening doesn't count; held siege_hold_sec after that last held): factories that
  *   make raiders drop every other order, a unit in progress too, and make raiders only, at high priority, kept through
  *   a metal shortage (CFactoryManager, CRecruitTask); D is no longer capped by max_share; porcupine.prevent is
  *   siege_prevent for new rolls, until siege_prevent_sec after the test last held.
- * - Factory short (outnumbered, E > the turret cover at our factory nearest a counted raider (GetCoverAt), and that
- *   raider within 2 x siege_comm_dist; the factory kept while short): a defence sited on that factory toward that
- *   raider (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
- *   constructors past their flee zones (scars still count) (CBuilderManager::MakeSiegeDefence); kept up while the
- *   cover stays under E, outnumbered or not.
+ * - Factory short (outnumbered, E > the turret cover at our factory nearest a counted raider not lost (GetCoverAt),
+ *   and that raider within 2 x siege_comm_dist; the factory kept while short): a defence sited on that factory toward
+ *   that raider (siege_offset past its footprint), one at a time at NOW priority for any builder to take or help,
+ *   constructors past their flee zones (scars still count) and never fleeing off it (a health retreat still does)
+ *   (CBuilderManager::MakeSiegeDefence); kept up while the cover stays under E, outnumbered or not. Constructors
+ *   within 2 x siege_comm_dist, nearest first, are pulled off any job but an urgent one, part-built ones too, until
+ *   the job's builders build it in siege_build_sec (CBuilderManager::PullSiegeBuilders).
+ * - Factory ground (raid defence on, outnumbered or not): an enemy mobile unit within siege_zero_dist of our factory
+ *   adds no threat to the threat map while there (CThreatMap::Update), so our units path, build and fight by it as
+ *   if it were none; E still counts it.
  * - Commander called (factory short and a counted raider within siege_comm_dist of it; kept while short): our
  *   commander goes to the factory by that defence job and builds it, slowly while metal is short; with none to
  *   build, it fights at home as IsHomeFight allows (CBuilderManager::MakeSiegeTask).
@@ -145,6 +149,8 @@ public:
 		float siegeOffset = 48.f;  // siege_offset: a defence this far past the factory's footprint
 		float siegePrevent = 1.f;  // siege_prevent: porcupine.prevent while outnumbered ...
 		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after
+		float siegeBuildSec = 10.f;  // siege_build_sec: constructors pulled to the defence until they build it this fast
+		float siegeZeroDist = 460.f;  // siege_zero_dist: an enemy mobile unit this near our factory adds no threat
 	};
 	// An asset of ours this second
 	struct SAsset {

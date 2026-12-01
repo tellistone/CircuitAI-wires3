@@ -486,25 +486,24 @@ bool CRaidDefence::IsCoverKept(const std::vector<ICoreUnit::Id>& ids) const
 
 void CRaidDefence::UpdateSiege(int frame)
 {
-	// E: enemy raiders and scouts seen now on our static defence map (the defend layer), per player of the ally team.
-	// A siege needs at least siege_min x the strongest one seen so far, whatever the share
-	CInfluenceMap* inflMap = circuit->GetInflMap();
+	// E: all known enemy raiders and scouts, wherever last seen, per player of the ally team. A siege needs at least
+	// siege_min x the strongest one seen so far, whatever the share. Only those not lost face a factory
 	static std::vector<std::pair<AIFloat3, float>> raiders;  // NOTE: micro-opt
 	raiders.clear();
 	float enemy = 0.f;
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
 		const CCircuitDef* edef = e->GetCircuitDef();
-		if ((edef == nullptr) || edef->IsAbleToFly() || !e->IsInRadarOrLOS() || e->IsBeingBuilt()
-			|| (e->GetThreat() <= 0.f)
-			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
-			|| (inflMap->GetAllyDefendInflAt(e->GetPos()) <= INFL_EPS))
+		if ((edef == nullptr) || edef->IsAbleToFly() || e->IsDead() || e->IsBeingBuilt() || (e->GetThreat() <= 0.f)
+			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT))
 		{
 			continue;
 		}
 		enemy += e->GetThreat();
 		oneSiege = std::max(oneSiege, e->GetThreat());
-		raiders.push_back(std::make_pair(e->GetPos(), e->GetThreat()));
+		if (!e->IsHidden()) {
+			raiders.push_back(std::make_pair(e->GetPos(), e->GetThreat()));
+		}
 	}
 	SSiege next;
 	next.enemy = enemy / std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
@@ -558,7 +557,11 @@ void CRaidDefence::UpdateSiege(int frame)
 		circuit->GetFactoryManager()->AbortNonRaiders();
 	}
 	if (siege.isShort) {
-		circuit->GetBuilderManager()->MakeSiegeDefence(factory, siege.pos);
+		CBuilderManager* builderMgr = circuit->GetBuilderManager();
+		IBuilderTask* defence = builderMgr->MakeSiegeDefence(factory, siege.pos);
+		if (defence != nullptr) {
+			builderMgr->PullSiegeBuilders(defence, factory);
+		}
 	}
 }
 
