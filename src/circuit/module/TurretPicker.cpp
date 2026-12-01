@@ -81,7 +81,7 @@ void CTurretPicker::ReadConfig()
 	c.chokeEcon = turret.get("choke_econ", c.chokeEcon).asFloat();
 	c.chokeEnemy = turret.get("choke_enemy", c.chokeEnemy).asFloat();
 	c.chokeCap = turret.get("choke_cap", c.chokeCap).asFloat();
-	c.coverRange = std::min(std::max(turret.get("cover_range", c.coverRange).asFloat(), 0.f), 1.f);
+	c.protectRange = std::min(std::max(turret.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.isAfterFlee = turret.get("after_flee", c.isAfterFlee).asBool();
 	c.afterFleeSince = turret.get("after_flee_since", c.afterFleeSince).asFloat();
 	c.defendedRadius = turret.get("defended_radius", c.defendedRadius).asFloat();
@@ -856,6 +856,7 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.front = config.front;
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
+	p.protect = config.protectRange;
 	p.minBase = config.minValue * def->GetCostM();
 	p.refineStep = CELL * 0.25f;
 	return p;

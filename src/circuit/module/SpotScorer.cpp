@@ -232,6 +232,7 @@ AIFloat3 CSpotScorer::FindSpot(CCircuitDef* def, const SGoal& goal, float radius
 	params.heightCap = cfg.spotHeightCap;
 	params.front = (goal.type == GoalType::HOLD) ? 0.f : picker->GetConfig().front;  // turret.front
 	params.chokeDepth = picker->GetConfig().chokeDepth;  // turret.choke_depth
+	params.protect = picker->GetConfig().protectRange;  // turret.protect_range
 	params.view = cfg.spotView;
 	params.minBase = 0.f;  // a goal's tower goes up wherever is best
 	params.refineStep = cellSize * 0.25f;
@@ -577,18 +578,14 @@ std::vector<CTurretValue::STarget> CSpotScorer::MakeTargets(CCircuitDef* def, co
 void CSpotScorer::HalveCovered(std::vector<CTurretValue::STarget>& targets, const std::vector<STower>& towers) const
 {
 	// A choke by as much as the tower covers it (turret.choke_depth): halved by one standing on it, less by one
-	// reaching it with its outer range. A building of ours or an ally's only within turret.cover_range of the tower's
-	// range: at the edge of its range a raider gets its shots in first
+	// reaching it with its outer range
 	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
 	const float chokeDepth = picker->GetConfig().chokeDepth;
-	const float sqCover = SQUARE(picker->GetConfig().coverRange);
 	for (CTurretValue::STarget& t : targets) {
 		const AIFloat3 p(t.pos.x, t.pos.y, t.pos.z);
-		const bool isOurs = (t.kind == CTurretValue::Kind::ALLY) || (t.kind == CTurretValue::Kind::ECON);
 		for (const STower& tower : towers) {
 			const float sqDist = tower.pos.SqDistance2D(p);
-			if (picker->IsDefence(tower.def) && IsHit(tower.def, p)
-				&& (sqDist <= SQUARE(tower.range) * (isOurs ? sqCover : 1.f))
+			if (picker->IsDefence(tower.def) && IsHit(tower.def, p) && (sqDist <= SQUARE(tower.range))
 				&& (tower.isHighArc || IsClearLine(tower.pos, tower.emit, p)))
 			{
 				t.metal *= (t.kind == CTurretValue::Kind::CHOKE)
