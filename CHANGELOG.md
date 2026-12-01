@@ -7,17 +7,24 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence siege: all known raiders count, constructors commit to the factory's defence, and the factory's
-  ground is ours (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, new keys).**
-  - E counts the threat of every known enemy raider and scout, wherever last seen, not only those seen now on the
-    defend layer. Only those not lost from sight pick the factory and the defence's side.
-  - Constructors on the factory's defence no longer flee from danger (a health retreat still takes them off it).
+- **Raid defence siege: known raiders count, constructors commit to the factory's defence, and enemies by the
+  factory are free targets (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, `siege_lost_sec`, new keys).**
+  - E counts the threat of known enemy raiders and scouts in sight, or out of it for under `siege_lost_sec` (60),
+    wherever last seen, not only those seen now on the defend layer. Ignored units don't count.
+  - The factory's defence starts and is kept up by the counted raiders in sight within 2 x `siege_comm_dist` of the
+    factory (near) against its turret cover, not by E, so it doesn't build to beat every raider on the map. While
+    none is in sight, the factory, near and the side the defence faces are kept as last seen, so the defence and the
+    commander call don't stop and start as raiders step out of sight.
+  - Constructors on the factory's defence no longer flee from danger once within `siege_zero_dist` of it (a health
+    retreat still takes them off it); on the way there they flee as before.
   - Each second the defence is due, constructors within 2 x `siege_comm_dist` of the factory, nearest first, are
     pulled off any job but an urgent one, part-built ones too, until those on the job build it in `siege_build_sec`
-    (10; 0: none pulled) (`CBuilderManager::PullSiegeBuilders`). The commander still comes only when called.
-  - While raid defence is on, an enemy within `siege_zero_dist` (460; 0: off) of our factory has thr_mod 0 for target
-    picks while there (`CRaidDefence::IsFactoryGround`): the threat at its spot is 0 to our groups' and the
-    commander's target tests. Routes, flee and every other threat read are unchanged, and E still counts it.
+    (10; 0: none pulled), past the usual cap on one job's build power (`CBuilderManager::PullSiegeBuilders`). The
+    commander still comes only when called.
+  - While raid defence is on, enemy mobiles within `siege_zero_dist` (460; 0: off) of our factory have thr_mod 0 for
+    target picks while there (`CRaidDefence::GetFreeThreatAt`): their threat comes off the threat our groups' and the
+    commander's target tests read, and other enemies' threat stays. Routes, flee and every other threat read are
+    unchanged, and E still counts them.
 
 - **The grid gets finished before more big energy.**
   - A grid linker piece with no nanoframe `economy.energy.link_stuck_sec` (default 30) after it was queued no longer

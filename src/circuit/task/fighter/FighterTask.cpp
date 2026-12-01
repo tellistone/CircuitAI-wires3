@@ -1185,9 +1185,9 @@ float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
 }
 
-bool IFighterTask::IsFreeTarget(const AIFloat3& ePos) const
+float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->IsFactoryGround(ePos);
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetFreeThreatAt(unit, pos);
 }
 
 float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, float exclThreat) const

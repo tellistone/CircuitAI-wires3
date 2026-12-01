@@ -294,6 +294,8 @@ private:
 public:
 private:
 	void PullRepairer(IBuilderTask* task, CCircuitUnit* target);
+	// Free to pull to an urgent job: idle, or on a builder job that isn't urgent itself
+	static bool IsPullable(const IUnitTask* task);
 	bool IsPrioRepairFull(const CCircuitUnit* unit) const;
 public:
 	IBuilderTask* EnqueueReclaim(IBuilderTask::Priority priority,
@@ -430,6 +432,8 @@ public:
 	// builder to take or help, past its flee zones (IsCommJobSafe). nullptr: none to build
 	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
 	static bool IsSiegeJob(const IUnitTask* task);  // MakeSiegeDefence's
+	// On that job and within siege_zero_dist of its site: no flee from danger (a health retreat still)
+	bool IsAtSiegeJob(CCircuitUnit* unit) const;
 	void PullSiegeBuilders(IBuilderTask* task, CCircuitUnit* factory);
 	// An uncovered danger (recently seen ones included) within the wide (stop-fleeing) line: no morph now
 	bool IsCommInDanger(CCircuitUnit* unit);

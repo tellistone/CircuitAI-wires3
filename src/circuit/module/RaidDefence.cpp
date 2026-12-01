@@ -486,16 +486,19 @@ bool CRaidDefence::IsCoverKept(const std::vector<ICoreUnit::Id>& ids) const
 
 void CRaidDefence::UpdateSiege(int frame)
 {
-	// E: all known enemy raiders and scouts, wherever last seen, per player of the ally team. A siege needs at least
-	// siege_min x the strongest one seen so far, whatever the share. Only those not lost face a factory
+	// E: known enemy raiders and scouts, in sight or out of it for under siege_lost_sec, wherever last seen, per
+	// player of the ally team. A siege needs at least siege_min x the strongest one seen so far, whatever the share.
+	// Only those in sight face a factory
 	static std::vector<std::pair<AIFloat3, float>> raiders;  // NOTE: micro-opt
 	raiders.clear();
 	float enemy = 0.f;
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
 		const CCircuitDef* edef = e->GetCircuitDef();
-		if ((edef == nullptr) || edef->IsAbleToFly() || e->IsDead() || e->IsBeingBuilt() || (e->GetThreat() <= 0.f)
-			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT))
+		if ((edef == nullptr) || edef->IsAbleToFly() || e->IsDead() || e->IsIgnore() || e->IsBeingBuilt()
+			|| (e->GetThreat() <= 0.f)
+			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
+			|| !(e->IsInRadarOrLOS() || (frame - std::max(e->GetLastSeen(), e->GetLastLos()) < cfg.siegeLostFrames)))
 		{
 			continue;
 		}
@@ -519,15 +522,13 @@ void CRaidDefence::UpdateSiege(int frame)
 	}
 	next.isOutnumbered = (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegeHoldFrames);
 	// The factory nearest a counted raider, facing that raider; the one short kept while it is
-	float minSqDist = std::numeric_limits<float>::max();
-	CCircuitUnit* factory = nullptr;
-	CCircuitUnit* shortFactory = siege.isShort ? circuit->GetTeamUnit(siege.factoryId) : nullptr;
+	// The factory nearest a counted raider in sight, facing it; the one short kept while it is, facing the raider's
+	// last spot while none is in sight
 	const std::vector<CCircuitUnit*> factories = circuit->GetFactoryManager()->GetFactoryUnits();
-	factorySpots.clear();
-	for (CCircuitUnit* f : factories) {
-		factorySpots.push_back(f->GetPos(frame));
-	}
-	for (CCircuitUnit* f : (shortFactory != nullptr) ? std::vector<CCircuitUnit*>{shortFactory} : factories) {
+	CCircuitUnit* factory = siege.isShort ? circuit->GetTeamUnit(siege.factoryId) : nullptr;
+	next.pos = siege.pos;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (CCircuitUnit* f : (factory != nullptr) ? std::vector<CCircuitUnit*>{factory} : factories) {
 		const AIFloat3& facPos = f->GetPos(frame);
 		for (const auto& r : raiders) {
 			const float sqDist = facPos.SqDistance2D(r.first);
@@ -539,21 +540,44 @@ void CRaidDefence::UpdateSiege(int frame)
 		}
 	}
 	if (factory != nullptr) {
+		const AIFloat3& facPos = factory->GetPos(frame);
 		next.factoryId = factory->GetId();
-		next.cover = GetCoverAt(factory->GetPos(frame), nullptr);
-		// Started while outnumbered with a counted raider within 2 x siege_comm_dist, kept up while the cover stays
-		// under E; the commander kept while it is
+		next.cover = GetCoverAt(facPos, nullptr);
+		// Near: the counted raiders in sight within 2 x siege_comm_dist of it, or as last seen while none is (short).
+		// Started while outnumbered with one there, kept up while the cover stays under them; the commander kept while
+		// it is
 		const bool isClose = (minSqDist < SQUARE(2.f * cfg.siegeCommDist));
-		next.isShort = (next.enemy > next.cover) && ((next.isOutnumbered && isClose) || siege.isShort);
+		for (const auto& r : raiders) {
+			next.nearThreat += (facPos.SqDistance2D(r.first) < SQUARE(2.f * cfg.siegeCommDist)) ? r.second : 0.f;
+		}
+		if (!isClose && siege.isShort) {
+			next.nearThreat = siege.nearThreat;
+		}
+		next.isShort = (next.nearThreat > next.cover) && ((next.isOutnumbered && isClose) || siege.isShort);
 		next.isCommCalled = next.isShort && (siege.isCommCalled || (minSqDist < SQUARE(cfg.siegeCommDist)));
+	}
+	// The enemies by our factories: thr_mod 0 for target picks (GetFreeThreatAt)
+	freeEnemies.clear();
+	if (cfg.siegeZeroDist > 0.f) {
+		for (const auto& kv : circuit->GetEnemyInfos()) {
+			const CCircuitDef* edef = kv.second->GetCircuitDef();
+			const AIFloat3& ePos = kv.second->GetPos();
+			if ((edef != nullptr) && edef->IsMobile() && !kv.second->IsHidden()
+				&& std::any_of(factories.begin(), factories.end(), [this, frame, &ePos](CCircuitUnit* f) {
+					return f->GetPos(frame).SqDistance2D(ePos) < SQUARE(cfg.siegeZeroDist);
+				}))
+			{
+				freeEnemies.push_back(kv.first);
+			}
+		}
 	}
 	if ((next.isOutnumbered != siege.isOutnumbered) || (next.isShort != siege.isShort)
 		|| (next.isCommCalled != siege.isCommCalled))
 	{
-		circuit->LOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f, factory %i cover %.1f:"
-				" outnumbered %i, defence %i, commander %i", next.enemy, enemy, circuit->GetAllyTeam()->GetAliveSize(),
-				cfg.siegeMin * oneSiege, next.mobile, next.factoryId, next.cover, next.isOutnumbered, next.isShort,
-				next.isCommCalled);
+		circuit->LOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f, factory %i near %.1f vs"
+				" cover %.1f: outnumbered %i, defence %i, commander %i", next.enemy, enemy,
+				circuit->GetAllyTeam()->GetAliveSize(), cfg.siegeMin * oneSiege, next.mobile, next.factoryId,
+				next.nearThreat, next.cover, next.isOutnumbered, next.isShort, next.isCommCalled);
 	}
 	siege = next;
 	if (siege.isOutnumbered) {
@@ -568,14 +592,18 @@ void CRaidDefence::UpdateSiege(int frame)
 	}
 }
 
-bool CRaidDefence::IsFactoryGround(const AIFloat3& pos) const
+float CRaidDefence::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	if (!IsOn() || isOver || (cfg.siegeZeroDist <= 0.f)) {
-		return false;
+	if (!IsOn() || isOver) {
+		return 0.f;
 	}
-	return std::any_of(factorySpots.begin(), factorySpots.end(), [this, &pos](const AIFloat3& spot) {
-		return spot.SqDistance2D(pos) < SQUARE(cfg.siegeZeroDist);
-	});
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	float threat = 0.f;
+	for (ICoreUnit::Id id : freeEnemies) {
+		CEnemyInfo* e = circuit->GetEnemyInfo(id);
+		threat += (e != nullptr) ? threatMap->GetEnemyThreatAt(unit, e, pos) : 0.f;
+	}
+	return threat;
 }
 
 void CRaidDefence::UpdateCover(int frame)
