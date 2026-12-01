@@ -50,7 +50,7 @@ class IUnitTask;
  *    its front + 100): a plan would pull groups out of a fight that is on. A commander or scout in contact neither
  *    stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it (mobiles and turrets)
  *    whose weapons reach into R of its edge, where our groups judge with the wave's strength (step 4): an army parked
- *    just off our ground, the turrets covering the fight. T under min_threat (a number, or a curve by game minute:
+ *    just off our ground, the turrets covering the fight. T under min_threat (a number, or a curve by game second:
  *    GetMinThreat): no set piece.
  *    Raid only (every group a ground raid group or a scout: IsRaid; an attack group, gunships, an anti-heavy squad or
  *    a commander make it mixed): it is judged as raid groups see enemies. T on the raid view (each member's and
@@ -180,7 +180,7 @@ public:
 		bool isLogOnly = false;
 		bool isLabel = true;  // the map label at its target
 		bool isChat = true;  // each one's outcome in public chat
-		// T under this: no set piece. [game minute, T] points, linear between them and flat past the ends (a number in
+		// T under this: no set piece. [game second, T] points, linear between them and flat past the ends (a number in
 		// the config: one point)
 		std::vector<std::pair<float, float>> minThreat = {{0.f, 30.f}};
 		bool isScouts = true;  // our armed ground scouts join too

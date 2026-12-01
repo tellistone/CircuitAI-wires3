@@ -764,7 +764,7 @@ std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
 
 float CSetPiece::GetMinThreat(int frame) const
 {
-	return utils::eval_curve(cfg.minThreat, float(frame) / (FRAMES_PER_SEC * 60), 30.f);
+	return utils::eval_curve(cfg.minThreat, float(frame) / FRAMES_PER_SEC, 30.f);
 }
 
 bool CSetPiece::TryStart(const Members& list, const SShape& s, const std::vector<SJoiner>& ours, int frame)

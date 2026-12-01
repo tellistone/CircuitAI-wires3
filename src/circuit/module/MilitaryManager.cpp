@@ -779,11 +779,11 @@ void CMilitaryManager::ReadConfig()
 			cfg.isLogOnly = flag("log_only", false);
 			cfg.isLabel = flag("label", true);
 			cfg.isChat = flag("chat", true);
-			// min_threat: a number, or a curve by game time ([[game minute, T 0..10000], ...]; none valid: 30)
+			// min_threat: a number, or a curve by game time ([[game second, T 0..10000], ...]; none valid: 30)
 			const Json::Value& minThreat = q["min_threat"];
 			if (minThreat.isArray()) {
 				cfg.minThreat.clear();
-				ReadCurve(circuit, minThreat, "quota.set_piece.min_threat", "game minute", cfg.minThreat);
+				ReadCurve(circuit, minThreat, "quota.set_piece.min_threat", "game second", cfg.minThreat);
 				for (auto& pt : cfg.minThreat) {
 					pt.second = std::min(pt.second, 10000.f);
 				}
