@@ -263,7 +263,7 @@
 	"traffic": 1.0,  // weight of T, the enemy traffic in range; none while spiders and jumpers are choke.gate_share of the enemy army (until under half of it)
 	"horizon": 120,  // seconds of threatened income that T counts (and an enemy mex in E)
 	"ally": 1.0,  // weight of A; none for near_enemy orders and orders at a choke of the enemy line, so they go for the enemy, not to cover our buildings
-	"protect_range": 0.5,  // A counts our and allied buildings only within this share of the turret's range (0.1 to 1): at the edge of its range a raider gets its shots in first. Also a defence point's or hub's guard spot (choke.spot). Traffic, enemy buildings and chokes keep the full range
+	"protect_range": 0.5,  // A counts our and allied buildings only within this share of the turret's range (0 to 1): at the edge of its range a raider gets its shots in first. Also a defence point's or hub's guard spot (choke.spot). Traffic, enemy buildings and chokes keep the full range
 	"enemy": 1.0,  // weight of E
 	"front": 1.0,  // the spot with the most enemy building influence, out of threat, ranks up to 1 + this x its value; 0 = no lean
 	"view": 1.0,  // a spot ranks up to 1 + this x its value by the share of its range circle's ground in a clear line of fire (V), so a cliff top over the ground below beats its foot; ranks only, never decides worth; 0 = off
@@ -351,7 +351,7 @@
 	// ground and has a land range of 1200 or less, within it + 100; mobiles in radar or sight now or in the last
 	// 30 s); buildable facing south and in reach of our nearest constructor that builds it (8 cells per def at most)
 	"min_value": 1.0,  // a spot is worth building when A >= this x the def's cost
-	"protect_range": 0.5,  // A counts a building only within this share of the def's air range (0.1 to 1): at the edge of its range a bomber gets its bombs off first
+	"protect_range": 0.5,  // A counts a building only within this share of the def's air range (0 to 1): at the edge of its range a bomber gets its bombs off first
 	"overlap": 0.5,  // a building's value x this for each well-suited AA that already covers it (0 to 1)
 	"umbrella": 0.5,  // rank bonus at full ground-turret cover: U = 1 + this x min(G / the def's cost, 1), G the finished allied ground turrets' metal whose land range covers the spot
 	"line": 0.25,  // rank bonus within 600 elmos of a live choke of our current line; doubled for the enemy line

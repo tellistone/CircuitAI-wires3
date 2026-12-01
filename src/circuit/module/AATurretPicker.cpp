@@ -87,7 +87,7 @@ void CAATurretPicker::ReadConfig()
 	c.interval = std::max(aa.get("interval", c.interval).asFloat(), 1.f);
 	c.minValue = std::max(aa.get("min_value", c.minValue).asFloat(), 0.f);
 	c.overlap = std::min(std::max(aa.get("overlap", c.overlap).asFloat(), 0.f), 1.f);
-	c.protectRange = std::min(std::max(aa.get("protect_range", c.protectRange).asFloat(), 0.1f), 1.f);
+	c.protectRange = std::min(std::max(aa.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.umbrella = std::max(aa.get("umbrella", c.umbrella).asFloat(), 0.f);
 	c.line = std::max(aa.get("line", c.line).asFloat(), 0.f);
 
