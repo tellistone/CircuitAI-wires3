@@ -2356,7 +2356,7 @@ bool CAttackTask::FindTarget()
 		}
 		const AIFloat3& ePos = enemy->GetPos();
 		int spotSource = -1;  // the cover log
-		if (IsDangerAt(leader, ePos, powerFor(enemy, isContact), refFor(enemy), &spotSource)
+		if ((!IsFreeTarget(ePos) && IsDangerAt(leader, ePos, powerFor(enemy, isContact), refFor(enemy), &spotSource))
 			|| !terrainMgr->CanMobileReachAt(area, ePos, highestRange)
 			|| !isTargetableHeight(enemy))
 		{

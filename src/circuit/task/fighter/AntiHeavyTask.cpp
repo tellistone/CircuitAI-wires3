@@ -808,7 +808,7 @@ bool CAntiHeavyTask::FindTarget()
 			float eRange;
 			const bool isOutranged = !IsGroundDangerDef(enemy->GetCircuitDef(), true, eRange) || (eRange < weaponRange);
 			const float maxPower = attackPower * powerMod * GetCountPowerMod() / GetThrDistModAt(ePos);
-			if (!isOutranged && (maxPower <= GetTaskThreatExcl(leader, ePos, enemy->GetThreat()))) {
+			if (!isOutranged && !IsFreeTarget(ePos) && (maxPower <= GetTaskThreatExcl(leader, ePos, enemy->GetThreat()))) {
 				continue;
 			}
 		}

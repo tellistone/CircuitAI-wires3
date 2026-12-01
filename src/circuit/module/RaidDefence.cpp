@@ -522,9 +522,12 @@ void CRaidDefence::UpdateSiege(int frame)
 	float minSqDist = std::numeric_limits<float>::max();
 	CCircuitUnit* factory = nullptr;
 	CCircuitUnit* shortFactory = siege.isShort ? circuit->GetTeamUnit(siege.factoryId) : nullptr;
-	for (CCircuitUnit* f : (shortFactory != nullptr) ? std::vector<CCircuitUnit*>{shortFactory}
-			: circuit->GetFactoryManager()->GetFactoryUnits())
-	{
+	const std::vector<CCircuitUnit*> factories = circuit->GetFactoryManager()->GetFactoryUnits();
+	factorySpots.clear();
+	for (CCircuitUnit* f : factories) {
+		factorySpots.push_back(f->GetPos(frame));
+	}
+	for (CCircuitUnit* f : (shortFactory != nullptr) ? std::vector<CCircuitUnit*>{shortFactory} : factories) {
 		const AIFloat3& facPos = f->GetPos(frame);
 		for (const auto& r : raiders) {
 			const float sqDist = facPos.SqDistance2D(r.first);
@@ -563,6 +566,16 @@ void CRaidDefence::UpdateSiege(int frame)
 			builderMgr->PullSiegeBuilders(defence, factory);
 		}
 	}
+}
+
+bool CRaidDefence::IsFactoryGround(const AIFloat3& pos) const
+{
+	if (!IsOn() || isOver || (cfg.siegeZeroDist <= 0.f)) {
+		return false;
+	}
+	return std::any_of(factorySpots.begin(), factorySpots.end(), [this, &pos](const AIFloat3& spot) {
+		return spot.SqDistance2D(pos) < SQUARE(cfg.siegeZeroDist);
+	});
 }
 
 void CRaidDefence::UpdateCover(int frame)

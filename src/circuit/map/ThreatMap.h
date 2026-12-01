@@ -229,10 +229,6 @@ private:
 	int hostileCount = 0;
 	int raidModCount = 0;
 	int drawFrame = 0;  // the frame the map being drawn was asked for (EnqueueUpdate)
-	// quota.raid_defence.siege_zero_dist: our factories' spots when this map was asked for (EnqueueUpdate) and the
-	// distance within which an enemy mobile unit adds no threat (0: off)
-	std::vector<springai::AIFloat3> zeroSpots;
-	float zeroDist = 0.f;
 	float updateMsSum = 0.f;
 	float updateMsMax = 0.f;
 	int updateNum = 0;

@@ -277,7 +277,7 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		}
 		const bool isBadTarget = (badTargets.find(enemy->GetId()) != badTargets.end());  // no safe approach found recently
 		const AIFloat3& ePos = enemy->GetPos();
-		const float power = threatMap->GetThreatAt(unit, ePos);  // the raid view, as the scout's other reads
+		const float power = IsFreeTarget(ePos) ? 0.f : threatMap->GetThreatAt(unit, ePos);  // the raid view, as the scout's other reads
 		if ((maxPower / GetThrDistModAt(ePos) <= power)
 			|| !terrainMgr->CanMoveToPos(area, ePos)
 			|| (enemy->GetVel().SqLength2D() >= speed))

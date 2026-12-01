@@ -15,9 +15,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - Each second the defence is due, constructors within 2 x `siege_comm_dist` of the factory, nearest first, are
     pulled off any job but an urgent one, part-built ones too, until those on the job build it in `siege_build_sec`
     (10; 0: none pulled) (`CBuilderManager::PullSiegeBuilders`). The commander still comes only when called.
-  - While raid defence is on, an enemy mobile unit within `siege_zero_dist` (460; 0: off) of our factory adds no
-    threat to the threat map while there (`CThreatMap::Update`), so our units path, build and fight by it as if it
-    were none. E still counts it.
+  - While raid defence is on, an enemy within `siege_zero_dist` (460; 0: off) of our factory has thr_mod 0 for target
+    picks while there (`CRaidDefence::IsFactoryGround`): the threat at its spot is 0 to our groups' and the
+    commander's target tests. Routes, flee and every other threat read are unchanged, and E still counts it.
 
 - **The grid gets finished before more big energy.**
   - A grid linker piece with no nanoframe `economy.energy.link_stuck_sec` (default 30) after it was queued no longer

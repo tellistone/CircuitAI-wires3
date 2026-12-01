@@ -72,6 +72,8 @@ public:
 	// wherever the task weighs threat; threatMap->GetThreatAt only where our side gets no group size bonus (one unit
 	// judged alone)
 	float GetTaskThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	// A target pick's threat at an enemy's spot: 0 by our factory (quota.raid_defence.siege_zero_dist: thr_mod 0)
+	bool IsFreeTarget(const springai::AIFloat3& ePos) const;
 	// The same without one enemy's threat there (CThreatMap::GetSquadThreatExcl), never below 0
 	float GetTaskThreatExcl(CCircuitUnit* unit, const springai::AIFloat3& pos, float exclThreat) const;
 	CEnemyInfo* GetTarget() const { return target; }

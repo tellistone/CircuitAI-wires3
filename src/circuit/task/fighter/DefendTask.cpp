@@ -289,7 +289,7 @@ bool CDefendTask::FindTarget()
 		if (sqEBDist < sqBaseRange) {
 			checkPower *= circuit->GetMilitaryManager()->GetBaseThrBonus(sqEBDist);  // quota.thr_mod.base_bonus near base
 		}
-		if (checkPower <= GetTaskThreatAt(leader, ePos)) {
+		if (!IsFreeTarget(ePos) && (checkPower <= GetTaskThreatAt(leader, ePos))) {
 			continue;
 		}
 
