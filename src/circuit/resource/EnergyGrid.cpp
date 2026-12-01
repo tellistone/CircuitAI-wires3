@@ -18,6 +18,7 @@
 #include "lemon/kruskal.h"
 
 #include <algorithm>
+#include <limits>
 #include <unordered_map>
 
 #include "spring/SpringMap.h"
@@ -41,7 +42,7 @@ public:
 		return (*this)[CMetalData::ClusterGraph::id(k)];
 	}
 	Value operator[](int u) const {
-		return linkedClusters[u] && !nodes[u]->IsBeingBuilt();
+		return linkedClusters[u] && (!nodes[u]->IsBeingBuilt() || nodes[u]->IsStuck());  // a stuck piece doesn't cut it
 	}
 private:
 	const std::vector<bool>& linkedClusters;
@@ -276,7 +277,20 @@ IGridLink* CEnergyGrid::GetLinkToBuild(CCircuitDef*& outDef, AIFloat3& outPos)
 	 */
 	const AIFloat3& pos = circuit->GetSetupManager()->GetBasePos();
 	int index = circuit->GetMetalManager()->FindNearestCluster(pos);
-	if (index < 0 || !(*nodeFilter)[index]) {
+	if ((index >= 0) && !(*nodeFilter)[index]) {
+		// The base's cluster has a spot that isn't ours yet, or its piece is pending: from the nearest one in the tree
+		const CMetalData::Clusters& clusters = circuit->GetMetalManager()->GetClusters();
+		float minSqDist = std::numeric_limits<float>::max();
+		index = -1;
+		for (int i = 0; i < (int)clusters.size(); ++i) {
+			const float sqDist = clusters[i].position.SqDistance2D(pos);
+			if ((sqDist < minSqDist) && (*nodeFilter)[i]) {
+				minSqDist = sqDist;
+				index = i;
+			}
+		}
+	}
+	if (index < 0) {
 		return nullptr;
 	}
 

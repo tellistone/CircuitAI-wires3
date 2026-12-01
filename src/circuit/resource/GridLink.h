@@ -16,14 +16,18 @@ protected:
 public:
 	virtual ~IGridLink();
 
-	void SetBeingBuilt(bool value) { isBeingBuilt = value; }
+	void SetBeingBuilt(bool value) { isBeingBuilt = value; isStuck = false; }
 	bool IsBeingBuilt() const { return isBeingBuilt; }
+	// Its queued piece has no nanoframe after economy.energy.link_stuck_sec: the linker plans past it
+	void SetStuck(bool value) { isStuck = value; }
+	bool IsStuck() const { return isStuck; }
 	bool IsFinished() const { return isFinished; }
 	void SetValid(bool value) { isValid = value; }
 	bool IsValid() const { return isValid; }
 
 protected:
 	bool isBeingBuilt;
+	bool isStuck;
 	bool isFinished;
 	bool isValid;
 };

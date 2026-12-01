@@ -22,6 +22,10 @@ public:
 	virtual ~CBPylonTask();
 
 	IGridLink* GetLink() { return link; }
+	int GetQueuedFrame() const { return queuedFrame; }
+	// Went HIGH as stuck: it stays HIGH until built
+	void Promote() { isPromoted = true; }
+	bool IsPromoted() const { return isPromoted; }
 
 protected:
 	virtual void Finish() override;
@@ -31,6 +35,8 @@ protected:
 
 private:
 	IGridLink* link;
+	int queuedFrame;
+	bool isPromoted;
 };
 
 } // namespace circuit

@@ -121,6 +121,7 @@ public:
 	bool IsStalling() { return IsMetalStall() || IsEnergyStall(); }
 	// Short of energy: worse off than metal (IsEnergyStalling), or the energy stall latch is on
 	bool IsEnergyShort() { return IsEnergyStalling() || IsEnergyStall(); }
+	bool IsEnergyOverflow() const { return overflow.isOverflow; }  // economy.energy.overflow.waste
 	// Job and ZK build priority for an energy job: HIGH while short of energy, else NORMAL. Geothermal gets
 	// economy.energy.geo.priority instead when that is higher, except while metal stalls (mex jobs go first then)
 	IUnitTask::Priority GetEnergyPriority(const CCircuitDef* cdef);
@@ -297,6 +298,16 @@ private:
 	int commMetalFrame = -FRAMES_PER_SEC;  // MakeEconomyTasks' slot for a commander that skips energy
 	float pylonRange;
 	float pylonLinkInc;
+	int linkStuckFrames;  // economy.energy.link_stuck_sec, 0 = off
+	// economy.energy.overflow: energy the game can't use (made on grids without enough mexes, storage full)
+	struct SOverflow {
+		float waste;  // E/s of our share of the ally team's waste (averaged) above which energy overflows
+		float highInc;  // linker pieces at HIGH while overflowing and avg energy income x ecoFactor >= this, < 0 = never
+		std::set<CCircuitDef*> hold;  // not planned while overflowing, unless energy is short
+		float avgWaste = 0.f;  // OD_team_energyWaste / OD_allies, moving average over about 10 s
+		bool isOverflow = false;
+	} overflow;
+	void UpdateLinkerPieces();  // stuck pieces stop blocking the tree; HIGH while overflowing or stuck
 	float pylonIncCenter;  // economy.energy.pylon_inc.center
 	float pylonIncNode;  // economy.energy.pylon_inc.node
 	float pylonIncLink;  // economy.energy.pylon_inc.link

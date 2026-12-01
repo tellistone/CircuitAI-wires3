@@ -108,6 +108,14 @@
 		},
 
 		"link_inc": 16.0,  // the grid linker (pieces that join mexes and clusters) starts once min(metal, energy) income x ecoFactor reaches this
+		// A linker piece with no nanoframe this many seconds after it was queued is stuck: the linker plans past it (a
+		// queued piece otherwise holds back every cluster behind it) and it goes HIGH until built. 0 = off
+		"link_stuck_sec": 30,
+		// Overflowing: energy the game wastes (made on grids with too few mexes to overdrive, and storage full), our share
+		// of the ally team's OD_team_energyWaste, averaged over about 10 s, above waste E/s (off again below half of it).
+		// While overflowing, linker pieces are HIGH once avg energy income x ecoFactor reaches high_inc (-1 = never), and the
+		// energy planner doesn't start hold defs (unless energy is short). Missing hold = these two; [] = off. waste 0 = off
+		"overflow": {"waste": 5.0, "high_inc": 250.0, "hold": ["energyfusion", "energysingu"]},
 		// Least metal income (avg, x ecoFactor) before the grid linker builds a piece that costs over 100 metal (energypylon); below it,
 		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
 		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.

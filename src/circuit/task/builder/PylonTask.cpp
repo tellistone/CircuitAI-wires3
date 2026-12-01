@@ -27,6 +27,8 @@ CBPylonTask::CBPylonTask(ITaskManager* mgr, Priority priority,
 						 IGridLink* link, float cost, int timeout)
 		: IBuilderTask(mgr, priority, buildDef, position, Type::BUILDER, BuildType::PYLON, cost, 0.f, timeout)
 		, link(link)
+		, queuedFrame(mgr->GetCircuit()->GetLastFrame())
+		, isPromoted(false)
 {
 	if (link != nullptr) {
 		link->SetBeingBuilt(true);
