@@ -586,7 +586,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   be called and set to guard a mex or solar. And the guard job outlived the call: a builder standing at its job keeps
   it, and the job's timeout only counts while nobody is on it, so the guard went on for good. The call now takes our
   first commander, its job is a stand between the site and the raid (no guard order), and the job ends once its unit
-  is no longer called.
+  is no longer called or the call's spot moves (the next pick stands at the new one).
 
 - **Tower jobs are no longer dropped for any threat at their site.** The pick lets a builder take an armed build under
   threat (the turret makes the spot safe), and keeps it out of flee zones only. But the job's next update tested the
