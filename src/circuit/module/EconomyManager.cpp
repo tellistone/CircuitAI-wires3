@@ -1443,7 +1443,9 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 	const int frame = circuit->GetLastFrame();
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
-			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income)))
+			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income))
+			// builder_jobs.big_assist: our frame of a big one (moho) gets a repair job instead
+			|| (builderMgr->GetBigJob(engy.cdef, IBuilderTask::BuildType::ENERGY, IBuilderTask::Priority::NORMAL) != nullptr))
 		{
 			continue;
 		}
@@ -1485,9 +1487,12 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	const float buildPower = std::min(builderMgr->GetBuildPower(), metalIncome);
 	const int taskSize = builderMgr->GetTasks(IBuilderTask::BuildType::ENERGY).size();
 	const float maxBuildTime = MAX_BUILD_SEC * (isEnergyStalling ? 0.25f : 1.f);
-	// Room for one more job of this def: about 8 jobs per buildPower/cost
-	auto canQueue = [taskSize, buildPower](CCircuitDef* cdef) {
-		return taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1);
+	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
+	// Room for one more job of this def: about 8 jobs per buildPower/cost. builder_jobs.big_assist: none while one of
+	// it is under way (or our frame of it, which gets a repair job now): builders pick that one instead
+	auto canQueue = [taskSize, buildPower, builderMgr, priority](CCircuitDef* cdef) {
+		return (taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1))
+			&& (builderMgr->GetBigJob(cdef, IBuilderTask::BuildType::ENERGY, priority) == nullptr);
 	};
 	// TODO: Select proper scale/quadratic function (x*x) and smoothing coefficient (8).
 	//       МЕТОД НАИМЕНЬШИХ КВАДРАТОВ ! (income|buildPower, make/cost) - points
@@ -1496,8 +1501,6 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	auto isQuickToBuild = [maxBuildTime, metalIncome](CCircuitDef* cdef) {
 		return cdef->GetCostM() * 16.0f < maxBuildTime * SQUARE(metalIncome);
 	};
-	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-
 	// Geothermal first: by the efficiency sort it ranks below fusion, and fusion at its limit stops the
 	// loop below, so geo would hardly ever be built (UpdateGeoTasks has its own queue and time checks)
 	IBuilderTask* geoTask = UpdateGeoTasks(position, unit);

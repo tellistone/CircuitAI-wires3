@@ -197,10 +197,12 @@
 	// chain: a builder whose job ends takes its next one in the same frame (not on the idle pass, 20 frames later and
 	// one unit at a time), picked from a cost map started where it built; a build starts the frame after its builder
 	// arrives
-	// big_assist: a static costing this much metal or more (fusion, singularity, superweapons...) is never started while
-	// one of the same kind is under way: a builder that would start it helps the existing one instead, the job whose
-	// frame is up first, else one that builders walk to, else our unfinished frame of it that no job builds (a repair
-	// job is made for it). The queued job waits until that one is done. 0 = off
+	// big_assist: a static costing this much metal or more (fusion, singularity, moho geo, Bertha, superweapons) is
+	// never started twice at once: the energy planner and the big gun pick queue no second job while one is queued or
+	// under way, so builders pick that one and help it. Our frame of one that no job builds (its builders died, its job
+	// timed out) gets a repair job at once. A job no builder is on in enemy-held ground doesn't hold a new one back.
+	// Turret jobs are not limited, but any static this big left unfinished with no job is finished, not reclaimed
+	// (the watchdog). 0 = off
 	"builder_jobs": {
 		"weight": {"low": 1, "normal": 2, "high": 4},
 		"travel": {"low": 10, "normal": 20, "high": 30},
