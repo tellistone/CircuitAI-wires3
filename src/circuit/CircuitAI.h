@@ -289,11 +289,7 @@ public:
 	springai::Log*        GetLog()        const { return log.get(); }
 	// behaviour.json "debug_log" (missing = true): false silences every DLOG line, the public chat lines and the map labels
 	bool IsDebugLog() const { return isDebugLog; }
-	template<typename... Args> void DLOG(const char* fmt, Args... args) {
-		if (isDebugLog) {
-			LOG(fmt, args...);
-		}
-	}
+	void DLOG(const char* fmt, ...) __attribute__((format(printf, 2, 3)));  // LOG while debug_log is on, else nothing (no formatting)
 	springai::Game*       GetGame()       const { return game.get(); }
 	CMap*                 GetMap()        const { return map.get(); }
 	springai::Lua*        GetLua()        const { return lua.get(); }

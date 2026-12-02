@@ -49,6 +49,7 @@
 #include "SkirmishAI.h"
 #include "WrappUnit.h"
 #include "WrappTeam.h"
+#include "json/json.h"
 #include "OptionValues.h"
 //#include "Info.h"
 //#include "Mod.h"
@@ -594,6 +595,17 @@ void CCircuitAI::CheatPreload()
 			this->EnemyEnterLOS(enemy);
 		}
 	}
+}
+
+void CCircuitAI::DLOG(const char* fmt, ...)
+{
+	if (!isDebugLog) {
+		return;
+	}
+	va_list ap;
+	va_start(ap, fmt);
+	GetLog()->DoLog(utils::string_vformat(fmt, ap).c_str());
+	va_end(ap);
 }
 
 int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICallback)
