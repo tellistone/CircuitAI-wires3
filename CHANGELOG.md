@@ -26,20 +26,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     forgotten.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
     fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
-    (where an anchored riot waits), free to attack that raid and keeping its own escape. A tracked raid needs the main
-    body when, at the site it reaches soonest, an even share of the reserve plus that site's turrets, riots and
-    commander falls under `cof_fight` against it. Then every unit joins one main body at once, and they spread out again
-    once no raid has needed it for `disperse_sec` (15; below 0: one main body always). With no raid on, the reserve is
-    held near its floor, `min_share` of our raiders, so `min_share` sets how many stand picket.
+    (where an anchored riot waits), free to attack that raid and keeping its own escape. A tracked raid (a rush aside)
+    needs the main body when, at the site it reaches soonest, an even share of the reserve plus that site's turrets,
+    riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once, and they spread
+    out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always). With no raid on, the
+    reserve is held near its floor, `min_share` of our raiders, so `min_share` sets how many stand picket.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
-    site soonest. It keeps after its raid out of sight too, till the raid is forgotten, and heads for our static nearest
-    the raid, the one it hits next, to meet it there: a raid that kills a mex and moves on is met at the next one, not
-    chased from mex to mex. A raid the strongpoints there beat on their own (turrets, riots, the called commander) is
-    left to them, so nobody crowds the commander. Else it screens from the spot that leaves the least value late, out of
-    every raid's range plus `screen_margin_sec` (2) of its travel. With no raid tracked it screens against phantoms at
-    our current line's chokes. Other raids in sight and in reach get detachments, which meet their raids the same way.
+    site soonest. It keeps after its raid out of sight too, till the raid is forgotten or another one in sight hits our
+    assets, and heads for our static nearest the raid, the one it hits next, to meet it there: a raid that kills a mex
+    and moves on is met at the next one, not chased from mex to mex. A raid the strongpoints there beat on their own
+    (turrets, riots, the called commander) is left to them, so nobody crowds the commander. Else it screens from the
+    spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its travel. With
+    no raid tracked it screens against phantoms at our current line's chokes. Other raids in sight and in reach get
+    detachments, which meet their raids the same way.
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
     and whether the fight is the plan's, and judges them with the strength it counts there.
   - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold

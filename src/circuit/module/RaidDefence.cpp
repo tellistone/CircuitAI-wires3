@@ -938,8 +938,8 @@ void CRaidDefence::UpdateMode(int frame)
 		const int i = FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
 				[&r](size_t i) { return -r.siteSec[i]; });
 		const float held = (i >= 0) ? share + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
-		if (!r.isTracked || (i < 0) || (held >= cfg.cofFight * r.force)) {
-			continue;
+		if (!r.isTracked || r.isRush || (i < 0) || (held >= cfg.cofFight * r.force)) {
+			continue;  // a rush is the set piece's
 		}
 		if (isDispersed) {
 			circuit->LOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's share (%.1f with its strongpoints)",
@@ -950,11 +950,17 @@ void CRaidDefence::UpdateMode(int frame)
 	}
 	const bool wasDispersed = isDispersed;
 	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty()
-			&& ((concentrateFrame < 0) || (frame - concentrateFrame >= cfg.disperseFrames));
+			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames));
 	if (isDispersed && !wasDispersed) {
 		circuit->LOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
 		SetPosture(main, Posture::SCREEN, -1, main.goal, frame);
 		detachments.clear();
+	} else if (!isDispersed && wasDispersed) {
+		// The pickets are the main body's from now, so it plans with them (OrderGroups gives them its order)
+		for (SGroup& g : groups) {
+			g.body = IsPicketBody(g.body) ? 0 : g.body;
+		}
+		FindCore(main, 0);
 	}
 }
 
@@ -1109,15 +1115,17 @@ bool CRaidDefence::IsInReach(const SBody& b, const SRaid& r) const
 
 const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) const
 {
-	// Its current raid while it holds cof_fight; else a new one (from a screen at once, else once the posture has held):
-	// engaged at a strongpoint or hitting our assets first, then the one that reaches an attractive site soonest. In
-	// reach, and no detachment's
+	// Its current raid while it holds cof_fight (out of sight, only while no raid in sight that it may attack hits our
+	// assets); else a new one (from a screen at once, else once the posture has held): engaged at a strongpoint or
+	// hitting our assets first, then the one that reaches an attractive site soonest. In reach, and no detachment's
 	auto isOk = [this, &b](const SRaid& r, bool isCurrent) {
 		return IsTarget(r, isCurrent) && (detachments.find(r.id) == detachments.end()) && IsInReach(b, r)
 				&& IsBeaten(r, b.strength, isCurrent);
 	};
 	const SRaid* current = (b.posture == Posture::ATTACK) ? FindRaid(b.raidId) : nullptr;
-	if ((current != nullptr) && isOk(*current, true)) {
+	const bool isGhost = (current != nullptr) && (current->unseenSec > 0.f)
+			&& std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) { return IsHitting(r) && isOk(r, false); });
+	if ((current != nullptr) && !isGhost && isOk(*current, true)) {
 		return current;
 	}
 	if ((b.posture != Posture::SCREEN) && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
@@ -1443,9 +1451,10 @@ void CRaidDefence::OrderScouts()
 		}
 	}
 	const SRaid* big = nullptr;
+	const float ours = isDispersed ? reserveR : main.strength;  // dispersed: all the pickets
 	for (const SRaid& r : raids) {
 		const bool isBigger = (big == nullptr) || (r.force > big->force);
-		big = (r.isTracked && (r.unseenSec <= 0.f) && (r.force > main.strength) && isBigger) ? &r : big;
+		big = (r.isTracked && (r.unseenSec <= 0.f) && (r.force > ours) && isBigger) ? &r : big;
 	}
 	auto nearestTo = [&scouts](const AIFloat3& pos) {
 		return std::min_element(scouts.begin(), scouts.end(), [&pos](const SGroup* a, const SGroup* b) {
@@ -1937,10 +1946,15 @@ void CRaidDefence::FillFleeSpots(F3Vec& out) const
  * Events
  */
 
+bool CRaidDefence::IsAsset(const CCircuitDef* cdef)
+{
+	// Mexes, constructors and factories; not the commander, a strongpoint of its own that may fight far from our sites
+	return cdef->IsMex() || (cdef->IsBuilder() && !cdef->IsRoleComm());
+}
+
 void CRaidDefence::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
-	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if (IsOn() && (attacker != nullptr) && (cdef->IsMex() || cdef->IsBuilder())) {  // mexes, constructors, factories
+	if (IsOn() && (attacker != nullptr) && IsAsset(unit->GetCircuitDef())) {
 		attackers[attacker->GetId()] = circuit->GetLastFrame();
 	}
 }
@@ -1953,18 +1967,19 @@ bool CRaidDefence::IsRecentAttacker(ICoreUnit::Id id, int frame) const
 
 void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
-	// Metal of our mexes, constructors and factories lost to the counted enemy roles; each such loss logged
+	// Metal of our assets lost to the counted enemy roles; each asset lost, to anything, logged
 	if (!IsOn() || (attacker == nullptr)) {
 		return;
 	}
 	const CCircuitDef* edef = attacker->GetCircuitDef();
 	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if ((cdef->IsMex() || cdef->IsBuilder()) && (edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
+	if (!IsAsset(cdef)) {
+		return;
+	}
+	if ((edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
 		lostMetal += cdef->GetCostM();
 	}
-	if (cdef->IsMex() || cdef->IsBuilder()) {
-		LogLoss(unit, attacker);
-	}
+	LogLoss(unit, attacker);
 }
 
 void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
@@ -2008,8 +2023,12 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 		if (h.attackFrame >= 0) {
 			snprintf(attack, sizeof(attack), "%.0f s after", float(h.attackFrame - h.trackFrame) / FRAMES_PER_SEC);
 		}
-		snprintf(raid, sizeof(raid), "raid #%i, tracked %.0f s before, %.0f s from site #%i then (us %.0f s), attacked %s",
-				it->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, h.ourSec, attack);
+		char ours[16] = "no group";
+		if (h.ourSec < NONE_SEC) {
+			snprintf(ours, sizeof(ours), "%.0f s", h.ourSec);
+		}
+		snprintf(raid, sizeof(raid), "raid #%i, tracked %.0f s before, %.0f s from site #%i then (us %s), attacked %s",
+				it->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, ours, attack);
 	}
 	float nearest = -1.f;  // none
 	for (const SGroup& g : groups) {

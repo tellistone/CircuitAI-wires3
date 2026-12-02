@@ -70,7 +70,8 @@ class ISquadTask;
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's) to the post with the fewest, the soonest raided (or phantom) first, and one from the post with the most to
  * that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
- * its earliest raid), may attack that raid, and keep their own escape. A tracked raid needs the main body when, at the
+ * its earliest raid), may attack that raid, and keep their own escape. A tracked raid (not a rush) needs the main body
+ * when, at the
  * attractive site it reaches soonest, an even share of R over the posts with the site's cover, anchors and commander
  * has COF under cof_fight against it: then the units are one main body (below), at once, till no raid has needed it for
  * disperse_sec (< 0: one main body always).
@@ -80,7 +81,8 @@ class ISquadTask;
  *   the best COF with it counted (none: the nearest), kept till it is overrun there (the core in it, still under
  *   cof_withdraw), then the next. It holds there, its escape off while the sack holds cof_withdraw, till the screen
  *   point holds cof_fight.
- * - Attack: a raid in sight (the current one: out of sight too, till it is forgotten), tracked, no detachment's, whose
+ * - Attack: a raid in sight (the current one: out of sight too, till it is forgotten or a raid in sight that it may
+ *   attack hits our assets), tracked, no detachment's, whose
  *   spot the core reaches within horizon_sec, where COF with us counted reaches cof_fight if it is engaged at a
  *   strongpoint (in turret range, or within its range of an anchored riot or the called commander) or hitting our
  *   assets (fixed on them), else cof_attack. Those first, then the one that reaches an attractive site soonest; kept
@@ -225,6 +227,7 @@ public:
 	void Log();  // RAIDDEF minute, once a minute
 
 	// Events (CMilitaryManager): our units hit or lost, enemies we killed
+	static bool IsAsset(const CCircuitDef* cdef);  // a mex, constructor or factory (not the commander)
 	void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker);
 	void OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker);
 	void OnEnemyKilled(const CEnemyInfo* enemy, int attackerId);

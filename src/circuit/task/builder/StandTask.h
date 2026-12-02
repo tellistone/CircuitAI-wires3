@@ -15,8 +15,8 @@ namespace circuit {
 /*
  * quota.raid_defence: the called commander stands at a spot between its site and the raid (CBuilderManager::
  * MakeSiegeTask is its only maker), on a patrol of that spot: it fights what comes, and repairs and reclaims in reach.
- * It ends once the call does: Reevaluate keeps a builder that stands at its job, and the timeout counts only while
- * nobody is on it
+ * It ends once the call does or its spot moves (Update): Reevaluate keeps a builder that stands at its job, and the
+ * timeout counts only while nobody is on it
  */
 class CBStandTask: public IBuilderTask {
 public:

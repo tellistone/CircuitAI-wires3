@@ -459,8 +459,10 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 	if (!circuit->GetTerrainManager()->CanMoveToPos(unit->GetArea(), spot)) {
 		spot = vipPos;
 	}
-	// Re-order only when the spot moved noticeably, so the guard isn't spammed with commands
-	if (utils::is_valid(interposeSpot) && (spot.SqDistance2D(interposeSpot) < SQUARE(SQUARE_SIZE * 4))) {
+	// Re-order only when the spot moved noticeably (facing the enemy at large, a walking vip's moves a lot), so the
+	// guard isn't spammed with commands
+	const float moveDist = isInterposing ? SQUARE_SIZE * 4 : SQUARE_SIZE * 16;
+	if (utils::is_valid(interposeSpot) && (spot.SqDistance2D(interposeSpot) < SQUARE(moveDist))) {
 		return;
 	}
 	interposeSpot = spot;

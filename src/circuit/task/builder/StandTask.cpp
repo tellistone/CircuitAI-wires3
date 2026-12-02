@@ -8,6 +8,8 @@
 #include "task/builder/StandTask.h"
 #include "task/TaskManager.h"
 #include "module/BuilderManager.h"
+#include "module/MilitaryManager.h"
+#include "module/RaidDefence.h"
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
@@ -61,8 +63,15 @@ void CBStandTask::Stop(bool done)
 
 void CBStandTask::Update()
 {
+	// It ends once the call does or its spot moves, and the next pick stands at the new spot: Reevaluate's switch to
+	// another NOW job of the same kind is refused (CBuilderManager::MakeSwitchTask), so it wouldn't move otherwise
 	CBuilderManager* builderMgr = static_cast<CBuilderManager*>(manager);
-	if (std::none_of(units.begin(), units.end(), [builderMgr](CCircuitUnit* u) { return builderMgr->IsSiegeCall(u); })) {
+	CCircuitUnit* factory;
+	const AIFloat3 spot = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetCallSpot(factory);
+	auto isCalled = [builderMgr](CCircuitUnit* u) { return builderMgr->IsSiegeCall(u); };
+	if (!utils::is_valid(spot) || (spot.SqDistance2D(position) >= 1.f)
+		|| std::none_of(units.begin(), units.end(), isCalled))
+	{
 		manager->AbortTask(this);
 		return;
 	}
