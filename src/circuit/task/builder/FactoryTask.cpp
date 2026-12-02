@@ -9,6 +9,7 @@
 #include "task/TaskManager.h"
 #include "module/BuilderManager.h"
 #include "module/FactoryManager.h"
+#include "map/ThreatMap.h"
 #include "terrain/TerrainManager.h"
 #include "unit/ally/AllyUnit.h"
 #include "CircuitAI.h"
@@ -168,15 +169,29 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 
+	// Rebuild: the lost factory's spot if it's safe now; else about the fallback, not about the spot (the enemy's edge,
+	// or out of the caretakers' reach)
+	const bool isRebuild = !isPlop && utils::is_valid(rebuildPos);
+	const bool isRebuildSafe = isRebuild && (circuit->GetThreatMap()->GetAllThreatAt(rebuildPos) <= THREAT_MIN);
+	const AIFloat3 usualPos = !isRebuild ? pos
+			: utils::is_valid(fallbackPos) ? fallbackPos
+			: builder->GetPos(circuit->GetLastFrame());
+	AIFloat3 searchPos = isRebuildSafe ? rebuildPos : usualPos;
+	float searchRad = searchRadius;
+
+	// Facing the middle of the map
+	auto faceAt = [terrainMgr](const AIFloat3& p) {
+		const float terWidth = terrainMgr->GetTerrainWidth();
+		const float terHeight = terrainMgr->GetTerrainHeight();
+		if (math::fabs(terWidth - 2 * p.x) > math::fabs(terHeight - 2 * p.z)) {
+			return (2 * p.x > terWidth) ? UNIT_FACING_WEST : UNIT_FACING_EAST;
+		}
+		return (2 * p.z > terHeight) ? UNIT_FACING_NORTH : UNIT_FACING_SOUTH;
+	};
 //	facing = UNIT_COMMAND_BUILD_NO_FACING;
-	float terWidth = terrainMgr->GetTerrainWidth();
-	float terHeight = terrainMgr->GetTerrainHeight();
-	if (math::fabs(terWidth - 2 * pos.x) > math::fabs(terHeight - 2 * pos.z)) {
-		facing = (2 * pos.x > terWidth) ? UNIT_FACING_WEST : UNIT_FACING_EAST;
-	} else {
-		facing = (2 * pos.z > terHeight) ? UNIT_FACING_NORTH : UNIT_FACING_SOUTH;
-	}
+	facing = isRebuildSafe ? rebuildFacing : faceAt(searchPos);
 
 	// Plop: not over another friendly unit (an allied commander in a crowded start box) that may never step aside, and
 	// not near a site that failed before: 2 footprints from each after the first failure, up to 4, so the next site is
@@ -192,16 +207,13 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		}
 		return false;
 	};
-	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 	CTerrainManager::TerrainPredicate predicate = [this, terrainMgr, factoryMgr, builder, &isAvoidUnits, &isBadSite](
 			const AIFloat3& p) {
-		return terrainMgr->CanReachAtSafe(builder, p, builder->GetCircuitDef()->GetBuildDistance())
-				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)))
-				&& ((nanoNeed == 0) || (factoryMgr->CountOrphanNanosAt(p) >= nanoNeed));
+		return ((nanoNeed == 0) || (factoryMgr->CountOrphanNanosAt(p) >= nanoNeed))
+				&& terrainMgr->CanReachAtSafe(builder, p, builder->GetCircuitDef()->GetBuildDistance())
+				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)));
 	};
 	CMap* map = circuit->GetMap();
-	AIFloat3 searchPos = pos;
-	float searchRad = searchRadius;
 	auto checkFacing = [this, map, terrainMgr, &predicate, &searchPos, &searchRad]() {
 		AIFloat3 bp = terrainMgr->FindBuildSite(buildDef, searchPos, searchRad, facing, predicate);
 		if (!utils::is_valid(bp)) {
@@ -233,8 +245,8 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		return false;
 	};
 
-	const int startFacing = facing;
-	auto checkFacings = [this, &checkFacing, startFacing]() {
+	int startFacing = facing;
+	auto checkFacings = [this, &checkFacing, &startFacing]() {
 		facing = startFacing;
 		if (checkFacing()) {
 			return true;
@@ -251,33 +263,36 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		return checkFacing();
 	};
 
-	// Rebuild beside orphan nanos: from the centre that reaches the most of them (fresh: some may have died, or be
-	// safe no more), a site that reaches them all, then half of them, then one; else the usual search about the centre
-	if (isNanoSite && !isPlop) {
-		unsigned count = 0;
-		const AIFloat3 site = factoryMgr->GetOrphanNanoSite(&count);
-		if (utils::is_valid(site) && (count > 0)) {
-			searchPos = site;
-			searchRad = factoryMgr->GetAssistDef()->GetBuildDistance()
-					+ std::max(buildDef->GetDef()->GetXSize(), buildDef->GetDef()->GetZSize()) * SQUARE_SIZE;
-			const unsigned needs[] = {count, (count + 1) / 2, 1};
-			unsigned lastNeed = 0;
-			for (unsigned need : needs) {
-				if (need == lastNeed) {
-					continue;
-				}
-				lastNeed = nanoNeed = need;
-				if (checkFacings()) {
-					circuit->LOG("REBUILD site (%.0f, %.0f) reaches %u of %u orphan nanos", buildPos.x, buildPos.z,
-							factoryMgr->CountOrphanNanosAt(buildPos), count);
-					nanoNeed = 0;
-					return;
-				}
-			}
-			nanoNeed = 0;
-			searchPos = site;
-			searchRad = searchRadius;
+	if (isRebuildSafe) {
+		// The lost factory's own spot and facing: every caretaker it had is in reach, its yard was clear, and the
+		// constructor reclaims the wreck as it builds. Taken: the nearest site in reach of all the idle caretakers the
+		// spot reaches, then of half, then of one. Then the usual search about the fallback
+		const AIFloat3 bp = terrainMgr->FindSiteAt(buildDef, rebuildPos, facing);
+		if (utils::is_valid(bp) && predicate(bp)) {
+			SetBuildPos(bp);
+			circuit->LOG("REBUILD site: the lost factory's own spot (%.0f, %.0f)", bp.x, bp.z);
+			return;
 		}
+		const unsigned count = factoryMgr->CountOrphanNanosAt(rebuildPos);
+		searchRad = factoryMgr->GetAssistDef()->GetBuildDistance()
+				+ std::max(buildDef->GetDef()->GetXSize(), buildDef->GetDef()->GetZSize()) * SQUARE_SIZE;
+		unsigned lastNeed = 0;
+		for (unsigned need : {count, (count + 1) / 2, 1u}) {
+			if ((need == 0) || (need == lastNeed)) {
+				continue;  // none left, or the same need as the pass before
+			}
+			lastNeed = nanoNeed = need;
+			if (checkFacings()) {
+				circuit->LOG("REBUILD site (%.0f, %.0f) reaches %u of the %u idle caretakers the spot reaches",
+						buildPos.x, buildPos.z, factoryMgr->CountOrphanNanosAt(buildPos), count);
+				nanoNeed = 0;
+				return;
+			}
+		}
+		nanoNeed = 0;
+		searchPos = usualPos;
+		searchRad = searchRadius;
+		facing = startFacing = faceAt(searchPos);
 	}
 
 	if (!checkFacings() && isAvoidUnits) {

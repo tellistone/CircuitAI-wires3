@@ -1959,17 +1959,6 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	}
 
 	/*
-	 * rebuild a lost factory beside the nanos it left, once it's safe there
-	 */
-	if (factoryTasks.empty()) {
-		IBuilderTask* task = factoryMgr->UpdateRebuild(unit);
-		if (task != nullptr) {
-			lastFacFrame = frame;
-			return task;
-		}
-	}
-
-	/*
 	 * check buildpower
 	 */
 	const float metalIncome = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome())/* * ecoFactor*/;
@@ -2031,7 +2020,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	/*
 	 * check factories
 	 */
-	if (!factoryTasks.empty()) {
+	if (!factoryTasks.empty() || factoryMgr->IsRebuildOwed()) {  // a lost factory's replacement first, once safe
 		return nullptr;
 	}
 
@@ -2092,21 +2081,6 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 		buildPos = circuit->GetSetupManager()->GetBasePos();
 	}
 
-	// Orphan nanos (a lost factory's) the threat map shows safe now: the new factory goes in reach of them
-	if (!isStart) {
-		const AIFloat3 site = factoryMgr->GetOrphanNanoSite();
-		if (utils::is_valid(site) && terrainMgr->CanBeBuiltAtSafe(facDef, site)
-			&& ((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, site, unit->GetCircuitDef()->GetBuildDistance())))
-		{
-			lastFacFrame = frame;
-			floorLog(facDef->GetDef()->GetName());
-			IBuilderTask::Priority priority = ((builderMgr->GetWorkerCount() <= 2) || !factoryMgr->HasBuilderFactory(frame))
-					? IBuilderTask::Priority::NOW
-					: isBelowMin ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-			return factoryMgr->EnqueueOrphanFactory(priority, facDef, site);
-		}
-	}
-
 	const float sqStartDist = enemyPos.SqDistance2D(circuit->GetSetupManager()->GetStartPos());
 	const float sqBuildDist = enemyPos.SqDistance2D(buildPos);
 	float size = (sqStartDist > sqBuildDist) ? -200.0f : 200.0f;  // std::max(facUDef->GetXSize(), facUDef->GetZSize()) * SQUARE_SIZE;
@@ -2135,8 +2109,10 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	CTerrainManager::CorrectPosition(buildPos);
 	buildPos = terrainMgr->GetBuildPosition(bdef, buildPos);
 
-	if (terrainMgr->CanBeBuiltAtSafe(facDef, buildPos) &&
-		((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, buildPos, unit->GetCircuitDef()->GetBuildDistance())))
+	// A lost factory's spot, its caretakers idle there and safe for a while: there, else the pick above
+	CFactoryManager::SLostSite* lostSite = factoryMgr->GetRebuildSite(true, false, facDef, unit);
+	if ((lostSite != nullptr) || (terrainMgr->CanBeBuiltAtSafe(facDef, buildPos) &&
+		((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, buildPos, unit->GetCircuitDef()->GetBuildDistance()))))
 	{
 		lastFacFrame = frame;
 		floorLog(facDef->GetDef()->GetName());
@@ -2145,7 +2121,9 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 		IBuilderTask::Priority priority = ((builderMgr->GetWorkerCount() <= 2) || !factoryMgr->HasBuilderFactory(frame))
 				? IBuilderTask::Priority::NOW
 				: isBelowMin ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-		return builderMgr->EnqueueFactory(priority, facDef, buildPos);
+		return (lostSite != nullptr)
+				? factoryMgr->EnqueueRebuild(priority, facDef, *lostSite, buildPos)
+				: builderMgr->EnqueueFactory(priority, facDef, buildPos);
 	}
 
 	floorLog("none: site unsafe or blocked");
