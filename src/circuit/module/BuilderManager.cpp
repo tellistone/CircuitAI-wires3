@@ -411,6 +411,7 @@ void CBuilderManager::ReadConfig()
 	jobSwitchOther = utils::clamp(jobs.get("switch_other", 0.5f).asFloat(), 0.f, 1.f);
 	jobCommitSec = std::max(jobs.get("commit_sec", 4.f).asFloat(), 0.f);
 	isJobChain = jobs.get("chain", true).asBool();
+	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
@@ -1624,7 +1625,7 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitD
 	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
 			buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
-	circuit->LOG("RAIDDEF fortify: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
+	circuit->DLOG("RAIDDEF fortify: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
 	return task;
 }
 
@@ -1697,6 +1698,41 @@ bool CBuilderManager::IsJobForward(CCircuitUnit* unit, const AIFloat3& jobPos) c
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
 	return jobPos.distance2D(basePos) >= pos.distance2D(basePos) - unit->GetCircuitDef()->GetBuildDistance();
+}
+
+IBuilderTask* CBuilderManager::GetBigJob(CCircuitDef* cdef, IBuilderTask::BuildType type,
+										 IBuilderTask::Priority priority)
+{
+	if (!IsBigDef(cdef)) {
+		return nullptr;
+	}
+	CInfluenceMap* inflMap = circuit->GetInflMap();
+	auto isHeld = [inflMap](const IBuilderTask* task) {
+		return !task->GetAssignees().empty() || (inflMap->GetInfluenceAt(task->GetPosition()) >= -INFL_EPS);
+	};
+	for (IBuilderTask* task : buildTasks[static_cast<IBuilderTask::BT>(type)]) {
+		if ((task->GetBuildDef() == cdef) && isHeld(task)) {
+			return task;
+		}
+	}
+	// Our frame of it that no job builds (its builders died, its job timed out): finish it
+	for (auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* frame = kv.second;
+		if ((frame->GetCircuitDef() != cdef) || (unfinishedUnits.find(frame) != unfinishedUnits.end())
+			|| (reclaimedUnits.find(frame) != reclaimedUnits.end()) || !frame->GetUnit()->IsBeingBuilt())
+		{
+			continue;
+		}
+		auto it = repairedUnits.find(frame->GetId());
+		if (it != repairedUnits.end()) {
+			if (isHeld(it->second)) {
+				return it->second;
+			}
+		} else if (inflMap->GetInfluenceAt(frame->GetPos(circuit->GetLastFrame())) >= -INFL_EPS) {
+			return EnqueueRepair(priority, frame);
+		}
+	}
+	return nullptr;
 }
 
 IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current)
@@ -2110,7 +2146,10 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 		if ((buildDef != nullptr) && (buildDef->GetCostM() < super.maxTime * metalIncome)) {
 			if (tasks.empty()) {
 				// Big energy first (porcupine.superweapon.energy_first): only a new one waits, one under way is finished
-				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)) {
+				// builder_jobs.big_assist: not while our frame of one stands (it gets a repair job)
+				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)
+					&& (GetBigJob(buildDef, IBuilderTask::BuildType::BIG_GUN, IBuilderTask::Priority::NORMAL) == nullptr))
+				{
 					return EnqueueBigGun(IBuilderTask::Priority::NORMAL, buildDef, militaryMgr->GetBigGunPos(buildDef));
 				}
 			} else {
@@ -2329,7 +2368,7 @@ void CBuilderManager::UpdateEscalation(bool isOn)
 		}
 	}
 	for (const auto& job : staleJobs) {
-		circuit->LOG("ESCALATION: drop %s, no builder took it", job.first->GetBuildDef()->GetDef()->GetName());
+		circuit->DLOG("ESCALATION: drop %s, no builder took it", job.first->GetBuildDef()->GetDef()->GetName());
 		if ((job.second == 0) && militaryMgr->IsEscalationFront(job.first->GetBuildDef())) {
 			escProjects[0].isFrontStale = true;
 		}
@@ -2372,11 +2411,11 @@ void CBuilderManager::UpdateEscalation(bool isOn)
 			escStarted.insert(task);
 			PromoteEscalation(task);
 			allyTeam->ClaimEscalation(kind, frame, frame + ESC_CLAIM_FRAMES, aiId);
-			circuit->LOG("ESCALATION: start %s", task->GetBuildDef()->GetDef()->GetName());
+			circuit->DLOG("ESCALATION: start %s", task->GetBuildDef()->GetDef()->GetName());
 			project.startFrame = -1;
 			project.isLogged = false;
 		} else if (!project.isLogged) {
-			circuit->LOG("ESCALATION: no %s to start (limits, big energy first, or no site or grid)", (kind == 0) ? "superweapon" : "singu");
+			circuit->DLOG("ESCALATION: no %s to start (limits, big energy first, or no site or grid)", (kind == 0) ? "superweapon" : "singu");
 			project.isLogged = true;
 		}
 	}
@@ -2464,7 +2503,8 @@ void CBuilderManager::Watchdog()
 				float maxHealth = u->GetMaxHealth();
 				float buildPercent = (maxHealth - u->GetHealth()) / maxHealth;
 				CCircuitDef* cdef = unit->GetCircuitDef();
-				if ((cdef->GetBuildTime() * buildPercent < maxCost) || (*cdef == *terraDef)) {
+				// builder_jobs.big_assist: a big one is finished, it holds new ones back (GetBigJob)
+				if ((cdef->GetBuildTime() * buildPercent < maxCost) || (*cdef == *terraDef) || IsBigDef(cdef)) {
 					EnqueueRepair(IBuilderTask::Priority::NORMAL, unit);
 				} else {
 					EnqueueReclaim(IBuilderTask::Priority::NORMAL, unit);
@@ -3459,7 +3499,7 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
 	AIFloat3 defencePos;
 	if (isAfterFlee && HasTurretDefence(centre, cfg.defendedRadius, canHit, defencePos)) {
-		circuit->LOG("TURRET %s, by %s %i: nothing, a defence at (%.0f, %.0f) within %.0f of (%.0f, %.0f)", caller,
+		circuit->DLOG("TURRET %s, by %s %i: nothing, a defence at (%.0f, %.0f) within %.0f of (%.0f, %.0f)", caller,
 				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), defencePos.x, defencePos.z,
 				cfg.defendedRadius, centre.x, centre.z);
 		return true;
@@ -3590,7 +3630,7 @@ bool CBuilderManager::AssistTurret(CCircuitUnit* unit, const AIFloat3& centre,
 	turretCooldowns[unit->GetId()] = frame + int(cfg.cooldown * FRAMES_PER_SEC);
 	AssignTask(unit, best);
 	const AIFloat3& tpos = best->GetPosition();
-	circuit->LOG("TURRET %s, by %s %i: helps the %s %s at (%.0f, %.0f)", caller,
+	circuit->DLOG("TURRET %s, by %s %i: helps the %s %s at (%.0f, %.0f)", caller,
 			unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), best->GetBuildDef()->GetDef()->GetName(),
 			(best->GetTarget() != nullptr) ? "being built" : "picker job", tpos.x, tpos.z);
 	return true;
@@ -3772,7 +3812,7 @@ void CBuilderManager::LogFlee(CCircuitUnit* unit, const char* event, const SComm
 	if (!isFleeLog) {
 		return;
 	}
-	circuit->LOG("FLEE %s | %s | id: %i | frame: %i | threat: %.1f | cover: %.1f", event,
+	circuit->DLOG("FLEE %s | %s | id: %i | frame: %i | threat: %.1f | cover: %.1f", event,
 				 unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), circuit->GetLastFrame(),
 				 state->allZone.threat, state->cover);
 }
@@ -4085,7 +4125,7 @@ bool CBuilderManager::TryCommAttack(CCircuitUnit* unit, SCommState* state)
 		const unsigned kind = GetCommTargetKind(best, cfg->kinds);
 		const char* kindName = (kind == SAttack::COMM) ? "commander"
 				: ((kind == SAttack::RAID) ? "raid_target" : "static");
-		circuit->LOG("COMM ATTACK start | %s | id: %i | frame: %i | target: %s #%i (%s) at %.0f | cover %.1f vs threat"
+		circuit->DLOG("COMM ATTACK start | %s | id: %i | frame: %i | target: %s #%i (%s) at %.0f | cover %.1f vs threat"
 				" %.1f | walk %.1f s, kill %.1f s | their kill %.1f s", unit->GetCircuitDef()->GetDef()->GetName(),
 				unit->GetId(), frame, best->GetCircuitDef()->GetDef()->GetName(), best->GetId(), kindName,
 				sqrtf(bestSqDist), commCheck.cover, commCheck.threat, commCheck.walkSec, commCheck.killSec,
@@ -4109,7 +4149,7 @@ CAttackTask* CBuilderManager::StartSetPieceAttack(CCircuitUnit* unit, bool isRus
 	}
 	SCommState* state = GetCommState(unit);
 	if (isFleeLog) {
-		circuit->LOG("COMM ATTACK start | %s | id: %i | frame: %i | set piece", unit->GetCircuitDef()->GetDef()->GetName(),
+		circuit->DLOG("COMM ATTACK start | %s | id: %i | frame: %i | set piece", unit->GetCircuitDef()->GetDef()->GetName(),
 				unit->GetId(), circuit->GetLastFrame());
 	}
 	return BeginCommAttack(unit, state, nullptr);
@@ -4252,7 +4292,7 @@ void CBuilderManager::OnCommAttackEnd(CCircuitUnit* comm, const CAttackTask* tas
 	auto it = comms.find(comm);
 	if (it == comms.end()) {  // it died: its state went first (workerDestroyedHandler)
 		if (isFleeLog) {
-			circuit->LOG("COMM ATTACK end: %s | %s | id: %i | frame: %i", CommEndName(reason),
+			circuit->DLOG("COMM ATTACK end: %s | %s | id: %i | frame: %i", CommEndName(reason),
 					comm->GetCircuitDef()->GetDef()->GetName(), comm->GetId(), frame);
 		}
 		return;
@@ -4285,7 +4325,7 @@ void CBuilderManager::OnCommAttackEnd(CCircuitUnit* comm, const CAttackTask* tas
 					: " | duel: off");
 		}
 		const float sec = static_cast<float>(frame - state.attackStart) / FRAMES_PER_SEC;
-		circuit->LOG("COMM ATTACK end: %s | %s | id: %i | frame: %i | %.1f s | kills: %i | units: %i%s",
+		circuit->DLOG("COMM ATTACK end: %s | %s | id: %i | frame: %i | %.1f s | kills: %i | units: %i%s",
 				CommEndName(reason), comm->GetCircuitDef()->GetDef()->GetName(), comm->GetId(), frame, sec,
 				state.attackKills, static_cast<int>(task->GetAssignees().size()), duel);
 	}
@@ -4319,7 +4359,7 @@ void CBuilderManager::CheckCommRoute(CCircuitUnit* unit)
 	// AssignTo, HandCommBack); left in the military idle task, it is logged and put back
 	CIdleTask* militaryIdle = circuit->GetMilitaryManager()->GetIdleTask();
 	if (unit->GetTask() == militaryIdle) {
-		circuit->LOG("COMM ROUTE | %s | id: %i | frame: %i | in the military idle task: fixed",
+		circuit->DLOG("COMM ROUTE | %s | id: %i | frame: %i | in the military idle task: fixed",
 				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), circuit->GetLastFrame());
 		militaryIdle->RemoveAssignee(unit);
 		GetIdleTask()->AssignTo(unit);
@@ -4412,7 +4452,7 @@ void CBuilderManager::LogOpening(int frame)
 	const int min = frame / (FRAMES_PER_SEC * 60);
 	for (CCircuitUnit* unit : workers) {
 		const SOpeningStats& s = openingStats[unit->GetId()];
-		circuit->LOG("OPENING %i:00 | %s %i | idle %is walk %is build %is flee %is | switch forward %i back %i"
+		circuit->DLOG("OPENING %i:00 | %s %i | idle %is walk %is build %is flee %is | switch forward %i back %i"
 				" board %i | mexes %i jumps %i | escorts %i (%.1fs to arrive)",
 				min, unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), s.idle, s.walk, s.build, s.flee,
 				s.forward, s.back, s.moves, s.mexes, s.jumps, s.escorts, (s.escorts > 0) ? s.escortWait / s.escorts : 0.f);
@@ -4423,7 +4463,7 @@ void CBuilderManager::LogOpening(int frame)
 	for (auto& kv : circuit->GetTeamUnits()) {
 		mexes += ((kv.second->GetCircuitDef() == mexDef) && !kv.second->GetUnit()->IsBeingBuilt()) ? 1 : 0;
 	}
-	circuit->LOG("OPENING %i:00 team | builders %u (%u lost) | mexes %u (%u lost) | metal %.1f/s | energy stall %is"
+	circuit->DLOG("OPENING %i:00 team | builders %u (%u lost) | mexes %u (%u lost) | metal %.1f/s | energy stall %is"
 			" | open spots %u (%u safe)%s",
 			min, (unsigned)workers.size(), buildersLost, mexes, mexesLost, economyMgr->GetAvgMetalIncome(), energyStallSec,
 			economyMgr->GetOpenSpotCount(), economyMgr->GetSafeSpotCount(), economyMgr->IsOpening() ? "" : ", opening over");
@@ -4669,7 +4709,7 @@ void CBuilderManager::UpdateRestore()
 		dropCount += drops[i];
 	}
 	if ((restore.dugCount > 0) || (restore.done > 0) || (dropCount > 0)) {
-		circuit->LOG("RESTORE: %i dug, %i working, %i open | no job: %i held, %i given up, %i building, %i enemy, %i threat,"
+		circuit->DLOG("RESTORE: %i dug, %i working, %i open | no job: %i held, %i given up, %i building, %i enemy, %i threat,"
 				" %i stalling, %i far, %i over the cap | last %i s: %i done, dropped %i enemy, %i threat, %i path, %i hit,"
 				" %i other",
 				restore.dugCount, jobCount, count,

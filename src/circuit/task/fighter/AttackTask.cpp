@@ -1051,7 +1051,7 @@ void CAttackTask::SetOutnumbered(bool value, int frame, const char* reason, cons
 	const std::string forceText = (force == nullptr) ? std::string()
 			: utils::string_format(": E %.1f, own %.1f, allied %.1f, turrets %.1f, E/A %.2f", force->enemy, force->own,
 				force->allied, force->cover, force->GetRatio());
-	manager->GetCircuit()->LOG("BALANCE%s #%i (%i units) outnumbered %s (%s) at (%.0f, %.0f)%s",
+	manager->GetCircuit()->DLOG("BALANCE%s #%i (%i units) outnumbered %s (%s) at (%.0f, %.0f)%s",
 			GetBalance()->IsLogOnly() ? " would be" : "", leader->GetId(), static_cast<int>(units.size()), value ? "on" : "off",
 			reason, pos.x, pos.z, forceText.c_str());
 	if (value && IsBalanceLive()) {
@@ -1111,7 +1111,7 @@ void CAttackTask::SetAvoidZone(const AIFloat3& spot, int frame, const char* reas
 	const bool isReplace = (zone->setFrame >= 0);
 	*zone = {spot, frame, -1};
 	GetBalance()->NoteZone(true);
-	manager->GetCircuit()->LOG("BALANCE%s #%i avoid zone %s at (%.0f, %.0f): %s", GetBalance()->IsLogOnly() ? " would" : "",
+	manager->GetCircuit()->DLOG("BALANCE%s #%i avoid zone %s at (%.0f, %.0f): %s", GetBalance()->IsLogOnly() ? " would" : "",
 			leader->GetId(), isReplace ? "replaced" : "set", spot.x, spot.z, reason);
 }
 
@@ -1142,7 +1142,7 @@ bool CAttackTask::IsInAvoidZone(const AIFloat3& F, int frame)
 			if (!GetBalance()->IsFail(force, CAttackBalance::Line::PICK)) {
 				z.setFrame = -1;
 				GetBalance()->NoteZone(false);
-				manager->GetCircuit()->LOG("BALANCE%s #%i avoid zone lifted at (%.0f, %.0f): E %.1f, A %.1f, E/A %.2f",
+				manager->GetCircuit()->DLOG("BALANCE%s #%i avoid zone lifted at (%.0f, %.0f): E %.1f, A %.1f, E/A %.2f",
 						GetBalance()->IsLogOnly() ? " would be" : "", leader->GetId(), z.spot.x, z.spot.z, force.enemy,
 						force.GetOurs(), force.GetRatio());
 				continue;
@@ -1162,7 +1162,7 @@ void CAttackTask::LogBalanceSkip(const char* line, const CEnemyInfo* enemy, bool
 	balanceLogFrame = frame;
 	const CCircuitDef* edef = (enemy != nullptr) ? enemy->GetCircuitDef() : nullptr;
 	const AIFloat3& ePos = (enemy != nullptr) ? enemy->GetPos() : F;
-	manager->GetCircuit()->LOG("BALANCE%s skip #%i (%i units) %s line: %s%s at (%.0f, %.0f), F (%.0f, %.0f): E %.1f,"
+	manager->GetCircuit()->DLOG("BALANCE%s skip #%i (%i units) %s line: %s%s at (%.0f, %.0f), F (%.0f, %.0f): E %.1f,"
 			" own %.1f, allied %.1f, turrets %.1f, E/A %.2f, blips %.0f%%%s%s",
 			GetBalance()->IsLogOnly() ? " would" : "", leader->GetId(), static_cast<int>(units.size()), line,
 			(enemy == nullptr) ? "own spot" : (edef != nullptr) ? edef->GetDef()->GetName() : "unknown",
@@ -3472,7 +3472,7 @@ void CAttackTask::UpdateEscortMode(int frame)
 	lastRoute.path = nullptr;  // the pick strength changed: next decision plans anew
 	const int supportCount = static_cast<int>(units.size()) - coreCount;
 	if ((supportCount > 0) && (leader != nullptr)) {
-		manager->GetCircuit()->LOG("ESCORT #%i (%i units, %i support) mode %s: %s, core share %.2f", leader->GetId(),
+		manager->GetCircuit()->DLOG("ESCORT #%i (%i units, %i support) mode %s: %s, core share %.2f", leader->GetId(),
 				static_cast<int>(units.size()), supportCount, isEscortMode ? "on" : "off",
 				(coreCount == 0) ? "no core" : isEscortMode ? "core holds on" : "core thin", share);
 	}
@@ -3537,7 +3537,7 @@ bool CAttackTask::ReleaseUnarmed()
 			return false;
 		}
 	}
-	manager->GetCircuit()->LOG("ESCORT #%i (%i units) no armed unit left: back to finding a group", leader->GetId(),
+	manager->GetCircuit()->DLOG("ESCORT #%i (%i units) no armed unit left: back to finding a group", leader->GetId(),
 			static_cast<int>(units.size()));
 	static std::vector<CCircuitUnit*> released;  // NOTE: micro-opt
 	released.assign(units.begin(), units.end());

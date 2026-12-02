@@ -40,7 +40,6 @@ CCircuitUnit::CCircuitUnit(CCircuitAI* circuit, Id unitId, Unit* unit, CCircuitD
 		, area(nullptr)
 		, dgunAct(nullptr)
 		, travelAct(nullptr)
-//		, damagedFrame(-1)
 		, moveFails(0)
 		, failFrame(-1)
 		, execFrame(-1)
@@ -309,7 +308,7 @@ const CCircuitDef::SCommWeapons* CCircuitUnit::GetCommWeapons() const
 		return nullptr;
 	}
 	// Checked against the game's unit stats in test games
-	circuit->LOG("COMM WEAPONS | %s | id: %i | range: %.0f (def %.0f) | dps: %.1f (def %.1f) | alpha: %.0f at %.0f",
+	circuit->DLOG("COMM WEAPONS | %s | id: %i | range: %.0f (def %.0f) | dps: %.1f (def %.1f) | alpha: %.0f at %.0f",
 			circuitDef->GetDef()->GetName(), id, commWeapons.maxRange, circuitDef->GetMaxRange(), commWeapons.dps,
 			circuitDef->GetDps(), commWeapons.alpha, commWeapons.alphaRange);
 	return &commWeapons;

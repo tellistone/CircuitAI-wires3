@@ -346,7 +346,7 @@ CChokeMap::STypeChange CChokeMap::UpdateTypeSet()
 		change.isGating |= (IsGating(c) != wasGating[c]);
 	}
 	if (change.isGating || !change.joined.empty() || !change.left.empty() || (isCliffCrosserArmy != wasCrosser)) {
-		circuit->LOG("CHOKE type set: %s", DescribeTypeSet().c_str());
+		circuit->DLOG("CHOKE type set: %s", DescribeTypeSet().c_str());
 	}
 	return change;
 }

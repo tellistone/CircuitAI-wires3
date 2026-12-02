@@ -390,7 +390,7 @@ void CFrontline::UpdateHolds()
 			}
 		}
 		if ((hold.chokeId >= 0) && (best == nullptr) && !isKept) {
-			circuit->LOG("CHOKE hold at choke %i ends", hold.chokeId);
+			circuit->DLOG("CHOKE hold at choke %i ends", hold.chokeId);
 			hold = SHold();
 			continue;
 		}
@@ -405,7 +405,7 @@ void CFrontline::UpdateHolds()
 			return f;
 		};
 		if (!isKept || best->IsShorter(asHeld(*current), SWITCH_SHARE)) {
-			circuit->LOG("CHOKE hold at choke %i (wants %.0f, towers %.0f, cover %.0f%%, rank %.1f)", best->chokeId,
+			circuit->DLOG("CHOKE hold at choke %i (wants %.0f, towers %.0f, cover %.0f%%, rank %.1f)", best->chokeId,
 					best->wanted, best->towers, best->cover * 100.f, best->rank);
 			hold.chokeId = best->chokeId;
 			hold.spot = -RgtVector;  // scored again for its group
@@ -483,7 +483,7 @@ AIFloat3 CFrontline::GetHoldSpot(CCircuitUnit* leader)
 			hold.retryFrame = frame + HOLD_RETRY;
 			return -RgtVector;
 		}
-		circuit->LOG("CHOKE hold spot (%.0f, %.0f) at choke %i for task %p", hold.spot.x, hold.spot.z, hold.chokeId,
+		circuit->DLOG("CHOKE hold spot (%.0f, %.0f) at choke %i for task %p", hold.spot.x, hold.spot.z, hold.chokeId,
 				(const void*)task);
 	}
 	hold.task = task;  // claimed once it has a spot

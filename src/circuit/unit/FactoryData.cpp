@@ -178,7 +178,7 @@ void CFactoryData::ReadConfig(CCircuitAI* circuit)
 		sfac.startImp *= densityMult;
 		sfac.switchImp *= densityMult;
 		if (densityMult <= 0.f) {  // GetFactoryToBuild skips importance <= 0
-			circuit->LOG("FACTORY: %s disabled by density_curve", fac.c_str());
+			circuit->DLOG("FACTORY: %s disabled by density_curve", fac.c_str());
 		}
 
 		const Json::Value& items = factory["unit"];

@@ -505,7 +505,7 @@ void CEconomyManager::Init()
 		openingEnd = openingSec * FRAMES_PER_SEC;
 		isOpening = (openingEnd > 0) && (spSize > 0);
 		openingLogEnd = (isOpening && opening.get("log", true).asBool()) ? openingEnd : -1;
-		circuit->LOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds", mapSize, escortSec,
+		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds", mapSize, escortSec,
 				isOpening ? openingSec : 0.f);
 	}
 
@@ -570,7 +570,7 @@ void CEconomyManager::Init()
 		// Map player density: shortest edge x half the longest (area / 2) in 512-elmo squares / allied team size
 		mspMapX = CMilitaryManager::GetMapDensity(circuit);
 		mspMapMult = utils::eval_curve(mapCurve, mspMapX);
-		circuit->LOG("MS_PULL config: map x%.2f (density %.1f), mex curve (%u points)",
+		circuit->DLOG("MS_PULL config: map x%.2f (density %.1f), mex curve (%u points)",
 				mspMapMult, mspMapX, (unsigned)mspMexCurve.size());
 		const Json::Value& buildSec = econ["build_sec"];
 		if (!buildSec.isNull() && !buildSec.isObject()) {
@@ -580,7 +580,7 @@ void CEconomyManager::Init()
 		buildSecCurve = readCurve(isBuildSec ? buildSec["curve"] : Json::Value(), "economy.build_sec.curve", {});
 		pylonIncCurve = readCurve(econ["energy"]["pylon_inc_time"], "economy.energy.pylon_inc_time", {});
 		buildSecFrame = std::max(isBuildSec ? buildSec.get("since", 0.f).asFloat() : 0.f, 0.f) * FRAMES_PER_SEC;
-		isChat = econ.get("chat", false).asBool();
+		isChat = circuit->IsDebugLog() && econ.get("chat", false).asBool();  // debug_log false: off
 		mspChatChange = isChat ? std::max(econ.get("ms_pull_chat", 0.25f).asFloat(), 0.f) : 0.f;
 	}
 
@@ -1196,7 +1196,7 @@ void CEconomyManager::UpdateOpening()
 	if (isSpotless || (frame >= openingEnd)) {
 		// Builders keep their jobs: nothing is picked again for it
 		isOpening = false;
-		circuit->LOG("OPENING ends at %i:%02i (%s)", frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60,
+		circuit->DLOG("OPENING ends at %i:%02i (%s)", frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60,
 				isSpotless ? "no open spot left" : "time");
 	}
 }
@@ -1443,7 +1443,9 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 	const int frame = circuit->GetLastFrame();
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
-			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income)))
+			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income))
+			// builder_jobs.big_assist: our frame of a big one (moho) gets a repair job instead
+			|| (builderMgr->GetBigJob(engy.cdef, IBuilderTask::BuildType::ENERGY, IBuilderTask::Priority::NORMAL) != nullptr))
 		{
 			continue;
 		}
@@ -1485,9 +1487,12 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	const float buildPower = std::min(builderMgr->GetBuildPower(), metalIncome);
 	const int taskSize = builderMgr->GetTasks(IBuilderTask::BuildType::ENERGY).size();
 	const float maxBuildTime = MAX_BUILD_SEC * (isEnergyStalling ? 0.25f : 1.f);
-	// Room for one more job of this def: about 8 jobs per buildPower/cost
-	auto canQueue = [taskSize, buildPower](CCircuitDef* cdef) {
-		return taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1);
+	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
+	// Room for one more job of this def: about 8 jobs per buildPower/cost. builder_jobs.big_assist: none while one of
+	// it is under way (or our frame of it, which gets a repair job now): builders pick that one instead
+	auto canQueue = [taskSize, buildPower, builderMgr, priority](CCircuitDef* cdef) {
+		return (taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1))
+			&& (builderMgr->GetBigJob(cdef, IBuilderTask::BuildType::ENERGY, priority) == nullptr);
 	};
 	// TODO: Select proper scale/quadratic function (x*x) and smoothing coefficient (8).
 	//       МЕТОД НАИМЕНЬШИХ КВАДРАТОВ ! (income|buildPower, make/cost) - points
@@ -1496,8 +1501,6 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	auto isQuickToBuild = [maxBuildTime, metalIncome](CCircuitDef* cdef) {
 		return cdef->GetCostM() * 16.0f < maxBuildTime * SQUARE(metalIncome);
 	};
-	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-
 	// Geothermal first: by the efficiency sort it ranks below fusion, and fusion at its limit stops the
 	// loop below, so geo would hardly ever be built (UpdateGeoTasks has its own queue and time checks)
 	IBuilderTask* geoTask = UpdateGeoTasks(position, unit);
@@ -1693,7 +1696,7 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 		const AIFloat3 pos = FindRearPosIn(cdef, info, unit, basePos, frontDir, maxDist, info.relaxTurn * step);
 		if (utils::is_valid(pos)) {
 			if (step > 0) {
-				circuit->LOG("REAR %s: relaxed %i step(s), within %.0f and %.0f deg of the back", cdef->GetDef()->GetName(),
+				circuit->DLOG("REAR %s: relaxed %i step(s), within %.0f and %.0f deg of the back", cdef->GetDef()->GetName(),
 						step, maxDist, 90.f + info.relaxTurn * step);
 			}
 			return pos;
@@ -1712,7 +1715,7 @@ AIFloat3 CEconomyManager::FindRearPos(CCircuitDef* cdef, SRearInfo& info, CCircu
 	CTerrainManager::CorrectPosition(from);
 	const AIFloat3 pos = terrainMgr->FindBuildSite(cdef, from, radius, info.facing, isReach);
 	if (utils::is_valid(pos)) {
-		circuit->LOG("REAR %s: anywhere, %.0f from the base", cdef->GetDef()->GetName(), pos.distance2D(basePos));
+		circuit->DLOG("REAR %s: anywhere, %.0f from the base", cdef->GetDef()->GetName(), pos.distance2D(basePos));
 	}
 	return pos;
 }
@@ -2020,14 +2023,14 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	/*
 	 * check factories
 	 */
-	if (!factoryTasks.empty()) {
+	if (!factoryTasks.empty() || factoryMgr->IsRebuildOwed()) {  // a lost factory's replacement first, once safe
 		return nullptr;
 	}
 
 	// factory_income: one line per floor try, the factory queued or why none was
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
-			circuit->LOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
+			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
 					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
 		}
 	};
@@ -2109,8 +2112,10 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	CTerrainManager::CorrectPosition(buildPos);
 	buildPos = terrainMgr->GetBuildPosition(bdef, buildPos);
 
-	if (terrainMgr->CanBeBuiltAtSafe(facDef, buildPos) &&
-		((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, buildPos, unit->GetCircuitDef()->GetBuildDistance())))
+	// A lost factory's spot, its caretakers idle there and safe for a while: there, else the pick above
+	CFactoryManager::SLostSite* lostSite = factoryMgr->GetRebuildSite(true, false, facDef, unit);
+	if ((lostSite != nullptr) || (terrainMgr->CanBeBuiltAtSafe(facDef, buildPos) &&
+		((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, buildPos, unit->GetCircuitDef()->GetBuildDistance()))))
 	{
 		lastFacFrame = frame;
 		floorLog(facDef->GetDef()->GetName());
@@ -2119,7 +2124,9 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 		IBuilderTask::Priority priority = ((builderMgr->GetWorkerCount() <= 2) || !factoryMgr->HasBuilderFactory(frame))
 				? IBuilderTask::Priority::NOW
 				: isBelowMin ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-		return builderMgr->EnqueueFactory(priority, facDef, buildPos);
+		return (lostSite != nullptr)
+				? factoryMgr->EnqueueRebuild(priority, facDef, *lostSite, buildPos)
+				: builderMgr->EnqueueFactory(priority, facDef, buildPos);
 	}
 
 	floorLog("none: site unsafe or blocked");
@@ -2241,10 +2248,10 @@ void CEconomyManager::LogEnergyJob(const CCircuitDef* cdef, const char* path, co
 	const int sec = circuit->GetLastFrame() / FRAMES_PER_SEC;
 	const char* name = cdef->GetDef()->GetName();
 	if ((from != nullptr) && (to != nullptr)) {
-		circuit->LOG("ENERGY_JOB %i:%02i %s %s at (%.0f, %.0f) from (%.0f, %.0f) to (%.0f, %.0f)", sec / 60, sec % 60,
+		circuit->DLOG("ENERGY_JOB %i:%02i %s %s at (%.0f, %.0f) from (%.0f, %.0f) to (%.0f, %.0f)", sec / 60, sec % 60,
 				name, path, pos.x, pos.z, from->x, from->z, to->x, to->z);
 	} else {
-		circuit->LOG("ENERGY_JOB %i:%02i %s %s at (%.0f, %.0f)", sec / 60, sec % 60, name, path, pos.x, pos.z);
+		circuit->DLOG("ENERGY_JOB %i:%02i %s %s at (%.0f, %.0f)", sec / 60, sec % 60, name, path, pos.x, pos.z);
 	}
 }
 
@@ -2772,7 +2779,7 @@ void CEconomyManager::UpdateEconomy()
 	mspArmyRatio = armyRatio;
 	if (ecoFrame >= mspLogFrame) {
 		mspLogFrame = ecoFrame + FRAMES_PER_SEC * 30;
-		circuit->LOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)"
+		circuit->DLOG("MS_PULL %.2f: base %.2f x income %.2f (%.1f m, points / %i allies) x army %.2f (enemy/ours %.2f metal: %.0f / %.0f%s)"
 				" x mex %.2f (ally %.0f%%) x map %.2f (density %.1f)",
 				pullMtoS, basePull, mspIncomeMult, ecoIncome, allySize, mspArmyMult, armyRatio, enemyMetal, ourMetal,
 				isArmyOn ? "" : ", before since", mspMexMult, mspMexX * 100.f, mspMapMult, mspMapX);

@@ -241,7 +241,7 @@ void CRaidDefence::CheckWindow(int frame)
 		return;
 	}
 	isOver = true;
-	circuit->LOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
+	circuit->DLOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
 			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
 	ReleaseAll(frame);
 	raids.clear();
@@ -613,7 +613,7 @@ void CRaidDefence::UpdateSiege(int frame)
 	}
 	next.isOutnumbered = (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegeHoldFrames);
 	if (next.isOutnumbered != siege.isOutnumbered) {
-		circuit->LOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f: outnumbered %i", next.enemy,
+		circuit->DLOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f: outnumbered %i", next.enemy,
 				enemy, circuit->GetAllyTeam()->GetAliveSize(), cfg.siegeMin * oneSiege, next.mobile, next.isOutnumbered);
 	}
 	siege = next;
@@ -983,7 +983,7 @@ void CRaidDefence::UpdateMode(int frame)
 			continue;  // a rush is the set piece's
 		}
 		if (isDispersed) {
-			circuit->LOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's share (%.1f with its strongpoints)",
+			circuit->DLOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's share (%.1f with its strongpoints)",
 					r.id, r.force, sites[i].id, held);
 		}
 		concentrateFrame = frame;
@@ -995,7 +995,7 @@ void CRaidDefence::UpdateMode(int frame)
 	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty() && (wasDispersed || isCalm)
 			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames));
 	if (isDispersed && !wasDispersed) {
-		circuit->LOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
+		circuit->DLOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
 		SetPosture(main, Posture::SCREEN, -1, main.goal, frame);
 		detachments.clear();
 	} else if (!isDispersed && wasDispersed) {
@@ -1226,7 +1226,7 @@ void CRaidDefence::SetPosture(SBody& body, Posture posture, int raidId, const AI
 {
 	if ((posture != body.posture) || (raidId != body.raidId)) {
 		const int bodyId = (&body == &main) ? 0 : raidId;
-		circuit->LOG("RAIDDEF posture: %s%s %s -> %s, %.1f at (%.0f, %.0f), goal (%.0f, %.0f), raid #%i",
+		circuit->DLOG("RAIDDEF posture: %s%s %s -> %s, %.1f at (%.0f, %.0f), goal (%.0f, %.0f), raid #%i",
 				(bodyId == 0) ? "main body" : "detachment #", (bodyId == 0) ? "" : utils::int_to_string(bodyId).c_str(),
 				POSTURE_NAMES[static_cast<int>(body.posture)], POSTURE_NAMES[static_cast<int>(posture)], body.strength,
 				body.pos.x, body.pos.z, goal.x, goal.z, raidId);
@@ -1399,7 +1399,7 @@ void CRaidDefence::UpdateDetachments(int frame)
 			++it;
 			continue;
 		}
-		circuit->LOG("RAIDDEF detachment #%i rejoins: %.1f", it->first, it->second.strength);
+		circuit->DLOG("RAIDDEF detachment #%i rejoins: %.1f", it->first, it->second.strength);
 		it = detachments.erase(it);
 	}
 	// Another raid in reach, the biggest first, gets units of the core, the nearest it first, till they hold cof_attack
@@ -1620,7 +1620,7 @@ void CRaidDefence::UpdateAnchors()
 			continue;
 		}
 		if (isMove) {
-			circuit->LOG("RAIDDEF anchor: %s %i to site #%i (from #%i)",
+			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i)",
 					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[to].id,
 					(own >= 0) ? sites[own].id : -1);
 			anchors[id] = SAnchor{sites[to].id};
@@ -1672,7 +1672,7 @@ void CRaidDefence::UpdateCall(int frame)
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
 		if (call.commId >= 0) {
-			circuit->LOG("RAIDDEF call: commander released (set piece or gone)");
+			circuit->DLOG("RAIDDEF call: commander released (set piece or gone)");
 		}
 		call = SCall();
 		return;
@@ -1695,7 +1695,7 @@ void CRaidDefence::UpdateCall(int frame)
 		if (!IsHeld(call.coveredFrame, frame, cfg.holdFrames) && utils::is_valid(call.post.spot)) {
 			return;
 		}
-		circuit->LOG("RAIDDEF call: commander released from site #%i", s.id);
+		circuit->DLOG("RAIDDEF call: commander released from site #%i", s.id);
 		call = SCall();
 		call.releaseFrame = frame;
 	} else if (call.commId >= 0) {
@@ -1715,7 +1715,7 @@ void CRaidDefence::UpdateCall(int frame)
 		call.post.siteId = sites[best].id;
 		UpdateAnchor(call.post);
 		call.post.spot = standSpot(sites[best], call.post.spot);
-		circuit->LOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
+		circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
 	}
 }
 
@@ -1851,7 +1851,7 @@ void CRaidDefence::Recruit(int frame)
 		const size_t total = c.group->GetAssignees().size();
 		MoveUnits(units, order);
 		reserveR += strength;
-		circuit->LOG("RAIDDEF recruit: %i of %i units (%.1f) %.0f s away, R %.1f / D %.1f", (int)units.size(), (int)total,
+		circuit->DLOG("RAIDDEF recruit: %i of %i units (%.1f) %.0f s away, R %.1f / D %.1f", (int)units.size(), (int)total,
 				strength, c.sec, reserveR, needD);
 	}
 }
@@ -1871,7 +1871,7 @@ IFighterTask* CRaidDefence::MakeTask(CCircuitUnit* unit, bool isRaidNear)
 		}
 		++scoutCount;
 		order.body = SCOUT_BODY;
-		circuit->LOG("RAIDDEF recruit: a new scout %s, %u scouts", cdef->GetDef()->GetName(), scoutCount);
+		circuit->DLOG("RAIDDEF recruit: a new scout %s, %u scouts", cdef->GetDef()->GetName(), scoutCount);
 		return NewGroup(order);
 	}
 	if (!IsRole(cdef) || !IFighterTask::IsArmedUnit(cdef) || (!isRaidNear && (reserveR >= RECRUIT_SHORT * needD))) {
@@ -1881,7 +1881,7 @@ IFighterTask* CRaidDefence::MakeTask(CCircuitUnit* unit, bool isRaidNear)
 	CRaidDefendTask* group = NewGroup(order);
 	// Counted until the next second as a one-unit group's GetSafeThreat
 	reserveR += GetOurPower(unit) * group->GetPowerMod() * group->GetCountPowerMod(1);
-	circuit->LOG("RAIDDEF recruit: a new %s, R %.1f / D %.1f", cdef->GetDef()->GetName(), reserveR, needD);
+	circuit->DLOG("RAIDDEF recruit: a new %s, R %.1f / D %.1f", cdef->GetDef()->GetName(), reserveR, needD);
 	return group;
 }
 
@@ -1926,7 +1926,7 @@ void CRaidDefence::ReleaseGroup(CRaidDefendTask* group, int frame)
 		return;
 	}
 	const bool isScout = (group->GetOrder().body == SCOUT_BODY);
-	circuit->LOG("RAIDDEF release: a %s of %i (%.1f), R %.1f / D %.1f", isScout ? "scout" : "group", (int)units.size(),
+	circuit->DLOG("RAIDDEF release: a %s of %i (%.1f), R %.1f / D %.1f", isScout ? "scout" : "group", (int)units.size(),
 			group->GetSafeThreat(), reserveR, needD);
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	IFighterTask* raid = isScout ? nullptr : militaryMgr->EnqueueTask(IFighterTask::FightType::RAID);
@@ -2128,7 +2128,7 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 		snprintf(plan, sizeof(plan), "%s, goal %.0f elmos off", POSTURE_NAMES[static_cast<int>(main.posture)],
 				utils::is_valid(main.goal) ? main.goal.distance2D(pos) : -1.f);
 	}
-	circuit->LOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off",
+	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off",
 			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, plan, nearest);
 }
 
@@ -2165,7 +2165,7 @@ void CRaidDefence::LogState(int frame)
 		snprintf(entry, sizeof(entry), "#%i %.1f", kv.first, kv.second.strength);
 		append(detList, entry);
 	}
-	circuit->LOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders, riots -%.1f), R %.1f; main %s%s "
+	circuit->DLOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders, riots -%.1f), R %.1f; main %s%s "
 			"%.1f at (%.0f, %.0f) goal (%.0f, %.0f) raid #%i; detachments: %s; anchors %i, commander %s; %i phantoms; "
 			"sites: %s; raids: %s", threatT, threatBmax, needD, floorD, raiderCount, riotsD, reserveR,
 			isDispersed ? "dispersed" : POSTURE_NAMES[static_cast<int>(main.posture)], isStandby ? " (standby)" : "",
@@ -2180,7 +2180,7 @@ void CRaidDefence::Log()
 	if (!IsEnabled() || ((lostMetal <= 0.f) && (defendKills <= 0.f) && (raidKills <= 0.f) && (shareSamples == 0))) {
 		return;
 	}
-	circuit->LOG("RAIDDEF minute: lost to raiders %.0f m, raiders killed by defenders %.0f m, killed by raid groups off "
+	circuit->DLOG("RAIDDEF minute: lost to raiders %.0f m, raiders killed by defenders %.0f m, killed by raid groups off "
 			"our ground %.0f m, raiders defending %.0f%%%s", lostMetal, defendKills, raidKills,
 			(shareSamples > 0) ? shareSum / shareSamples * 100.f : 0.f, isOver ? " (over)" : "");
 	lostMetal = defendKills = raidKills = shareSum = 0.f;

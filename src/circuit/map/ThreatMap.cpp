@@ -971,7 +971,7 @@ void CThreatMap::LogStats()
 	// For tuning quota.group_count_power and raid_thr_mod, once a minute
 	CCircuitAI* circuit = manager->GetCircuit();
 	if (isCounting) {
-		circuit->LOG("THREAT count: up to %.1f enemies can fire at one cell: squad threat up to x%.2f",
+		circuit->DLOG("THREAT count: up to %.1f enemies can fire at one cell: squad threat up to x%.2f",
 				maxCount, GetCountMod(maxCount));
 	}
 	// The cell where the raid view differs most from the plain one (the read layers: the update just applied)
@@ -987,12 +987,12 @@ void CThreatMap::LogStats()
 	const float avgMs = (updateNum > 0) ? updateMsSum / updateNum : 0.f;
 	if (gapIdx >= 0) {
 		const AIFloat3 gapPos = XZToPos(gapIdx % width, gapIdx / width);
-		circuit->LOG("THREAT raid view: %i of %i enemies have a raid multiplier; biggest gap at (%.0f, %.0f):"
+		circuit->DLOG("THREAT raid view: %i of %i enemies have a raid multiplier; biggest gap at (%.0f, %.0f):"
 				" surface %.2f, raid %.2f | update %.2f ms avg, %.2f ms max (%i updates)",
 				raidModCount, hostileCount, gapPos.x, gapPos.z, surfThreat[gapIdx] - THREAT_BASE,
 				raidSurf[gapIdx] - THREAT_BASE, avgMs, updateMsMax, updateNum);
 	} else {
-		circuit->LOG("THREAT raid view: %i of %i enemies have a raid multiplier; same as surface"
+		circuit->DLOG("THREAT raid view: %i of %i enemies have a raid multiplier; same as surface"
 				" | update %.2f ms avg, %.2f ms max (%i updates)",
 				raidModCount, hostileCount, avgMs, updateMsMax, updateNum);
 	}

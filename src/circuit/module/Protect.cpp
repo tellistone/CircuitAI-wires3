@@ -587,7 +587,7 @@ void CProtect::UpdateSides(SWard& w, const SSums& sums, float forceGround, float
 	ground.own = sums.own;
 	air.own = sums.airOwn;
 	if (isStart) {
-		circuit->LOG("PROTECT start [%s]: power %.1f, ground %.1f (force %.1f, list %.1f), air %.1f (gunships %.1f, "
+		circuit->DLOG("PROTECT start [%s]: power %.1f, ground %.1f (force %.1f, list %.1f), air %.1f (gunships %.1f, "
 				"bombers %i: %.1f)%s%s at (%.0f, %.0f)", GetLabel(w).c_str(), sums.own, ground.danger, forceGround,
 				listGround, air.danger, w.gunshipDanger, w.planeCount, w.planeDanger, sums.isDamaged ? ", damaged" : "",
 				isOutnumbered ? ", outnumbered" : "", w.goal.x, w.goal.z);
@@ -635,7 +635,7 @@ void CProtect::Start(SWard& w, int frame)
 void CProtect::End(SWard& w, const char* reason, int frame)
 {
 	// One summary per protect, gone or not
-	circuit->LOG("PROTECT end (%s) [%s] after %.0f s: goes %i ground, %i air; aircraft up to %.0f%%", reason,
+	circuit->DLOG("PROTECT end (%s) [%s] after %.0f s: goes %i ground, %i air; aircraft up to %.0f%%", reason,
 			GetLabel(w).c_str(), (frame - w.startFrame) / float(FRAMES_PER_SEC), w.sides[GROUND].goCount,
 			w.sides[AIR].goCount, w.peakAirShare * 100.f);
 	w.isOn = false;
@@ -677,7 +677,7 @@ void CProtect::SetState(SWard& w, Side side, State value, int frame)
 			lineSec += GetLineSec(g, w, frame);
 		}
 	}
-	circuit->LOG("PROTECT %s (%s) [%s]: ratio %.2f (groups %.1f + members %.1f + static %.1f vs danger %.1f%s), %i "
+	circuit->DLOG("PROTECT %s (%s) [%s]: ratio %.2f (groups %.1f + members %.1f + static %.1f vs danger %.1f%s), %i "
 			"groups (present %.1f, travel %.2fx the line), aircraft %.0f%%%s%s, death in %.0f s",
 			(value == State::GO) ? "go" : "nogo", (side == AIR) ? "air" : "ground", GetLabel(w).c_str(),
 			std::min(s.ratio, 99.f), s.committedSum, s.own, s.cover, s.danger, spill, s.count, s.presentSum,
@@ -1277,7 +1277,7 @@ void CProtect::MoveGroups(Side side, int frame, const std::vector<SWard*>& on)
 		if (best == nullptr) {
 			continue;
 		}
-		circuit->LOG("PROTECT move (%s): a group of %.1f from [%s] to [%s]", (side == AIR) ? "air" : "ground",
+		circuit->DLOG("PROTECT move (%s): a group of %.1f from [%s] to [%s]", (side == AIR) ? "air" : "ground",
 				c.strength, GetLabel(from).c_str(), GetLabel(*best).c_str());
 		fs.committedSum -= c.strength;
 		--fs.count;
