@@ -46,7 +46,8 @@ class ISquadTask;
  *   weight every FADE_FRAMES out of sight), each with the count bonus. A raid keeps the id of one a second ago that it
  *   shares at least half of the smaller one's members with. tE, its time to a site: the site's travel map at its spot
  *   at its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked:
- *   it reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked). A rush is the set piece's
+ *   it reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked), or it is hitting our assets (a member
+ *   hit our mex, constructor or factory within ATTACKER_FRAMES; a merged site's far mex too). A rush is the set piece's
  *   (CSetPiece): not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
  *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most MAX_SITES
@@ -69,12 +70,14 @@ class ISquadTask;
  *   the best COF with it counted (none: the nearest), kept till it is overrun there (the core in it, still under
  *   cof_withdraw), then the next. It holds there, its escape off while the sack holds cof_withdraw, till the screen
  *   point holds cof_fight.
- * - Attack: a raid in sight (the current one: out of sight for under posture_hold_sec), tracked, no detachment's, whose
+ * - Attack: a raid in sight (the current one: out of sight too, till it is forgotten), tracked, no detachment's, whose
  *   spot the core reaches within horizon_sec, where COF with us counted reaches cof_fight if it is engaged at a
- *   strongpoint (in turret range, or within its range of an anchored riot or the called commander), else cof_attack.
- *   Engaged raids first, then the one that reaches an attractive site soonest; kept while it holds cof_fight. Not one
- *   the strongpoints there beat on their own (COF without us of cof_fight; the current one: cof_attack): the called
- *   commander is a riot of its own, and nobody crowds it. A rush: only engaged, while the set piece isn't on it.
+ *   strongpoint (in turret range, or within its range of an anchored riot or the called commander) or hitting our
+ *   assets (fixed on them), else cof_attack. Those first, then the one that reaches an attractive site soonest; kept
+ *   while it holds cof_fight. It heads for our static nearest the raid, the one the raid hits next, to meet it there: a
+ *   chase of the raid's spot never catches a raid as fast as we are. Not one the strongpoints there beat on their own
+ *   (COF without us of cof_fight; the current one: cof_attack): the called commander is a riot of its own, and nobody
+ *   crowds it. A rush: only engaged, while the set piece isn't on it.
  * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
  *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the
  *   earliest raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not
@@ -85,7 +88,8 @@ class ISquadTask;
  *   SCREEN_SWITCH_SEC for posture_hold_sec.
  * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
  *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
- *   cof_fight; it rejoins once its raid is gone or it no longer holds cof_fight.
+ *   cof_fight; it meets its raid as the main body does, and rejoins once its raid is gone or it no longer holds
+ *   cof_fight.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold
  *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
@@ -375,9 +379,13 @@ private:
 			IsOk isOk);
 
 	// The main body
-	bool IsTarget(const SRaid& r, bool isCurrent = false) const;  // isCurrent: kept a while out of sight
+	bool IsTarget(const SRaid& r, bool isCurrent = false) const;  // isCurrent: kept out of sight till forgotten
 	bool IsEngaged(const SRaid& r) const;
-	// COF of strength at the raid reaches cof_fight if it is current or engaged at a strongpoint, else cof_attack
+	bool IsHitting(const SRaid& r) const;  // a member hit our mex, constructor or factory within ATTACKER_FRAMES
+	// Where an attack meets the raid: our static nearest it, the one it hits next (alive); none: its spot
+	springai::AIFloat3 GetRaidGoal(const SRaid& r) const;
+	// COF of strength at the raid reaches cof_fight if it is current, engaged at a strongpoint or hitting our assets,
+	// else cof_attack
 	bool IsBeaten(const SRaid& r, float strength, bool isCurrent) const;
 	bool IsInReach(const SBody& b, const SRaid& r) const;  // its core gets to the raid's spot within horizon_sec
 	const SRaid* PickTarget(const SBody& b, int frame) const;  // the main body's attack; nullptr: none

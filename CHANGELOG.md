@@ -18,16 +18,20 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each worth itself plus its job,
     so a constructor building a mex is defended like one; at most 6) each keep a threat-aware travel map, read both
     ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of sight). A
-    raid that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T; one out of
-    sight longer than that is forgotten.
-  - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till
-    overrun. It attacks a raid in reach that it beats: engaged at a strongpoint first, else the one in the open that
-    reaches an attractive site soonest, kept through a short loss of sight. A raid the strongpoints there beat on
-    their own (turrets, riots, the called commander) is left to them, so nobody crowds the commander. Else it screens
-    from the spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its
-    travel. With no raid tracked it screens against phantoms at our current line's chokes. Other raids in sight and in
-    reach get detachments. Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal,
-    the raid they may attack and whether the fight is the plan's, and judges them with the strength it counts there.
+    raid that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
+    hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
+    `horizon_sec` is forgotten.
+  - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till overrun.
+    It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first (both at
+    `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive site
+    soonest. It keeps after its raid out of sight too, till the raid is forgotten, and heads for our static nearest the
+    raid, the one it hits next, to meet it there: a raid that kills a mex and moves on is met at the next one, not
+    chased from mex to mex. A raid the strongpoints there beat on their own (turrets, riots, the called commander) is
+    left to them, so nobody crowds the commander. Else it screens from the spot that leaves the least value late, out of
+    every raid's range plus `screen_margin_sec` (2) of its travel. With no raid tracked it screens against phantoms at
+    our current line's chokes. Other raids in sight and in reach get detachments, which meet their raids the same way.
+    Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
+    and whether the fight is the plan's, and judges them with the strength it counts there.
   - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold
     against the biggest raid, the one with the fewest riots first, then the most exposed. One moves when its site
     holds without it (a turret went up there) or has 2 riots more than a short site, and otherwise holds its site

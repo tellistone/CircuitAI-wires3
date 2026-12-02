@@ -522,14 +522,15 @@ void CRaidDefence::UpdateRaids(int frame, const std::vector<SCounted>& counted)
 void CRaidDefence::MeasureRaid(SRaid& r) const
 {
 	// tE: the site's map at its spot and speed, less the time it has been out of sight (a lost raid closes on every site).
-	// Tracked: a site within horizon_sec; once tracked, within TRACK_KEEP x that (no flicker at the edge)
+	// Tracked: a site within horizon_sec; once tracked, within TRACK_KEEP x that (no flicker at the edge); or hitting our
+	// assets (a merged site's far mex is far from its site's spot)
 	r.siteSec.resize(sites.size());
 	float soonest = NONE_SEC;
 	for (size_t i = 0; i < sites.size(); ++i) {
 		r.siteSec[i] = std::max(GetSec(sites[i], r.pos, r.speed) - r.unseenSec, 0.f);
 		soonest = std::min(soonest, r.siteSec[i]);
 	}
-	r.isTracked = (soonest <= cfg.horizonSec * (r.isTracked ? TRACK_KEEP : 1.f));
+	r.isTracked = (soonest <= cfg.horizonSec * (r.isTracked ? TRACK_KEEP : 1.f)) || IsHitting(r);
 }
 
 void CRaidDefence::UpdatePhantoms()
@@ -876,13 +877,13 @@ int CRaidDefence::FindSite(int id) const
 
 bool CRaidDefence::IsTarget(const SRaid& r, bool isCurrent) const
 {
-	// A raid the main body or a detachment may attack: real, in sight or radar (the current one: out of both for under
-	// posture_hold_sec), tracked, and not one the strongpoints there beat on their own (turrets, anchored riots, the
-	// called commander: COF without us of cof_fight; the current one: cof_attack), which is left to them. A rush is the
-	// set piece's: ours only engaged at a strongpoint, while the set piece isn't on it
-	const float maxUnseen = isCurrent ? (float)cfg.holdFrames / FRAMES_PER_SEC : 0.f;
+	// A raid the main body or a detachment may attack: real, in sight or radar (the current one: out of both too, till
+	// it is forgotten: a raid that killed a mex and left our sight goes on to the next one), tracked, and not one the
+	// strongpoints there beat on their own (turrets, anchored riots, the called commander: COF without us of cof_fight;
+	// the current one: cof_attack), which is left to them. A rush is the set piece's: ours only engaged at a strongpoint,
+	// while the set piece isn't on it
 	const float held = isCurrent ? cfg.cofAttack : cfg.cofFight;
-	if (r.members.empty() || (r.unseenSec > maxUnseen) || !r.isTracked || (GetCofAt(0.f, r.pos) >= held)) {
+	if (r.members.empty() || ((r.unseenSec > 0.f) && !isCurrent) || !r.isTracked || (GetCofAt(0.f, r.pos) >= held)) {
 		return false;
 	}
 	const CSetPiece* setPiece = circuit->GetMilitaryManager()->GetSetPiece();
@@ -897,9 +898,36 @@ bool CRaidDefence::IsEngaged(const SRaid& r) const
 	return (GetCoverAt(r.pos) > 0.f) || (GetAnchorsNear(r.pos, r.range + ENGAGED_SLACK) > 0.f);
 }
 
+bool CRaidDefence::IsHitting(const SRaid& r) const
+{
+	// Fixed on our assets: the main body strikes it at cof_fight
+	const int frame = circuit->GetLastFrame();
+	return std::any_of(r.members.begin(), r.members.end(), [this, frame](ICoreUnit::Id id) {
+		return IsRecentAttacker(id, frame);
+	});
+}
+
+AIFloat3 CRaidDefence::GetRaidGoal(const SRaid& r) const
+{
+	// Our static nearest the raid, the one it hits next, still alive: we meet it there. A chase of its spot never
+	// catches a raid as fast as we are, and a raid that killed a mex is gone from there
+	AIFloat3 goal = r.pos;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const SSite& s : sites) {
+		for (const auto& st : s.statics) {
+			const float sqDist = st.second.SqDistance2D(r.pos);
+			if ((sqDist < minSqDist) && (circuit->GetTeamUnit(st.first) != nullptr)) {
+				minSqDist = sqDist;
+				goal = st.second;
+			}
+		}
+	}
+	return goal;
+}
+
 bool CRaidDefence::IsBeaten(const SRaid& r, float strength, bool isCurrent) const
 {
-	const float norm = (isCurrent || IsEngaged(r)) ? cfg.cofFight : cfg.cofAttack;
+	const float norm = (isCurrent || IsEngaged(r) || IsHitting(r)) ? cfg.cofFight : cfg.cofAttack;
 	return GetCofAt(strength, r.pos) >= norm;
 }
 
@@ -910,8 +938,8 @@ bool CRaidDefence::IsInReach(const SBody& b, const SRaid& r) const
 
 const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) const
 {
-	// Its current raid while it holds cof_fight; else, once the posture has held, a new one: engaged at a strongpoint
-	// first, then the one that reaches an attractive site soonest. In reach, and no detachment's
+	// Its current raid while it holds cof_fight; else, once the posture has held, a new one: engaged at a strongpoint or
+	// hitting our assets first, then the one that reaches an attractive site soonest. In reach, and no detachment's
 	auto isOk = [this, &b](const SRaid& r, bool isCurrent) {
 		return IsTarget(r, isCurrent) && (detachments.find(r.id) == detachments.end()) && IsInReach(b, r)
 				&& IsBeaten(r, b.strength, isCurrent);
@@ -923,7 +951,9 @@ const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) c
 	if (!IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
 		return nullptr;  // a move toward the enemy waits till the posture has held
 	}
-	auto secOf = [this](size_t i) { return IsEngaged(raids[i]) ? -1.f : GetSoonestAttractive(raids[i]); };
+	auto secOf = [this](size_t i) {
+		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f : GetSoonestAttractive(raids[i]);
+	};
 	const int best = FindBest(raids.size(), [&](size_t i) { return (secOf(i) < NONE_SEC) && isOk(raids[i], false); },
 			[&](size_t i) { return -secOf(i); });
 	return (best >= 0) ? &raids[best] : nullptr;
@@ -945,7 +975,7 @@ void CRaidDefence::UpdateMainBody(int frame)
 	}
 	const SRaid* target = PickTarget(b, frame);
 	if (target != nullptr) {
-		SetPosture(b, Posture::ATTACK, target->id, target->pos, frame);
+		SetPosture(b, Posture::ATTACK, target->id, GetRaidGoal(*target), frame);
 		return;
 	}
 	// Screen; from a fire sack only once the posture has held and the screen point holds cof_fight
@@ -1108,12 +1138,12 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 
 void CRaidDefence::UpdateDetachments(int frame)
 {
-	// One dissolves once its raid is gone (out of sight past posture_hold_sec, or untracked) or it no longer holds
-	// cof_fight: its groups rejoin the main body (OrderGroups)
+	// One meets its raid as the main body does (GetRaidGoal), and dissolves once its raid is gone (forgotten, or
+	// untracked) or it no longer holds cof_fight: its groups rejoin the main body (OrderGroups)
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const SRaid* r = FindRaid(it->first);
 		if ((r != nullptr) && IsTarget(*r, true) && IsBeaten(*r, it->second.strength, true)) {
-			SetPosture(it->second, Posture::ATTACK, r->id, r->pos, frame);
+			SetPosture(it->second, Posture::ATTACK, r->id, GetRaidGoal(*r), frame);
 			++it;
 			continue;
 		}
@@ -1160,13 +1190,13 @@ void CRaidDefence::UpdateDetachments(int frame)
 			continue;
 		}
 		SOrder order;
-		order.goal = r.pos;
+		order.goal = GetRaidGoal(r);
 		order.body = order.raidId = r.id;
 		order.isFight = true;
 		MoveUnits(units, order);
 		SBody& d = detachments[r.id];
 		d.strength = taken;
-		SetPosture(d, Posture::ATTACK, r.id, r.pos, frame);
+		SetPosture(d, Posture::ATTACK, r.id, order.goal, frame);
 		main.strength -= taken;
 	}
 }
@@ -1789,9 +1819,10 @@ void CRaidDefence::LogState(int frame)
 	std::string raidList;
 	for (const SRaid& r : raids) {
 		const float soonest = r.siteSec.empty() ? NONE_SEC : *std::min_element(r.siteSec.begin(), r.siteSec.end());
-		snprintf(entry, sizeof(entry), "#%i %.1f (force %.1f) x%i at (%.0f, %.0f) tE %.0f s%s%s%s", r.id, r.threat,
+		snprintf(entry, sizeof(entry), "#%i %.1f (force %.1f) x%i at (%.0f, %.0f) tE %.0f s%s%s%s%s", r.id, r.threat,
 				r.force, (int)r.members.size(), r.pos.x, r.pos.z, (soonest < NONE_SEC) ? soonest : -1.f,
-				r.isTracked ? "" : " untracked", r.isRush ? " rush" : "", (r.unseenSec > 0.f) ? " lost" : "");
+				r.isTracked ? "" : " untracked", r.isRush ? " rush" : "", (r.unseenSec > 0.f) ? " lost" : "",
+				IsHitting(r) ? " hitting" : "");
 		append(raidList, entry);
 	}
 	std::string detList;
