@@ -1650,6 +1650,8 @@ void CMilitaryManager::Init()
 		}
 		// "plant", "light_plant": only with a type that has the attribute (attributes are read by now)
 		auto& allDefs = circuit->GetCircuitDefs();
+		isPlantThreats = !plantCfg.threats.empty()
+			&& std::any_of(allDefs.begin(), allDefs.end(), [](const CCircuitDef& d) { return d.IsAttrPlant(); });
 		if (std::any_of(allDefs.begin(), allDefs.end(), [](const CCircuitDef& d) {
 			return d.IsAttrPlant() || d.IsAttrLightPlant();
 		})) {
@@ -5365,15 +5367,20 @@ void CMilitaryManager::UpdateResign()
  *
  * "light_plant" attribute: plants for (a) only, with the same "plant" reach, hold_sec and idle_sec (b, the
  * "plant".threats, doesn't count), and unplants at once, with (a) muted "light_plant".mute_sec, while it must be free
- * to move (IsLightPlantReleased): its task is a retreat (health), its group runs (escape), or the threat where it
- * stands reaches its task's escape line for the group's strength x "light_plant".danger (the danger the squad pulls
- * endangered units back for). A unit with both attributes is a "plant" one.
+ * to move (IsLightPlantReleased): its task is a retreat (health), its group runs (IFighterTask::IsEscaping: an attack
+ * or raid escape, low shields, a squad or artillery flee), or the threat where it stands reaches its task's escape
+ * line for the group's strength x "light_plant".danger (IFighterTask::IsUnitInDanger: the danger the squad pulls
+ * endangered units back for), unless the group stands its ground (IsStandingGround: a fight in the base radius).
+ * Hysteresis: a unit not yet planted plants only under that line x quota.danger_margin, so one hit doesn't release
+ * it again. A unit with both attributes is a "plant" one.
  */
 void CMilitaryManager::UpdatePlant()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
 	const int frame = circuit->GetLastFrame();
-	ReadPlantThreats(frame);
+	if (isPlantThreats) {
+		ReadPlantThreats(frame);
+	}
 	for (CCircuitUnit* unit : army) {
 		const CCircuitDef* cdef = unit->GetCircuitDef();
 		if (!cdef->IsAttrPlant() && !cdef->IsAttrLightPlant()) {
@@ -5387,8 +5394,10 @@ void CMilitaryManager::UpdatePlant()
 
 		// "light_plant": free to move (retreat, the group runs, its spot too threatened): unplant now, no replant for
 		// mute_sec. Only asked when it is or would be planted
-		if (isLight && !isPlayer && (isPlanted || (reason != PlantReason::NONE)) && IsLightPlantReleased(unit, frame)) {
-			plant.muteFrame = frame + plantCfg.lightMuteFrames;
+		if (isLight && !isPlayer && (isPlanted || (reason != PlantReason::NONE))
+			&& IsLightPlantReleased(unit, frame, isPlanted))
+		{
+			plant.muteFrame = std::max(plant.muteFrame, frame + plantCfg.lightMuteFrames);
 			plant.idleFrame = -1;
 			if (isPlanted) {
 				Unplant(unit, false);
@@ -5454,14 +5463,21 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 	}
 }
 
-bool CMilitaryManager::IsLightPlantReleased(CCircuitUnit* unit, int frame) const
+bool CMilitaryManager::IsLightPlantReleased(CCircuitUnit* unit, int frame, bool isPlanted) const
 {
 	IUnitTask* task = unit->GetTask();
 	if (task->GetType() == IUnitTask::Type::RETREAT) {
 		return true;
 	}
-	return (task->GetType() == IUnitTask::Type::FIGHTER)
-		&& static_cast<IFighterTask*>(task)->IsLightPlantReleased(unit, frame, plantCfg.lightDanger);
+	if (task->GetType() != IUnitTask::Type::FIGHTER) {
+		return false;  // builder tasks (a commander): only a retreat
+	}
+	const IFighterTask* fighter = static_cast<IFighterTask*>(task);
+	if (fighter->IsEscaping(frame)) {
+		return true;
+	}
+	const float share = plantCfg.lightDanger * (isPlanted ? 1.f : dangerMargin);
+	return !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
 }
 
 CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* unit, int frame, bool isLight)

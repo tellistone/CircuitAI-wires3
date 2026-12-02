@@ -441,9 +441,12 @@
 
 // "attribute": ["light_plant"] (per unit) = as "plant" (a) only: never moves while its target or an armed enemy in LOS
 // is within reach ("plant" reach, hold_sec and idle_sec apply; "plant".threats don't), UNLESS it must move: its task
-// is a health retreat, its group runs (attack/raid escape, low shields), or the threat where it stands reaches its
-// group's escape line (the threat the squad pulls endangered units back from) x "danger". Then it unplants at once
-// and isn't planted again for "mute_sec". A unit with both attributes is a "plant" one
+// is a health retreat, its group runs (attack/raid escape, low shields, anti-air/anti-heavy flee, artillery flee), or
+// the threat where it stands reaches its group's escape line (the threat the squad pulls endangered units back from)
+// x "danger" (not while an attack group holds ground in the base defence radius). Then it unplants at once and isn't
+// planted again for "mute_sec". A unit not yet planted plants only under that line x quota.danger_margin[0], so one
+// hit doesn't release it again. Groups with no escape (defend, guard, rally, support) release it only on a health
+// retreat. A unit with both attributes is a "plant" one
 "light_plant": {
 	"danger": 1.0,  // its spot is too threatened at this x the threat its group's escape tolerates there (1 = the escape's own line; higher = more stubborn)
 	"mute_sec": 4.0  // after a release a target doesn't plant it again for this long (no stop-start at the danger line)

@@ -117,9 +117,8 @@ public:
 	 * PLANT:     never moves (no move, fight, jump or gather orders) while its target or an armed enemy it can hit is
 	 *            in LOS and in its weapon range, or a "plant".threats enemy seen lately has it in its weapon range
 	 *            (behaviour.json "plant"; CMilitaryManager::UpdatePlant)
- * LIGHT_PLANT: as PLANT for its target or an armed enemy it can hit ("plant".threats don't count), but it moves again
- *            when its group runs (escape) or retreats, its own task is a retreat, or the threat where it stands
- *            reaches its task's escape line x "light_plant".danger (behaviour.json "light_plant"). PLANT wins if both
+	 * LIGHT_PLANT: PLANT for targets only, released to move by a retreat, an escape or a too-threatened spot
+	 *            (behaviour.json "light_plant"; CMilitaryManager::UpdatePlant). PLANT wins if both
 	 * KITE:      an enemy of this type is kited: our ranged units with firing spots keep out of quota.kite x their range
 	 *            of it, whatever they target (IFighterTask::FindFireSpot)
 	 * PROTECT:   an anti-heavy squad or artillery task holding a unit of this type is a protect ward (quota.protect)
