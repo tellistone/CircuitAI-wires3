@@ -1444,8 +1444,8 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
 			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income))
-			// builder_jobs.big_assist: our frame of a big one (moho) gets a repair job instead
-			|| (builderMgr->GetBigJob(engy.cdef, IBuilderTask::BuildType::ENERGY, IBuilderTask::Priority::NORMAL) != nullptr))
+			// builder_jobs.big_assist: a big one (moho) under way, ours or an ally's near
+			|| builderMgr->IsBigUnderWay(engy.cdef, IBuilderTask::BuildType::ENERGY))
 		{
 			continue;
 		}
@@ -1489,10 +1489,10 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	const float maxBuildTime = MAX_BUILD_SEC * (isEnergyStalling ? 0.25f : 1.f);
 	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
 	// Room for one more job of this def: about 8 jobs per buildPower/cost. builder_jobs.big_assist: none while one of
-	// it is under way (or our frame of it, which gets a repair job now): builders pick that one instead
-	auto canQueue = [taskSize, buildPower, builderMgr, priority](CCircuitDef* cdef) {
+	// it is under way, ours or an ally's near: builders pick that one instead
+	auto canQueue = [taskSize, buildPower, builderMgr](CCircuitDef* cdef) {
 		return (taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1))
-			&& (builderMgr->GetBigJob(cdef, IBuilderTask::BuildType::ENERGY, priority) == nullptr);
+			&& !builderMgr->IsBigUnderWay(cdef, IBuilderTask::BuildType::ENERGY);
 	};
 	// TODO: Select proper scale/quadratic function (x*x) and smoothing coefficient (8).
 	//       МЕТОД НАИМЕНЬШИХ КВАДРАТОВ ! (income|buildPower, make/cost) - points

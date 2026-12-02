@@ -76,10 +76,10 @@ public:
 	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut off
 	IUnitTask* MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current);
 	// economy.builder_jobs.big_assist: a static costing that much metal or more is never started twice at once, builders
-	// help the one under way. For such a def: its job of this type, queued or under way, else a repair job for our frame
-	// of it that no job builds (made now, at priority); nullptr = none, a new one may start. A job that no builder is on
-	// in enemy-held ground doesn't count
-	IBuilderTask* GetBigJob(CCircuitDef* cdef, IBuilderTask::BuildType type, IBuilderTask::Priority priority);
+	// help the one under way. For such a def: our job of this type, queued or under way; an allied AI's escalation
+	// claim on the singu; or a frame of it, ours or an ally's within big_assist_ally of our base (any range with our
+	// builders on it). With none of our builders on it, nothing in enemy-held ground counts
+	bool IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType type);
 	bool IsBigDef(const CCircuitDef* cdef) const {
 		return (bigAssistCost > 0.f) && !cdef->IsMobile() && (cdef->GetCostM() >= bigAssistCost);
 	}
@@ -271,6 +271,8 @@ public:
 private:
 	void PromoteEscalation(IBuilderTask* task);
 	IBuilderTask* AssistEscalationFrame(CAllyUnit* frame);
+	// A frame's repair job (ours or an ally's frame), made at priority if there's none, raised to it if lower
+	IBuilderTask* GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority);
 	IBuilderTask* StartEscalation(int kind);
 	// Our build power on escalation jobs (singu jobs only with isSingu) is at its share of all of it, unit's added:
 	// escalation.builder_share (all of it while metal is near full), and singu_share of builder_share for singus
@@ -724,6 +726,7 @@ private:
 	void UpdateIdle();
 	void UpdateBuild();
 	void UpdateEscort();
+	void UpdateBigFrames();  // builder_jobs.big_assist: repair jobs for big frames, every 3 s
 
 	Handlers2 createdHandler;
 	Handlers1 finishedHandler;
@@ -767,6 +770,7 @@ private:
 	float jobSwitchOther;  // switch_other
 	float jobCommitSec;
 	float bigAssistCost;  // builder_jobs.big_assist, 0 = off
+	float bigAllyRange;  // builder_jobs.big_assist_ally: an ally's frame counts this near our base, 0 = never
 	CMexBoard* mexBoard = nullptr;  // owner
 	bool isPrioRepairSafe;  // apply builder threat check to NOW repair of mobile units
 	bool isPrioRepairSafeStatic;  // same for static units

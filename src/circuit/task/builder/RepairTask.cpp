@@ -30,7 +30,7 @@ CBRepairTask::~CBRepairTask()
 bool CBRepairTask::CanAssignTo(CCircuitUnit* unit) const
 {
 	if ((target == nullptr) && (targetId != -1)) {
-		// An ally's unit: only escalation mode makes these (CBuilderManager::UpdateEscalation)
+		// An ally's unit: escalation mode and builder_jobs.big_assist make these (CBuilderManager::GetFrameRepair)
 		return unit->GetCircuitDef()->IsAbleToRepair() && (cost > buildPower * MIN_BUILD_SEC);
 	}
 	return IRepairTask::CanAssignTo(unit);
