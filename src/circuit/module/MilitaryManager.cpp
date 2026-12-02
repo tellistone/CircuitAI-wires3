@@ -1273,7 +1273,7 @@ void CMilitaryManager::ReadConfig()
 		}
 	}
 
-	// quota.solo_hunt: {"roles": [...], "mex": 0.25}. Missing block or no known roles = off
+	// quota.solo_hunt: {"roles": [...], "mex": 0.25}. Missing block, or no known roles and no "solo_hunt" attribute = off
 	{
 		const Json::Value& solo = root["quota"]["solo_hunt"];
 		if (!solo.isNull() && !solo.isObject()) {
@@ -1289,7 +1289,10 @@ void CMilitaryManager::ReadConfig()
 			}
 			soloHunt.mexShare = solo.get("mex", 0.25f).asFloat();
 			soloHunt.maxFrame = std::max(solo.get("max_sec", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC;
-			soloHunt.isOver = (soloHunt.roleMask == 0) || (soloHunt.mexShare <= 0.f);
+			// "solo_hunt" attribute: hunters whatever their role (attributes are read by now)
+			auto& allDefs = circuit->GetCircuitDefs();
+			const bool isAttr = std::any_of(allDefs.begin(), allDefs.end(), [](const CCircuitDef& d) { return d.IsAttrSoloHunt(); });
+			soloHunt.isOver = ((soloHunt.roleMask == 0) && !isAttr) || (soloHunt.mexShare <= 0.f);
 		}
 	}
 
@@ -2296,7 +2299,7 @@ bool CMilitaryManager::IsSoloHuntRole(const CCircuitDef* cdef) const
 	const CCircuitDef::RoleT mainRole = cdef->GetMainRole();
 	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole)
 			| CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
-	return !soloHunt.isOver && ((soloHunt.roleMask & mask) != 0);
+	return !soloHunt.isOver && (((soloHunt.roleMask & mask) != 0) || cdef->IsAttrSoloHunt());
 }
 
 void CMilitaryManager::NoteSoloCommit(CCircuitUnit* unit)

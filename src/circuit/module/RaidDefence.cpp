@@ -145,7 +145,7 @@ bool CRaidDefence::IsRole(const CCircuitDef* cdef) const
 {
 	const CCircuitDef::RoleT mainRole = cdef->GetMainRole();
 	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole) | CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
-	return !cdef->IsAbleToFly() && !IsScout(cdef) && ((cfg.roleMask & mask) != 0);
+	return !cdef->IsAbleToFly() && !IsScout(cdef) && !cdef->IsAttrSoloHunt() && ((cfg.roleMask & mask) != 0);  // solo_hunt: a riot
 }
 
 bool CRaidDefence::IsScout(const CCircuitDef* cdef) const
@@ -751,7 +751,7 @@ void CRaidDefence::MeasureSites()
 void CRaidDefence::UpdateNeed()
 {
 	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T less
-	// the anchored riots' power, at most max_share of our raid groups' strength (no cap while outnumbered), never below
+	// the anchored riots' plain power (no raid_thr_mod), at most max_share of our raid groups' strength (no cap while outnumbered), never below
 	// the standing pickets: min_share of all our raiders of the roles in whole units, each at a defending unit's mean
 	// strength
 	threatT = 0.f;
@@ -766,7 +766,7 @@ void CRaidDefence::UpdateNeed()
 	riotsD = 0.f;
 	for (const auto& kv : anchors) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
-		riotsD += (unit != nullptr) ? GetOurPower(unit) : 0.f;
+		riotsD += (unit != nullptr) ? IFighterTask::GetCoverPower(unit) : 0.f;
 	}
 	const float cap = siege.isOutnumbered ? std::numeric_limits<float>::max() : cfg.maxShare * strength;
 	needD = std::max(std::min(cfg.margin * threatT - riotsD, cap), floorD);

@@ -31,8 +31,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     site's turrets, riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once,
     and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
     main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
-    our raiders, so `min_share` sets how many stand picket. The anchored riots' power (x their `raid_thr_mod`) comes
-    off the reserve's target, wherever they stand, so a few riots free raiders to attack, never below that floor.
+    our raiders, so `min_share` sets how many stand picket. The anchored riots' plain power (not x their
+    `raid_thr_mod`) comes off the reserve's target, wherever they stand, so a few riots free raiders to attack, never
+    below that floor.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
@@ -744,6 +745,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **A unit can be a riot for raid defence (`"attribute": ["solo_hunt"]`, new; none by default).** A unit with it is a
+  `quota.solo_hunt` hunter whatever its role, so raid defence uses it as a riot: it anchors at a site, its plain power
+  comes off the reserve's target, and it is never one of the reserve's raiders (nor counted for `min_share`). It needs
+  the `quota.solo_hunt` block (with `roles` [] the attribute alone keeps the hunt on); after the mex switch it fights
+  as its main role.
 - **A slow AI frame names itself in the infolog.** In a release build each timed part of the AI (the events, the
   managers' updates, `Update`'s ally team, scheduled tasks and unit actions) that takes 50 ms or more logs
   `SLOW <ai> | <ms> ms | <part>`, and each fight task whose update takes 50 ms or more logs its fight type and size
