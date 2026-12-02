@@ -16,6 +16,8 @@
 #include "task/static/WaitTask.h"
 #include "task/static/RepairTask.h"
 #include "task/static/ReclaimTask.h"
+#include "task/builder/FactoryTask.h"
+#include "map/ThreatMap.h"
 #include "unit/FactoryData.h"
 #include "CircuitAI.h"
 #include "util/Scheduler.h"
@@ -103,6 +105,10 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 		task->OnUnitDestroyed(unit, attacker);  // can change task
 		unit->GetTask()->RemoveAssignee(unit);  // Remove unit from IdleTask
 
+		if (unit->GetTask()->GetType() != IUnitTask::Type::NIL) {
+			RecordLoss(unit);  // before DisableFactory: its replacement (checkBuilderFactory) looks at the lost spot
+		}
+
 		// NOTE: Do not del if factory rotation wanted
 //		DelFactory(unit->GetCircuitDef());
 		DisableFactory(unit);
@@ -138,6 +144,7 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 		const float radius = unit->GetCircuitDef()->GetBuildDistance();
 		const float sqRadius = SQUARE(radius);
 		std::set<CCircuitUnit*>& facs = assists[unit];
+		orphanFrame = -1;
 		for (SFactory& fac : factories) {
 			if (assPos.SqDistance2D(fac.unit->GetPos(frame)) >= sqRadius) {
 				continue;
@@ -192,6 +199,8 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 			factoryPower -= unit->GetBuildSpeed();
 		}
 		assists.erase(unit);
+		lostNanos.erase(unit);
+		orphanFrame = -1;
 	};
 
 	float maxBuildDist = SQUARE_SIZE * 2;
@@ -787,6 +796,8 @@ void CFactoryManager::Init()
 		const int offset = circuit->GetSkirmishAIId() % interval;
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CFactoryManager::UpdateIdle, this), interval, offset + 0);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CFactoryManager::UpdateFactory, this), interval, offset + 2);
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CFactoryManager::UpdateRebuild, this),
+								FRAMES_PER_SEC, offset + 3);
 
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CFactoryManager::Watchdog, this),
 								FRAMES_PER_SEC * 60,
@@ -1467,6 +1478,185 @@ bool CFactoryManager::IsHighPriority(CAllyUnit* unit) const
 	return IBuilderTask::Priority::HIGH == it->second->GetPriority();
 }
 
+static constexpr int REBUILD_SAFE_SEC = 3;  // a lost site is ready once safe at each check for this long
+static constexpr int REBUILD_WAIT_SEC = 120;  // a replacement is owed this long after a loss, waiting for safety
+static constexpr int REBUILD_BACKOFF_SEC = 180;  // a second loss at a site within this: no rebuild there for this long
+
+void CFactoryManager::RecordLoss(CCircuitUnit* unit)
+{
+	if (factoryDefs.find(unit->GetCircuitDef()->GetId()) == factoryDefs.end()) {
+		return;  // airpad
+	}
+	auto itFac = std::find_if(factories.begin(), factories.end(), [unit](const SFactory& f) { return f.unit == unit; });
+	if (itFac == factories.end()) {
+		return;
+	}
+	unsigned count = 0;
+	for (CCircuitUnit* ass : itFac->nanos) {
+		auto it = assists.find(ass);
+		if ((it != assists.end()) && (it->second.size() == 1)) {  // in this factory's reach only
+			lostNanos.insert(ass);
+			++count;
+		}
+	}
+	if (count == 0) {
+		return;
+	}
+	orphanFrame = -1;
+
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = unit->GetPos(frame);
+	const int facing = unit->GetUnit()->GetBuildingFacing();
+	const int backoff = FRAMES_PER_SEC * REBUILD_BACKOFF_SEC;
+	// The rebuild of a site in reach lost too, soon: back off from there. Else the same spot again, or a new site
+	const float sqReach = SQUARE(assistDef->GetBuildDistance());
+	auto it = std::find_if(lostSites.begin(), lostSites.end(), [&pos, sqReach, frame, backoff](const SLostSite& s) {
+		return (s.pos.SqDistance2D(pos) < sqReach) && (s.rebuildFrame >= 0) && (frame < s.rebuildFrame + backoff);
+	});
+	const bool isRepeat = (it != lostSites.end());
+	if (isRepeat) {
+		it->lostFrame = frame;
+		it->dueFrame = -1;
+		it->banFrame = frame + backoff;
+	} else {
+		const float sqSpot = SQUARE(std::max(unit->GetCircuitDef()->GetDef()->GetXSize(),
+				unit->GetCircuitDef()->GetDef()->GetZSize()) * SQUARE_SIZE);
+		it = std::find_if(lostSites.begin(), lostSites.end(), [&pos, sqSpot](const SLostSite& s) {
+			return s.pos.SqDistance2D(pos) < sqSpot;
+		});
+		if (it == lostSites.end()) {
+			lostSites.emplace_back();
+			it = std::prev(lostSites.end());
+			it->banFrame = it->rebuildFrame = -1;
+		}
+		it->pos = pos;
+		it->facing = facing;
+		it->def = unit->GetCircuitDef();
+		it->lostFrame = frame;
+		it->dueFrame = frame + FRAMES_PER_SEC * REBUILD_WAIT_SEC;
+		it->safeFrame = -1;
+	}
+	circuit->LOG("REBUILD %i:%02i lost %s at (%.0f, %.0f) with %u idle caretakers%s", frame / FRAMES_PER_SEC / 60,
+			frame / FRAMES_PER_SEC % 60, unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, count,
+			isRepeat ? ": its rebuild lost too, none there for a while" : "");
+}
+
+const std::vector<CCircuitUnit*>& CFactoryManager::GetOrphanNanos()
+{
+	const int frame = circuit->GetLastFrame();
+	if (orphanFrame == frame) {
+		return orphanNanos;
+	}
+	orphanFrame = frame;
+	orphanNanos.clear();
+	for (auto it = lostNanos.begin(); it != lostNanos.end();) {
+		auto ita = assists.find(*it);
+		if ((ita == assists.end()) || !ita->second.empty()) {
+			it = lostNanos.erase(it);  // dead, or a factory has it again
+		} else {
+			orphanNanos.push_back(*it++);
+		}
+	}
+	return orphanNanos;
+}
+
+unsigned CFactoryManager::CountOrphanNanosAt(const AIFloat3& pos, float margin)
+{
+	const int frame = circuit->GetLastFrame();
+	unsigned count = 0;
+	for (CCircuitUnit* nano : GetOrphanNanos()) {
+		const float reach = nano->GetCircuitDef()->GetBuildDistance() - margin;
+		if (nano->GetPos(frame).SqDistance2D(pos) < SQUARE(reach)) {
+			++count;
+		}
+	}
+	return count;
+}
+
+CFactoryManager::SLostSite* CFactoryManager::GetRebuildSite(bool isReady, bool isOwed, CCircuitDef* facDef,
+															 CCircuitUnit* unit)
+{
+	const int frame = circuit->GetLastFrame();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	SLostSite* best = nullptr;
+	unsigned bestCount = 0;
+	for (SLostSite& site : lostSites) {
+		if ((frame < site.banFrame)
+			|| (isReady && ((site.safeFrame < 0) || (frame < site.safeFrame + FRAMES_PER_SEC * REBUILD_SAFE_SEC)))
+			|| (isOwed && (frame >= site.dueFrame))
+			|| ((facDef != nullptr) && !terrainMgr->CanBeBuiltAt(facDef, site.pos))
+			|| ((unit != nullptr) && !terrainMgr->CanReachAtSafe(unit, site.pos, unit->GetCircuitDef()->GetBuildDistance())))
+		{
+			continue;
+		}
+		const unsigned count = CountOrphanNanosAt(site.pos, 0.f);
+		if (count > bestCount) {
+			bestCount = count;
+			best = &site;
+		}
+	}
+	return best;
+}
+
+bool CFactoryManager::IsRebuildOwed() const
+{
+	const int frame = circuit->GetLastFrame();
+	return std::any_of(lostSites.begin(), lostSites.end(), [frame](const SLostSite& s) { return frame < s.dueFrame; });
+}
+
+IBuilderTask* CFactoryManager::EnqueueRebuild(IBuilderTask::Priority priority, CCircuitDef* facDef, SLostSite& site,
+											  const AIFloat3& fallbackPos)
+{
+	IBuilderTask* task = circuit->GetBuilderManager()->EnqueueFactory(priority, facDef, site.pos, 0.f);
+	static_cast<CBFactoryTask*>(task)->SetRebuild(site.pos, site.facing, fallbackPos);
+	const int frame = circuit->GetLastFrame();
+	site.dueFrame = -1;
+	site.rebuildFrame = frame;
+	circuit->LOG("REBUILD %i:%02i %s at (%.0f, %.0f), priority %i, %u idle caretakers in reach",
+			frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60, facDef->GetDef()->GetName(), site.pos.x,
+			site.pos.z, static_cast<int>(priority), CountOrphanNanosAt(site.pos, 0.f));
+	return task;
+}
+
+void CFactoryManager::UpdateRebuild()
+{
+	if (lostSites.empty()) {
+		return;
+	}
+	const int frame = circuit->GetLastFrame();
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	for (auto it = lostSites.begin(); it != lostSites.end();) {
+		if (CountOrphanNanosAt(it->pos, 0.f) == 0) {
+			it->dueFrame = -1;  // nothing idle here any more
+			if (frame >= std::max(it->lostFrame, it->rebuildFrame) + FRAMES_PER_SEC * REBUILD_BACKOFF_SEC) {
+				it = lostSites.erase(it);  // nor a recent loss to back off from
+				continue;
+			}
+		}
+		if (threatMap->GetAllThreatAt(it->pos) > THREAT_MIN) {
+			it->safeFrame = -1;
+		} else if (it->safeFrame < 0) {
+			it->safeFrame = frame;
+		}
+		++it;
+	}
+
+	// With no factory that makes constructors, checkBuilderFactory queued one at once (on the spot if it was safe)
+	if (!HasBuilderFactory(frame)
+		|| !circuit->GetBuilderManager()->GetTasks(IBuilderTask::BuildType::FACTORY).empty())
+	{
+		return;
+	}
+	SLostSite* site = GetRebuildSite(true, true);
+	if (site == nullptr) {
+		return;
+	}
+	CCircuitDef* facDef = site->def->IsAvailable(frame) ? site->def : GetFactoryToBuild(site->pos);
+	if (facDef != nullptr) {
+		EnqueueRebuild(IBuilderTask::Priority::HIGH, facDef, *site, circuit->GetSetupManager()->GetBasePos());
+	}
+}
+
 CCircuitDef* CFactoryManager::GetFactoryToBuild(AIFloat3 position, bool isStart, bool isReset)
 {
 	CCircuitDef* facDef = factoryData->GetFactoryToBuild(circuit, position, isStart, isReset);
@@ -1507,6 +1697,7 @@ CCircuitDef* CFactoryManager::GetWaterDef(const CCircuitDef* facDef) const
 void CFactoryManager::EnableFactory(CCircuitUnit* unit)
 {
 	factoryPower += unit->GetBuildSpeed();
+	orphanFrame = -1;  // it may take idle caretakers
 
 	// check nanos around
 	std::set<CCircuitUnit*> nanos;
@@ -1610,10 +1801,29 @@ void CFactoryManager::DisableFactory(CCircuitUnit* unit)
 				builderMgr->AbortTask(nowJob);  // finish the frame first
 			}
 		} else if (nowJob == nullptr) {
-			// Built next to the first constructor that takes it
-			CCircuitDef* facDef = GetFactoryToBuild(-RgtVector, true, true);
-			if (facDef != nullptr) {
-				builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, -RgtVector);
+			// At once: no waiting with no constructor factory. A lost factory's spot (its caretakers idle) if it's safe
+			// now; else next to the first constructor that takes it, which looks at the spot again then
+			SLostSite* site = GetRebuildSite(false, false);
+			CCircuitDef* facDef = nullptr;
+			if ((site != nullptr) && site->def->IsAvailable(frame)) {
+				CCircuitDef* bdef = GetRoleDef(site->def, ROLE_TYPE(BUILDER));
+				facDef = ((bdef != nullptr) && bdef->IsAvailable(frame)) ? site->def : nullptr;
+			}
+			if (facDef == nullptr) {
+				facDef = GetFactoryToBuild(-RgtVector, true, true);
+			}
+			if (facDef == nullptr) {
+				return;
+			}
+			if ((site != nullptr) && (this->circuit->GetThreatMap()->GetAllThreatAt(site->pos) <= THREAT_MIN)) {
+				EnqueueRebuild(IBuilderTask::Priority::NOW, facDef, *site, -RgtVector);
+			} else {
+				IBuilderTask* task = builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, -RgtVector);
+				if (site != nullptr) {
+					static_cast<CBFactoryTask*>(task)->SetRebuild(site->pos, site->facing, -RgtVector);
+					site->dueFrame = -1;
+					site->rebuildFrame = frame;
+				}
 			}
 		}
 	};
@@ -1770,27 +1980,32 @@ CRecruitTask* CFactoryManager::UpdateEscalationAA(CCircuitUnit* unit)
 	return EnqueueTask(CRecruitTask::Priority::NORMAL, buildDef, pos, CRecruitTask::RecruitType::AA, radius);
 }
 
-IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
+bool CFactoryManager::IsRepairSlow(CAllyUnit* unit) const
+{
+	return circuit->GetLastFrame() < unit->GetDamagedFrame() + FRAMES_PER_SEC * 10;  // REPAIR_PENALTY_TIME = 300
+}
+
+CFactoryManager::SAssistJob CFactoryManager::PickAssistJob(CCircuitUnit* nano)
 {
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	bool isMetalEmpty = economyMgr->IsMetalEmpty();
-	CAllyUnit* repairTarget = nullptr;
-	CAllyUnit* buildTarget = nullptr;
-	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
-	float radius = unit->GetCircuitDef()->GetBuildDistance();
+	const bool isMetalEmpty = economyMgr->IsMetalEmpty();
+	const AIFloat3& pos = nano->GetPos(circuit->GetLastFrame());
+	const float radius = nano->GetCircuitDef()->GetBuildDistance();
 
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	CCircuitDef* terraDef = builderMgr->GetTerraDef();
 	const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+	CAllyUnit* buildTarget = nullptr;
 	float curCost = std::numeric_limits<float>::max();
 	bool isBuildHigh = false;
-	float curLoss = 0.f;
+	CAllyUnit* repairTarget[2] = {nullptr, nullptr};  // [isSlow]: the most metal value its lost health stands for
+	float curLoss[2] = {0.f, 0.f};
 	circuit->UpdateFriendlyUnits();
 	// NOTE: OOAICallback::GetFriendlyUnitsIn depends on unit's radius
 	auto units = circuit->GetCallback()->GetFriendlyUnitsIn(pos, radius * 0.9f);
 	for (Unit* u : units) {
 		CAllyUnit* candUnit = circuit->GetFriendlyUnit(u);
-		if ((candUnit == nullptr) || (candUnit == unit) || builderMgr->IsReclaimed(candUnit)) {
+		if ((candUnit == nullptr) || (candUnit == nano) || builderMgr->IsReclaimed(candUnit)) {
 			continue;  // a nano can't repair itself
 		}
 		CCircuitDef* cdef = candUnit->GetCircuitDef();
@@ -1811,35 +2026,69 @@ IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
 				curCost = buildTime;
 				buildTarget = candUnit;
 			}
-		} else if (cdef->GetCostM() * missing > curLoss) {
-			// Repairs: the most metal value its lost health stands for, not the first damaged one
-			curLoss = cdef->GetCostM() * missing;
-			repairTarget = candUnit;
+		} else if (cdef->IsRepairable()) {
+			const bool isSlow = IsRepairSlow(candUnit);
+			const float loss = cdef->GetCostM() * missing;
+			if (loss > curLoss[isSlow]) {
+				curLoss[isSlow] = loss;
+				repairTarget[isSlow] = candUnit;
+			}
 		}
 	}
 	utils::free_clear(units);
-	// Construction task. Metal empty: a damaged unit and reclaim first, as CSRepairTask::Update would move the nano on
-	// from a frame that isn't high priority to them
-	auto assistFrame = [this, buildTarget]() {
-		return EnqueueRepair(buildTarget->GetCircuitDef()->IsMobile() ? IBuilderTask::Priority::HIGH
-				: IBuilderTask::Priority::NORMAL, buildTarget);
-	};
-	if ((buildTarget != nullptr) && (!isMetalEmpty || isBuildHigh)) {
-		return assistFrame();
+
+	using Kind = SAssistJob::Kind;
+	if (repairTarget[false] != nullptr) {
+		return {Kind::REPAIR, repairTarget[false], false};
 	}
-	if (repairTarget != nullptr) {
-		// Repair task
-		return EnqueueRepair(IBuilderTask::Priority::NORMAL, repairTarget);
+	if ((buildTarget != nullptr) && (!isMetalEmpty || isBuildHigh)) {
+		return {Kind::FRAME, buildTarget};
+	}
+	if (repairTarget[true] != nullptr) {
+		return {Kind::REPAIR, repairTarget[true], true};
 	}
 	if (isMetalEmpty && circuit->GetCallback()->IsFeaturesIn(pos, radius)) {
-		// Reclaim task
-		return EnqueueReclaim(IBuilderTask::Priority::NORMAL, pos, radius);
+		return {Kind::RECLAIM};
 	}
 	if (buildTarget != nullptr) {
-		return assistFrame();
+		return {Kind::FRAME, buildTarget};
 	}
+	return {};
+}
 
-	return EnqueueWait(false, FRAMES_PER_SEC * 3);
+IBuilderTask* CFactoryManager::EnqueueAssist(const SAssistJob& job, CCircuitUnit* nano)
+{
+	switch (job.kind) {
+		case SAssistJob::Kind::REPAIR:
+			return EnqueueRepair(IBuilderTask::Priority::NORMAL, job.target);
+		case SAssistJob::Kind::FRAME:
+			return EnqueueRepair(job.target->GetCircuitDef()->IsMobile() ? IBuilderTask::Priority::HIGH
+					: IBuilderTask::Priority::NORMAL, job.target);
+		case SAssistJob::Kind::RECLAIM:
+			return EnqueueReclaim(IBuilderTask::Priority::NORMAL, nano->GetPos(circuit->GetLastFrame()),
+					nano->GetCircuitDef()->GetBuildDistance());
+		default:
+			return nullptr;
+	}
+}
+
+bool CFactoryManager::AssistNext(CCircuitUnit* nano)
+{
+	if (nano->GetTask() != idleTask) {
+		return false;
+	}
+	IBuilderTask* task = EnqueueAssist(PickAssistJob(nano), nano);
+	if (task == nullptr) {
+		return false;
+	}
+	AssignTask(nano, task);
+	return true;
+}
+
+IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
+{
+	IBuilderTask* task = EnqueueAssist(PickAssistJob(unit), unit);
+	return (task != nullptr) ? static_cast<IUnitTask*>(task) : EnqueueWait(false, FRAMES_PER_SEC * 3);
 }
 
 void CFactoryManager::Watchdog()

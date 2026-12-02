@@ -27,12 +27,17 @@ public:
 	const springai::AIFloat3& GetPos(int frame);
 	const springai::AIFloat3& GetLastPos() const { return position; }
 
+	// Last frame a hit of ours was seen (CCircuitAI::UnitDamaged); allies' hits aren't, so theirs stays "never"
+	void SetDamagedFrame(int frame) { damagedFrame = frame; }
+	int GetDamagedFrame() const { return damagedFrame; }
+
 protected:
 	CCircuitDef* circuitDef;
 	IUnitTask* task;  // nullptr - ally or no handler (unable to control).
 
 	int posFrame;
 	springai::AIFloat3 position;
+	int damagedFrame;
 };
 
 } // namespace circuit

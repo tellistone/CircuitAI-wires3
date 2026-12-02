@@ -9,6 +9,8 @@
 #include "util/Utils.h"
 #include "terrain/TerrainData.h"
 
+#include <limits>
+
 namespace circuit {
 
 using namespace springai;
@@ -18,6 +20,7 @@ CAllyUnit::CAllyUnit(Id unitId, springai::Unit* unit, CCircuitDef* cdef)
 		, circuitDef(cdef)
 		, task(nullptr)
 		, posFrame(-1)
+		, damagedFrame(std::numeric_limits<int>::min() / 2)
 {
 }
 

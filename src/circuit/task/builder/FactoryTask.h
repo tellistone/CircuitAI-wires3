@@ -28,6 +28,14 @@ protected:
 
 public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
+	// Rebuild a lost factory (CFactoryManager::SLostSite): on its spot and facing, else in reach of as many of its idle
+	// caretakers as it can, if the spot is safe when a constructor takes the job; else about fallback (invalid: the
+	// constructor's own position)
+	void SetRebuild(const springai::AIFloat3& pos, int face, const springai::AIFloat3& fallback) {
+		rebuildPos = pos;
+		rebuildFacing = face;
+		fallbackPos = fallback;
+	}
 
 private:
 	virtual void FindBuildSite(CCircuitUnit* builder, const springai::AIFloat3& pos, float searchRadius) override;
@@ -38,6 +46,10 @@ private:
 	void ReplaceSite(CCircuitUnit* unit);
 
 	bool isPlop;
+	springai::AIFloat3 rebuildPos = -RgtVector;  // invalid: not a rebuild
+	int rebuildFacing = UNIT_FACING_SOUTH;
+	springai::AIFloat3 fallbackPos = -RgtVector;
+	unsigned nanoNeed = 0;  // rebuild site search: the idle caretakers a site must reach; 0 = any site
 	int stallFrame;  // plop: frame the commander last moved (to stallPos) without a frame placed; -1 = not yet
 	int checkFrame;  // plop: next stall check
 	springai::AIFloat3 stallPos;
