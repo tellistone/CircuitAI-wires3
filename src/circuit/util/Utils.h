@@ -228,7 +228,7 @@ template<typename T> static inline std::istream& binary_read(std::istream& strea
 	#define SCOPED_TIME(x, y) utils::CScopedTime<std::chrono::milliseconds> st(x, y, 10)
 	#define SCOPED_TIME_NT(n, x, y, t) utils::CScopedTime<std::chrono::milliseconds> n(x, y, t)
 #else
-	#define SCOPED_TIME(x, y)
+	#define SCOPED_TIME(x, y) circuit::CSlowScope st(x, y)  // CircuitAI.h
 #endif
 
 } // namespace utils

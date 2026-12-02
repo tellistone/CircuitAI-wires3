@@ -279,7 +279,7 @@ void CRaidTask::Update()
 	// re-spots first; if the group flees anyway, it passes on the target for 10 s, or the next pick sends it straight back
 	const bool isMismatch = isInDanger && (frame >= fleeFrame) && IsFightOn(frame);
 	const bool isGrace = IsInFleeGrace(frame, isMismatch, GetMilitaryMgr()->GetRaidFleeGrace(), fleeShare);
-	if (isInDanger && !isGrace) {
+	if (isInDanger && !isGrace && !IsEscapeOff()) {
 		const ICoreUnit::Id fledId = isMismatch ? target->GetId() : -1;  // Flee lets it go
 		if (Flee(frame)) {
 			if (isMismatch) {
@@ -319,14 +319,8 @@ void CRaidTask::Update()
 	if (State::REGROUP == state) {
 		if (mustRegroup) {
 			isParked = false;  // the regroup's orders replace the wait orders
-			const int timeout = frame + FRAMES_PER_SEC * 60;
 			for (CCircuitUnit* unit : units) {
-				const AIFloat3& pos = utils::get_radial_pos(groupPos, SQUARE_SIZE * 8);
-				TRY_UNIT(circuit, unit,
-					unit->CmdMoveTo(groupPos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
-					unit->GetUnit()->PatrolTo(pos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
-				)
-				unit->GetTravelAct()->StateWait();
+				HoldUnit(unit, groupPos, frame);
 			}
 		}
 		return;
@@ -426,8 +420,7 @@ void CRaidTask::Update()
 		return;
 	}
 
-	// quota.protect: a gathering group doesn't route to enemies out of range, it waits at the gathering post; nor does
-	// a set piece's group waiting for its release (quota.set_piece), at its point
+	// quota.set_piece: a group waiting for its release doesn't route to enemies out of range, it waits at its point
 	if (!isTargetsFound || utils::is_valid(GetWaitPos())) {  // urgentPositions.empty() && enemyPositions.empty()
 		OnNoTarget(true);
 		return;
@@ -741,11 +734,10 @@ void CRaidTask::FallbackRaid(bool isContestedAllowed)
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	// quota.protect: gathering for a raid incident in its no-go, wait where the protect says (its gathering post);
 	// quota.set_piece: waiting for its release, at its point
-	const AIFloat3 gather = GetWaitPos();
-	if (utils::is_valid(gather)) {
-		WaitAt(frame, gather);
+	const AIFloat3 wait = GetWaitPos();
+	if (utils::is_valid(wait)) {
+		WaitAt(frame, wait);
 		return;
 	}
 	isParked = false;
@@ -756,7 +748,7 @@ void CRaidTask::FallbackRaid(bool isContestedAllowed)
 	const float safeThreat = GetSafeThreat();
 	// Nothing to hunt: go to the nearest contested cluster we can take (its threat blocks our mex expansion),
 	// unless we're already there; else the usual mex-spot roaming. quota.protect: committed with nothing to hunt,
-	// head for the protect's goal (the commander, a raid incident's asset); quota.set_piece: for its target
+	// head for the protect's goal (the commander); quota.set_piece: for its target
 	const bool isProtect = IsProtecting() || IsInSetPiece();
 	static std::vector<CMilitaryManager::SContestedSpot> contested;  // NOTE: micro-opt
 	contested.clear();
@@ -891,12 +883,19 @@ void CRaidTask::Park(int frame, const AIFloat3& dest)
 
 void CRaidTask::ParkUnit(CCircuitUnit* unit, int frame)
 {
-	CCircuitAI* circuit = manager->GetCircuit();
+	HoldUnit(unit, parkPos, frame);
+}
+
+void CRaidTask::HoldUnit(CCircuitUnit* unit, const AIFloat3& pos, int frame)
+{
+	// Its own fixed spot by pos, and a patrol on that very spot: it stands still, still fights what comes in range,
+	// and never goes idle
+	const AIFloat3 spot = utils::get_ring_pos(pos, SQUARE_SIZE * 8, unit->GetId());
+	const int timeout = frame + FRAMES_PER_SEC * 60;
 	unit->GetTravelAct()->StateWait();
-	TRY_UNIT(circuit, unit,
-		unit->CmdMoveTo(parkPos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-		unit->GetUnit()->PatrolTo(utils::get_radial_pos(parkPos, SQUARE_SIZE * 8),
-				UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, frame + FRAMES_PER_SEC * 60);
+	TRY_UNIT(manager->GetCircuit(), unit,
+		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
+		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 	)
 }
 
@@ -1148,7 +1147,7 @@ bool CRaidTask::Flee(int frame)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	const AIFloat3 dest = GetFleeHaven();
-	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(400.f)) {
+	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(FLEE_HOME_DIST)) {
 		// End the "keep running" hold, but keep the 4 s cautious window of the last escape
 		fleeFrame = std::min(fleeFrame, frame);
 		return false;  // danger at home: running gets us nowhere

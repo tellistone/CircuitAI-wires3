@@ -57,6 +57,7 @@
 
 #include <regex>
 #include <fstream>
+#include <numeric>
 
 namespace circuit {
 
@@ -87,6 +88,9 @@ unsigned int CCircuitAI::gaCounter = 0;
 
 CCircuitAI::CCircuitAI(OOAICallback* clb)
 		: eventHandler(&CCircuitAI::HandleGameEvent)
+		, frameTime(std::chrono::steady_clock::duration::zero())
+		, frameEvents{}
+		, eventDepth(0)
 		, economy(nullptr)
 		, metalRes(nullptr)
 		, energyRes(nullptr)
@@ -141,13 +145,41 @@ CCircuitAI* CCircuitAI::eventOwner = nullptr;
 
 int CCircuitAI::HandleEvent(int topic, const void* data)
 {
-	// Remember whose engine event this is (restore on return: events can nest)
-	struct SOwnerGuard {  // restores the owner even if the handler throws
+	// Remember whose engine event this is (restore on return: events can nest), and time the outermost one (LogSlowFrame)
+	struct SOwnerGuard {  // restores the owner and counts the time even if the handler throws
+		CCircuitAI* ai;
 		CCircuitAI* prev;
-		SOwnerGuard(CCircuitAI* ai) : prev(eventOwner) { eventOwner = ai; }
-		~SOwnerGuard() { eventOwner = prev; }
+		std::chrono::steady_clock::time_point t0;
+		SOwnerGuard(CCircuitAI* ai) : ai(ai), prev(eventOwner), t0(std::chrono::steady_clock::now()) {
+			eventOwner = ai;
+			++ai->eventDepth;
+		}
+		~SOwnerGuard() {
+			eventOwner = prev;
+			if (--ai->eventDepth == 0) {
+				ai->frameTime += std::chrono::steady_clock::now() - t0;
+			}
+		}
 	} guard(this);
+	if (eventDepth == 1) {
+		if (topic == EVENT_UPDATE) {
+			LogSlowFrame();
+		}
+		++frameEvents[topic % frameEvents.size()];
+	}
 	return (this->*eventHandler)(topic, data);
+}
+
+void CCircuitAI::LogSlowFrame()
+{
+	const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(frameTime).count();
+	if ((ms >= CSlowScope::SLOW_MS) && (lastFrame >= 0)) {  // not Init's
+		const auto most = std::max_element(frameEvents.begin(), frameEvents.end());
+		LOG("SLOW %i | %i ms | frame %i: %i events, most of topic %i (x%i)", skirmishAIId, ms, lastFrame,
+				std::accumulate(frameEvents.begin(), frameEvents.end(), 0), (int)(most - frameEvents.begin()), *most);
+	}
+	frameTime = std::chrono::steady_clock::duration::zero();
+	frameEvents.fill(0);
 }
 
 void CCircuitAI::NotifyGameEnd()
@@ -770,10 +802,18 @@ int CCircuitAI::Update(int frame)
 		}
 	}
 
-	allyTeam->Update(this);
-
-	scheduler->ProcessTasks(frame);
-	UpdateActions();
+	{  // a slow frame names its part (CSlowScope)
+		CSlowScope st(this, "Update: ally team");
+		allyTeam->Update(this);
+	}
+	{
+		CSlowScope st(this, "Update: scheduled tasks, path replies");
+		scheduler->ProcessTasks(frame);
+	}
+	{
+		CSlowScope st(this, "Update: unit actions");
+		UpdateActions();
+	}
 
 #ifdef DEBUG_VIS
 	if (frame % FRAMES_PER_SEC == 0) {
@@ -1694,6 +1734,14 @@ void CCircuitAI::PrepareAreaUpdate()
 {
 	GetPathfinder()->SetAreaUpdated(false);  // one pathfinder for few allies
 	GetEnemyManager()->SetAreaUpdated(false);  // one enemy manager for few allies
+}
+
+CSlowScope::~CSlowScope()
+{
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
+	if (ms.count() >= SLOW_MS) {
+		ai->LOG("SLOW %i | %i ms | %s", ai->GetSkirmishAIId(), (int)ms.count(), what);
+	}
 }
 
 } // namespace circuit

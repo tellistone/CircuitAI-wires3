@@ -15,8 +15,8 @@ namespace circuit {
 
 /*
  * Guard slot for an early builder (see behaviour.json "guard").
- * Holds at most one fighter. The slot goes inactive, and releases its guard,
- * while the builder retreats or stands in a safe spot.
+ * Holds at most one fighter, which stands between the builder and the enemy (no engine Guard order). The slot goes
+ * inactive, and releases its guard, while the builder retreats or stands in a safe spot.
  */
 class CFGuardTask: public IFighterTask {
 public:
@@ -36,7 +36,7 @@ public:
 	bool IsVipSafe() const { return isVipSafe; }
 	ICoreUnit::Id GetVipId() const { return vipId; }
 	bool IsGuardedPool() const { return isGuardedVip; }
-	bool IsInterposing() const { return isInterposing; }  // its guard holds a spot between the vip and an enemy
+	bool IsInterposing() const { return isInterposing; }  // its guard faces an enemy seen near the vip
 
 private:
 	void CheckVip(CCircuitUnit* vip);
@@ -51,7 +51,6 @@ private:
 	void DebugLog(CCircuitUnit* vip, const char* event) const;
 	void Pull(CCircuitUnit* vip);
 	void Interpose(CCircuitUnit* unit, CCircuitUnit* vip);
-	void GuardVip(CCircuitUnit* unit, CCircuitUnit* vip);
 	float GetExcludedInflAt(CCircuitUnit* vip, const springai::AIFloat3& pos) const;
 
 	ICoreUnit::Id vipId;
@@ -64,8 +63,8 @@ private:
 	float lastAlly;  // allied influence at the builder, guards excluded (last check)
 	float lastEnemy;  // enemy influence at the builder (last check)
 	int nextDebugFrame;
-	bool isInterposing;  // the guard holds a spot between the vip and an enemy instead of the engine Guard
-	springai::AIFloat3 interposeSpot;  // last spot it was sent to  // guard was released under enemy threat: slot stays closed until this frame
+	bool isInterposing;  // its spot faces an enemy seen within interpose range, not the enemy at large
+	springai::AIFloat3 interposeSpot;  // last spot it was sent to
 	int summonFrame;  // the guard was pulled then and hasn't reached the vip yet (opening log), -1 = none
 };
 

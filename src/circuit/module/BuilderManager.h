@@ -317,8 +317,8 @@ public:
 								   float cost = 1.0f,
 								   bool isActive = true,
 								   int timeout = ASSIGN_TIMEOUT);
-	IBuilderTask* EnqueueGuard(IBuilderTask::Priority priority,
-							   CCircuitUnit* target,
+	IBuilderTask* EnqueueStand(IBuilderTask::Priority priority,
+							   const springai::AIFloat3& spot,
 							   int timeout = ASSIGN_TIMEOUT);
 	IUnitTask* EnqueueWait(int timeout);
 	CRetreatTask* EnqueueRetreat();
@@ -426,15 +426,21 @@ public:
 	 */
 	// DefaultMakeTask sends this armed builder to fight at home (IBuilderTask::Reevaluate re-plans on the same test)
 	bool IsHomeFight(CCircuitUnit* unit);
-	// quota.raid_defence's siege (CRaidDefence::SSiege): a commander called to the factory (Reevaluate re-plans on it)
+	// quota.raid_defence: a commander the plan has called to a site (CRaidDefence::IsCalled; Reevaluate re-plans on it)
 	bool IsSiegeCall(CCircuitUnit* unit) const;
-	// ... a defence sited on factory, toward dangerPos: one at a time (the siege one there is returned), NOW for any
-	// builder to take or help, past its flee zones (IsCommJobSafe). nullptr: none to build
-	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, const springai::AIFloat3& dangerPos);
+	// The factory's turret job (CRaidDefence's fortification), nullptr: none
+	IBuilderTask* FindSiegeDefence(CCircuitUnit* factory) const;
+	// The turret it builds at pos: the first one porcupine.land/water lists (its build order) that hits ground
+	CCircuitDef* GetSiegeDefenceDef(const springai::AIFloat3& pos) const;
+	// That turret at factory's edge toward dangerPos (the caller checks there's none yet: one at a time), NOW for any
+	// builder to take or help, past its flee zones (IsCommJobSafe)
+	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const springai::AIFloat3& dangerPos);
 	static bool IsSiegeJob(const IUnitTask* task);  // MakeSiegeDefence's
 	// On that job and within siege_zero_dist of its site: no flee from danger (a health retreat still)
 	bool IsAtSiegeJob(CCircuitUnit* unit) const;
-	void PullSiegeBuilders(IBuilderTask* task, CCircuitUnit* factory);
+	// Constructors (not the commander) that get there in time, nearest first, off any job but an urgent one, part-built
+	// ones too, till the job builds in strongpoint_build_sec; past the usual cap on one job's build power
+	void PullSiegeBuilders(IBuilderTask* task, const std::function<bool (CCircuitUnit*)>& isInTime);
 	// An uncovered danger (recently seen ones included) within the wide (stop-fleeing) line: no morph now
 	bool IsCommInDanger(CCircuitUnit* unit);
 	/*
@@ -475,11 +481,12 @@ public:
 	// 20 s; after leash or time (isLong): 60 s
 	void BanCommTarget(CCircuitUnit* comm, ICoreUnit::Id id, bool isLong);
 	// quota.set_piece (CSetPiece): a commander may join a set piece, through the commander attack's gates
-	// (IsCommAttackFree) without its target test
-	bool IsSetPieceFree(CCircuitUnit* unit);
+	// (IsCommAttackFree) without its target test. One quota.raid_defence has called: only for a rush (isRush), off its
+	// urgent job
+	bool IsSetPieceFree(CCircuitUnit* unit, bool isRush);
 	// ... and joins it in a commander attack of its own with no target yet, which the set piece then holds (its filter,
 	// comm_reach and its end instead of IsCommTargetOk, the leash and max_sec); nullptr: a gate failed
-	CAttackTask* StartSetPieceAttack(CCircuitUnit* unit);
+	CAttackTask* StartSetPieceAttack(CCircuitUnit* unit, bool isRush);
 	// Its attack's duel is still won at 1.0x where it stands (isAlpha: their D-gun taken as ready): neither the flee
 	// nor the health retreat (with isAlpha) takes it out; both commanders walk at about the same speed
 	bool IsCommDuelHeld(CCircuitUnit* unit, bool isAlpha);
@@ -634,7 +641,8 @@ private:
 	// The danger exits every pick starts with: true when one decides, outTask then its task, or nullptr to keep at the
 	// current one (a defence it was cornered into, or is building)
 	bool MakeDangerTask(CCircuitUnit* unit, SCommState* commState, IUnitTask*& outTask);
-	// IsSiegeCall: the factory's defence job while there is one; nullptr: none (MakeDangerTask's IsHomeFight fights)
+	// IsSiegeCall: at a factory, its turret job while there is one; else nullptr in a home fight (MakeDangerTask's
+	// IsHomeFight fights), else it stands at the site's spot between the site and the raid (a stand job)
 	IUnitTask* MakeSiegeTask(CCircuitUnit* unit);
 	// A walking builder in the opening: the danger exits, then a pick only while a NOW job or a stall fix it could
 	// take waits, kept only if it is one
@@ -665,7 +673,8 @@ private:
 	// flee's end line, not disarmed or morphing, the opening switch, cooldown, on a job or idle, no home fight, a job
 	// neither NOW nor about to finish, no anchored protect), then the nearest enemy that passes IsCommTargetOk
 	bool TryCommAttack(CCircuitUnit* unit, SCommState* state);
-	bool IsCommAttackFree(CCircuitUnit* unit, SCommState* state);  // TryCommAttack's gates
+	// TryCommAttack's gates; isUrgentOk: its job may be urgent (a rush set piece comes first)
+	bool IsCommAttackFree(CCircuitUnit* unit, SCommState* state, bool isUrgentOk = false);
 	// The attack's start: its anchor, the task and its state (target nullptr: none yet, a set piece's)
 	CAttackTask* BeginCommAttack(CCircuitUnit* unit, SCommState* state, CEnemyInfo* target);
 	// Its kind (SAttack::Kind) among kinds, 0: none (unknown type, not seen: in LOS, a building also in radar)

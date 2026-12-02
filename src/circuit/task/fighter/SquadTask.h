@@ -71,24 +71,19 @@ public:
 	 */
 	// Committed to the commander's fight while the protect says go (CProtect::IsActing)
 	bool IsProtecting() const;
-	// Committed to a raid incident in its no-go: it waits at the gathering post (CProtect::GetGather)
-	bool IsGathering() const;
 	// Running along an escape path: a committed group counts 0 meanwhile. Default: never
 	virtual bool IsFleeing(int frame) const { return false; }
 	/*
 	 * Set piece attack (quota.set_piece, CSetPiece)
 	 */
 	bool IsInSetPiece() const;  // latched by the running set piece (CSetPiece::Has)
-	// Where it waits, committed: its set piece point until its release, else the protect's gathering post;
-	// invalid: none
+	// Where it waits, committed: its set piece point until its release; invalid: none
 	springai::AIFloat3 GetWaitPos() const;
 	// Where its committed fight is: its set piece's target, else the protect's goal; invalid: none
 	springai::AIFloat3 GetCommitGoal() const;
-	// Committed to the commander protect: protecting or gathering
-	bool IsProtectCommitted() const { return IsProtecting() || IsGathering(); }
-	// Committed to a central fight: protecting, gathering or in a set piece. Rallies, merges, guard pulls and the raid
-	// defence leave it alone
-	bool IsCommitted() const { return IsProtectCommitted() || IsInSetPiece(); }
+	// Committed to a central fight: protecting or in a set piece. Rallies, merges, guard pulls and the raid defence
+	// leave it alone
+	bool IsCommitted() const { return IsProtecting() || IsInSetPiece(); }
 	// Would its own pick reject an enemy at pos with this strength (its allowance there, ally cover included)?
 	bool IsRejectedAt(const springai::AIFloat3& pos, float strength) const;
 	// Waiting for its set piece release: its units return fire only (never more than their own fire state), so a
