@@ -198,11 +198,12 @@
 	// one unit at a time), picked from a cost map started where it built; a build starts the frame after its builder
 	// arrives
 	// big_assist: a static costing this much metal or more (fusion, singularity, moho geo, Bertha, superweapons) is
-	// never started twice at once: the energy planner and the big gun pick queue no second job while one is queued or
-	// under way, so builders pick that one and help it. Our frame of one that no job builds (its builders died, its job
-	// timed out) gets a repair job at once. A job no builder is on in enemy-held ground doesn't hold a new one back.
-	// Turret jobs are not limited, but any static this big left unfinished with no job is finished, not reclaimed
-	// (the watchdog). 0 = off
+	// never started twice at once, counting our allies' too: the energy planner and the big gun pick queue no second job
+	// while one is queued or under way, or a frame of it stands, ours or an ally's; builders pick that one and help it.
+	// A frame of it that no job of ours builds (its builders died, its job timed out, an ally's) gets a repair job at
+	// once. With none of our builders on it, a job or frame in enemy-held ground doesn't hold a new one back, nor a frame
+	// with no progress for 3 x build_chain.json escalation.stale. Turret jobs are not limited, but any static this big of
+	// ours left unfinished with no job is finished, not reclaimed (the watchdog). 0 = off
 	"builder_jobs": {
 		"weight": {"low": 1, "normal": 2, "high": 4},
 		"travel": {"low": 10, "normal": 20, "high": 30},

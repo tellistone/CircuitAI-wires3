@@ -1707,32 +1707,63 @@ IBuilderTask* CBuilderManager::GetBigJob(CCircuitDef* cdef, IBuilderTask::BuildT
 		return nullptr;
 	}
 	CInfluenceMap* inflMap = circuit->GetInflMap();
-	auto isHeld = [inflMap](const IBuilderTask* task) {
-		return !task->GetAssignees().empty() || (inflMap->GetInfluenceAt(task->GetPosition()) >= -INFL_EPS);
+	auto isSafe = [inflMap](const AIFloat3& pos) {
+		return inflMap->GetInfluenceAt(pos) >= -INFL_EPS;
 	};
 	for (IBuilderTask* task : buildTasks[static_cast<IBuilderTask::BT>(type)]) {
-		if ((task->GetBuildDef() == cdef) && isHeld(task)) {
+		if ((task->GetBuildDef() == cdef) && (!task->GetAssignees().empty() || isSafe(task->GetPosition()))) {
 			return task;
 		}
 	}
-	// Our frame of it that no job builds (its builders died, its job timed out): finish it
-	for (auto& kv : circuit->GetTeamUnits()) {
-		CCircuitUnit* frame = kv.second;
-		if ((frame->GetCircuitDef() != cdef) || (unfinishedUnits.find(frame) != unfinishedUnits.end())
-			|| (reclaimedUnits.find(frame) != reclaimedUnits.end()) || !frame->GetUnit()->IsBeingBuilt())
+	// A frame of it, ours or an ally's, that no job of ours builds (its builders died, its job timed out, an ally's
+	// project): help finish it. With none of ours on it, not one in enemy-held ground, nor one stuck as long as
+	// escalation lets a stuck frame block (ESC_STUCK_STALES x escalation.stale without progress)
+	const int frame = circuit->GetLastFrame();
+	const int stuckFrames = circuit->GetMilitaryManager()->GetEscalationStaleFrames() * ESC_STUCK_STALES;
+	circuit->UpdateFriendlyUnits();
+	for (const auto& kv : circuit->GetFriendlyUnits()) {
+		CAllyUnit* au = kv.second;
+		if ((au->GetCircuitDef()->GetId() != cdef->GetId()) || !au->GetUnit()->IsBeingBuilt()) {
+			continue;
+		}
+		CCircuitUnit* own = circuit->GetTeamUnit(au->GetId());
+		if ((own != nullptr)
+			&& ((unfinishedUnits.find(own) != unfinishedUnits.end()) || (reclaimedUnits.find(own) != reclaimedUnits.end())))
+		{
+			continue;  // its job is above, or it goes away
+		}
+		const float progress = au->GetUnit()->GetBuildProgress();
+		auto itf = bigFrames.find(au->GetId());
+		if ((itf == bigFrames.end()) || (progress > itf->second.progress) || (progress < itf->second.progress - 0.01f)) {
+			bigFrames[au->GetId()] = {progress, frame};  // new (live for a while), rising, or a reused id
+		}
+		auto itr = repairedUnits.find(au->GetId());
+		if (((itr == repairedUnits.end()) || itr->second->GetAssignees().empty())
+			&& ((frame - bigFrames[au->GetId()].riseFrame >= stuckFrames) || !isSafe(au->GetPos(frame))))
 		{
 			continue;
 		}
-		auto it = repairedUnits.find(frame->GetId());
-		if (it != repairedUnits.end()) {
-			if (isHeld(it->second)) {
-				return it->second;
-			}
-		} else if (inflMap->GetInfluenceAt(frame->GetPos(circuit->GetLastFrame())) >= -INFL_EPS) {
-			return EnqueueRepair(priority, frame);
-		}
+		return GetFrameRepair(au, priority);
 	}
 	return nullptr;
+}
+
+IBuilderTask* CBuilderManager::GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority)
+{
+	// The repair job follows it by id: ally units are re-made on every friendly update
+	auto it = repairedUnits.find(frame->GetId());
+	if (it != repairedUnits.end()) {
+		if (static_cast<int>(priority) > static_cast<int>(it->second->GetPriority())) {
+			it->second->ChangePriority(priority);
+		}
+		return it->second;
+	}
+	CBRepairTask* task = new CBRepairTask(this, priority, frame);
+	buildTasks[static_cast<IBuilderTask::BT>(IBuilderTask::BuildType::REPAIR)].insert(task);
+	buildTasksCount++;
+	buildUpdates.push_back(task);
+	repairedUnits[frame->GetId()] = task;
+	return task;
 }
 
 IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current)
@@ -2195,19 +2226,8 @@ IBuilderTask* CBuilderManager::AssistEscalationFrame(CAllyUnit* frame)
 			return it->second;
 		}
 	}
-	// An ally's frame (or ours that no job builds): assist it. The repair job follows it by id, ally units are
-	// re-made on every friendly update
-	CBRepairTask* task;
-	auto it = repairedUnits.find(frame->GetId());
-	if (it != repairedUnits.end()) {
-		task = it->second;
-	} else {
-		task = new CBRepairTask(this, IBuilderTask::Priority::NOW, frame);
-		buildTasks[static_cast<IBuilderTask::BT>(IBuilderTask::BuildType::REPAIR)].insert(task);
-		buildTasksCount++;
-		buildUpdates.push_back(task);
-		repairedUnits[frame->GetId()] = task;
-	}
+	// An ally's frame (or ours that no job builds): assist it
+	IBuilderTask* task = GetFrameRepair(frame, IBuilderTask::Priority::NOW);
 	PromoteEscalation(task);
 	return task;
 }
