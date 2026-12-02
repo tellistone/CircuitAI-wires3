@@ -45,15 +45,17 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
     and whether the fight is the plan's, and judges them with the strength it counts there.
   - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold
-    against the biggest raid, the one with the fewest riots first, then the most exposed. One moves when its site
-    holds without it (a turret went up there) or has 2 riots more than a short site, and otherwise holds its site
-    whatever the odds. Each waits within `anchor_leash` (400) of its site with no target: raid defence decides where
-    they stand, and they no longer park at chokes (with raid defence off they walk round our held ground). Guard slots
-    never pull an anchored riot, and a new one takes no guard slot while the plan runs. The commander is called to a
-    site at least one raider short without it, and builds the factory's turret there, else stands where an anchored
-    riot waits, between the site and the raid, on a patrol of that spot (no guard order). A raided factory short of
-    cover gets a turret facing the raid when the constructors can finish it in time (each for the time it has there),
-    with constructors pulled till it builds in `strongpoint_build_sec` (10).
+    against the biggest raid, then to one where a constructor of ours works out of turret cover, then to one with no
+    turret cover, then the one with the fewest riots, then the one nearest the front (the soonest a raid, or a phantom
+    at our line's chokes, gets there). One moves when another site is a better tier than its own (a turret went up
+    there, or a constructor moved out of turret cover elsewhere) or, both short, its own has 2 riots more, and otherwise
+    holds its site whatever the odds. Each waits within `anchor_leash` (400) of its site with no target: raid defence
+    decides where they stand, and they no longer park at chokes (with raid defence off they walk round our held ground).
+    Guard slots never pull an anchored riot, and a new one takes no guard slot while the plan runs. The commander is
+    called to a site at least one raider short without it whose spot it can reach, and builds the factory's turret
+    there, else stands where an anchored riot waits, between the site and the raid, on a patrol of that spot (no guard
+    order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in time
+    (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
   - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
     than the main body; any more go back to scouting.
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
@@ -61,14 +63,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
     reserve is short, set pieces take no raid groups away from our ground.
   - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
-    frame cancelled or decayed): the killer's raid, when it was first tracked, its time then to the site it reached
-    soonest against our nearest group's, how long till the main body, a detachment or its pickets attacked it, and the
-    plan, its goal and our nearest group against the loss. It shows which part of the race to the mex we lose: warning,
-    positions, decision or aim.
+    frame cancelled or decayed; "no known attacker"): the killer's raid, when it was first tracked, its time then to the
+    site it reached soonest against our nearest group's, how long till the main body, a detachment or its pickets
+    attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the race to the
+    mex we lose: warning, positions, decision or aim.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage
     bypass).
+
+- **Raid defence counts our units by how good they are against raiders (`quota.raid_defence.raid_factor`, new; true in
+  behaviour.json, missing: false).** Each unit of ours counts its power x its `raid_thr_mod` wherever raid defence
+  weighs our side: its groups' own judgments (target picks, escape, flee cover) and the plan's counts (the reserve, the
+  turrets covering a site, anchored riots, the called commander). The raids' threat already has the enemy's
+  `raid_thr_mod`, so both sides are on one scale: a riot at 1.5 counts half again, a raider at 0.5 half. The siege's
+  count of our army is unchanged.
 
 - **No unit guards with an engine Guard order: guards stand between their charge and the enemy (`guard.interpose`
   defaults unchanged; distance 0 now means at the builder, not the engine Guard).** A builder's guard slot no longer

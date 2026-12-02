@@ -458,10 +458,9 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 	CTerrainManager::CorrectPosition(spot);
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	if (!terrainMgr->CanMoveToPos(unit->GetArea(), spot)) {
-		spot = vipPos;
-		if (!terrainMgr->CanMoveToPos(unit->GetArea(), spot)) {
-			return;  // nowhere to stand: kept as it is
-		}
+		// The vip's spot, else the nearest ground to it the guard can stand on (a hover builder offshore)
+		spot = terrainMgr->CanMoveToPos(unit->GetArea(), vipPos) ? vipPos
+				: terrainMgr->GetMovePosition(unit->GetArea(), vipPos);
 	}
 	// Re-order only when the spot moved noticeably (facing the enemy at large, a walking vip's moves a lot), so the
 	// guard isn't spammed with commands

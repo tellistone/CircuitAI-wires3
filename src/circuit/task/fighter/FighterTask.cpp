@@ -1106,7 +1106,7 @@ const std::vector<IFighterTask::SUnitStrength>& IFighterTask::GetUnitStrengths()
 			// Def power has the unit's own full shield; with shields in the group, its share of theirs instead
 			const float basePower = shieldShares.empty() ? cdef->GetPower()
 					: cdef->GetPwrDamage() * sqrtf(std::max(cdef->GetHealth() + shieldShares[i] * SHIELD_MOD, 0.f));
-			const float power = basePower * sqrtf(std::max(unit->GetHealthPercent(), 0.f));
+			const float power = basePower * sqrtf(std::max(unit->GetHealthPercent(), 0.f)) * GetUnitPowerMod(cdef);
 			unitStrengths.push_back({unit, power});
 			strengthSum += power;
 			++i;

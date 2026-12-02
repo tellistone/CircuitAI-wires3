@@ -839,11 +839,15 @@ void CMilitaryManager::ReadConfig()
 				}
 				return (mask != 0) ? mask : def;
 			};
-			const Json::Value& qen = q["enable"];
-			if (!qen.isNull() && !qen.isBool()) {
-				circuit->LOG("CONFIG %s: quota.raid_defence.enable must be true or false, it is off", cfgName.c_str());
-			}
-			cfg.isEnabled = qen.isBool() && qen.asBool();
+			auto flag = [&](const char* key) {  // missing: false
+				const Json::Value& v = q[key];
+				if (!v.isNull() && !v.isBool()) {
+					circuit->LOG("CONFIG %s: quota.raid_defence.%s must be true or false, it is off", cfgName.c_str(), key);
+				}
+				return v.isBool() && v.asBool();
+			};
+			cfg.isEnabled = flag("enable");
+			cfg.isRaidFactor = flag("raid_factor");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.mexShare = num("mex_share", 0.33f, 0.f, 1.f);

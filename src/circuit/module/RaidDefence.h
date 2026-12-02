@@ -23,6 +23,7 @@
 
 namespace circuit {
 
+class CAllyUnit;
 class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
@@ -61,7 +62,9 @@ class ISquadTask;
  *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
  *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first
- *   (dispersed: its pickets). A site's shortfall: its force over those and its cover.
+ *   (dispersed: its pickets). A site's shortfall: its force over those and its cover. With raid_factor each unit of
+ *   ours (turrets too) counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids'
+ *   threat has theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T, at
  *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share
@@ -108,16 +111,18 @@ class ISquadTask;
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
  * - Anchors: the solo hunters spread over the sites. Short: a site its turrets, riots and the called commander don't
- *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest
- *   riots, the most exposed first (value x how much sooner the earliest raid gets there than the main body); none
- *   short, to the site with the fewest. An anchored one goes there too when its own site holds without it (a turret
- *   went up there) or has 2 riots more than a short site; else it stays, whatever the odds there. It stands between its
+ *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: short first,
+ *   then one with a constructor out of turret cover, then one with no turret cover, then the fewest riots, then the
+ *   nearest the front (the soonest its earliest raid, or a phantom at our line's chokes, gets there). An anchored one
+ *   goes there too when that is a better tier (short, a bare constructor, no turret cover) than its own judged without
+ *   it, or as good, short, and its own has 2 riots more; else it stays, whatever the odds there. It stands between its
  *   site and the raid that reaches it soonest, anchor_leash out or half the way, waits there with no target
  *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. The plan's: guard slots
  *   never pull an anchored hunter, and a new one takes no guard slot (CMilitaryManager).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
- *   factory's first) if it gets there first; released once the shortfall without it is under one raider, or no raid
- *   comes, for posture_hold_sec, and not called again for posture_hold_sec after. There it builds the factory's turret,
+ *   factory's first) if it gets there first and can reach the site's spot; released once the shortfall without it is
+ *   under one raider, or no raid comes, for posture_hold_sec (or at once, the spot out of its reach), and not called
+ *   again for posture_hold_sec after. There it builds the factory's turret,
  *   fights at home, or stands at the site's spot between the site and the raid (an anchored riot's; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
@@ -143,6 +148,7 @@ class CRaidDefence {
 public:
 	struct SConfig {
 		bool isEnabled = false;
+		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		float mexShare = 0.33f;  // off for good once the ally team's finished mexes reach this share of the spots
@@ -233,6 +239,9 @@ public:
 	void OnEnemyKilled(const CEnemyInfo* enemy, int attackerId);
 	// It hit one of our mexes, constructors or factories within the last ATTACKER_FRAMES
 	bool IsRecentAttacker(ICoreUnit::Id id, int frame) const;
+	// What our unit's power counts for, in the plan and in its groups' judgments: x its raid_thr_mod with raid_factor
+	// (how good it is against raiders, the enemy's side of which the raids' threat already has), else 1
+	float GetUnitPowerMod(const CCircuitDef* cdef) const { return cfg.isRaidFactor ? cdef->GetRaidThrMod() : 1.f; }
 
 	// Siege, each second while on (see above)
 	struct SSiege {
@@ -319,7 +328,7 @@ private:
 		float main = 0.f;  // the main body: at its fire sack while withdrawing, else wherever it gets there in time
 		float force = 0.f;  // the enemy's (GetForceAt)
 		float biggest = 0.f;  // the biggest tracked raid's force that reaches it within horizon_sec; none: Bmax
-		float exposure = 0.f;  // value x how much sooner the earliest raid (or phantom) gets there than the main body
+		bool isBareBuilder = false;  // a constructor of ours there is out of turret cover
 		float early = std::numeric_limits<float>::max();  // the earliest raid's tE (rushes too), and its spot
 		springai::AIFloat3 earlyPos = -RgtVector;
 		float earlyAny = std::numeric_limits<float>::max();  // ... with the phantoms in standby
@@ -391,6 +400,7 @@ private:
 	bool IsInTime(const SSite& site, CCircuitUnit* unit, float earliest) const {
 		return GetArriveSec(site, unit) <= earliest;
 	}
+	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
@@ -419,6 +429,8 @@ private:
 	bool IsBeaten(const SRaid& r, float strength, bool isCurrent) const;
 	bool IsInReach(const SBody& b, const SRaid& r) const;  // its core gets to the raid's spot within horizon_sec
 	const SRaid* PickTarget(const SBody& b, int frame) const;  // the main body's attack; nullptr: none
+	bool MayAttack(const SBody& b, const SRaid& r, bool isCurrent) const;  // in reach, beaten, no detachment's
+	bool IsHitByOther(const SBody& b, const SRaid& r) const;  // a raid but r that b may attack hits our assets
 	void UpdateMainBody(int frame);
 	void SetPosture(SBody& body, Posture posture, int raidId, const springai::AIFloat3& goal, int frame);
 	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)

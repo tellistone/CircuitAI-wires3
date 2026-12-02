@@ -96,6 +96,11 @@ bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitD
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 
+float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const
+{
+	return GetMilitaryMgr()->GetRaidDefence()->GetUnitPowerMod(cdef);
+}
+
 void CRaidDefendTask::OnNoTarget(bool isContestedAllowed)
 {
 	// quota.protect: committed with nothing to hunt, head for the ward's goal as a raid does; else wait at the plan's

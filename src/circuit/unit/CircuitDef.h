@@ -457,7 +457,8 @@ public:
 	// How good this type is against raiders, 0.1..4: behaviour.json per unit "raid_thr_mod", else quota.raid_thr_role
 	// for its main role (the first in its role list), else 1. As an enemy: its threat on the raid view (CThreatMap
 	// raid layers, read by raid and scout tasks) is its threat (thr_mod included) x this. As ours: an attack group
-	// judges enemy raiders and scouts with its strength x its units' power-weighted value (CAttackTask::GetRaidFactor)
+	// judges enemy raiders and scouts with its strength x its units' power-weighted value (CAttackTask::GetRaidFactor),
+	// and raid defence counts each unit of ours x this (quota.raid_defence.raid_factor, CRaidDefence::GetUnitPowerMod)
 	static constexpr float MIN_RAID_THR_MOD = 0.1f;
 	static constexpr float MAX_RAID_THR_MOD = 4.f;
 	void SetRaidThrMod(float value) { raidThrMod = value; }

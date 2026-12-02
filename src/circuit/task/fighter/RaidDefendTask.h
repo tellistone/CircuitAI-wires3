@@ -56,6 +56,7 @@ protected:
 	virtual bool IsContestedAllowed() const override { return false; }
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
+	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
 
 private:
 	static constexpr float CONTACT_SLACK = 100.f;  // in contact: within the leader's range + this
