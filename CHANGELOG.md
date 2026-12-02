@@ -44,8 +44,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
     reserve is short, set pieces take no raid groups away from our ground.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
-    Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E, the raider-only factories and
-    the free targets by the factory.
+    Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
+    factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage
+    bypass).
 
 - **Raid defence siege: known raiders count, constructors commit to the factory's defence, and enemies by the
   factory are free targets (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, `siege_lost_sec`, new keys).**

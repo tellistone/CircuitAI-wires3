@@ -594,9 +594,6 @@ void CRaidDefence::UpdateSiege(int frame)
 				enemy, circuit->GetAllyTeam()->GetAliveSize(), cfg.siegeMin * oneSiege, next.mobile, next.isOutnumbered);
 	}
 	siege = next;
-	if (siege.isOutnumbered) {
-		circuit->GetFactoryManager()->AbortNonRaiders();
-	}
 	// The enemies by our factories: thr_mod 0 for target picks (GetFreeThreatAt)
 	freeEnemies.clear();
 	if (cfg.siegeZeroDist <= 0.f) {

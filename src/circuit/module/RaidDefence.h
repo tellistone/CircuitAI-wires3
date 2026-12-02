@@ -44,18 +44,18 @@ class ISquadTask;
  * - Raids (enemy groups): CEnemyManager::MakeBlobs over the counted enemies (an enemy_roles type, or a commander or a
  *   mobile riot: a rush; mobile, not flying, armed against land or water, seen within horizon_sec and fading to half
  *   weight every FADE_FRAMES out of sight), each with the count bonus. A raid keeps the id of one a second ago that it
- *   shares at least half of the smaller one's members with. tE, its time to a site: the site's travel map at its spot at
- *   its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked: it
- *   reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked). A rush is the set piece's (CSetPiece):
- *   not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
+ *   shares at least half of the smaller one's members with. tE, its time to a site: the site's travel map at its spot
+ *   at its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked:
+ *   it reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked). A rush is the set piece's
+ *   (CSetPiece): not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
  *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most MAX_SITES
  *   (the least valuable joins the nearest), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's
- *   income x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a threat-aware travel map (CTravelMap) for our raiders'
- *   movement type: our time to it, and read at a raid's spot and speed, the raid's. Its earliest raid (rushes too), and
- *   with the phantoms in standby. Cover: the turrets covering its weakest static. Poor: cover and anchors beat the
- *   biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP of that; else attractive. A fire sack: a
- *   factory's site, or one with cover or anchors.
+ *   income x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a
+ *   threat-aware travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and
+ *   speed, the raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering
+ *   its weakest static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down
+ *   to POOR_KEEP of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
  *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first. A site's
  *   shortfall: its force over those and its cover.
@@ -65,8 +65,8 @@ class ISquadTask;
  *   of our raiders of the roles in whole units.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
- * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with the
- *   best COF with it counted (none: the nearest), kept till it is overrun there (the core in it, still under
+ * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with
+ *   the best COF with it counted (none: the nearest), kept till it is overrun there (the core in it, still under
  *   cof_withdraw), then the next. It holds there, its escape off while the sack holds cof_withdraw, till the screen
  *   point holds cof_fight.
  * - Attack: a raid in sight (the current one: out of sight for under posture_hold_sec), tracked, no detachment's, whose
@@ -76,37 +76,37 @@ class ISquadTask;
  *   the strongpoints there beat on their own (COF without us of cof_fight; the current one: cof_attack): the called
  *   commander is a riot of its own, and nobody crowds it. A rush: only engaged, while the set piece isn't on it.
  * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
- *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the earliest
- *   raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not conceded is
- *   least. Spots: the sites, and a quarter and half of the way from the 3 attractive sites each of the 2 soonest raids
- *   reaches first towards it, each stepped into a turret's range when just outside it. Safe: out of every tracked
- *   raid's range + its travel in screen_margin_sec, and a fire sack it reaches before every raid. A site no safe spot
- *   gets to first is conceded; none held: the best fire sack. Kept unless another beats it by SCREEN_SWITCH_SEC for
- *   posture_hold_sec.
+ *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the
+ *   earliest raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not
+ *   conceded is least. Spots: the sites, and a quarter and half of the way from the 3 attractive sites each of the 2
+ *   soonest raids reaches first towards it, each stepped into a turret's range when just outside it. Safe: out of every
+ *   tracked raid's range + its travel in screen_margin_sec, and a fire sack it reaches before every raid. A site no
+ *   safe spot gets to first is conceded; none held: the best fire sack. Kept unless another beats it by
+ *   SCREEN_SWITCH_SEC for posture_hold_sec.
  * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
  *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
  *   cof_fight; it rejoins once its raid is gone or it no longer holds cof_fight.
- * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold at
- *   a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the goal
- *   over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
+ * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold
+ *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
+ *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
  * - Anchors: the solo hunters spread over the sites. Short: a site its turrets, riots and the called commander don't
- *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest riots, the most
- *   exposed first (value x how much sooner the earliest raid gets there than the main body); none short, to the site
- *   with the fewest. An anchored one goes there too when its own site holds without it (a turret went up there) or has
- *   2 riots more than a short site; else it stays, whatever the odds there. It stands between its site and the raid
- *   that reaches it soonest, anchor_leash out or half the way, waits there with no target (quota.solo_hunt's parking),
- *   and hunts only within anchor_leash + its range of its site. The plan's: guard slots never pull an anchored hunter,
- *   and a new one takes no guard slot (CMilitaryManager).
+ *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest
+ *   riots, the most exposed first (value x how much sooner the earliest raid gets there than the main body); none
+ *   short, to the site with the fewest. An anchored one goes there too when its own site holds without it (a turret
+ *   went up there) or has 2 riots more than a short site; else it stays, whatever the odds there. It stands between its
+ *   site and the raid that reaches it soonest, anchor_leash out or half the way, waits there with no target
+ *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. The plan's: guard slots
+ *   never pull an anchored hunter, and a new one takes no guard slot (CMilitaryManager).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
  *   factory's first) if it gets there first; released once the shortfall without it is under one raider, or no raid
  *   comes, for posture_hold_sec, and not called again for posture_hold_sec after. There it builds the factory's turret,
  *   fights at home, or stands by the static nearest the raid (CBuilderManager).
- * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret
- *   at its edge facing that raid, if the constructors can build it before the raid (each for the time it has there);
- *   once started it is finished. The constructors that get there in time are pulled, nearest first, till it builds in
- *   strongpoint_build_sec.
+ * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
+ *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
+ *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
+ *   builds in strongpoint_build_sec.
  * Scouts (our ground scouts by main role, whatever the roles): one group each, tripwire_scouts per approach; the one
  * nearest the biggest raid stronger than the main body shadows it, out of its range on our side; any more go back to
  * scouting. They never fight and never count.
@@ -116,9 +116,9 @@ class ISquadTask;
  * R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups on their way first, never below D.
  * Siege (an early raider rush on our base): E, the threat of known enemy raiders and scouts seen within siege_lost_sec,
  * per player of the ally team, against our armed mobiles' power. Outnumbered (and the raiders' threat at least
- * siege_min x the strongest one seen; held siege_hold_sec): factories make raiders only (CFactoryManager, CRecruitTask),
- * D is uncapped, porcupine.prevent is siege_prevent till siege_prevent_sec after. Enemy mobiles within siege_zero_dist
- * of our factories have thr_mod 0 for target picks (GetFreeThreatAt).
+ * siege_min x the strongest one seen; held siege_hold_sec): D is uncapped, porcupine.prevent is siege_prevent till
+ * siege_prevent_sec after. What factories build is never changed. Enemy mobiles within siege_zero_dist of our factories
+ * have thr_mod 0 for target picks (GetFreeThreatAt).
  * The window: the plan runs until the ally team's finished mexes reach mex_share of the map's spots; then every group is
  * released for good. Logs: RAIDDEF state every 10 s while there is something to show; posture, detachment, anchor,
  * call, recruit and release lines; RAIDDEF minute.
