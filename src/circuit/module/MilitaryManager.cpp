@@ -5549,7 +5549,7 @@ void CMilitaryManager::UpdateAttackThreatFloor()
 	const bool isSwitch = (isAttackThreatFloor != wasFloor);
 	// The numbers go to the log on every switch and every 30 s, so the floor can be checked against a game
 	const int frame = circuit->GetLastFrame();
-	if (isSwitch || (frame >= attackThreatFloorLogFrame)) {
+	if ((isSwitch || (frame >= attackThreatFloorLogFrame)) && circuit->IsDebugLog()) {  // the breakdown is for the log only
 		attackThreatFloorLogFrame = frame + FRAMES_PER_SEC * 30;
 		circuit->DLOG("THREAT FLOOR %s%s: army %.0f vs enemy %.0f metal per team (%.2f; on below %.2f, off from %.2f)",
 				isAttackThreatFloor ? "on" : "off", isSwitch ? " (switched)" : "", ours, enemyPerTeam,

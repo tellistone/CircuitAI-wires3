@@ -2,10 +2,10 @@
 {
 // Master switch for debug output. true = the feature log lines in infolog (RAIDDEF, SETPIECE, BALANCE, PROTECT, CHOKE, TURRET, REBUILD, ...),
 // the public chat lines (economy.chat, set_piece.chat) and the set piece map labels, as their own keys say. false = all of them off,
-// whatever those keys say (also flee_log, guard.debug, economy.opening.log, economy.restore.log): set false for a release.
-// Always printed: the version, terrain and config-load lines, CONFIG warnings, errors, RESIGN, TASK orphan and SLOW frame
-// warnings (the startup config summaries such as DENSITY, MS_PULL config and THR_MOD config are debug lines). Missing = true
-"debug_log": true,
+// whatever those keys say (also flee_log, guard.debug, economy.opening.log, economy.restore.log): false for a release (as shipped), true for test games.
+// Always printed: the version, terrain and config-load lines, CONFIG warnings, errors, RESIGN and TASK orphan; SLOW frame warnings
+// are debug lines, as are the startup config summaries (DENSITY, MS_PULL config, THR_MOD config, ...). Missing = true
+"debug_log": false,
 "quota": {
 	"scout": 1,  // max scout units out of raiders
 	"scout_per_mex": 1.0,

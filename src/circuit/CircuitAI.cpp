@@ -177,7 +177,7 @@ void CCircuitAI::LogSlowFrame()
 	const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(frameTime).count();
 	if ((ms >= CSlowScope::SLOW_MS) && (lastFrame >= 0)) {  // not Init's
 		const auto most = std::max_element(frameEvents.begin(), frameEvents.end());
-		LOG("SLOW %i | %i ms | frame %i: %i events, most of topic %i (x%i)", skirmishAIId, ms, lastFrame,
+		DLOG("SLOW %i | %i ms | frame %i: %i events, most of topic %i (x%i)", skirmishAIId, ms, lastFrame,
 				std::accumulate(frameEvents.begin(), frameEvents.end(), 0), (int)(most - frameEvents.begin()), *most);
 	}
 	frameTime = std::chrono::steady_clock::duration::zero();
@@ -1754,7 +1754,7 @@ CSlowScope::~CSlowScope()
 {
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
 	if (ms.count() >= SLOW_MS) {
-		ai->LOG("SLOW %i | %i ms | %s", ai->GetSkirmishAIId(), (int)ms.count(), what);
+		ai->DLOG("SLOW %i | %i ms | %s", ai->GetSkirmishAIId(), (int)ms.count(), what);
 	}
 }
 
