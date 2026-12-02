@@ -199,12 +199,12 @@
 	// arrives
 	// big_assist: a static costing this much metal or more (fusion, singularity, moho geo, Bertha, superweapons) is
 	// never started twice at once: the energy planner and the big gun pick queue no second job while one is queued or
-	// under way, an allied AI claims one by escalation (singu, superweapons), or a frame of it stands, ours or an ally's
-	// within <big_assist_ally> elmos of our base (0 = allies' frames never count); builders pick that one and help it.
-	// A frame of it that no job of ours builds (its builders died, its job timed out, an ally's) gets a repair job at
-	// once. With none of our builders on it, a job or frame in enemy-held ground doesn't hold a new one back. Turret
-	// jobs are not limited, but any static this big of ours left unfinished with no job is finished, not reclaimed
-	// (the watchdog). big_assist 0 = off
+	// under way, an allied AI claims a singu by escalation, or a frame of it stands, ours or an ally's within
+	// <big_assist_ally> elmos of our base (0 = allies' frames never count; any range while our builders help it).
+	// Every 3 s a frame of any static this big on safe ground that no job of ours builds, ours (its builders died, its
+	// job timed out) or an ally's in that range, gets a repair job, so builders pick it and help. With none of our
+	// builders on it, a job or frame in enemy-held ground doesn't hold a new one back. Turret jobs are not limited, but
+	// any static this big of ours left unfinished with no job is finished, not reclaimed (the watchdog). big_assist 0 = off
 	"builder_jobs": {
 		"weight": {"low": 1, "normal": 2, "high": 4},
 		"travel": {"low": 10, "normal": 20, "high": 30},

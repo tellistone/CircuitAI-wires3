@@ -77,9 +77,9 @@ public:
 	IUnitTask* MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current);
 	// economy.builder_jobs.big_assist: a static costing that much metal or more is never started twice at once, builders
 	// help the one under way. For such a def: our job of this type, queued or under way; an allied AI's escalation
-	// claim on it; or a frame of it that no job of ours builds, ours or an ally's within big_assist_ally of our base
-	// (it gets a repair job at priority). With none of our builders on it, nothing in enemy-held ground counts
-	bool IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType type, IBuilderTask::Priority priority);
+	// claim on the singu; or a frame of it, ours or an ally's within big_assist_ally of our base (any range with our
+	// builders on it). With none of our builders on it, nothing in enemy-held ground counts
+	bool IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType type);
 	bool IsBigDef(const CCircuitDef* cdef) const {
 		return (bigAssistCost > 0.f) && !cdef->IsMobile() && (cdef->GetCostM() >= bigAssistCost);
 	}
@@ -271,8 +271,8 @@ public:
 private:
 	void PromoteEscalation(IBuilderTask* task);
 	IBuilderTask* AssistEscalationFrame(CAllyUnit* frame);
-	// A frame's repair job (ours or an ally's frame), made at priority (with timeout) if there's none, raised to it if lower
-	IBuilderTask* GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority, int timeout = 0);
+	// A frame's repair job (ours or an ally's frame), made at priority if there's none, raised to it if lower
+	IBuilderTask* GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority);
 	IBuilderTask* StartEscalation(int kind);
 	// Our build power on escalation jobs (singu jobs only with isSingu) is at its share of all of it, unit's added:
 	// escalation.builder_share (all of it while metal is near full), and singu_share of builder_share for singus
@@ -726,6 +726,7 @@ private:
 	void UpdateIdle();
 	void UpdateBuild();
 	void UpdateEscort();
+	void UpdateBigFrames();  // builder_jobs.big_assist: repair jobs for big frames, every 3 s
 
 	Handlers2 createdHandler;
 	Handlers1 finishedHandler;
