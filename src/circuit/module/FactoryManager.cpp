@@ -9,7 +9,6 @@
 #include "module/EconomyManager.h"
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
-#include "module/RaidDefence.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "task/NilTask.h"
@@ -1303,7 +1302,7 @@ static CCircuitDef* RollCandidate(const std::vector<std::pair<CCircuitDef*, floa
 	return nullptr;
 }
 
-CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaiderOnly)
+CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 {
 	if (!CanEnqueueTask()) {
 		return nullptr;
@@ -1376,8 +1375,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 	SFactory* fac = (itF != factories.end()) ? &*itF : nullptr;
 	if ((fac != nullptr) && (fac->batchLeft > 0)) {
 		--fac->batchLeft;
-		if (isBuildable(fac->batchDef) && (!isRaiderOnly || militaryMgr->IsRaider(fac->batchDef))) {
-			return enqueue(fac->batchDef, isRaiderOnly ? CRecruitTask::Priority::HIGH : fac->batchPriority);
+		if (isBuildable(fac->batchDef)) {
+			return enqueue(fac->batchDef, fac->batchPriority);
 		}
 		fac->batchLeft = 0;
 	}
@@ -1396,8 +1395,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 	};
 
 	// quota.raider floor first: while we have fewer raider units (army plus queued) than the quota, build one of
-	// this factory's raiders, picked by its tier weights. Raiders only: one of them whatever the quota, high priority
-	if (isRaiderOnly || militaryMgr->IsRaiderQuotaOn()) {
+	// this factory's raiders, picked by its tier weights
+	if (militaryMgr->IsRaiderQuotaOn()) {
 		unsigned int raiders = militaryMgr->GetRaiderCount();
 		for (const CRecruitTask* t : factoryTasks) {
 			if ((t->GetBuildDef() != nullptr) && militaryMgr->IsRaider(t->GetBuildDef())) {
@@ -1407,9 +1406,7 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 		float magnitude = 0.f;
 		for (unsigned i = 0; i < facDef.buildDefs.size(); ++i) {
 			CCircuitDef* bd = facDef.buildDefs[i];
-			if (militaryMgr->IsRaider(bd) && (isRaiderOnly || (raiders < militaryMgr->GetMinRaiders(bd)))
-				&& isBuildable(bd))
-			{
+			if (militaryMgr->IsRaider(bd) && (raiders < militaryMgr->GetMinRaiders(bd)) && isBuildable(bd)) {
 				candidates.push_back(std::make_pair(bd, probs[i]));
 				magnitude += probs[i];
 			}
@@ -1420,11 +1417,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 				raidDef = candidates.back().first;
 			}
 			candidates.clear();
-			return recruit(raidDef, isRaiderOnly ? CRecruitTask::Priority::HIGH : CRecruitTask::Priority::NORMAL);
+			return recruit(raidDef, CRecruitTask::Priority::NORMAL);
 		}
-	}
-	if (isRaiderOnly) {
-		return nullptr;
 	}
 
 	// Response: units the enemy's army calls for (response.json), hinted by the tier weights within a role
@@ -1473,32 +1467,6 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit, bool isRaider
 		return task;
 	}
 	return nullptr;
-}
-
-bool CFactoryManager::MakesRaiders(CCircuitUnit* unit) const
-{
-	if (unit == nullptr) {
-		return false;
-	}
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const int frame = circuit->GetLastFrame();
-	auto it = factoryDefs.find(unit->GetCircuitDef()->GetId());
-	return (it != factoryDefs.end()) && std::any_of(it->second.buildDefs.begin(), it->second.buildDefs.end(),
-			[militaryMgr, frame](const CCircuitDef* bd) { return militaryMgr->IsRaider(bd) && bd->IsAvailable(frame); });
-}
-
-void CFactoryManager::AbortNonRaiders()
-{
-	// An order's factory: the nearest one to it (orders are queued at their factory). Dropping the order clears the
-	// build queue, and the engine takes back a unit in progress and refunds its metal
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const std::vector<CRecruitTask*> tasks = factoryTasks;  // AbortTask edits it
-	for (CRecruitTask* t : tasks) {
-		if (!militaryMgr->IsRaider(t->GetBuildDef()) && MakesRaiders(GetClosestFactory(t->GetPosition()))) {
-			circuit->LOG("FACTORY: siege drops %s", t->GetBuildDef()->GetDef()->GetName());
-			AbortTask(t);
-		}
-	}
 }
 
 bool CFactoryManager::IsHighPriority(CAllyUnit* unit) const
@@ -1903,12 +1871,6 @@ IUnitTask* CFactoryManager::DefaultMakeTask(CCircuitUnit* unit)
 
 	} else {
 
-		// quota.raid_defence outnumbered by raiders on our ground: raiders only, ahead of the queue and the economy; a
-		// factory that makes them but can't queue one now waits, else whatever it queued would be dropped next second
-		if (circuit->GetMilitaryManager()->GetRaidDefence()->GetSiege().isOutnumbered && MakesRaiders(unit)) {
-			task = UpdateFirePower(unit, true);
-			return (task != nullptr) ? const_cast<IUnitTask*>(task) : EnqueueWait(false, FRAMES_PER_SEC);
-		}
 		task = UpdateSpotsBuilder(unit);  // ahead of the queue
 		// Escalation pause: queued army jobs wait, constructors and anti-air still get built
 		const bool isEscalation = circuit->GetBuilderManager()->IsEscalationBusy();

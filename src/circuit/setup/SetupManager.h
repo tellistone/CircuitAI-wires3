@@ -108,6 +108,7 @@ public:
 	// Per-unit "retreat_shield" when unset (retreat.shield[0]), clamped to [0, 0.9]
 	float GetRetreatShield(float value) const;
 	int GetRetreatWait() const { return retreatWait; }
+	bool IsCommHaven() const { return isCommHaven; }
 
 	bool HasModules(const CCircuitDef* cdef, unsigned level) const;
 	const std::vector<float>& GetModules(const CCircuitDef* cdef, unsigned level) const;
@@ -147,6 +148,7 @@ private:
 	float emptyShield;
 	float fullShield;
 	int retreatWait;  // frames a retreated unit waits for repair at haven, 0 = no limit
+	bool isCommHaven;  // retreat to the commander while no factory has a nano
 
 	std::string commPrefix;
 	std::string commSuffix;

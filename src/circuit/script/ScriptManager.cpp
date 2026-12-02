@@ -163,7 +163,9 @@ void CScriptManager::ReturnContext(asIScriptContext* ctx)
 
 bool CScriptManager::Exec(asIScriptContext* ctx)
 {
+#ifdef DEBUG_LOG
 	SCOPED_TIME(circuit, std::string(ctx->GetFunction()->GetNamespace()) + "::" + ctx->GetFunction()->GetName());
+#endif
 
 	int r = ctx->Execute();
 	if (r != asEXECUTION_FINISHED) {

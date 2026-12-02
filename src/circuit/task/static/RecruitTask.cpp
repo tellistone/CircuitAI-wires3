@@ -9,8 +9,6 @@
 #include "task/TaskManager.h"
 #include "module/EconomyManager.h"
 #include "module/FactoryManager.h"
-#include "module/MilitaryManager.h"
-#include "module/RaidDefence.h"
 #include "terrain/TerrainManager.h"
 #include "unit/CircuitUnit.h"
 #include "unit/CircuitDef.h"
@@ -72,11 +70,7 @@ void CRecruitTask::Update()
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	// quota.raid_defence outnumbered: its raiders keep their priority through a metal shortage
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const bool isSiege = (priority == Priority::HIGH) && militaryMgr->GetRaidDefence()->GetSiege().isOutnumbered
-		&& militaryMgr->IsRaider(buildDef);
-	const bool hasMetal = isSiege || (economyMgr->GetAvgMetalIncome() * 2.0f > economyMgr->GetMetalPull());
+	const bool hasMetal = economyMgr->GetAvgMetalIncome() * 2.0f > economyMgr->GetMetalPull();
 	if (State::DISENGAGE == state) {
 		if (hasMetal) {
 			state = State::ROAM;  // Not wait

@@ -60,8 +60,12 @@ protected:
 	virtual bool IsContestedAllowed() const { return true; }
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
-	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base
+	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within
+	// FLEE_HOME_DIST of it: running gets us nowhere
 	virtual springai::AIFloat3 GetFleeHaven() const;
+	static constexpr float FLEE_HOME_DIST = 400.f;
+	// Is the escape off (a fight it was ordered into)? Default: no
+	virtual bool IsEscapeOff() const { return false; }
 
 	CMilitaryManager* GetMilitaryMgr() const;
 	bool IsInRally() const;  // a raid rally is on and we are its host or a joiner
@@ -105,14 +109,16 @@ protected:
 	// danger on the stretch ahead or to any unit
 	void PlanRoamRoute(int frame, bool isKeep);
 	void ApplyRaidPath(const CQueryPathSingle* query);
-	// Wait at a spot (CRaidDefendTask's post, quota.protect's gathering post): within PARK_RADIUS a small patrol there
-	// (Park), else the roam route there, kept while the spot stays within REPATH_DIST of its goal. No path queries
-	// while it waits
+	// Wait at a spot (CRaidDefendTask's goal, a set piece's point): within PARK_RADIUS each unit holds still at its own
+	// spot by it (Park, HoldUnit), else the roam route there, kept while the spot stays within REPATH_DIST of its goal.
+	// No path queries while it waits
 	void WaitAt(int frame, const springai::AIFloat3& spot);
 	// Wait orders, sent again only when something changed: the spot, a fight or an escape since, a merge, a regroup,
 	// a route walked, or every PARK_ORDER_FRAMES
 	void Park(int frame, const springai::AIFloat3& dest);
 	void ParkUnit(CCircuitUnit* unit, int frame);
+	// Stands at its own fixed spot by pos (a patrol on that spot: still, but it fights what comes in range)
+	void HoldUnit(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	bool isParked;
 	springai::AIFloat3 parkPos;
 	int parkFrame;  // the last wait orders

@@ -8,7 +8,6 @@
 #include "task/fighter/RaidDefendTask.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
-#include "module/RaidDefence.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "unit/CircuitUnit.h"
 #include "CircuitAI.h"
@@ -18,9 +17,10 @@ namespace circuit {
 
 using namespace springai;
 
+static constexpr float NEW_GOAL_DIST = 200.f;  // a goal moved this far: the next update decides again
+
 CRaidDefendTask::CRaidDefendTask(ITaskManager* mgr, float powerMod)
 		: CRaidTask(mgr, FightType::RAID_DEFEND, 0.f, powerMod)
-		, slotId(-1)
 {
 }
 
@@ -31,25 +31,18 @@ CRaidDefendTask::~CRaidDefendTask()
 bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if (leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(1000.f)) {
+	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(1000.f))
+		|| !IsOnFightTask(unit, FightType::RAID_DEFEND))
+	{
 		return false;
 	}
+	// A merge: two groups of one body (scouts aside: one each), or committed to the same protect ward, become one
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
-	if (!militaryMgr->GetRaidDefence()->IsRole(unit->GetCircuitDef()) || militaryMgr->IsScouting(unit)
-		|| !IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio) || !IsSpeedSpreadOk(unit))
-	{
-		return false;
-	}
-	const IUnitTask* task = unit->GetTask();
-	if ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
-		&& (static_cast<const IFighterTask*>(task)->GetFightType() == FightType::RAID_DEFEND))
-	{
-		// A merge: two groups of one slot, or committed to the same protect ward (gathering), become one, whatever its room
-		const CRaidDefendTask* group = static_cast<const CRaidDefendTask*>(task);
-		return (group->GetLeader() == unit)
-				&& ((group->GetSlot() == slotId) || militaryMgr->GetProtect()->IsSameCommit(this, group));
-	}
-	return HasRoom();
+	const CRaidDefendTask* group = static_cast<const CRaidDefendTask*>(unit->GetTask());
+	const bool isSameBody = (group->GetOrder().body == order.body) && (order.body != CRaidDefence::SCOUT_BODY);
+	return (group->GetLeader() == unit) && !militaryMgr->IsScouting(unit)
+			&& IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio) && IsSpeedSpreadOk(unit)
+			&& (isSameBody || militaryMgr->GetProtect()->IsSameCommit(this, group));
 }
 
 void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)
@@ -60,20 +53,19 @@ void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)
 	}
 }
 
-void CRaidDefendTask::SetSlot(int id)
+void CRaidDefendTask::SetOrder(const CRaidDefence::SOrder& value)
 {
-	if (id == slotId) {
-		return;
+	const bool isNew = (value.body != order.body) || (value.raidId != order.raidId) || (value.isFight != order.isFight)
+			|| (value.goal.SqDistance2D(order.goal) > SQUARE(NEW_GOAL_DIST));
+	order = value;
+	if (isNew) {  // decide at the next update, not a second later
+		lastTouched = std::min(lastTouched, manager->GetCircuit()->GetLastFrame() - FRAMES_PER_SEC);
 	}
-	slotId = id;
-	isParked = false;
-	// Decide at the next update, not a second later
-	lastTouched = std::min(lastTouched, manager->GetCircuit()->GetLastFrame() - FRAMES_PER_SEC);
 }
 
-bool CRaidDefendTask::HasRoom() const
+float CRaidDefendTask::GetPlanBoost(const AIFloat3& pos) const
 {
-	return GetMilitaryMgr()->GetRaidDefence()->HasRoom(slotId);
+	return (pos.SqDistance2D(order.goal) <= SQUARE(CRaidDefence::FIGHT_RADIUS)) ? order.boost : 1.f;
 }
 
 ISquadTask* CRaidDefendTask::GetRaidMergeTask()
@@ -87,19 +79,15 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 	if (isZone) {
 		return true;  // quota.protect: committed to its ward's fight
 	}
-	const AIFloat3& ePos = enemy->GetPos();
-	const float contact = leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK;
-	if (leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(ePos) <= SQUARE(contact)) {
-		return true;  // in contact: it fights back wherever it is
+	if (order.body == CRaidDefence::SCOUT_BODY) {
+		return false;  // scouts watch, never fight
 	}
-	const CRaidDefence* raidDefence = GetMilitaryMgr()->GetRaidDefence();
-	const float reactSec = raidDefence->GetConfig().reactSec;
-	const float sec = raidDefence->GetSlotSec(slotId, leader->GetCircuitDef()->GetMobileId(), ePos, lowestSpeed);
-	if ((sec < 0.f) || (sec > (isCurrent ? TARGET_KEEP * reactSec : reactSec))) {
-		return false;
+	if (GetMilitaryMgr()->GetRaidDefence()->IsRaidMember(order.raidId, enemy->GetId())) {
+		return true;  // the enemy group the plan sent it against
 	}
-	// The current target on any ground: a hurt raider running home isn't let go at the territory line
-	return isCurrent || raidDefence->IsOurGround(ePos);
+	// In contact: it fights back wherever it is (the current target a little farther, so it isn't dropped at the edge)
+	const float contact = (leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK) * (isCurrent ? TARGET_KEEP : 1.f);
+	return leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos()) <= SQUARE(contact);
 }
 
 bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const
@@ -108,37 +96,41 @@ bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitD
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 
+float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const
+{
+	return GetMilitaryMgr()->GetRaidDefence()->GetUnitPowerMod(cdef);
+}
+
 void CRaidDefendTask::OnNoTarget(bool isContestedAllowed)
 {
-	// quota.protect: committed with nothing to hunt, head for the ward's goal as a raid does, or wait where protect
-	// says (FallbackRaid); else wait at the post (no post yet: where it is; CRaidDefence gives it one, or releases it,
-	// within a second)
-	if (IsProtecting() || IsGathering()) {
+	// quota.protect: committed with nothing to hunt, head for the ward's goal as a raid does; else wait at the plan's
+	// goal (none yet: where it is, till the next second)
+	if (IsProtecting()) {
 		FallbackRaid(false);
 		return;
 	}
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	const CRaidDefence::SSlot* slot = GetMilitaryMgr()->GetRaidDefence()->FindSlot(slotId);
-	WaitAt(frame, (slot != nullptr) ? slot->pos : leader->GetPos(frame));
+	WaitAt(frame, utils::is_valid(order.goal) ? order.goal : leader->GetPos(frame));
 }
 
 AIFloat3 CRaidDefendTask::GetFleeHaven() const
 {
-	// The nearest post nearer than the raid's haven with no more threat there: the group stays by our assets
+	// The nearest fire sack nearer than the raid's haven with no more threat there (not past the raid), and not one it
+	// stands in (Flee: no escape there); else the raid's haven
 	const AIFloat3 haven = CRaidTask::GetFleeHaven();
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
 	const float havenThreat = GetTaskThreatAt(leader, haven);
+	static F3Vec sacks;  // NOTE: micro-opt
+	sacks.clear();
+	GetMilitaryMgr()->GetRaidDefence()->FillFleeSpots(sacks);
 	AIFloat3 best = haven;
 	float minSqDist = pos.SqDistance2D(haven);
-	for (const CRaidDefence::SSlot& slot : GetMilitaryMgr()->GetRaidDefence()->GetSlots()) {
-		const float sqDist = pos.SqDistance2D(slot.pos);
-		if ((sqDist < SQUARE(FLEE_HOME_DIST)) || (sqDist >= minSqDist)
-			|| (GetTaskThreatAt(leader, slot.pos) > havenThreat))
-		{
-			continue;
+	for (const AIFloat3& sack : sacks) {
+		const float sqDist = pos.SqDistance2D(sack);
+		if ((sqDist >= SQUARE(FLEE_HOME_DIST)) && (sqDist < minSqDist) && (GetTaskThreatAt(leader, sack) <= havenThreat)) {
+			minSqDist = sqDist;
+			best = sack;
 		}
-		best = slot.pos;
-		minSqDist = sqDist;
 	}
 	return best;
 }

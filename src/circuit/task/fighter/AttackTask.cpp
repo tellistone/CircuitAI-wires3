@@ -466,12 +466,10 @@ void CAttackTask::Decide(int frame, bool isReuse)
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
 	// A commander attack walks to no group (reinforce, rally, idle_merge) and commits to no protect
 	const bool isComm = (comm != nullptr);
-	// quota.protect: committed to the commander's fight, or gathering for a raid incident's, the group neither walks to
-	// merge nor joins a rally; nor in a set piece (quota.set_piece; a commander attack too), which may hold it at its
-	// point until its release
+	// quota.protect: committed to the commander's fight, the group neither walks to merge nor joins a rally; nor in a
+	// set piece (quota.set_piece; a commander attack too), which may hold it at its point until its release
 	const bool isSetPiece = IsInSetPiece();
-	const bool isGathering = !isComm && IsGathering();
-	const bool isProtect = (!isComm && (IsProtecting() || isGathering)) || isSetPiece;
+	const bool isProtect = (!isComm && IsProtecting()) || isSetPiece;
 	CAttackTask* rallyHost = (isProtect || isComm) ? nullptr : militaryMgr->GetRallyHost();
 	const bool isHost = (rallyHost == this);
 	const bool isJoiner = !isComm && !isHost && !isProtect && militaryMgr->IsRallyJoiner(this);
@@ -518,9 +516,8 @@ void CAttackTask::Decide(int frame, bool isReuse)
 		NoteBlocked(frame);
 	}
 
-	// quota.protect, gathering for a raid incident, or quota.set_piece, waiting for its release: fight back on the way,
-	// else walk to where it waits (no hunt: the group counts towards the go only once it is there). Stepping back from
-	// an early contact (set piece): no fight, straight back
+	// quota.set_piece, waiting for its release: fight back on the way, else walk to where it waits (no hunt: the group
+	// counts towards the go only once it is there). Stepping back from an early contact: no fight, straight back
 	if (utils::is_valid(GetWaitPos())) {
 		if (militaryMgr->GetSetPiece()->IsSteppingBack(this) || !EngageInRange(frame, true)) {
 			WalkToProtect(frame, isReuse);
@@ -1521,10 +1518,10 @@ void CAttackTask::ApplyReinforcePath(const CQueryPathSingle* query, const AIFloa
 
 void CAttackTask::WalkToProtect(int frame, bool isReuse)
 {
-	// Committed with nothing to fight in reach: walk to the commander's fight (a raid incident's gathering post in its
-	// no-go). Its safe edge as rally joiners find the host's (FindFightEdge: in the protect's present radius the spots
-	// are judged with the strength present and ours); none: straight to the commander, the go was judged for all of
-	// us together. The route cap carries the same boost at the goal.
+	// Committed with nothing to fight in reach: walk to the commander's fight. Its safe edge as rally joiners find the
+	// host's (FindFightEdge: in the protect's present radius the spots are judged with the strength present and ours);
+	// none: straight to the commander, the go was judged for all of us together. The route cap carries the same boost
+	// at the goal.
 	// quota.set_piece: waiting, straight to its point (picked safe for our own strength); released, the safe
 	// edge of the target's fight in the same way (the live point where its strength present stops being enough)
 	SetTarget(nullptr);

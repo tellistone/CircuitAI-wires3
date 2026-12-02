@@ -44,7 +44,7 @@ class IUnitTask;
  *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 800 elmos
  *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, then the hottest. Skipped: one sharing half its threat with a target on
- *    cooldown, or half its members with an answerable raid incident (quota.raid_defence), or one a group would take
+ *    cooldown, or half its members in a raid quota.raid_defence tracks (not a rush, see 2), or one a group would take
  *    alone (its allowance, ally cover included) that is on it or has no pick yet (one busy elsewhere joins instead),
  *    or one that any group of ours is in contact with already (fighting a member, or a core member's weapons reach
  *    its front + 100): a plan would pull groups out of a fight that is on. A commander or scout in contact neither
@@ -70,9 +70,17 @@ class IUnitTask;
  *    armed ground scouts that aren't fleeing (CScoutTask::GetSetPieceUnit), each a raid group of its own once
  *    committed: a raid stint, held until the set piece lets it go, so it still counts as a scout and goes back to
  *    scouting after. Each needs its leader within reach elmos of the target's edge (commanders comm_reach), to be
- *    calm (no fight, or one with the target), not protecting, gathering or a rally's host, to hit half of T, and to
- *    get to contact within gather_sec. P: their strength with one count bonus for all their units (anti-heavy squads
- *    add none). A set piece needs one group at least: scouts and commanders alone start none.
+ *    calm (no fight, or one with the target), not protecting or a rally's host, to hit half of T, and to get to
+ *    contact within gather_sec. P: their strength with one count bonus for all their units (anti-heavy squads add
+ *    none). A set piece needs one group at least: scouts and commanders alone start none. While quota.raid_defence's
+ *    main body is short (CRaidDefence::IsShort), raid groups don't join an away target: the defence fills first.
+ *    A rush (IsRush, quota.raid_defence on): a home target with an enemy commander or mobile riot among its members.
+ *    Raid defence leaves it to the set piece, which answers it with our commanders and riots: our commanders (one the
+ *    raid defence has called too, and one on an urgent job) and our solo hunters (quota.solo_hunt, the defence's
+ *    anchors; each a one-unit attack group once committed, which hunts alone again after: UpdateSoloHunt) join it,
+ *    taken first. A solo hunter in contact neither stops it nor joins, as a commander. It comes first: while a rush is
+ *    on our ground no away target is scanned, and it ends a running away set piece that hasn't reached its go (RUSH);
+ *    one already fighting finishes.
  *    Artillery (arty): against a target with a turret or a shielded unit among its members (an unarmed shield such as
  *    an Aspis is one: IsShieldMember), our artillery, anti-heavy too, that isn't fleeing, in reach, hitting half of T,
  *    in range within gather_sec and with a firing spot on the members by its own rules (HasSetPieceSpot) joins, at the
@@ -154,13 +162,14 @@ class IUnitTask;
  *    outside enemies in its reach are under pass_share of its strength: it fights them in passing; scouts never: their
  *    stint sees to danger), and so does one the protect takes. One let go doesn't join again.
  * 6. End: P / T under abandon_ratio for 3 s (a group stepping back still counts in P); raid only, a mobile riot
- *    among the members (cleared if the kills already make it so); nothing known within 800
- *    elmos of its centre, or none of its own units (its members at the start) in the count for 3 s: cleared once the
- *    kills come to half of the start's threat, else lost; no group left; nothing fought or approached for stall_sec,
- *    with no group waiting for its time; the target 1500 elmos from its start (a home one: and off our ground). Its
- *    groups go back to their own decisions (their own fire states), its commanders to their jobs (CommEnd::SET_PIECE),
- *    and its members get a cooldown: cooldown_sec, doubled after each abandon, stall or riot end in a row on that
- *    target (up to 4x, away 8x; kept 5 minutes past its end), reset by a clear.
+ *    among the members (cleared if the kills already make it so); nothing known within 800 elmos of its centre, or none
+ *    of its own units (its members at the start) in the count for 3 s: cleared once the kills come to half of the
+ *    start's threat, else lost; no group left; nothing fought or approached for stall_sec, with no group waiting for
+ *    its time; the target 1500 elmos from its start (a home one: and off our ground); away and before the go, a rush on
+ *    our ground (CRaidDefence::IsRushOn). Its groups go back to their own decisions (their own fire states), its
+ *    commanders to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each
+ *    abandon, stall or riot end in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a
+ *    clear.
  * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
  *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
  *    An enemy passing by counts only while it is there. The centre follows the target's own units: joiners count in
@@ -248,7 +257,7 @@ public:
 	void OnUnitDestroyed(const CCircuitUnit* unit, const CEnemyInfo* attacker);
 
 private:
-	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS, RIOT, COUNT};
+	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS, RIOT, RUSH, COUNT};
 	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, COUNT};  // LOST: its task ended (OnTaskEnd)
 	struct SMember {
 		float threat;
@@ -256,6 +265,7 @@ private:
 		float range;  // its ground weapon range
 		bool isTurret;
 		bool isRiot = false;  // a mobile unit with the riot role among its roles (raid only: no start, an end)
+		bool isComm = false;  // a commander (a rush: IsRush)
 		bool isJoiner = false;  // not one of the target's own units (GetArea): in T, but the centre follows the others
 		bool isShield = false;  // an unarmed shield (Aspis, a shield building): no threat and not in the shape
 	};
@@ -276,6 +286,7 @@ private:
 		bool isParked = true;
 		bool isHome = true;  // on our ground (its blob pass's; a set piece keeps its start's)
 		bool isRiot = false;  // a member's SMember::isRiot
+		bool isComm = false;  // a member's SMember::isComm
 		float GetDanger(bool isRaid) const { return isRaid ? raidDanger : danger; }  // T on a view
 		float GetOutside(bool isRaid) const { return isRaid ? raidOutside : outside; }
 		std::vector<std::pair<springai::AIFloat3, float>> turrets;  // outside it, near its reach: pos, range
@@ -327,6 +338,7 @@ private:
 		bool isGunship;
 		bool isAntiHeavy;
 		bool isRouted;  // its walks are route times (a flyer: straight)
+		bool isFirst;  // a rush's own answer, taken first: a commander, a solo hunter
 	};
 	struct SRoutes {  // threat-aware travel maps from a target's centre, per movement type
 		springai::AIFloat3 centre;
@@ -384,11 +396,11 @@ private:
 	void Scan(int frame);
 	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 800 elmos are one target
 	void AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame, std::vector<Members>& outTargets) const;
-	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups (task),
-	// our commanders (lead), our scouts that may (lead, scout)
+	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups and
+	// solo hunters (task), our commanders (lead), our scouts that may (lead, scout)
 	template<typename F> void ForEachJoiner(int frame, F&& fn) const;
-	// Each joiner not in it (nor let go from it): fn(its contact with s, whether it is a group (else a commander or a
-	// scout), its candidate or nullptr); fn returns false to stop
+	// Each joiner not in it (nor let go from it): fn(its contact with s, whether it is a group (else a commander, a solo
+	// hunter or a scout), its candidate or nullptr); fn returns false to stop
 	template<typename F> void ForEachCandidate(const Members& list, const SShape& s, int frame, F&& fn) const;
 	void PruneCaches(int frame);  // the cooldowns' history, the unused routes; polls the rest
 	std::vector<SJoiner> GetOurs(int frame) const;  // the joiners that add to P
@@ -399,7 +411,10 @@ private:
 	bool IsInReach(const SShape& s, const springai::AIFloat3& pos, bool isComm) const;
 	// The joiners in reach of s (IsInReach) together, one count bonus: P never passes it
 	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
-	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a raid incident's
+	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a tracked raid (not a rush)
+	// A home target with an enemy commander or mobile riot among its members, while quota.raid_defence is on: our
+	// commanders and solo hunters answer it, first
+	bool IsRush(const SShape& s) const;
 	// The groups that can join a target, and P. false: none, one on it (or with no pick) would take it alone, or
 	// (outContact) a group of ours is in contact with it already: a plan would pull groups out of a fight that is on
 	bool CollectCandidates(const Members& list, const SShape& s, int frame, std::vector<SCandidate>& out,
@@ -415,6 +430,8 @@ private:
 	float GetStartRatio(const SShape& s) const { return s.isHome ? cfg.startRatio : cfg.awayRatio; }
 	// A ground raid group, or a scout (a raid stint): it judges on the raid view
 	static bool IsRaid(const SCandidate& c);
+	// The order candidates are taken in: a rush's own answer first (commanders, solo hunters), then the nearest by walk
+	static bool IsTakenBefore(const SCandidate& a, const SCandidate& b);
 	static bool IsRaidOnly(const std::vector<SCandidate>& groups);
 	// P over its start ratio x T on the groups' view (isRaid: raid groups and scouts only, never against a riot), and
 	// the strongest group's allowance at P / that ratio passes the centre
