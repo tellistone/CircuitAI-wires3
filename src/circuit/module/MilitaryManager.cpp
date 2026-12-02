@@ -867,11 +867,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.siegeZeroDist = num("siege_zero_dist", 460.f, 0.f, 5000.f);
 			cfg.siegeLostFrames = int(num("siege_lost_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		}
-		for (const char* key : {"post_min", "react_sec", "siege_comm_dist", "siege_offset", "siege_build_sec"}) {
-			if (q.isObject() && q.isMember(key)) {
-				circuit->LOG("CONFIG %s: quota.raid_defence.%s is retired, ignored", cfgName.c_str(), key);
-			}
-		}
 		raidDefence = std::make_unique<CRaidDefence>(circuit, cfg);
 	}
 	{
