@@ -48,6 +48,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage
     bypass).
 
+- **Waiting raid groups stand still.** A raid group waiting at a spot (raid defence's goal, a set piece's point) or
+  regrouping gives each unit its own fixed spot by it, a golden angle apart by unit id, and a patrol on that very spot,
+  in place of a patrol to a new random point 64 elmos off each time. They stand still and still fight what comes in
+  range.
+
 - **Raid defence siege: known raiders count, constructors commit to the factory's defence, and enemies by the
   factory are free targets (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, `siege_lost_sec`, new keys).**
   - E counts the threat of known enemy raiders and scouts in sight, or out of it for under `siege_lost_sec` (60),
