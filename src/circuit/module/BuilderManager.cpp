@@ -412,6 +412,7 @@ void CBuilderManager::ReadConfig()
 	jobCommitSec = std::max(jobs.get("commit_sec", 4.f).asFloat(), 0.f);
 	isJobChain = jobs.get("chain", true).asBool();
 	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
+	bigAllyRange = std::max(jobs.get("big_assist_ally", 1500.f).asFloat(), 0.f);
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
@@ -1700,55 +1701,64 @@ bool CBuilderManager::IsJobForward(CCircuitUnit* unit, const AIFloat3& jobPos) c
 	return jobPos.distance2D(basePos) >= pos.distance2D(basePos) - unit->GetCircuitDef()->GetBuildDistance();
 }
 
-IBuilderTask* CBuilderManager::GetBigJob(CCircuitDef* cdef, IBuilderTask::BuildType type,
-										 IBuilderTask::Priority priority)
+bool CBuilderManager::IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType type, IBuilderTask::Priority priority)
 {
 	if (!IsBigDef(cdef)) {
-		return nullptr;
+		return false;
 	}
+	// With none of our builders on it, nothing in enemy-held ground counts
 	CInfluenceMap* inflMap = circuit->GetInflMap();
-	auto isSafe = [inflMap](const AIFloat3& pos) {
-		return inflMap->GetInfluenceAt(pos) >= -INFL_EPS;
+	auto isHeld = [inflMap](const IBuilderTask* task, const AIFloat3& pos) {
+		return ((task != nullptr) && !task->GetAssignees().empty()) || (inflMap->GetInfluenceAt(pos) >= -INFL_EPS);
 	};
 	for (IBuilderTask* task : buildTasks[static_cast<IBuilderTask::BT>(type)]) {
-		if ((task->GetBuildDef() == cdef) && (!task->GetAssignees().empty() || isSafe(task->GetPosition()))) {
-			return task;
+		if ((task->GetBuildDef() == cdef) && isHeld(task, task->GetPosition())) {
+			return true;
 		}
 	}
-	// A frame of it, ours or an ally's, that no job of ours builds (its builders died, its job timed out, an ally's
-	// project): help finish it. With none of ours on it, not one in enemy-held ground, nor one stuck as long as
-	// escalation lets a stuck frame block (ESC_STUCK_STALES x escalation.stale without progress)
+	// An allied AI's escalation job of it (singu, superweapon), placed or not
 	const int frame = circuit->GetLastFrame();
-	const int stuckFrames = circuit->GetMilitaryManager()->GetEscalationStaleFrames() * ESC_STUCK_STALES;
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const int kind = militaryMgr->IsEscalationSuper(cdef) ? 0 : (cdef == militaryMgr->GetEscalationSingu()) ? 1 : -1;
+	if ((kind >= 0) && circuit->GetAllyTeam()->IsEscalationClaimed(kind, frame, circuit->GetSkirmishAIId())) {
+		return true;
+	}
+	// A frame of it that no job of ours builds: ours (its builders died, its job timed out), or an ally's within
+	// big_assist_ally of our base, where our builders would walk to help. It gets a repair job, which they pick
+	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	circuit->UpdateFriendlyUnits();
 	for (const auto& kv : circuit->GetFriendlyUnits()) {
 		CAllyUnit* au = kv.second;
-		if ((au->GetCircuitDef()->GetId() != cdef->GetId()) || !au->GetUnit()->IsBeingBuilt()) {
+		const CCircuitDef* udef = au->GetCircuitDef();
+		if ((udef == nullptr) || (udef->GetId() != cdef->GetId()) || !au->GetUnit()->IsBeingBuilt()) {
 			continue;
 		}
+		const AIFloat3& pos = au->GetPos(frame);
 		CCircuitUnit* own = circuit->GetTeamUnit(au->GetId());
-		if ((own != nullptr)
-			&& ((unfinishedUnits.find(own) != unfinishedUnits.end()) || (reclaimedUnits.find(own) != reclaimedUnits.end())))
-		{
-			continue;  // its job is above, or it goes away
-		}
-		const float progress = au->GetUnit()->GetBuildProgress();
-		auto itf = bigFrames.find(au->GetId());
-		if ((itf == bigFrames.end()) || (progress > itf->second.progress) || (progress < itf->second.progress - 0.01f)) {
-			bigFrames[au->GetId()] = {progress, frame};  // new (live for a while), rising, or a reused id
+		if (own != nullptr) {
+			if (reclaimedUnits.find(own) != reclaimedUnits.end()) {
+				continue;
+			}
+			auto itu = unfinishedUnits.find(own);
+			if (itu != unfinishedUnits.end()) {  // its job, of any type
+				if (isHeld(itu->second, pos)) {
+					return true;
+				}
+				continue;
+			}
+		} else if (basePos.SqDistance2D(pos) > SQUARE(bigAllyRange)) {
+			continue;
 		}
 		auto itr = repairedUnits.find(au->GetId());
-		if (((itr == repairedUnits.end()) || itr->second->GetAssignees().empty())
-			&& ((frame - bigFrames[au->GetId()].riseFrame >= stuckFrames) || !isSafe(au->GetPos(frame))))
-		{
-			continue;
+		if (isHeld((itr != repairedUnits.end()) ? itr->second : nullptr, pos)) {
+			GetFrameRepair(au, priority, (own != nullptr) ? ASSIGN_TIMEOUT : 0);
+			return true;
 		}
-		return GetFrameRepair(au, priority);
 	}
-	return nullptr;
+	return false;
 }
 
-IBuilderTask* CBuilderManager::GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority)
+IBuilderTask* CBuilderManager::GetFrameRepair(CAllyUnit* frame, IBuilderTask::Priority priority, int timeout)
 {
 	// The repair job follows it by id: ally units are re-made on every friendly update
 	auto it = repairedUnits.find(frame->GetId());
@@ -1758,7 +1768,7 @@ IBuilderTask* CBuilderManager::GetFrameRepair(CAllyUnit* frame, IBuilderTask::Pr
 		}
 		return it->second;
 	}
-	CBRepairTask* task = new CBRepairTask(this, priority, frame);
+	CBRepairTask* task = new CBRepairTask(this, priority, frame, timeout);
 	buildTasks[static_cast<IBuilderTask::BT>(IBuilderTask::BuildType::REPAIR)].insert(task);
 	buildTasksCount++;
 	buildUpdates.push_back(task);
@@ -2179,7 +2189,7 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 				// Big energy first (porcupine.superweapon.energy_first): only a new one waits, one under way is finished
 				// builder_jobs.big_assist: not while our frame of one stands (it gets a repair job)
 				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)
-					&& (GetBigJob(buildDef, IBuilderTask::BuildType::BIG_GUN, IBuilderTask::Priority::NORMAL) == nullptr))
+					&& !IsBigUnderWay(buildDef, IBuilderTask::BuildType::BIG_GUN, IBuilderTask::Priority::NORMAL))
 				{
 					return EnqueueBigGun(IBuilderTask::Priority::NORMAL, buildDef, militaryMgr->GetBigGunPos(buildDef));
 				}
@@ -2523,7 +2533,7 @@ void CBuilderManager::Watchdog()
 				float maxHealth = u->GetMaxHealth();
 				float buildPercent = (maxHealth - u->GetHealth()) / maxHealth;
 				CCircuitDef* cdef = unit->GetCircuitDef();
-				// builder_jobs.big_assist: a big one is finished, it holds new ones back (GetBigJob)
+				// builder_jobs.big_assist: a big one is finished, it holds new ones back (IsBigUnderWay)
 				if ((cdef->GetBuildTime() * buildPercent < maxCost) || (*cdef == *terraDef) || IsBigDef(cdef)) {
 					EnqueueRepair(IBuilderTask::Priority::NORMAL, unit);
 				} else {

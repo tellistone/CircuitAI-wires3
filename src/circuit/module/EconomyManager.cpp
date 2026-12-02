@@ -1445,7 +1445,7 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
 			(engy.cdef->GetCostM() * 16.0f >= MAX_BUILD_SEC * SQUARE(income))
 			// builder_jobs.big_assist: our frame of a big one (moho) gets a repair job instead
-			|| (builderMgr->GetBigJob(engy.cdef, IBuilderTask::BuildType::ENERGY, IBuilderTask::Priority::NORMAL) != nullptr))
+			|| builderMgr->IsBigUnderWay(engy.cdef, IBuilderTask::BuildType::ENERGY, IBuilderTask::Priority::NORMAL))
 		{
 			continue;
 		}
@@ -1492,7 +1492,7 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// it is under way (or our frame of it, which gets a repair job now): builders pick that one instead
 	auto canQueue = [taskSize, buildPower, builderMgr, priority](CCircuitDef* cdef) {
 		return (taskSize < (int)(buildPower / cdef->GetCostM() * 8 + 1))
-			&& (builderMgr->GetBigJob(cdef, IBuilderTask::BuildType::ENERGY, priority) == nullptr);
+			&& !builderMgr->IsBigUnderWay(cdef, IBuilderTask::BuildType::ENERGY, priority);
 	};
 	// TODO: Select proper scale/quadratic function (x*x) and smoothing coefficient (8).
 	//       МЕТОД НАИМЕНЬШИХ КВАДРАТОВ ! (income|buildPower, make/cost) - points
