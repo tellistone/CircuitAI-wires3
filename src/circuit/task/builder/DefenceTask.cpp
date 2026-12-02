@@ -71,7 +71,7 @@ void CBDefenceTask::Update()
 	if (isAAPicker && (target == nullptr) && !traveled.empty() && (militaryMgr->GetAATurretPicker() != nullptr)
 		&& militaryMgr->GetAATurretPicker()->IsThreatened(buildPos))
 	{
-		manager->GetCircuit()->LOG("AA TURRET dropped on arrival: %s at (%.0f, %.0f), ground threat reached it",
+		manager->GetCircuit()->DLOG("AA TURRET dropped on arrival: %s at (%.0f, %.0f), ground threat reached it",
 				buildDef->GetDef()->GetName(), buildPos.x, buildPos.z);
 		manager->AbortTask(this);
 		return;
@@ -121,7 +121,7 @@ void CBDefenceTask::Cancel()
 				: !units.empty() ? "unreachable or unsafe, or one of its builders died or retreated"
 				: ((lastTouched >= 0) && (frame - lastTouched >= timeout)) ? "nobody took it in time"
 				: "its builder died or retreated";
-		circuit->LOG("TURRET dropped: %s (%s%s) at (%.0f, %.0f) %i s after it was queued: %s",
+		circuit->DLOG("TURRET dropped: %s (%s%s) at (%.0f, %.0f) %i s after it was queued: %s",
 				buildDef->GetDef()->GetName(), CMilitaryManager::GetSpendName(spend), isOffPoints ? ", off points" : "",
 				position.x, position.z, (frame - queueFrame) / FRAMES_PER_SEC, why);
 	}

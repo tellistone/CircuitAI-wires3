@@ -243,7 +243,7 @@ void CAllyCover::Log()
 			++groups;
 		}
 	}
-	circuit->LOG("ATTACK cover last 60 s: %i fights on targets picked only with cover (defences %i, groups %i,"
+	circuit->DLOG("ATTACK cover last 60 s: %i fights on targets picked only with cover (defences %i, groups %i,"
 			" commander %i), %i escapes within 5 s of engaging one (%i, %i, %i), %i escapes on losing cover (%i it left,"
 			" %i we walked out); %i of %i attack units lost (%.0f of %.0f metal) where only cover kept them (%i, %i, %i)",
 			st.picks[0] + st.picks[1] + st.picks[2], st.picks[0], st.picks[1], st.picks[2],
@@ -251,7 +251,7 @@ void CAllyCover::Log()
 			st.quickEscapes[2], st.coverLeftEscapes + st.walkedOutEscapes, st.coverLeftEscapes, st.walkedOutEscapes,
 			st.coverLosses[0] + st.coverLosses[1] + st.coverLosses[2], st.losses, st.coverLossMetal, st.lossMetal,
 			st.coverLosses[0], st.coverLosses[1], st.coverLosses[2]);
-	circuit->LOG("ATTACK cover cost last 60 s: strongest cover x%.2f; %i lookups about %.2f ms, %i route layers"
+	circuit->DLOG("ATTACK cover cost last 60 s: strongest cover x%.2f; %i lookups about %.2f ms, %i route layers"
 			" (%i changed) %.2f ms | now: %i defences, %i groups%s",
 			st.maxMod, st.lookups, st.lookupMs, st.routes, st.routeLayers, st.routeMs,
 			circuit->GetThreatMap()->GetCoverSourceCount(), groups, isComm ? " and the commander" : "");

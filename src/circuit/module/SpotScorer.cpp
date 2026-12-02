@@ -259,7 +259,7 @@ AIFloat3 CSpotScorer::FindSpot(CCircuitDef* def, const SGoal& goal, float radius
 
 	const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 	const float lean = utils::is_valid(bestPos) ? leanAt(bestPos) : 1.f;
-	circuit->LOG("CHOKE spot %s: %i of %i candidates, %i targets, %i enemies, lean %.2f, view %.2f, score %.0f, %.2f ms",
+	circuit->DLOG("CHOKE spot %s: %i of %i candidates, %i targets, %i enemies, lean %.2f, view %.2f, score %.0f, %.2f ms",
 			def->GetDef()->GetName(), result.tested, (int)candidates.size(), (int)targets.size(), enemyCount, lean,
 			bestView, bestScore, ms);
 	return bestPos;
@@ -406,7 +406,7 @@ AIFloat3 CSpotScorer::FindGunSpot(CCircuitDef* def, const AIFloat3& centre, cons
 	const CTurretValue::SScored* best = isFound ? &result.scored.front() : nullptr;
 	const AIFloat3 bestPos = isFound ? AIFloat3(best->cand.pos.x, best->cand.pos.y, best->cand.pos.z) : -RgtVector;
 	const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
-	circuit->LOG("BIG GUN spot %s: %i of %i candidates, %i targets (%i enemies), %s, E %.0f, height %.2f, %.0f up on "
+	circuit->DLOG("BIG GUN spot %s: %i of %i candidates, %i targets (%i enemies), %s, E %.0f, height %.2f, %.0f up on "
 			"the old site, %.2f ms", def->GetDef()->GetName(), result.tested, (int)candidates.size(), (int)targets.size(),
 			(int)enemyCount, isFound ? "found" : "none", isFound ? best->terms.enemy : 0.f,
 			isFound ? best->terms.height : 0.f, isFound ? bestPos.y - terrainMgr->GetHeightAt(centre.x, centre.z) : 0.f, ms);

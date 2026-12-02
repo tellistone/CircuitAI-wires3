@@ -96,7 +96,7 @@ void CBFactoryTask::Update()
 		stallFrame = frame;
 		return;
 	}
-	circuit->LOG("PLOP %i:%02i stalled %is at (%.0f, %.0f): site (%.0f, %.0f) %.0f away, %s, order %i",
+	circuit->DLOG("PLOP %i:%02i stalled %is at (%.0f, %.0f): site (%.0f, %.0f) %.0f away, %s, order %i",
 			frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60, (frame - stallFrame) / FRAMES_PER_SEC,
 			pos.x, pos.z, buildPos.x, buildPos.z, utils::is_valid(buildPos) ? pos.distance2D(buildPos) : -1.f,
 			(utils::is_valid(buildPos) && IsOccupied(buildPos, facing, unit)) ? "occupied" : "clear", cmdId);
@@ -270,7 +270,7 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		const AIFloat3 bp = terrainMgr->FindSiteAt(buildDef, rebuildPos, facing);
 		if (utils::is_valid(bp) && predicate(bp)) {
 			SetBuildPos(bp);
-			circuit->LOG("REBUILD site: the lost factory's own spot (%.0f, %.0f)", bp.x, bp.z);
+			circuit->DLOG("REBUILD site: the lost factory's own spot (%.0f, %.0f)", bp.x, bp.z);
 			return;
 		}
 		const unsigned count = factoryMgr->CountOrphanNanosAt(rebuildPos);
@@ -283,7 +283,7 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 			}
 			lastNeed = nanoNeed = need;
 			if (checkFacings()) {
-				circuit->LOG("REBUILD site (%.0f, %.0f) reaches %u of the %u idle caretakers the spot reaches",
+				circuit->DLOG("REBUILD site (%.0f, %.0f) reaches %u of the %u idle caretakers the spot reaches",
 						buildPos.x, buildPos.z, factoryMgr->CountOrphanNanosAt(buildPos), count);
 				nanoNeed = 0;
 				return;

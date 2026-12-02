@@ -49,6 +49,7 @@
 #include "SkirmishAI.h"
 #include "WrappUnit.h"
 #include "WrappTeam.h"
+#include "json/json.h"
 #include "OptionValues.h"
 //#include "Info.h"
 //#include "Mod.h"
@@ -97,6 +98,7 @@ CCircuitAI::CCircuitAI(OOAICallback* clb)
 		, allyTeam(nullptr)
 		, actionIterator(0)
 		, isCheating(false)
+		, isDebugLog(true)
 		, isAllyAware(true)
 		, isCommMerge(true)
 		, allyZoneRange(0)
@@ -175,7 +177,7 @@ void CCircuitAI::LogSlowFrame()
 	const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(frameTime).count();
 	if ((ms >= CSlowScope::SLOW_MS) && (lastFrame >= 0)) {  // not Init's
 		const auto most = std::max_element(frameEvents.begin(), frameEvents.end());
-		LOG("SLOW %i | %i ms | frame %i: %i events, most of topic %i (x%i)", skirmishAIId, ms, lastFrame,
+		DLOG("SLOW %i | %i ms | frame %i: %i events, most of topic %i (x%i)", skirmishAIId, ms, lastFrame,
 				std::accumulate(frameEvents.begin(), frameEvents.end(), 0), (int)(most - frameEvents.begin()), *most);
 	}
 	frameTime = std::chrono::steady_clock::duration::zero();
@@ -595,6 +597,17 @@ void CCircuitAI::CheatPreload()
 	}
 }
 
+void CCircuitAI::DLOG(const char* fmt, ...)
+{
+	if (!isDebugLog) {
+		return;
+	}
+	va_list ap;
+	va_start(ap, fmt);
+	GetLog()->DoLog(utils::string_vformat(fmt, ap).c_str());
+	va_end(ap);
+}
+
 int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICallback)
 {
 	LOG(version);
@@ -641,6 +654,10 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 		return ERROR_INIT;
 	}
 	setupManager->ReadConfig();
+	isDebugLog = setupManager->GetConfig().get("debug_log", true).asBool();
+	if (!isDebugLog) {
+		LOG("debug_log: off (feature log lines, public chat lines and map labels silenced)");
+	}
 	if (!setupManager->PickCommander()) {
 		Release(RELEASE_COMMANDER);
 		return ERROR_INIT;
@@ -1740,7 +1757,7 @@ CSlowScope::~CSlowScope()
 {
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0);
 	if (ms.count() >= SLOW_MS) {
-		ai->LOG("SLOW %i | %i ms | %s", ai->GetSkirmishAIId(), (int)ms.count(), what);
+		ai->DLOG("SLOW %i | %i ms | %s", ai->GetSkirmishAIId(), (int)ms.count(), what);
 	}
 }
 

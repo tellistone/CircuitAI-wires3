@@ -76,24 +76,27 @@ template <class C> void free_clear(C& cntr)
 	cntr.clear();
 }
 
+static inline std::string string_vformat(const char* fmt, va_list ap)
+{
+	va_list ap2;
+	va_copy(ap2, ap);
+	const int n = vsnprintf(nullptr, 0, fmt, ap2);
+	va_end(ap2);
+	if (n <= 0) {
+		return std::string();
+	}
+	std::string str(n, '\0');
+	vsnprintf(str.data(), n + 1, fmt, ap);
+	return str;
+}
+
 static inline std::string string_format(const std::string fmt_str, ...)
 {
-	int final_n, n = ((int)fmt_str.size()) * 2; /* reserve 2 times as much as the length of the fmt_str */
-	std::string str;
-	std::unique_ptr<char[]> formatted;
 	va_list ap;
-	while(1) {
-		formatted.reset(new char[n]); /* wrap the plain char array into the unique_ptr */
-		strcpy(&formatted[0], fmt_str.c_str());
-		va_start(ap, fmt_str);
-		final_n = vsnprintf(&formatted[0], n, fmt_str.c_str(), ap);
-		va_end(ap);
-		if (final_n < 0 || final_n >= n)
-			n += abs(final_n - n + 1);
-		else
-			break;
-	}
-	return std::string(formatted.get());
+	va_start(ap, fmt_str);
+	std::string str = string_vformat(fmt_str.c_str(), ap);
+	va_end(ap);
+	return str;
 }
 
 // FIXME: Use rts/System/StringUtil.h IntToString?
