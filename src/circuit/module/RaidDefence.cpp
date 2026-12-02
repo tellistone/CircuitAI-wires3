@@ -209,7 +209,7 @@ void CRaidDefence::Update()
 	// Command
 	UpdateMainBody(frame);
 	UpdateDetachments(frame);
-	UpdateAnchors(frame);
+	UpdateAnchors();
 	UpdateCall(frame);
 	UpdateFortify();
 	OrderGroups();
@@ -683,7 +683,7 @@ void CRaidDefence::MeasureSites()
 		s.force = GetForceAt(s.pos);
 		s.anchors = 0.f;
 		for (const auto& kv : anchors) {
-			s.anchors += (kv.second.GetHoldId() == s.id) ? GetPowerInTime(s, kv.first) : 0.f;
+			s.anchors += (kv.second.siteId == s.id) ? GetPowerInTime(s, kv.first) : 0.f;
 		}
 		s.comm = (call.siteId == s.id) ? GetPowerInTime(s, call.commId) : 0.f;
 		const float mainSec = utils::is_valid(main.pos) ? GetSec(s, main.pos, main.pace) : 2.f * cfg.horizonSec;
@@ -1243,9 +1243,12 @@ void CRaidDefence::OrderScouts()
  * Strongpoints
  */
 
-void CRaidDefence::UpdateAnchors(int frame)
+void CRaidDefence::UpdateAnchors()
 {
-	// The solo hunters (quota.solo_hunt) anchor at sites
+	// The solo hunters (quota.solo_hunt) anchor at sites, spread out. Short: a site its turrets and riots don't hold
+	// against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest
+	// riots, the most exposed first (none short: the site with the fewest). An anchored one goes there too when its own
+	// site holds without it, or has 2 riots more than a short site; else it stays
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1261,89 +1264,55 @@ void CRaidDefence::UpdateAnchors(int frame)
 	});
 	const size_t n = sites.size();
 	std::vector<float> need(n);
+	std::vector<int> count(n, 0);
 	for (size_t i = 0; i < n; ++i) {
 		need[i] = sites[i].biggest - sites[i].cover;
 	}
-	for (const auto& kv : anchors) {
-		CCircuitUnit* hunter = circuit->GetTeamUnit(kv.first);
-		need[FindSite(kv.second.siteId)] -= (hunter != nullptr) ? IFighterTask::GetCoverPower(hunter) : 0.f;
-	}
-	// Short: the factory while it needs strength, an attractive exposed site that does. A new hunter goes to the short
-	// factory, else the short site with the most exposure, else the factory (the greedy minimax: each strongpoint to
-	// where it is short the most). An anchored one whose site holds without it (a turret went up there) goes to the
-	// short site the same way, if there is one; one falling back stays
-	auto isShort = [this, &need](size_t i) {
-		const SSite& s = sites[i];
-		return (need[i] > 0.f) && ((s.factoryId >= 0) || (!s.isPoor && (s.exposure > 0.f)));
+	auto powerOf = [this](ICoreUnit::Id id) {
+		CCircuitUnit* unit = circuit->GetTeamUnit(id);
+		return (unit != nullptr) ? IFighterTask::GetCoverPower(unit) : 0.f;
 	};
+	for (const auto& kv : anchors) {
+		const int i = FindSite(kv.second.siteId);
+		need[i] -= powerOf(kv.first);
+		++count[i];
+	}
+	auto isShort = [&need](int i) { return need[i] > 0.f; };
 	for (ICoreUnit::Id id : hunters) {
 		auto it = anchors.find(id);
 		const int own = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
-		const float power = IFighterTask::GetCoverPower(circuit->GetTeamUnit(id));
-		if ((n == 0) || ((own >= 0) && ((it->second.backId >= 0) || (need[own] + power > 0.f)))) {
-			continue;
+		if (own >= 0) {  // judged without it
+			need[own] += powerOf(id);
+			--count[own];
 		}
-		const int best = FindBest(n, [](size_t) { return true; }, [this, &isShort](size_t i) {
-			return std::make_tuple(isShort(i), sites[i].factoryId >= 0, sites[i].exposure);
+		const int best = FindBest(n, [](size_t) { return true; }, [this, &isShort, &count](size_t i) {
+			return std::make_tuple(isShort(i), -count[i], sites[i].exposure);
 		});
-		if ((own >= 0) && ((best == own) || !isShort(best))) {
+		const bool isMove = (best >= 0) && ((own < 0) || (isShort(best)
+				&& (std::make_pair(isShort(own), -count[own]) < std::make_pair(true, -count[best]))));
+		const int to = isMove ? best : own;
+		if (to < 0) {
 			continue;
 		}
-		if (own >= 0) {
-			circuit->LOG("RAIDDEF anchor: %s %i moves site #%i -> #%i (held without it)",
-					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[own].id, sites[best].id);
-			need[own] += power;
+		if (isMove) {
+			circuit->LOG("RAIDDEF anchor: %s %i to site #%i (from #%i)",
+					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[to].id,
+					(own >= 0) ? sites[own].id : -1);
+			anchors[id] = SAnchor{sites[to].id};
 		}
-		anchors[id] = SAnchor{sites[best].id};
-		need[best] -= power;
+		need[to] -= powerOf(id);
+		++count[to];
 	}
 	for (auto& kv : anchors) {
-		UpdateAnchor(circuit->GetTeamUnit(kv.first), kv.second, frame);
+		UpdateAnchor(kv.second);
 	}
 }
 
-void CRaidDefence::UpdateAnchor(CCircuitUnit* hunter, SAnchor& a, int frame)
+void CRaidDefence::UpdateAnchor(SAnchor& a) const
 {
-	// Swap: to a site a raid (not a rush) reaches within horizon_sec whose exposure beats its own by SWAP_MOD, held
-	// posture_hold_sec, if it gets there before the earliest raid there and could get back to its own before the earliest
-	// raid at its own
-	const AIFloat3& pos = hunter->GetPos(frame);
-	const float speed = hunter->GetCircuitDef()->GetSpeed();
-	int i = FindSite(a.siteId);
-	const int cand = FindBest(sites.size(), [&](size_t j) {
-		const SSite& o = sites[j];
-		return (o.exposure > SWAP_MOD * sites[i].exposure) && !o.isPoor
-				&& (GetEarliest(raids, j, false) <= cfg.horizonSec) && (GetSec(o, pos, speed) < o.earlyAny)
-				&& (GetSec(sites[i], o.pos, speed) < sites[i].earlyAny);
-	}, [this](size_t j) { return sites[j].exposure; });
-	if ((cand < 0) || (a.candSiteId != sites[cand].id)) {
-		a.candSiteId = (cand < 0) ? -1 : sites[cand].id;
-		a.candFrame = frame;
-	} else if (IsHeld(a.candFrame, frame, cfg.holdFrames)) {
-		circuit->LOG("RAIDDEF anchor: %s %i swaps site #%i -> #%i", hunter->GetCircuitDef()->GetDef()->GetName(),
-				hunter->GetId(), a.siteId, a.candSiteId);
-		a.siteId = a.candSiteId;
-		a.candSiteId = -1;
-		a.backId = -1;
-		a.spot = -RgtVector;
-		i = cand;
-	}
-	// Fall back while COF at its site is under cof_withdraw, till cof_fight with it counted: to the nearest site with
-	// turrets or a factory, its own first (onto the site, off the leash spot)
-	const SSite& s = sites[i];
-	const bool isAway = (a.GetHoldId() != s.id);  // fallen back elsewhere: not in s.anchors
-	const float cof = s.GetCof(s.main + (isAway ? IFighterTask::GetCoverPower(hunter) : 0.f));
-	const bool isBack = (cof < ((a.backId >= 0) ? cfg.cofFight : cfg.cofWithdraw));
-	const int sack = !isBack ? -1 : FindNearestSite(sites, s.pos, [](const SSite& o) {
-		return (o.factoryId >= 0) || (o.cover > 0.f);
-	});
-	a.backId = (sack >= 0) ? sites[sack].id : -1;
-	if (sack >= 0) {
-		a.spot = a.site = sites[sack].pos;
-		return;
-	}
 	// Between its site and the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash out or
 	// half the way, moved past ANCHOR_MOVE_DIST only
+	const SSite& s = sites[FindSite(a.siteId)];
 	const AIFloat3& raid = s.earlyAnyPos;
 	AIFloat3 spot = !utils::is_valid(raid) ? s.pos
 			: utils::get_step_2d(s.pos, raid, std::min(cfg.anchorLeash, s.pos.distance2D(raid) / 2.f));

@@ -55,9 +55,9 @@ class ISquadTask;
  *   with the phantoms in standby. Cover: the turrets covering its weakest static. Poor: cover and anchors beat the
  *   biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP of that; else attractive. A fire sack: a
  *   factory's site, or one with cover or anchors.
- * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it (or fallen back
- *   to it), the commander called to it, and the main body: at its fire sack while withdrawing, else at every site it
- *   reaches first. A site's shortfall: its force over those and its cover.
+ * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
+ *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first. A site's
+ *   shortfall: its force over those and its cover.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T, at
  *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share
@@ -89,15 +89,14 @@ class ISquadTask;
  *   over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
- * - Anchors: a new solo hunter goes to the factory while it needs strength, else the attractive site with the most
- *   exposure (value x how much sooner the earliest raid gets there than the main body) that does; one whose site holds
- *   without it (a turret went up there) goes to such a site too, if there is one. It stands between its site and the
- *   raid that reaches it soonest, anchor_leash out or half the way, waits there with no target (quota.solo_hunt's
- *   parking), and hunts only within anchor_leash + its range of its site. It swaps to a site a raid reaches within
- *   horizon_sec whose exposure beats its own by SWAP_MOD (held posture_hold_sec), if it gets there first and could get
- *   back first. COF at its site under cof_withdraw: back to the nearest site with turrets or a factory (its own first:
- *   onto the site), till cof_fight with it counted. The plan's: guard slots never pull an anchored hunter, and a new
- *   one takes no guard slot (CMilitaryManager).
+ * - Anchors: the solo hunters spread over the sites. Short: a site its turrets and riots don't hold against the
+ *   biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest riots, the most
+ *   exposed first (value x how much sooner the earliest raid gets there than the main body); none short, to the site
+ *   with the fewest. An anchored one goes there too when its own site holds without it (a turret went up there) or has
+ *   2 riots more than a short site; else it stays, whatever the odds there. It stands between its site and the raid
+ *   that reaches it soonest, anchor_leash out or half the way, waits there with no target (quota.solo_hunt's parking),
+ *   and hunts only within anchor_leash + its range of its site. The plan's: guard slots never pull an anchored hunter,
+ *   and a new one takes no guard slot (CMilitaryManager).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
  *   factory's first) if it gets there first; released once the shortfall without it is under one raider, or no raid
  *   comes, for posture_hold_sec, and not called again for posture_hold_sec after. There it builds the factory's turret,
@@ -233,10 +232,6 @@ public:
 		int siteId = -1;
 		springai::AIFloat3 spot = -RgtVector;  // where it waits
 		springai::AIFloat3 site = -RgtVector;  // its leash's centre
-		int candSiteId = -1;  // a swap since candFrame
-		int candFrame = -1;
-		int backId = -1;  // fallen back to this site (turrets or a factory; its own first); -1: not
-		int GetHoldId() const { return (backId >= 0) ? backId : siteId; }  // the site it holds
 	};
 	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
@@ -268,7 +263,6 @@ private:
 	static constexpr float ENGAGED_SLACK = 100.f;  // a raid within an anchor's range + this is engaged
 	static constexpr float SHADOW_GAP = 300.f;  // a shadowing scout stays this far out of the raid's range
 	static constexpr float ANCHOR_MOVE_DIST = 150.f;
-	static constexpr float SWAP_MOD = 1.5f;
 	static constexpr float BOOST_CHANGE = 0.1f;
 	static constexpr float REP_SWITCH = 1.5f;  // the site maps' movement type changes once another outnumbers it this much
 	static constexpr float RECRUIT_SHORT = 0.8f;
@@ -398,8 +392,8 @@ private:
 	void OrderScouts();
 
 	// Strongpoints
-	void UpdateAnchors(int frame);
-	void UpdateAnchor(CCircuitUnit* hunter, SAnchor& a, int frame);
+	void UpdateAnchors();
+	void UpdateAnchor(SAnchor& a) const;
 	void UpdateCall(int frame);
 	void UpdateFortify();
 
