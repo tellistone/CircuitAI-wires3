@@ -66,9 +66,9 @@ class ISquadTask;
  *   ours (turrets too) counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids'
  *   threat has theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
- *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T, at
- *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share
- *   of our raiders of the roles in whole units.
+ *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T
+ *   less the anchored riots' power (GetOurPower, wherever they stand), at most max_share of our raid groups' strength
+ *   (no cap while outnumbered), never below the standing pickets: min_share of our raiders of the roles in whole units.
  * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
@@ -487,6 +487,7 @@ private:
 	float oneRaider;  // the most threat one counted raider has shown, with its count weight
 	float needD;
 	float floorD;  // standing pickets: min_share of our raiders, in whole units
+	float riotsD;  // the anchored riots' power, off D
 	float reserveR;  // our defence groups' strength, scouts aside
 	unsigned int raiderCount;  // our raiders of the roles, whatever their task
 	unsigned int defendingCount;  // ... of them in defence groups

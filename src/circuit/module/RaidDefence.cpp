@@ -107,6 +107,7 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, oneRaider(0.f)
 		, needD(0.f)
 		, floorD(0.f)
+		, riotsD(0.f)
 		, reserveR(0.f)
 		, raiderCount(0)
 		, defendingCount(0)
@@ -250,7 +251,7 @@ void CRaidDefence::CheckWindow(int frame)
 	anchors.clear();
 	call = SCall();
 	siege = SSiege();
-	threatT = needD = floorD = 0.f;
+	threatT = needD = floorD = riotsD = 0.f;
 }
 
 void CRaidDefence::ScanRaiders()
@@ -749,9 +750,10 @@ void CRaidDefence::MeasureSites()
 
 void CRaidDefence::UpdateNeed()
 {
-	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T, at
-	// most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share
-	// of all our raiders of the roles in whole units, each at a defending unit's mean strength
+	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T less
+	// the anchored riots' power, at most max_share of our raid groups' strength (no cap while outnumbered), never below
+	// the standing pickets: min_share of all our raiders of the roles in whole units, each at a defending unit's mean
+	// strength
 	threatT = 0.f;
 	for (const SRaid& r : raids) {
 		const bool isThreat = r.isTracked && !r.isRush && (GetSoonestAttractive(r) <= TRACK_KEEP * cfg.horizonSec);
@@ -761,8 +763,13 @@ void CRaidDefence::UpdateNeed()
 	const float strength = GetRaidStrength(&units);
 	oneOurs = (defendingCount > 0) ? reserveR / defendingCount : (units > 0) ? strength / units : 0.f;
 	floorD = std::floor(cfg.minShare * raiderCount + 0.01f) * oneOurs;
+	riotsD = 0.f;
+	for (const auto& kv : anchors) {
+		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
+		riotsD += (unit != nullptr) ? GetOurPower(unit) : 0.f;
+	}
 	const float cap = siege.isOutnumbered ? std::numeric_limits<float>::max() : cfg.maxShare * strength;
-	needD = std::max(std::min(cfg.margin * threatT, cap), floorD);
+	needD = std::max(std::min(cfg.margin * threatT - riotsD, cap), floorD);
 }
 
 /*
@@ -2158,9 +2165,9 @@ void CRaidDefence::LogState(int frame)
 		snprintf(entry, sizeof(entry), "#%i %.1f", kv.first, kv.second.strength);
 		append(detList, entry);
 	}
-	circuit->LOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders), R %.1f; main %s%s %.1f at "
-			"(%.0f, %.0f) goal (%.0f, %.0f) raid #%i; detachments: %s; anchors %i, commander %s; %i phantoms; sites: %s; "
-			"raids: %s", threatT, threatBmax, needD, floorD, raiderCount, reserveR,
+	circuit->LOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders, riots -%.1f), R %.1f; main %s%s "
+			"%.1f at (%.0f, %.0f) goal (%.0f, %.0f) raid #%i; detachments: %s; anchors %i, commander %s; %i phantoms; "
+			"sites: %s; raids: %s", threatT, threatBmax, needD, floorD, raiderCount, riotsD, reserveR,
 			isDispersed ? "dispersed" : POSTURE_NAMES[static_cast<int>(main.posture)], isStandby ? " (standby)" : "",
 			main.strength, main.pos.x, main.pos.z, main.goal.x, main.goal.z, main.raidId,
 			detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
