@@ -59,25 +59,12 @@ void CSReclaimTask::Update()
 	if (circuit->GetEconomyManager()->IsMetalFull()) {
 		manager->AbortTask(this);
 	} else if ((++updCount % 4 == 0) && !units.empty()) {
-		// Check for damaged units
-		CBuilderManager* builderMgr = circuit->GetBuilderManager();
-		CAllyUnit* repairTarget = nullptr;
-		circuit->UpdateFriendlyUnits();
-		auto us = circuit->GetCallback()->GetFriendlyUnitsIn(position, radius * 0.9f);
-		for (Unit* u : us) {
-			CAllyUnit* candUnit = circuit->GetFriendlyUnit(u);
-			if ((candUnit == nullptr) || builderMgr->IsReclaimed(candUnit)) {
-				continue;
-			}
-			if (!u->IsBeingBuilt() && (u->GetHealth() < u->GetMaxHealth())) {
-				repairTarget = candUnit;
-				break;
-			}
-		}
-		utils::free_clear(us);
-		if (repairTarget != nullptr) {
-			// Repair task
-			IBuilderTask* task = circuit->GetFactoryManager()->EnqueueRepair(IBuilderTask::Priority::NORMAL, repairTarget);
+		// A repair, the one the nanos' job order picks (CFactoryManager::PickAssistJob). Not a frame: metal comes and goes
+		// round empty while reclaiming, and the nanos would swap reclaim and frame with it
+		CFactoryManager* factoryMgr = circuit->GetFactoryManager();
+		const CFactoryManager::SAssistJob job = factoryMgr->PickAssistJob(*units.begin());
+		if (job.kind == CFactoryManager::SAssistJob::Kind::REPAIR) {
+			IBuilderTask* task = factoryMgr->EnqueueAssist(job, *units.begin());
 			decltype(units) tmpUnits = units;
 			for (CCircuitUnit* unit : tmpUnits) {
 				manager->AssignTask(unit, task);

@@ -1980,27 +1980,32 @@ CRecruitTask* CFactoryManager::UpdateEscalationAA(CCircuitUnit* unit)
 	return EnqueueTask(CRecruitTask::Priority::NORMAL, buildDef, pos, CRecruitTask::RecruitType::AA, radius);
 }
 
-IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
+bool CFactoryManager::IsRepairSlow(CAllyUnit* unit) const
+{
+	return circuit->GetLastFrame() < unit->GetDamagedFrame() + FRAMES_PER_SEC * 10;  // REPAIR_PENALTY_TIME = 300
+}
+
+CFactoryManager::SAssistJob CFactoryManager::PickAssistJob(CCircuitUnit* nano)
 {
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	bool isMetalEmpty = economyMgr->IsMetalEmpty();
-	CAllyUnit* repairTarget = nullptr;
-	CAllyUnit* buildTarget = nullptr;
-	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
-	float radius = unit->GetCircuitDef()->GetBuildDistance();
+	const bool isMetalEmpty = economyMgr->IsMetalEmpty();
+	const AIFloat3& pos = nano->GetPos(circuit->GetLastFrame());
+	const float radius = nano->GetCircuitDef()->GetBuildDistance();
 
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	CCircuitDef* terraDef = builderMgr->GetTerraDef();
 	const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+	CAllyUnit* buildTarget = nullptr;
 	float curCost = std::numeric_limits<float>::max();
 	bool isBuildHigh = false;
-	float curLoss = 0.f;
+	CAllyUnit* repairTarget[2] = {nullptr, nullptr};  // [isSlow]: the most metal value its lost health stands for
+	float curLoss[2] = {0.f, 0.f};
 	circuit->UpdateFriendlyUnits();
 	// NOTE: OOAICallback::GetFriendlyUnitsIn depends on unit's radius
 	auto units = circuit->GetCallback()->GetFriendlyUnitsIn(pos, radius * 0.9f);
 	for (Unit* u : units) {
 		CAllyUnit* candUnit = circuit->GetFriendlyUnit(u);
-		if ((candUnit == nullptr) || (candUnit == unit) || builderMgr->IsReclaimed(candUnit)) {
+		if ((candUnit == nullptr) || (candUnit == nano) || builderMgr->IsReclaimed(candUnit)) {
 			continue;  // a nano can't repair itself
 		}
 		CCircuitDef* cdef = candUnit->GetCircuitDef();
@@ -2021,35 +2026,69 @@ IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
 				curCost = buildTime;
 				buildTarget = candUnit;
 			}
-		} else if (cdef->GetCostM() * missing > curLoss) {
-			// Repairs: the most metal value its lost health stands for, not the first damaged one
-			curLoss = cdef->GetCostM() * missing;
-			repairTarget = candUnit;
+		} else if (cdef->IsRepairable()) {
+			const bool isSlow = IsRepairSlow(candUnit);
+			const float loss = cdef->GetCostM() * missing;
+			if (loss > curLoss[isSlow]) {
+				curLoss[isSlow] = loss;
+				repairTarget[isSlow] = candUnit;
+			}
 		}
 	}
 	utils::free_clear(units);
-	// Construction task. Metal empty: a damaged unit and reclaim first, as CSRepairTask::Update would move the nano on
-	// from a frame that isn't high priority to them
-	auto assistFrame = [this, buildTarget]() {
-		return EnqueueRepair(buildTarget->GetCircuitDef()->IsMobile() ? IBuilderTask::Priority::HIGH
-				: IBuilderTask::Priority::NORMAL, buildTarget);
-	};
-	if ((buildTarget != nullptr) && (!isMetalEmpty || isBuildHigh)) {
-		return assistFrame();
+
+	using Kind = SAssistJob::Kind;
+	if (repairTarget[false] != nullptr) {
+		return {Kind::REPAIR, repairTarget[false], false};
 	}
-	if (repairTarget != nullptr) {
-		// Repair task
-		return EnqueueRepair(IBuilderTask::Priority::NORMAL, repairTarget);
+	if ((buildTarget != nullptr) && (!isMetalEmpty || isBuildHigh)) {
+		return {Kind::FRAME, buildTarget};
+	}
+	if (repairTarget[true] != nullptr) {
+		return {Kind::REPAIR, repairTarget[true], true};
 	}
 	if (isMetalEmpty && circuit->GetCallback()->IsFeaturesIn(pos, radius)) {
-		// Reclaim task
-		return EnqueueReclaim(IBuilderTask::Priority::NORMAL, pos, radius);
+		return {Kind::RECLAIM};
 	}
 	if (buildTarget != nullptr) {
-		return assistFrame();
+		return {Kind::FRAME, buildTarget};
 	}
+	return {};
+}
 
-	return EnqueueWait(false, FRAMES_PER_SEC * 3);
+IBuilderTask* CFactoryManager::EnqueueAssist(const SAssistJob& job, CCircuitUnit* nano)
+{
+	switch (job.kind) {
+		case SAssistJob::Kind::REPAIR:
+			return EnqueueRepair(IBuilderTask::Priority::NORMAL, job.target);
+		case SAssistJob::Kind::FRAME:
+			return EnqueueRepair(job.target->GetCircuitDef()->IsMobile() ? IBuilderTask::Priority::HIGH
+					: IBuilderTask::Priority::NORMAL, job.target);
+		case SAssistJob::Kind::RECLAIM:
+			return EnqueueReclaim(IBuilderTask::Priority::NORMAL, nano->GetPos(circuit->GetLastFrame()),
+					nano->GetCircuitDef()->GetBuildDistance());
+		default:
+			return nullptr;
+	}
+}
+
+bool CFactoryManager::AssistNext(CCircuitUnit* nano)
+{
+	if (nano->GetTask() != idleTask) {
+		return false;
+	}
+	IBuilderTask* task = EnqueueAssist(PickAssistJob(nano), nano);
+	if (task == nullptr) {
+		return false;
+	}
+	AssignTask(nano, task);
+	return true;
+}
+
+IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
+{
+	IBuilderTask* task = EnqueueAssist(PickAssistJob(unit), unit);
+	return (task != nullptr) ? static_cast<IUnitTask*>(task) : EnqueueWait(false, FRAMES_PER_SEC * 3);
 }
 
 void CFactoryManager::Watchdog()

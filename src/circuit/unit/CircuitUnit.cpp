@@ -40,7 +40,6 @@ CCircuitUnit::CCircuitUnit(CCircuitAI* circuit, Id unitId, Unit* unit, CCircuitD
 		, area(nullptr)
 		, dgunAct(nullptr)
 		, travelAct(nullptr)
-//		, damagedFrame(-1)
 		, moveFails(0)
 		, failFrame(-1)
 		, execFrame(-1)
