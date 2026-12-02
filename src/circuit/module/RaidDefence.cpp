@@ -302,13 +302,19 @@ void CRaidDefence::UpdateCover(int frame)
 
 void CRaidDefence::UpdateSites(int frame)
 {
-	// Our finished statics: each factory its own site, mexes by metal cluster, energy joins the nearest site within
-	// SITE_JOIN_DIST (else its own); then the least valuable site (not a factory's) joins the nearest other one till
+	// Our finished statics: each factory its own site, mexes by metal cluster; energy and our ground constructors (the
+	// commander aside: a strongpoint of its own; each at its job, else where it stands) join the nearest site within
+	// SITE_JOIN_DIST (else their own); then the least valuable site (not a factory's) joins the nearest other one till
 	// MAX_SITES are left. A site keeps the id, map and poor mark of an old one within SITE_KEEP_DIST
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
 	std::vector<SSite> next;
+	// Half the metal cost, + a mex spot's income x INCOME_SEC
+	auto valueOf = [metalMgr, &spots](const CCircuitDef* cdef, const AIFloat3& pos) {
+		const int spot = cdef->IsMex() ? metalMgr->FindNearestSpot(pos) : -1;
+		return cdef->GetCostM() * COST_SHARE + ((spot >= 0) ? spots[spot].income * INCOME_SEC : 0.f);
+	};
 	auto addStatic = [](SSite& s, CCircuitUnit* unit, const AIFloat3& pos, float value) {
 		s.statics.push_back(std::make_pair(unit->GetId(), pos));
 		s.value += value;
@@ -325,18 +331,24 @@ void CRaidDefence::UpdateSites(int frame)
 		addStatic(s, factory, pos, factory->GetCircuitDef()->GetCostM() * COST_SHARE);
 	}
 	std::map<int, size_t> clusterSites;  // metal cluster -> its site
-	std::vector<CCircuitUnit*> energy;
+	struct SJoin {
+		CCircuitUnit* unit;
+		AIFloat3 pos;
+		float value;
+	};
+	std::vector<SJoin> joins;
 	for (auto& kv : circuit->GetTeamUnits()) {
 		CCircuitUnit* unit = kv.second;
 		CCircuitDef* cdef = unit->GetCircuitDef();
+		const AIFloat3& pos = unit->GetPos(frame);
 		if (unit->GetUnit()->IsBeingBuilt()) {
 			continue;
 		}
 		if (economyMgr->IsEnergyDef(cdef)) {
-			energy.push_back(unit);
+			joins.push_back({unit, pos, valueOf(cdef, pos)});
 			continue;
 		}
-		const int spot = cdef->IsMex() ? metalMgr->FindNearestSpot(unit->GetPos(frame)) : -1;
+		const int spot = cdef->IsMex() ? metalMgr->FindNearestSpot(pos) : -1;
 		if (spot < 0) {
 			continue;
 		}
@@ -346,15 +358,27 @@ void CRaidDefence::UpdateSites(int frame)
 			it = clusterSites.emplace(cluster, next.size()).first;
 			addSite(metalMgr->GetClusters()[cluster].position);
 		}
-		const float value = cdef->GetCostM() * COST_SHARE + spots[spot].income * INCOME_SEC;
-		addStatic(next[it->second], unit, unit->GetPos(frame), value);
+		addStatic(next[it->second], unit, pos, valueOf(cdef, pos));
 	}
-	for (CCircuitUnit* unit : energy) {
-		const AIFloat3& pos = unit->GetPos(frame);
-		const int i = FindNearestSite(next, pos, [&pos](const SSite& s) {
-			return s.pos.SqDistance2D(pos) < SQUARE(SITE_JOIN_DIST);
+	// A constructor is worth its own value + its job's (a mex it builds as much as a finished one)
+	for (CCircuitUnit* unit : circuit->GetBuilderManager()->GetWorkers()) {
+		CCircuitDef* cdef = unit->GetCircuitDef();
+		const IUnitTask* task = unit->GetTask();
+		if (cdef->IsRoleComm() || cdef->IsAbleToFly() || (task == nullptr)) {
+			continue;
+		}
+		const IBuilderTask* job = (task->GetType() == IUnitTask::Type::BUILDER)
+				? static_cast<const IBuilderTask*>(task) : nullptr;
+		const bool isAt = (job != nullptr) && utils::is_valid(job->GetPosition());
+		const AIFloat3 pos = isAt ? job->GetPosition() : unit->GetPos(frame);
+		const CCircuitDef* jobDef = isAt ? job->GetBuildDef() : nullptr;
+		joins.push_back({unit, pos, valueOf(cdef, pos) + ((jobDef != nullptr) ? valueOf(jobDef, pos) : 0.f)});
+	}
+	for (const SJoin& j : joins) {
+		const int i = FindNearestSite(next, j.pos, [&j](const SSite& s) {
+			return s.pos.SqDistance2D(j.pos) < SQUARE(SITE_JOIN_DIST);
 		});
-		addStatic((i >= 0) ? next[i] : addSite(pos), unit, pos, unit->GetCircuitDef()->GetCostM() * COST_SHARE);
+		addStatic((i >= 0) ? next[i] : addSite(j.pos), j.unit, j.pos, j.value);
 	}
 	while (next.size() > MAX_SITES) {
 		auto least = std::min_element(next.begin(), next.end(), [](const SSite& a, const SSite& b) {

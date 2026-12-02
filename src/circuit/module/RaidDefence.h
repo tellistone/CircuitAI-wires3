@@ -48,9 +48,10 @@ class ISquadTask;
  *   its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked: it
  *   reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked). A rush is the set piece's (CSetPiece):
  *   not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
- * - Sites: our finished factories (each its own), mexes (by metal cluster) and energy (joining a site within
- *   SITE_JOIN_DIST), at most MAX_SITES (the least valuable joins the nearest), made again every SITE_FRAMES. Value: half
- *   the metal cost, + a mex spot's income x INCOME_SEC. Each has a threat-aware travel map (CTravelMap) for our raiders'
+ * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
+ *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most MAX_SITES
+ *   (the least valuable joins the nearest), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's
+ *   income x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a threat-aware travel map (CTravelMap) for our raiders'
  *   movement type: our time to it, and read at a raid's spot and speed, the raid's. Its earliest raid (rushes too), and
  *   with the phantoms in standby. Cover: the turrets covering its weakest static. Poor: cover and anchors beat the
  *   biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP of that; else attractive. A fire sack: a
