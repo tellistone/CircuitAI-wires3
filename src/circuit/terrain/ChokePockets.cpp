@@ -691,7 +691,7 @@ void CChokeMap::UpdateOpenness()
 		opennessBand = bandOf(openness + config.bands[2]);
 	}
 	if (!isOpennessSet || (oldBand != opennessBand)) {
-		circuit->LOG("CHOKE openness %.2f (%s: open income %.2f, lane %.2f) on %s", openness,
+		circuit->DLOG("CHOKE openness %.2f (%s: open income %.2f, lane %.2f) on %s", openness,
 				GetBandName(opennessBand), openShare, lane, circuit->GetMap()->GetName());
 	}
 	isOpennessSet = true;

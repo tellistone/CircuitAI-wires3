@@ -1272,7 +1272,7 @@ void CFactoryManager::LogBuilders()
 	const float income = std::min(em->GetAvgMetalIncome(), em->GetAvgEnergyIncome());
 	const float armyCost = circuit->GetMilitaryManager()->GetArmyCost();
 	const int* c = builderCounts;
-	circuit->LOG("BUILDERS last minute queued: income %i, army %i, reclaim %i, roll %i, opener %i, spots %i | now %u workers"
+	circuit->DLOG("BUILDERS last minute queued: income %i, army %i, reclaim %i, roll %i, opener %i, spots %i | now %u workers"
 			" (%.0f m, commanders not counted), build power %.0f vs income %.1f x %.2f = %.0f, army %.0f m x %.2f = %.0f%s,"
 			" reclaim %.0f m x %.2f = %.0f%s",
 			c[0], c[1], c[2], c[3], c[4], c[5], bm->GetWorkerCount(), bm->GetWorkerCost(), bm->GetBuildPower(),
@@ -1388,7 +1388,7 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 			fac->batchLeft = size - 1;
 			fac->batchPriority = priority;
 			if (size > 1) {
-				circuit->LOG("FACTORY: batch of %i %s at income %.1f", size, bd->GetDef()->GetName(), metalIncome);
+				circuit->DLOG("FACTORY: batch of %i %s at income %.1f", size, bd->GetDef()->GetName(), metalIncome);
 			}
 		}
 		return enqueue(bd, priority);
@@ -1536,7 +1536,7 @@ void CFactoryManager::RecordLoss(CCircuitUnit* unit)
 		it->dueFrame = frame + FRAMES_PER_SEC * REBUILD_WAIT_SEC;
 		it->safeFrame = -1;
 	}
-	circuit->LOG("REBUILD %i:%02i lost %s at (%.0f, %.0f) with %u idle caretakers%s", frame / FRAMES_PER_SEC / 60,
+	circuit->DLOG("REBUILD %i:%02i lost %s at (%.0f, %.0f) with %u idle caretakers%s", frame / FRAMES_PER_SEC / 60,
 			frame / FRAMES_PER_SEC % 60, unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, count,
 			isRepeat ? ": its rebuild lost too, none there for a while" : "");
 }
@@ -1612,7 +1612,7 @@ IBuilderTask* CFactoryManager::EnqueueRebuild(IBuilderTask::Priority priority, C
 	const int frame = circuit->GetLastFrame();
 	site.dueFrame = -1;
 	site.rebuildFrame = frame;
-	circuit->LOG("REBUILD %i:%02i %s at (%.0f, %.0f), priority %i, %u idle caretakers in reach",
+	circuit->DLOG("REBUILD %i:%02i %s at (%.0f, %.0f), priority %i, %u idle caretakers in reach",
 			frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60, facDef->GetDef()->GetName(), site.pos.x,
 			site.pos.z, static_cast<int>(priority), CountOrphanNanosAt(site.pos, 0.f));
 	return task;

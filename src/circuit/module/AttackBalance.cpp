@@ -370,7 +370,7 @@ void CAttackBalance::Log()
 	// they ended (the ratio belongs where losses outgrow kills), how long groups were held back, and the cost
 	CloseFights();
 	SStats& st = stats;
-	circuit->LOG("BALANCE last 60 s%s: checks pick %i, keep %i, own spot %i, zone %i; skips pick %i, keep %i, own spot %i,"
+	circuit->DLOG("BALANCE last 60 s%s: checks pick %i, keep %i, own spot %i, zone %i; skips pick %i, keep %i, own spot %i,"
 			" zone %i (%i targets); outnumbered on %i, off %i; zones set %i, lifted %i",
 			cfg.isLogOnly ? " (log only)" : "",
 			st.checks[0], st.checks[1], st.checks[2], st.checks[3], st.skips[0], st.skips[1], st.skips[2], st.skips[3],
@@ -383,7 +383,7 @@ void CAttackBalance::Log()
 				(i > 0) ? "; " : "", bandNames[i], f.count, f.metalLost, f.metalKilled, f.flees,
 				(f.count > 0) ? 100.f * f.blipShare / f.count : 0.f);
 	}
-	circuit->LOG("BALANCE fights last 60 s by E/A at engage (lost and killed in the 20 s after, by unit): %s",
+	circuit->DLOG("BALANCE fights last 60 s by E/A at engage (lost and killed in the 20 s after, by unit): %s",
 			bandText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
@@ -397,11 +397,11 @@ void CAttackBalance::Log()
 		top += utils::string_format("%s#%i %.0f s", (i > 0) ? ", " : "", blocked[i].leaderId,
 				static_cast<float>(blocked[i].frames) / FRAMES_PER_SEC);
 	}
-	circuit->LOG("BALANCE blocked last 60 s: %.0f s over %i groups (%i attack groups now)%s%s",
+	circuit->DLOG("BALANCE blocked last 60 s: %.0f s over %i groups (%i attack groups now)%s%s",
 			static_cast<float>(frames) / FRAMES_PER_SEC, static_cast<int>(blocked.size()),
 			static_cast<int>(circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ATTACK).size()),
 			top.empty() ? "" : ": ", top.c_str());
-	circuit->LOG("BALANCE cost last 60 s: %i list rebuilds %.2f ms, %i force sums %.2f ms | now: %i enemies, %i allies,"
+	circuit->DLOG("BALANCE cost last 60 s: %i list rebuilds %.2f ms, %i force sums %.2f ms | now: %i enemies, %i allies,"
 			" %i moving blips (at the median power %.1f, speed %.0f, range %.0f)",
 			st.rebuilds, st.rebuildMs, st.forces, st.forceMs, static_cast<int>(enemies.size()),
 			static_cast<int>(allies.size()), static_cast<int>(blips.size()), blipPower, blipSpeed, blipRange);

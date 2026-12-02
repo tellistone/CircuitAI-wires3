@@ -97,6 +97,7 @@ CCircuitAI::CCircuitAI(OOAICallback* clb)
 		, allyTeam(nullptr)
 		, actionIterator(0)
 		, isCheating(false)
+		, isDebugLog(true)
 		, isAllyAware(true)
 		, isCommMerge(true)
 		, allyZoneRange(0)
@@ -641,6 +642,10 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 		return ERROR_INIT;
 	}
 	setupManager->ReadConfig();
+	isDebugLog = setupManager->GetConfig().get("debug_log", true).asBool();
+	if (!isDebugLog) {
+		LOG("debug_log: off (feature log lines, public chat lines and map labels silenced)");
+	}
 	if (!setupManager->PickCommander()) {
 		Release(RELEASE_COMMANDER);
 		return ERROR_INIT;

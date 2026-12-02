@@ -172,11 +172,11 @@ CChokeDefence::Mode CChokeDefence::Commit(const CChokeMap::SPocket& pocket, int 
 	}
 	if (state == nullptr) {
 		state = defence->AddPocketState(pocket.chokeIds, {wanted, frame, isAffordable});
-		circuit->LOG("CHOKE pocket [%s ] of %i points: %s", ids.c_str(), pointCount, GetModeName(wanted));
+		circuit->DLOG("CHOKE pocket [%s ] of %i points: %s", ids.c_str(), pointCount, GetModeName(wanted));
 	} else {
 		state->isAffordable = isAffordable;
 		if ((state->mode != wanted) && (frame >= state->commitFrame + SWITCH_FRAMES)) {
-			circuit->LOG("CHOKE pocket [%s ]: %s -> %s", ids.c_str(), GetModeName(state->mode), GetModeName(wanted));
+			circuit->DLOG("CHOKE pocket [%s ]: %s -> %s", ids.c_str(), GetModeName(state->mode), GetModeName(wanted));
 			state->mode = wanted;
 			state->commitFrame = frame;
 		}
@@ -214,7 +214,7 @@ CDefenceMatrix::SDefPoint* CChokeDefence::GetChokePoint(int choke, int innerRegi
 		}
 		CTerrainManager::CorrectPosition(anchor);
 	}
-	circuit->LOG("CHOKE point for choke %i at (%.0f, %.0f)", id, anchor.x, anchor.z);
+	circuit->DLOG("CHOKE point for choke %i at (%.0f, %.0f)", id, anchor.x, anchor.z);
 	return defence->AddChokePoint(id, anchor);
 }
 
@@ -247,7 +247,7 @@ void CChokeDefence::Update()
 		}
 	}
 	for (IBuilderTask* task : calledOff) {
-		circuit->LOG("CHOKE artillery near choke: %s called off", task->GetBuildDef()->GetDef()->GetName());
+		circuit->DLOG("CHOKE artillery near choke: %s called off", task->GetBuildDef()->GetDef()->GetName());
 		circuit->GetMilitaryManager()->CallOffDefence(task);
 	}
 }

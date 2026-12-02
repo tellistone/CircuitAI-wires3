@@ -47,6 +47,7 @@ namespace circuit {
 #define ERROR_SAVE				(ERROR_UNKNOWN + EVENT_SAVE)
 #define ERROR_ENEMY_CREATED		(ERROR_UNKNOWN + EVENT_ENEMY_CREATED)
 #define LOG(fmt, ...)	GetLog()->DoLog(utils::string_format(std::string(fmt), ##__VA_ARGS__).c_str())
+// DLOG: feature and debug lines (behaviour.json "debug_log"); LOG: startup, config warnings and errors, always
 
 class CGameAttribute;
 class CSetupManager;
@@ -213,6 +214,7 @@ public:
 private:
 	std::string InitOptions();
 	bool isCheating;
+	bool isDebugLog;
 	bool isAllyAware;
 	bool isCommMerge;
 	int allyZoneRange;
@@ -285,6 +287,13 @@ public:
 	CEngine*              GetEngine()     const { return engine.get(); }
 	springai::Cheats*     GetCheats()     const { return cheats.get(); }
 	springai::Log*        GetLog()        const { return log.get(); }
+	// behaviour.json "debug_log" (missing = true): false silences every DLOG line, the public chat lines and the map labels
+	bool IsDebugLog() const { return isDebugLog; }
+	template<typename... Args> void DLOG(const char* fmt, Args... args) {
+		if (isDebugLog) {
+			LOG(fmt, args...);
+		}
+	}
 	springai::Game*       GetGame()       const { return game.get(); }
 	CMap*                 GetMap()        const { return map.get(); }
 	springai::Lua*        GetLua()        const { return lua.get(); }

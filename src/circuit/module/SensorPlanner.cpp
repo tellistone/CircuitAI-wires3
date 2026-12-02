@@ -125,7 +125,7 @@ IBuilderTask* CSensorPlanner::MakeRadarTask(CCircuitUnit* unit, const std::funct
 		float best;
 		const AIFloat3 spot = planner->TakeHeavySpot(unit, isOk, best);
 		if (utils::is_valid(spot)) {
-			circuit->LOG("RADAR HEAVY by %s at (%.0f, %.0f): %.0f%% covered with it",
+			circuit->DLOG("RADAR HEAVY by %s at (%.0f, %.0f): %.0f%% covered with it",
 					unit->GetCircuitDef()->GetDef()->GetName(), spot.x, spot.z, planner->GetCoveredShare() * 100.f);
 			// Its guard is the build_chain "radar" hub of its type
 			return circuit->GetBuilderManager()->EnqueueTask(IBuilderTask::Priority::NOW, heavyDef, spot,
@@ -133,7 +133,7 @@ IBuilderTask* CSensorPlanner::MakeRadarTask(CCircuitUnit* unit, const std::funct
 		}
 		if (frame - heavyLogFrame >= HEAVY_LOG) {
 			heavyLogFrame = frame;
-			circuit->LOG("RADAR HEAVY none near (%.0f, %.0f): best %.1f%% new, %.0f%% needed", pos.x, pos.z,
+			circuit->DLOG("RADAR HEAVY none near (%.0f, %.0f): best %.1f%% new, %.0f%% needed", pos.x, pos.z,
 					best * 100.f, circuit->GetChokeMap()->GetConfig().heavyGain * 100.f);
 		}
 	}
@@ -155,7 +155,7 @@ IBuilderTask* CSensorPlanner::MakeRadarTask(CCircuitUnit* unit, const std::funct
 		return nullptr;
 	}
 	budget -= cost;
-	circuit->LOG("RADAR by %s at (%.0f, %.0f): %.0f%% covered with it", unit->GetCircuitDef()->GetDef()->GetName(),
+	circuit->DLOG("RADAR by %s at (%.0f, %.0f): %.0f%% covered with it", unit->GetCircuitDef()->GetDef()->GetName(),
 			spot.x, spot.z, planner->GetCoveredShare() * 100.f);
 	// In the opening a HIGH job that waits for a builder and ranks by walk, so it never beats a mex across the map
 	IBuilderTask* task = circuit->GetBuilderManager()->EnqueueTask(
@@ -200,7 +200,7 @@ CCircuitDef* CSensorPlanner::PlaceChainRadar(CCircuitDef* askDef, bool isUpgrade
 	if (isUpgrade && IsHeavyReady(builderDef)) {
 		const AIFloat3 spot = planner->FindChainSpot(heavyDef, inOutPos);
 		if (utils::is_valid(spot) && (planner->ScoreHeavy(spot) >= config.heavyGain * planner->totalWeight)) {
-			circuit->LOG("RADAR CHAIN upgrade at (%.0f, %.0f)", spot.x, spot.z);
+			circuit->DLOG("RADAR CHAIN upgrade at (%.0f, %.0f)", spot.x, spot.z);
 			inOutPos = spot;
 			return heavyDef;
 		}
@@ -212,11 +212,11 @@ CCircuitDef* CSensorPlanner::PlaceChainRadar(CCircuitDef* askDef, bool isUpgrade
 	float share;
 	const float gain = planner->GetGain(spot, askDef, share);
 	if (gain < config.radarGain * planner->totalWeight) {
-		circuit->LOG("RADAR CHAIN skip %s at (%.0f, %.0f): %.1f%% new", askDef->GetDef()->GetName(), spot.x, spot.z,
+		circuit->DLOG("RADAR CHAIN skip %s at (%.0f, %.0f): %.1f%% new", askDef->GetDef()->GetName(), spot.x, spot.z,
 				(planner->totalWeight > 0.f) ? gain / planner->totalWeight * 100.f : 0.f);
 		return nullptr;
 	}
-	circuit->LOG("RADAR CHAIN place %s at (%.0f, %.0f)", askDef->GetDef()->GetName(), spot.x, spot.z);
+	circuit->DLOG("RADAR CHAIN place %s at (%.0f, %.0f)", askDef->GetDef()->GetName(), spot.x, spot.z);
 	inOutPos = spot;
 	return askDef;
 }

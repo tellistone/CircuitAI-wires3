@@ -148,7 +148,7 @@ void CAATurretPicker::ReadConfig()
 		circuit->LOG("CONFIG %s: aa_turret.mix must be an object of unit name: curve, ignored", cfgName.c_str());
 	}
 
-	circuit->LOG("AA TURRET config: %s, %i defs, factor %.2f, mobile_share %.2f, every %.0f s, min_value %.2f, "
+	circuit->DLOG("AA TURRET config: %s, %i defs, factor %.2f, mobile_share %.2f, every %.0f s, min_value %.2f, "
 			"protect_range %.2f, overlap %.2f, umbrella %.2f, line %.2f, %i fliers ignored", c.isEnable ? "on" : "off",
 			(int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue, c.protectRange, c.overlap, c.umbrella,
 			c.line, (int)c.ignoreAir.size());
@@ -430,7 +430,7 @@ void CAATurretPicker::Update()
 		const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 		slowestMs = std::max(slowestMs, ms);
 		if (!why.empty() && (why != lastWhy)) {
-			circuit->LOG("AA TURRET %s%s", why.c_str(), detail.c_str());
+			circuit->DLOG("AA TURRET %s%s", why.c_str(), detail.c_str());
 		}
 		lastWhy = why;
 		if (check.frame >= logFrame + LOG_FRAMES) {
@@ -715,7 +715,7 @@ void CAATurretPicker::Queue(SCheck& check, const SPick& pick, const std::string&
 	}
 	const char* lineName[] = {"none", "our line", "enemy line"};
 	const SCand& c = pick.cand;
-	circuit->LOG("AA TURRET queued %s (%.0f) at (%.0f, %.0f)%s: A %.0f (raw %.0f), G %.0f U %.2f, L %.2f (%s), "
+	circuit->DLOG("AA TURRET queued %s (%.0f) at (%.0f, %.0f)%s: A %.0f (raw %.0f), G %.0f U %.2f, L %.2f (%s), "
 			"walk %.0f (/ %.2f), M %.2f, rank x M / cost %.3f; net %.0f of target %.0f", def->GetDef()->GetName(),
 			def->GetCostM(), pick.site.x, pick.site.z, why.c_str(), pick.a, raw, pick.g, c.u,
 			1.f + c.lineKind * config.line, lineName[c.lineKind], c.walk, 1.f + c.walk / TRAVEL, pick.m, pick.score,
@@ -726,13 +726,13 @@ void CAATurretPicker::LogBudget(SCheck& check, float slowMs)
 {
 	logFrame = check.frame;
 	if (check.airMetal <= 0.f) {  // our side isn't gathered then
-		circuit->LOG("AA BUDGET no enemy air, queued last minute %.0f, slowest check %.2f ms", queuedMetal, slowMs);
+		circuit->DLOG("AA BUDGET no enemy air, queued last minute %.0f, slowest check %.2f ms", queuedMetal, slowMs);
 	} else {
 		std::string mix;
 		for (CCircuitDef* def : config.defs) {
 			mix += utils::string_format(" %s %.2f", def->GetDef()->GetName(), GetMix(check, def));
 		}
-		circuit->LOG("AA BUDGET enemy air %.0f (%i fliers; M:%s), players %i, target %.0f (%.0f 30 s, %.0f 60 s ago), "
+		circuit->DLOG("AA BUDGET enemy air %.0f (%i fliers; M:%s), players %i, target %.0f (%.0f 30 s, %.0f 60 s ago), "
 				"static AA %.0f, queued %.0f, mobile AA at base %.0f (%.0f now, %.0f away), net %.0f, queued last "
 				"minute %.0f, slowest check %.2f ms", check.airMetal, (int)check.airCosts.size(), mix.c_str(),
 				check.players, check.target, GetTargetAgo(check.frame, HISTORY_FRAMES / 2),

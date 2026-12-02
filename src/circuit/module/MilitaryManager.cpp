@@ -433,7 +433,7 @@ float CMilitaryManager::ReadDensityMult(CCircuitAI* circuit, const Json::Value& 
 	}
 	const float density = GetMapDensity(circuit);
 	const float mult = utils::eval_curve(curve, density);
-	circuit->LOG("DENSITY: %s x%.3f (map player density %.2f)", key.c_str(), mult, density);
+	circuit->DLOG("DENSITY: %s x%.3f (map player density %.2f)", key.c_str(), mult, density);
 	return mult;
 }
 
@@ -457,7 +457,7 @@ void CMilitaryManager::ReadConfig()
 	const Json::Value& responses = root["response"];
 	const float teamSize = circuit->GetAllyTeam()->GetSize();
 	const float density = GetMapDensity(circuit);  // a role's density_curve maps it to a response multiplier
-	circuit->LOG("RESPONSE: %g allies, map player density %.2f", teamSize, density);
+	circuit->DLOG("RESPONSE: %g allies, map player density %.2f", teamSize, density);
 	roleInfos.resize(roleNames.size(), {.0f});
 	isResponseGates = false;
 	for (const auto& pair : roleNames) {
@@ -776,8 +776,8 @@ void CMilitaryManager::ReadConfig()
 			};
 			cfg.isEnabled = flag("enable", false);
 			cfg.isLogOnly = flag("log_only", false);
-			cfg.isLabel = flag("label", true);
-			cfg.isChat = flag("chat", true);
+			cfg.isLabel = flag("label", true) && circuit->IsDebugLog();  // debug_log false: off
+			cfg.isChat = flag("chat", true) && circuit->IsDebugLog();
 			// min_threat: a number, or a curve by game time ([[game second, T 0..10000], ...]; none valid: 30)
 			const Json::Value& minThreat = q["min_threat"];
 			if (minThreat.isArray()) {
@@ -1178,7 +1178,7 @@ void CMilitaryManager::ReadConfig()
 		tc.mexMult = utils::eval_curve(tc.mexCurve, 0.f);
 		tc.curveMult = std::max(tc.mapMult * tc.mexMult * tc.ratioMult, 1e-3f);
 		if (!mapCurve.empty() || !tc.mexCurve.empty() || !tc.ratioCurve.empty()) {
-			circuit->LOG("THR_MOD curves config: map x%.2f (%.0f per player on our team), mex curve (%u points),"
+			circuit->DLOG("THR_MOD curves config: map x%.2f (%.0f per player on our team), mex curve (%u points),"
 					" army_ratio curve (%u points)", tc.mapMult, tc.mapX, (unsigned)tc.mexCurve.size(),
 					(unsigned)tc.ratioCurve.size());
 		}
@@ -1405,7 +1405,7 @@ void CMilitaryManager::ReadConfig()
 		if (!airName.empty() && (prevent.airDef == nullptr)) {
 			circuit->LOG("CONFIG %s: porcupine.prevent_air has unknown UnitDef '%s'", cfgName.c_str(), airName.c_str());
 		}
-		circuit->LOG("PREVENT config: %.2f per cluster x map %.2f (%.0f per player on our team), reroll %.0f s, sighting %.0f s, air %s, own clusters %s, ally cover %s",
+		circuit->DLOG("PREVENT config: %.2f per cluster x map %.2f (%.0f per player on our team), reroll %.0f s, sighting %.0f s, air %s, own clusters %s, ally cover %s",
 				prevent.base, prevent.mapMult, prevent.mapX, rerollSec, sightSec,
 				(prevent.airDef != nullptr) ? prevent.airDef->GetDef()->GetName() : "off",
 				prevent.isOwnOnly ? "on" : "off", prevent.isAllyCover ? "on" : "off");
@@ -1446,7 +1446,7 @@ void CMilitaryManager::ReadConfig()
 	tb.mapX = mapSize / std::max(teamSize, 1.f);
 	tb.mapMult = utils::eval_curve(budgetMap, tb.mapX);
 	tb.mexMult = utils::eval_curve(tb.mexCurve, 0.f);
-	circuit->LOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team)"
+	circuit->DLOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team)"
 			" x mex curve (%u points) x army curve (%u points, from %i s) x army_ratio curve (%u points, from %i s),"
 			" bank %.0f s, loss refund x%.1f, mex loss %.0f, planned towers from %i s",
 			tb.share, tb.mapMult, tb.mapX, (unsigned)tb.mexCurve.size(), (unsigned)tb.armyCurve.size(),
@@ -2106,7 +2106,7 @@ ISquadTask* CMilitaryManager::PickRallyHost(const std::vector<ISquadTask*>& grou
 void CMilitaryManager::EndRally(SRally& rally, const char* reason, int frame)
 {
 	ISquadTask* host = GetValidHost(rally);
-	circuit->LOG("%s end (%s): host %.1f, blob %.1f at (%.0f, %.0f)", rally.tag, reason,
+	circuit->DLOG("%s end (%s): host %.1f, blob %.1f at (%.0f, %.0f)", rally.tag, reason,
 			(host != nullptr) ? host->GetRallyStrength() * host->GetCountPowerMod() : 0.f, rally.blobThreat,
 			rally.blobPos.x, rally.blobPos.z);
 	rally.prevHost = host;
@@ -2124,7 +2124,7 @@ void CMilitaryManager::ReplaceRallyHost(SRally& rally, const IFighterTask* gone)
 	groups.erase(std::remove(groups.begin(), groups.end(), gone), groups.end());
 	rally.host = groups.empty() ? nullptr : PickRallyHost(groups, nullptr);
 	if (rally.host != nullptr) {
-		circuit->LOG("%s new host %.1f", rally.tag, rally.host->GetRallyStrength());
+		circuit->DLOG("%s new host %.1f", rally.tag, rally.host->GetRallyStrength());
 	}
 }
 
@@ -2231,7 +2231,7 @@ void CMilitaryManager::UpdateRally(SRally& rally)
 		ISquadTask* best = PickRallyHost(groups, host);
 		if ((best != host) && best->IsRallyCompatible(host->GetLeader())) {
 			rally.host = host = best;
-			circuit->LOG("%s new host %.1f (grew past the old one)", rally.tag, host->GetRallyStrength());
+			circuit->DLOG("%s new host %.1f (grew past the old one)", rally.tag, host->GetRallyStrength());
 		}
 	}
 	// The hottest near blob the host can reach
@@ -2256,7 +2256,7 @@ void CMilitaryManager::UpdateRally(SRally& rally)
 		if ((blob != nullptr) && (strength < cfg.match * blobThreat)) {
 			rally.host = host;
 			rally.startFrame = frame;
-			circuit->LOG("%s start: host %.1f < %.2f x blob %.1f (%.1f enemies) at (%.0f, %.0f)", rally.tag, strength,
+			circuit->DLOG("%s start: host %.1f < %.2f x blob %.1f (%.1f enemies) at (%.0f, %.0f)", rally.tag, strength,
 					cfg.match, blobThreat, blob->count, blob->pos.x, blob->pos.z);
 		}
 		return;
@@ -2339,7 +2339,7 @@ void CMilitaryManager::UpdateSoloHunt()
 	if ((share >= soloHunt.mexShare) || isTimeUp) {
 		soloHunt.isOver = true;
 		soloCommitIds.clear();  // the ones still in a committed fight stay in the army
-		circuit->LOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,
+		circuit->DLOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,
 				isTimeUp ? "max_sec" : "mex", metalMgr->GetMexCount(), spotCount, share, soloHunt.mexShare);
 	}
 }
@@ -2700,7 +2700,7 @@ void CMilitaryManager::UpdateTurretBudget()
 			}
 			b.spent[i] = 0.f;
 		}
-		circuit->LOG("TURRET BUDGET %.0f m (%.2f m/s = %.2f x %.1f income x ms_pull %.2f x map %.2f x mex %.2f (%.0f%%)"
+		circuit->DLOG("TURRET BUDGET %.0f m (%.2f m/s = %.2f x %.1f income x ms_pull %.2f x map %.2f x mex %.2f (%.0f%%)"
 				" x army %.2f (turrets %.2f x army) x army_ratio %.2f (enemy/ours %.2f)), last minute charged %.0f,"
 				" refunded %.0f, lost %.0f (paid back %.0f), mexes lost %i (paid %.0f), crowd credit %.0f: %s", b.balance,
 				rate, b.share, em->GetAvgMetalIncome(), pull, b.mapMult, b.mexMult, b.mexX * 100.f, b.armyMult, b.armyX,
@@ -2771,7 +2771,7 @@ std::optional<CTurretPicker::STurretNear> CMilitaryManager::RefuseSameTurret(con
 {
 	const auto same = turretPicker->FindSameTurret(def, pos);
 	if (same) {
-		circuit->LOG("TURRET %s: no %s at (%.0f, %.0f), %s within %.0f at (%.0f, %.0f)", caller, def->GetDef()->GetName(),
+		circuit->DLOG("TURRET %s: no %s at (%.0f, %.0f), %s within %.0f at (%.0f, %.0f)", caller, def->GetDef()->GetName(),
 				pos.x, pos.z, same->whose, turretPicker->GetConfig().sameRadius, same->pos.x, same->pos.z);
 	}
 	return same;
@@ -3120,7 +3120,7 @@ unsigned CMilitaryManager::GetPreventCount(int cluster, CCircuitDef* sightDef, b
 	roll.rollFrame = frame;
 
 	const char* why = (sightDef != nullptr) ? "sight" : isFirst ? "first" : "timer";
-	circuit->LOG("PREVENT cluster %i (%s%s%s): %.2f x map %.2f (%.0f) x mex %.2f (%.0f%%) x army %.2f = %.2f, dice %.2f"
+	circuit->DLOG("PREVENT cluster %i (%s%s%s): %.2f x map %.2f (%.0f) x mex %.2f (%.0f%%) x army %.2f = %.2f, dice %.2f"
 			" -> %i (was %i)%s",
 			cluster, why, (sightDef != nullptr) ? " " : "", (sightDef != nullptr) ? sightDef->GetDef()->GetName() : "",
 			base, prevent.mapMult, prevent.mapX, mexMult, mexX * 100.f, armyMult, chance, dice, count, prevCount,
@@ -3229,7 +3229,7 @@ void CMilitaryManager::AbortDefence(const CBDefenceTask* task)
 				spot.failures = (frame < spot.failFrame + SPOT_GIVE_UP) ? spot.failures + 1 : 1;
 				spot.failFrame = frame;
 				spotScorer->MaskFailed(spot.pos);
-				circuit->LOG("CHOKE spot (%.0f, %.0f) for %s failed (%i)", spot.pos.x, spot.pos.z,
+				circuit->DLOG("CHOKE spot (%.0f, %.0f) for %s failed (%i)", spot.pos.x, spot.pos.z,
 						task->GetBuildDef()->GetDef()->GetName(), spot.failures);
 			}
 		}
@@ -3765,7 +3765,7 @@ void CMilitaryManager::UpdateMexBonus(SUnitQuota& quota, bool isRaider)
 			if ((it == bonus->end()) || (it->second != value)) {
 				// On change only (at most every 15 s per movement type): to check the quota and its curve in infolog
 				const char* name = isRaider ? "raider" : "scout";
-				circuit->LOG("QUOTA %s bonus %u (movement type %i) = %u reachable enemy mexes / %i enemy players"
+				circuit->DLOG("QUOTA %s bonus %u (movement type %i) = %u reachable enemy mexes / %i enemy players"
 						" x %s_map_size %.2f (map size %.1f) / %i players x %s_per_mex %.2f",
 						name, value, mobileId, count, enemyPlayers, name, mapCurve, mapSize, players, name, perMex);
 			}
@@ -3813,7 +3813,7 @@ void CMilitaryManager::LogRaidStats()
 	if (byDamage.size() > MAX_TYPES) {
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
-	circuit->LOG("RAID last 60 s: %i raid group escapes, %i raid groups now; damage to raid and scout units %.0f: %s",
+	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i raid groups now; damage to raid and scout units %.0f: %s",
 			raidEscapes, (int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
@@ -3863,7 +3863,7 @@ void CMilitaryManager::UpdateThrCurves()
 	}
 	if (frame >= tc.logFrame) {
 		tc.logFrame = frame + FRAMES_PER_SEC * 60;
-		circuit->LOG("THR_MOD curves x%.2f = map %.2f x mex %.2f (%.0f%%) x army_ratio %.2f (enemy/ours %.2f)",
+		circuit->DLOG("THR_MOD curves x%.2f = map %.2f x mex %.2f (%.0f%%) x army_ratio %.2f (enemy/ours %.2f)",
 				tc.curveMult, tc.mapMult, tc.mexMult, tc.mexX * 100.f, tc.ratioMult, std::min(tc.ratioX, 99.f));
 	}
 }
@@ -4322,7 +4322,7 @@ void CMilitaryManager::UpdateResponseGates()
 			info.unlockHold = (isIncome && isShare) ? info.unlockHold + 1 : 0;
 			if (info.unlockHold >= RESPONSE_HOLD) {
 				info.isUnlocked = isJustUnlocked = true;
-				circuit->LOG("RESPONSE: %s unlocked at frame %i (income %.1f > %.1f, territory %.2f > %.2f)",
+				circuit->DLOG("RESPONSE: %s unlocked at frame %i (income %.1f > %.1f, territory %.2f > %.2f)",
 						info.name.c_str(), frame, unlockIncome, info.unlockIncome, share, info.unlockTerritory);
 			}
 		}
@@ -4336,7 +4336,7 @@ void CMilitaryManager::UpdateResponseGates()
 			info.isAllowed = isWant;
 			info.flipHold = 0;
 			if (!isJustUnlocked) {
-				circuit->LOG("RESPONSE: %s %s at frame %i (territory %.2f, max %.2f)", info.name.c_str(),
+				circuit->DLOG("RESPONSE: %s %s at frame %i (territory %.2f, max %.2f)", info.name.c_str(),
 						isWant ? "reopened" : "closed", frame, share, info.territoryMax);
 			}
 		}
@@ -4352,7 +4352,7 @@ void CMilitaryManager::UpdateResponseGates()
 				closed += " " + info.name;
 			}
 		}
-		circuit->LOG("RESPONSE: frame %i share %.2f (%i / %i) income %.1f (no reclaim %.1f) locked [%s ] closed [%s ]",
+		circuit->DLOG("RESPONSE: frame %i share %.2f (%i / %i) income %.1f (no reclaim %.1f) locked [%s ] closed [%s ]",
 				frame, share, metalMgr->GetMexCount(), spotCount, income, unlockIncome, locked.c_str(), closed.c_str());
 	}
 	++responseSamples;
@@ -4625,7 +4625,7 @@ void CMilitaryManager::UpdateEscalation()
 		isOn = true;  // min_on: not off this soon after it turned on, unless the army fell below armyOff
 	}
 	if (isOn != escalation.isOn) {
-		circuit->LOG("ESCALATION %s: allied army %.0f m vs enemy %.0f m (need x%.1f), terraform %s, enemy tech %s",
+		circuit->DLOG("ESCALATION %s: allied army %.0f m vs enemy %.0f m (need x%.1f), terraform %s, enemy tech %s",
 				isOn ? "ON" : "OFF", allyArmy, enemyArmy, ratio,
 				circuit->GetAllyTeam()->IsTerraSeen() ? "seen" : "not seen",
 				(techDef != nullptr) ? techDef->GetDef()->GetName() : "none");
@@ -5239,7 +5239,7 @@ void CMilitaryManager::LogAhStats()
 		auto at = [&n](AhNote note) { return n[static_cast<int>(note)]; };
 		const int total = at(AhNote::HUNT) + at(AhNote::PARK) + at(AhNote::ENGAGE) + at(AhNote::FLEE);
 		const float pct = (total > 0) ? 100.f / total : 0.f;
-		circuit->LOG("ANTIHEAVY last 60 s, %s: %i unit-s, hunting %.0f%%, parked %.0f%%, engaged %.0f%%, fleeing %.0f%%;"
+		circuit->DLOG("ANTIHEAVY last 60 s, %s: %i unit-s, hunting %.0f%%, parked %.0f%%, engaged %.0f%%, fleeing %.0f%%;"
 				" %i shots, %i s with a radar-only heavy in range, %i flees, %i retreats, %i scoots, %i targets dropped",
 				circuit->GetCircuitDef(kv.first)->GetDef()->GetName(), total, at(AhNote::HUNT) * pct,
 				at(AhNote::PARK) * pct, at(AhNote::ENGAGE) * pct, at(AhNote::FLEE) * pct, at(AhNote::SHOT),
@@ -5294,7 +5294,7 @@ void CMilitaryManager::UpdateFight()
 			// A slow one names itself (as SCOPED_TIME's CSlowScope): its fight type and size
 			const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 			if (ms >= CSlowScope::SLOW_MS) {
-				circuit->LOG("SLOW %i | %i ms | fight task type %i, %i units", circuit->GetSkirmishAIId(), ms,
+				circuit->DLOG("SLOW %i | %i ms | fight task type %i, %i units", circuit->GetSkirmishAIId(), ms,
 						static_cast<int>(static_cast<IFighterTask*>(task)->GetFightType()), (int)task->GetAssignees().size());
 			}
 			++fightIterator;
@@ -5513,7 +5513,7 @@ void CMilitaryManager::UpdateDrowned()
 			TRY_UNIT(circuit, unit,
 				unit->GetUnit()->SelfDestruct();
 			)
-			circuit->LOG("DROWNED: frame %i | %s (%i) stuck in deep water at (%.0f, %.0f) for %.1f s, self-destruct",
+			circuit->DLOG("DROWNED: frame %i | %s (%i) stuck in deep water at (%.0f, %.0f) for %.1f s, self-destruct",
 					frame, unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), pos.x, pos.z,
 					float(frame - since) / FRAMES_PER_SEC);
 			since = -1;
@@ -5551,7 +5551,7 @@ void CMilitaryManager::UpdateAttackThreatFloor()
 	const int frame = circuit->GetLastFrame();
 	if (isSwitch || (frame >= attackThreatFloorLogFrame)) {
 		attackThreatFloorLogFrame = frame + FRAMES_PER_SEC * 30;
-		circuit->LOG("THREAT FLOOR %s%s: army %.0f vs enemy %.0f metal per team (%.2f; on below %.2f, off from %.2f)",
+		circuit->DLOG("THREAT FLOOR %s%s: army %.0f vs enemy %.0f metal per team (%.2f; on below %.2f, off from %.2f)",
 				isAttackThreatFloor ? "on" : "off", isSwitch ? " (switched)" : "", ours, enemyPerTeam,
 				(enemyPerTeam > 0.f) ? ours / enemyPerTeam : 0.f, attackThreatFloor.on, attackThreatFloor.off);
 		// Where the two numbers come from: our army by type (metal, as compared; power, pwr_mod's view, for reference),
@@ -5574,8 +5574,8 @@ void CMilitaryManager::UpdateAttackThreatFloor()
 			msg += " " + std::string(top[i].first->GetDef()->GetName()) + utils::int_to_string(top[i].second.count, " %ix")
 					+ utils::float_to_string(top[i].second.cost, " %.0f");
 		}
-		circuit->LOG("THREAT FLOOR ours: %s", msg.c_str());
-		circuit->LOG("THREAT FLOOR enemy: %s", circuit->GetEnemyManager()->GetMobileCostReport(frame, enemyHalfLife).c_str());
+		circuit->DLOG("THREAT FLOOR ours: %s", msg.c_str());
+		circuit->DLOG("THREAT FLOOR enemy: %s", circuit->GetEnemyManager()->GetMobileCostReport(frame, enemyHalfLife).c_str());
 	}
 	if (isSwitch && circuit->GetEconomyManager()->IsChat()) {
 		// Public chat (economy.chat) (Game_sendTextMessage only runs "/" commands, as for the resign), with the numbers behind the

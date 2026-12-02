@@ -178,7 +178,7 @@ bool CTurretPicker::RefuseCrowdedLight(const CCircuitDef* def, const AIFloat3& p
 		return false;
 	}
 	const float credit = circuit->GetMilitaryManager()->CreditTurret(config.crowdCredit);
-	circuit->LOG("TURRET %s: no %s at (%.0f, %.0f), %i+ light turrets within %.0f; +%.0f to the turret account", caller,
+	circuit->DLOG("TURRET %s: no %s at (%.0f, %.0f), %i+ light turrets within %.0f; +%.0f to the turret account", caller,
 			def->GetDef()->GetName(), pos.x, pos.z, count, config.crowdRadius, credit);
 	return true;
 }
@@ -309,7 +309,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	auto say = [this, &t0](const std::string& text) {
 		const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 		last.line = text + utils::float_to_string(ms, ", %.2f ms");
-		circuit->LOG("TURRET %s", last.line.c_str());
+		circuit->DLOG("TURRET %s", last.line.c_str());
 	};
 
 	std::vector<CCircuitDef*> defs = GetDefs(order, centre);
@@ -426,13 +426,13 @@ bool CTurretPicker::IsStillWorth(const CBDefenceTask* task, CCircuitUnit* builde
 	}
 	SGather plain;  // the order's test (the creep's: its own rule)
 	if (task->IsCreep() ? IsCreepThreatened(builder, spot) : IsThreatened(plain, builder, spot)) {
-		circuit->LOG("TURRET dropped on arrival: %s at (%.0f, %.0f), threat reached it", def->GetDef()->GetName(),
+		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), threat reached it", def->GetDef()->GetName(),
 				spot.x, spot.z);
 		return false;
 	}
 	// turret.same_radius: one of its type placed nearby meanwhile (an ally's, say), its own job left out
 	if (const auto same = FindSameTurret(def, spot, task)) {
-		circuit->LOG("TURRET dropped on arrival: %s at (%.0f, %.0f), %s within %.0f at (%.0f, %.0f)",
+		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), %s within %.0f at (%.0f, %.0f)",
 				def->GetDef()->GetName(), spot.x, spot.z, same->whose, config.sameRadius, same->pos.x, same->pos.z);
 		return false;
 	}
@@ -445,7 +445,7 @@ bool CTurretPicker::IsStillWorth(const CBDefenceTask* task, CCircuitUnit* builde
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
 	const float base = CTurretValue::Evaluate(c, MakeTargets(def, gather), params, 0.f, spotScorer->MakeClearFn(def)).base;
 	if (base < KEEP_SHARE * params.minBase) {  // not at the order's line: a spot just over it doesn't flip
-		circuit->LOG("TURRET dropped on arrival: %s at (%.0f, %.0f), now at %.2f x cost", def->GetDef()->GetName(),
+		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), now at %.2f x cost", def->GetDef()->GetName(),
 				spot.x, spot.z, base / std::max(def->GetCostM(), 1.f));
 		return false;
 	}

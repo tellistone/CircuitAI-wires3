@@ -479,7 +479,7 @@ bool IFighterTask::OrderInDisc(std::vector<SFireClaim>& claims, const SOrder& or
 		}
 		if (enemy != unit->GetTarget()) {
 			CCircuitDef* edef = enemy->GetCircuitDef();
-			circuit->LOG("ESCORT %s #%i on %s%s", unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
+			circuit->DLOG("ESCORT %s #%i on %s%s", unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
 					(edef != nullptr) ? edef->GetDef()->GetName() : "blip", (enemy == target) ? " (group target)" : "");
 		}
 		claim.pos = firePos;
@@ -495,7 +495,7 @@ void IFighterTask::HoldInDisc(SFireClaim& claim, float discRadius, int frame, in
 	CCircuitUnit* unit = claim.unit;
 	CCircuitAI* circuit = manager->GetCircuit();
 	if (unit->GetTarget() != nullptr) {
-		circuit->LOG("ESCORT %s #%i holds: nothing to hit from its disc", unit->GetCircuitDef()->GetDef()->GetName(),
+		circuit->DLOG("ESCORT %s #%i holds: nothing to hit from its disc", unit->GetCircuitDef()->GetDef()->GetName(),
 				unit->GetId());
 	}
 	fireSpots.erase(unit);
