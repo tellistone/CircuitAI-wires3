@@ -10,6 +10,7 @@
 
 #include "module/UnitModule.h"
 #include "task/static/RecruitTask.h"
+#include "task/builder/BuilderTask.h"
 #include "unit/CircuitUnit.h"
 
 #include <map>
@@ -98,6 +99,33 @@ public:
 	// look for a job now, not when their 3 s wait or the idle pass ends
 	void AssistNear(CCircuitUnit* unit);
 
+	// Rebuild a lost factory: a factory of ours destroyed with caretakers in its reach and no other factory's leaves
+	// them idle (orphans). Its spot is kept as a lost site while any of them stands idle in reach of it
+	struct SLostSite {
+		springai::AIFloat3 pos;
+		int facing;
+		CCircuitDef* def;
+		int lostFrame;  // the last loss here
+		int dueFrame;  // a replacement is owed here until this frame (HIGH, once safe); -1: none (paid, or given up)
+		int banFrame;  // the rebuild here lost too within REBUILD_BACKOFF_SEC: no rebuild here before this frame
+		int safeFrame;  // safe (no threat at pos) at each check since this frame; -1: not at the last check
+		int rebuildFrame;  // the last rebuild queued here; -1: none
+	};
+	// Margin inside a caretaker's build distance for a site other than the lost spot: the factory's centre that close
+	// gets the caretaker in EnableFactory (unit centres within its build distance, plus its radius)
+	static constexpr float ORPHAN_MARGIN = SQUARE_SIZE * 2;
+	// Idle caretakers (orphans) whose centre is within their build distance less margin of pos
+	unsigned CountOrphanNanosAt(const springai::AIFloat3& pos, float margin = ORPHAN_MARGIN);
+	// The lost site with the most orphans in reach, not banned; isReady: safe for REBUILD_SAFE_SEC; isOwed: a
+	// replacement is owed there; facDef: can be built there (nullptr: any); unit: reaches it (nullptr: any)
+	SLostSite* GetRebuildSite(bool isReady, bool isOwed, CCircuitDef* facDef = nullptr, CCircuitUnit* unit = nullptr);
+	// A lost site owes a replacement: the economy's switch and floor wait for it
+	bool IsRebuildOwed() const;
+	// A factory job on site (CBFactoryTask::SetRebuild), which pays what the site owes. fallbackPos: where it goes if
+	// the spot is unsafe when a constructor takes the job (invalid: the constructor's position)
+	IBuilderTask* EnqueueRebuild(IBuilderTask::Priority priority, CCircuitDef* facDef, SLostSite& site,
+								 const springai::AIFloat3& fallbackPos);
+
 	CCircuitDef* GetFactoryToBuild(springai::AIFloat3 position = -RgtVector,
 								   bool isStart = false, bool isReset = false);
 	void AddFactory(const CCircuitDef* cdef);
@@ -133,6 +161,15 @@ private:
 	std::map<CCircuitUnit*, std::set<CCircuitUnit*>> assists;  // nano 1:n factory
 	std::vector<springai::AIFloat3> havens;  // position behind factory
 	std::map<ICoreUnit::Id, IBuilderTask*> repairedUnits;
+
+	// Rebuild a lost factory (SLostSite)
+	void RecordLoss(CCircuitUnit* unit);  // a factory destroyed: its orphans, its spot
+	void UpdateRebuild();  // each second: lost sites' safety, what's owed, the HIGH rebuild
+	const std::vector<CCircuitUnit*>& GetOrphanNanos();  // per frame
+	std::set<CCircuitUnit*> lostNanos;  // caretakers a factory's loss left idle (orphans while no factory adopts them)
+	std::vector<CCircuitUnit*> orphanNanos;
+	int orphanFrame = -1;
+	std::vector<SLostSite> lostSites;
 
 	CFactoryData* factoryData;
 	struct SFactory {
