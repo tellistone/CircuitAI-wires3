@@ -411,6 +411,7 @@ void CBuilderManager::ReadConfig()
 	jobSwitchOther = utils::clamp(jobs.get("switch_other", 0.5f).asFloat(), 0.f, 1.f);
 	jobCommitSec = std::max(jobs.get("commit_sec", 4.f).asFloat(), 0.f);
 	isJobChain = jobs.get("chain", true).asBool();
+	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
@@ -1699,6 +1700,41 @@ bool CBuilderManager::IsJobForward(CCircuitUnit* unit, const AIFloat3& jobPos) c
 	return jobPos.distance2D(basePos) >= pos.distance2D(basePos) - unit->GetCircuitDef()->GetBuildDistance();
 }
 
+IBuilderTask* CBuilderManager::GetBigJob(CCircuitDef* cdef, IBuilderTask::BuildType type,
+										 IBuilderTask::Priority priority)
+{
+	if (!IsBigDef(cdef)) {
+		return nullptr;
+	}
+	CInfluenceMap* inflMap = circuit->GetInflMap();
+	auto isHeld = [inflMap](const IBuilderTask* task) {
+		return !task->GetAssignees().empty() || (inflMap->GetInfluenceAt(task->GetPosition()) >= -INFL_EPS);
+	};
+	for (IBuilderTask* task : buildTasks[static_cast<IBuilderTask::BT>(type)]) {
+		if ((task->GetBuildDef() == cdef) && isHeld(task)) {
+			return task;
+		}
+	}
+	// Our frame of it that no job builds (its builders died, its job timed out): finish it
+	for (auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* frame = kv.second;
+		if ((frame->GetCircuitDef() != cdef) || (unfinishedUnits.find(frame) != unfinishedUnits.end())
+			|| (reclaimedUnits.find(frame) != reclaimedUnits.end()) || !frame->GetUnit()->IsBeingBuilt())
+		{
+			continue;
+		}
+		auto it = repairedUnits.find(frame->GetId());
+		if (it != repairedUnits.end()) {
+			if (isHeld(it->second)) {
+				return it->second;
+			}
+		} else if (inflMap->GetInfluenceAt(frame->GetPos(circuit->GetLastFrame())) >= -INFL_EPS) {
+			return EnqueueRepair(priority, frame);
+		}
+	}
+	return nullptr;
+}
+
 IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current)
 {
 	if (mexBoard->IsActive()) {
@@ -2110,7 +2146,10 @@ IBuilderTask* CBuilderManager::CreateBuilderTask(const AIFloat3& position, CCirc
 		if ((buildDef != nullptr) && (buildDef->GetCostM() < super.maxTime * metalIncome)) {
 			if (tasks.empty()) {
 				// Big energy first (porcupine.superweapon.energy_first): only a new one waits, one under way is finished
-				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)) {
+				// builder_jobs.big_assist: not while our frame of one stands (it gets a repair job)
+				if (buildDef->IsAvailable(circuit->GetLastFrame()) && IsSuperEnergyReady() && militaryMgr->IsNeedBigGun(buildDef)
+					&& (GetBigJob(buildDef, IBuilderTask::BuildType::BIG_GUN, IBuilderTask::Priority::NORMAL) == nullptr))
+				{
 					return EnqueueBigGun(IBuilderTask::Priority::NORMAL, buildDef, militaryMgr->GetBigGunPos(buildDef));
 				}
 			} else {
@@ -2464,7 +2503,8 @@ void CBuilderManager::Watchdog()
 				float maxHealth = u->GetMaxHealth();
 				float buildPercent = (maxHealth - u->GetHealth()) / maxHealth;
 				CCircuitDef* cdef = unit->GetCircuitDef();
-				if ((cdef->GetBuildTime() * buildPercent < maxCost) || (*cdef == *terraDef)) {
+				// builder_jobs.big_assist: a big one is finished, it holds new ones back (GetBigJob)
+				if ((cdef->GetBuildTime() * buildPercent < maxCost) || (*cdef == *terraDef) || IsBigDef(cdef)) {
 					EnqueueRepair(IBuilderTask::Priority::NORMAL, unit);
 				} else {
 					EnqueueReclaim(IBuilderTask::Priority::NORMAL, unit);

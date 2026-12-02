@@ -93,9 +93,6 @@ public:
 	void Dead() { isDead = true; }
 	bool IsDead() const { return isDead; }
 
-//	void SetDamagedFrame(int frame) { damagedFrame = frame; }
-//	int GetDamagedFrame() const { return damagedFrame; }
-
 	bool HasDGun() const { return dgun != nullptr; }
 	bool HasWeapon() const { return weapon != nullptr; }
 	bool HasShield() const { return shield != nullptr; }
@@ -215,7 +212,6 @@ private:
 	CDGunAction* dgunAct;
 	ITravelAction* travelAct;
 
-//	int damagedFrame;
 	int moveFails;
 	int failFrame;
 	int execFrame;  // TODO: Replace by CExecuteAction?
