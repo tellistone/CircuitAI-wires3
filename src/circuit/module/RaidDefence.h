@@ -59,12 +59,20 @@ class ISquadTask;
  *   static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
  *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
- *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first. A site's
- *   shortfall: its force over those and its cover.
+ *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first
+ *   (dispersed: its pickets). A site's shortfall: its force over those and its cover.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T, at
  *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share
  *   of our raiders of the roles in whole units.
+ * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
+ * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
+ * post's) to the post with the fewest, the soonest raided (or phantom) first, and one from the post with the most to
+ * that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
+ * its earliest raid), may attack that raid, and keep their own escape. A tracked raid needs the main body when, at the
+ * attractive site it reaches soonest, an even share of R over the posts with the site's cover, anchors and commander
+ * has COF under cof_fight against it: then the units are one main body (below), at once, till no raid has needed it for
+ * disperse_sec (< 0: one main body always).
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
  * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with
@@ -148,6 +156,8 @@ public:
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
+		int disperseFrames = FRAMES_PER_SEC * 15;  // disperse_sec: pickets again once no raid has needed the main body
+		// this long; < 0: never, one main body always
 		// Siege
 		float siegeMin = 2.f;  // E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
@@ -167,6 +177,9 @@ public:
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
 	};
 	static constexpr int SCOUT_BODY = -1;
+	// A post's pickets (dispersed): a body of their own per site, below SCOUT_BODY (site ids start at 1)
+	static int PicketBody(int siteId) { return SCOUT_BODY - siteId; }
+	static bool IsPicketBody(int body) { return body < SCOUT_BODY; }
 	static constexpr float FIGHT_RADIUS = 600.f;
 	// An enemy group, tracked across seconds; a phantom (no members) stands at an approach
 	struct SRaid {
@@ -402,6 +415,15 @@ private:
 	void UpdateBoost(SBody& b, int bodyId);
 	void OrderScouts();
 
+	// Dispersal
+	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
+	void UpdateMode(int frame);  // dispersed or one main body
+	void UpdatePickets();
+	SOrder GetPicketOrder(size_t site) const;
+	float GetPicketsAt(int siteId) const;  // the strength of the site's pickets
+	// Between the site and the raid that reaches it soonest (or the phantom): an anchored riot's spot, its pickets'
+	springai::AIFloat3 GetPostSpot(const SSite& s) const;
+
 	// Strongpoints
 	void UpdateAnchors();
 	void UpdateAnchor(SAnchor& a) const;
@@ -454,6 +476,8 @@ private:
 	std::vector<SSite> sites;
 
 	std::vector<SGroup> groups;  // this second's
+	bool isDispersed;  // pickets, not one main body
+	int concentrateFrame;  // the last frame a raid needed the main body; -1: none yet
 	SBody main;
 	std::map<int, SBody> detachments;  // raid id -> its detachment
 	std::map<ICoreUnit::Id, SAnchor> anchors;  // solo hunter unit id -> its anchor

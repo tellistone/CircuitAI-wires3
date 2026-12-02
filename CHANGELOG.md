@@ -7,11 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence is one plan: a main body that screens, attacks and withdraws by the correlation of forces, with riots,
-  the commander and a factory turret as strongpoints (`quota.raid_defence`: `cof_attack`, `cof_fight`, `cof_withdraw`,
-  `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`, `horizon_sec`, `strongpoint_build_sec`,
-  `max_sites`, new; `post_min`, `react_sec`, `siege_comm_dist`, `siege_offset`, `siege_build_sec`, retired;
-  `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
+- **Raid defence is one plan: pickets spread over our sites, or a main body that screens, attacks and withdraws by the
+  correlation of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`:
+  `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`,
+  `horizon_sec`, `strongpoint_build_sec`, `max_sites`, `disperse_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`,
+  `siege_offset`, `siege_build_sec`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
@@ -23,11 +23,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one hitting our mexes,
     constructors or factories, a far mex merged into another site too; one out of sight longer than `horizon_sec` is
     forgotten.
-  - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till overrun.
-    It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first (both at
-    `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive site
-    soonest. It keeps after its raid out of sight too, till the raid is forgotten, and heads for our static nearest the
-    raid, the one it hits next, to meet it there: a raid that kills a mex and moves on is met at the next one, not
+  - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
+    fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
+    (where an anchored riot waits), free to attack that raid and keeping its own escape. A tracked raid needs the main
+    body when, at the site it reaches soonest, an even share of the reserve plus that site's turrets, riots and
+    commander falls under `cof_fight` against it. Then every unit joins one main body at once, and they spread out again
+    once no raid has needed it for `disperse_sec` (15; below 0: one main body always). With no raid on, the reserve is
+    held near its floor, `min_share` of our raiders, so `min_share` sets how many stand picket.
+  - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
+    till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
+    (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
+    site soonest. It keeps after its raid out of sight too, till the raid is forgotten, and heads for our static nearest
+    the raid, the one it hits next, to meet it there: a raid that kills a mex and moves on is met at the next one, not
     chased from mex to mex. A raid the strongpoints there beat on their own (turrets, riots, the called commander) is
     left to them, so nobody crowds the commander. Else it screens from the spot that leaves the least value late, out of
     every raid's range plus `screen_margin_sec` (2) of its travel. With no raid tracked it screens against phantoms at

@@ -121,6 +121,8 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, coverFrame(-COVER_FRAMES)
 		, siteFrame(-SITE_FRAMES)
 		, nextSiteId(1)
+		, isDispersed(false)
+		, concentrateFrame(-1)
 		, oneSiege(0.f)
 		, outnumberedFrame(-1)
 		, stateLogFrame(-STATE_LOG_FRAMES)
@@ -207,8 +209,13 @@ void CRaidDefence::Update()
 	UpdateNeed();
 
 	// Command
-	UpdateMainBody(frame);
-	UpdateDetachments(frame);
+	UpdateMode(frame);
+	if (isDispersed) {
+		UpdatePickets();
+	} else {
+		UpdateMainBody(frame);
+		UpdateDetachments(frame);
+	}
 	UpdateAnchors();
 	UpdateCall(frame);
 	UpdateFortify();
@@ -724,7 +731,7 @@ void CRaidDefence::MeasureSites()
 		const float mainSec = utils::is_valid(main.pos) ? GetSec(s, main.pos, main.pace) : 2.f * cfg.horizonSec;
 		const bool isMain = utils::is_valid(main.pos) && (mainSec <= s.early)
 				&& ((main.posture != Posture::WITHDRAW) || (main.siteId == s.id));
-		s.main = isMain ? main.strength : 0.f;
+		s.main = isDispersed ? GetPicketsAt(s.id) : isMain ? main.strength : 0.f;
 		s.biggest = -1.f;
 		for (const SRaid& r : raids) {
 			s.biggest = (r.siteSec[i] <= cfg.horizonSec) ? std::max(s.biggest, r.force) : s.biggest;
@@ -883,6 +890,142 @@ int CRaidDefence::FindSite(int id) const
 	return (it != sites.end()) ? std::distance(sites.begin(), it) : -1;
 }
 
+
+/*
+ * Dispersal
+ */
+
+std::vector<int> CRaidDefence::GetPosts() const
+{
+	std::vector<int> posts;
+	for (size_t i = 0; i < sites.size(); ++i) {
+		if (!sites[i].isPoor) {
+			posts.push_back(i);
+		}
+	}
+	if (posts.empty()) {
+		for (size_t i = 0; i < sites.size(); ++i) {
+			posts.push_back(i);
+		}
+	}
+	return posts;
+}
+
+void CRaidDefence::UpdateMode(int frame)
+{
+	// A tracked raid needs the main body when, at the attractive site it reaches soonest, an even share of R over the
+	// posts, with the site's cover, anchors and commander, has COF under cof_fight against it. Dispersed till one
+	// does, then one main body till none has for disperse_sec. Into one body at once; back to pickets the main body's
+	// posture and detachments start afresh
+	const std::vector<int> posts = GetPosts();
+	const float share = reserveR / std::max<size_t>(posts.size(), 1);
+	for (const SRaid& r : raids) {
+		const int i = FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
+				[&r](size_t i) { return -r.siteSec[i]; });
+		const float held = (i >= 0) ? share + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
+		if (!r.isTracked || (i < 0) || (held >= cfg.cofFight * r.force)) {
+			continue;
+		}
+		if (isDispersed) {
+			circuit->LOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's share (%.1f with its strongpoints)",
+					r.id, r.force, sites[i].id, held);
+		}
+		concentrateFrame = frame;
+		break;
+	}
+	const bool wasDispersed = isDispersed;
+	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty()
+			&& ((concentrateFrame < 0) || (frame - concentrateFrame >= cfg.disperseFrames));
+	if (isDispersed && !wasDispersed) {
+		circuit->LOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
+		SetPosture(main, Posture::SCREEN, -1, main.goal, frame);
+		detachments.clear();
+	}
+}
+
+void CRaidDefence::UpdatePickets()
+{
+	// The defence units spread over the posts a unit at a time: each free one (the main body's, a detachment's, a gone
+	// post's; not while it flees) to the post with the fewest, the soonest raided (or phantom) first; then one moves
+	// from the post with the most to that one, the unit nearest it, while they are 2 apart
+	const int frame = circuit->GetLastFrame();
+	const std::vector<int> posts = GetPosts();
+	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
+	for (int i : posts) {
+		count[i] = 0;
+	}
+	std::vector<CCircuitUnit*> free;
+	for (const SGroup& g : groups) {
+		if ((g.body == SCOUT_BODY) || g.task->IsDead()) {
+			continue;
+		}
+		const int i = IsPicketBody(g.body) ? FindSite(SCOUT_BODY - g.body) : -1;
+		if ((i >= 0) && (count[i] >= 0)) {
+			count[i] += g.task->GetAssignees().size();
+		} else if (!g.isFleeing) {
+			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
+		}
+	}
+	auto pick = [this, &posts, &count](bool isFewest) {
+		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
+			return isFewest ? std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny)
+					: std::make_pair(count[posts[k]], 0.f);
+		})];
+	};
+	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
+	for (CCircuitUnit* unit : free) {
+		const int i = pick(true);
+		moves[i].push_back(unit);
+		++count[i];
+	}
+	const int most = pick(false);
+	const int fewest = pick(true);
+	if (count[most] >= count[fewest] + 2) {
+		CCircuitUnit* nearest = nullptr;
+		float minSqDist = std::numeric_limits<float>::max();
+		for (const SGroup& g : groups) {
+			if ((g.body != PicketBody(sites[most].id)) || g.task->IsDead() || g.isFleeing) {
+				continue;
+			}
+			for (CCircuitUnit* unit : g.task->GetAssignees()) {
+				const float sqDist = unit->GetPos(frame).SqDistance2D(sites[fewest].pos);
+				if (sqDist < minSqDist) {
+					minSqDist = sqDist;
+					nearest = unit;
+				}
+			}
+		}
+		if (nearest != nullptr) {
+			moves[fewest].push_back(nearest);
+		}
+	}
+	for (size_t i = 0; i < sites.size(); ++i) {
+		if (!moves[i].empty()) {
+			MoveUnits(moves[i], GetPicketOrder(i));
+		}
+	}
+}
+
+CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
+{
+	// Wait at the post's spot, free to attack the raid that reaches it soonest; its own escape
+	const SRaid* raid = nullptr;
+	GetEarliest(raids, site, false, &raid);
+	SOrder order;
+	order.goal = GetPostSpot(sites[site]);
+	order.body = PicketBody(sites[site].id);
+	order.raidId = (raid != nullptr) ? raid->id : -1;
+	return order;
+}
+
+float CRaidDefence::GetPicketsAt(int siteId) const
+{
+	float sum = 0.f;
+	for (const SGroup& g : groups) {
+		sum += (g.body == PicketBody(siteId)) ? g.strength : 0.f;
+	}
+	return sum;
+}
 
 /*
  * The main body
@@ -1228,7 +1371,14 @@ void CRaidDefence::OrderGroups()
 		if ((g.body == SCOUT_BODY) || g.task->IsDead()) {
 			continue;
 		}
-		auto it = detachments.find(g.body);
+		if (isDispersed) {  // a picket its post's order (UpdatePickets has moved the rest)
+			const int i = IsPicketBody(g.body) ? FindSite(SCOUT_BODY - g.body) : -1;
+			if (i >= 0) {
+				g.task->SetOrder(GetPicketOrder(i));
+			}
+			continue;
+		}
+		auto it = detachments.find(g.body);  // in one main body a picket joins it
 		const SBody& b = (it != detachments.end()) ? it->second : main;  // a dissolved detachment's rejoin
 		const bool isAttack = (b.posture == Posture::ATTACK);
 		SOrder order;
@@ -1374,15 +1524,22 @@ void CRaidDefence::UpdateAnchors()
 	}
 }
 
-void CRaidDefence::UpdateAnchor(SAnchor& a) const
+AIFloat3 CRaidDefence::GetPostSpot(const SSite& s) const
 {
-	// Between its site and the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash out or
-	// half the way, moved past ANCHOR_MOVE_DIST only
-	const SSite& s = sites[FindSite(a.siteId)];
+	// Between the site and the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash out or
+	// half the way
 	const AIFloat3& raid = s.earlyAnyPos;
 	AIFloat3 spot = !utils::is_valid(raid) ? s.pos
 			: utils::get_step_2d(s.pos, raid, std::min(cfg.anchorLeash, s.pos.distance2D(raid) / 2.f));
 	CTerrainManager::CorrectPosition(spot);
+	return spot;
+}
+
+void CRaidDefence::UpdateAnchor(SAnchor& a) const
+{
+	// At its site's post spot, moved past ANCHOR_MOVE_DIST only
+	const SSite& s = sites[FindSite(a.siteId)];
+	const AIFloat3 spot = GetPostSpot(s);
 	if (!utils::is_valid(a.spot) || (a.spot.SqDistance2D(spot) > SQUARE(ANCHOR_MOVE_DIST))
 		|| (a.site.SqDistance2D(s.pos) > 1.f))
 	{
@@ -1613,10 +1770,11 @@ IFighterTask* CRaidDefence::MakeTask(CCircuitUnit* unit, bool isRaidNear)
 
 void CRaidDefence::Release(int frame)
 {
-	// Calm main body groups back to raiding while R stays at D or above: those on their way first, the weakest first
+	// Calm main body groups and pickets back to raiding while R stays at D or above: those on their way first, the
+	// weakest first
 	std::vector<const SGroup*> cands;
 	for (const SGroup& g : groups) {
-		if ((g.body == 0) && !g.task->IsDead() && IsCalm(g.task, frame)) {
+		if (((g.body == 0) || IsPicketBody(g.body)) && !g.task->IsDead() && IsCalm(g.task, frame)) {
 			cands.push_back(&g);
 		}
 	}
@@ -1846,9 +2004,9 @@ void CRaidDefence::LogState(int frame)
 	circuit->LOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders), R %.1f; main %s%s %.1f at "
 			"(%.0f, %.0f) goal (%.0f, %.0f) raid #%i; detachments: %s; anchors %i, commander %s; %i phantoms; sites: %s; "
 			"raids: %s", threatT, threatBmax, needD, floorD, raiderCount, reserveR,
-			POSTURE_NAMES[static_cast<int>(main.posture)], isStandby ? " (standby)" : "", main.strength, main.pos.x,
-			main.pos.z, main.goal.x, main.goal.z,
-			main.raidId, detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
+			isDispersed ? "dispersed" : POSTURE_NAMES[static_cast<int>(main.posture)], isStandby ? " (standby)" : "",
+			main.strength, main.pos.x, main.pos.z, main.goal.x, main.goal.z, main.raidId,
+			detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
 			(call.siteId >= 0) ? ("at site #" + utils::int_to_string(call.siteId)).c_str() : "free", (int)phantoms.size(),
 			siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
 }
