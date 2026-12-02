@@ -54,7 +54,10 @@ public:
 private:
 	void PushTravelAct(CCircuitUnit* unit);  // move (or fight) home
 	void EnqueueRepair(CCircuitUnit* unit);
-	springai::AIFloat3 GetHaven(CCircuitUnit* unit) const;  // closest haven, else the base
+	// Closest nano haven, else (retreat.comm_haven) the commander while no factory has a nano yet, else the base.
+	// outReach: build distance of whatever repairs there
+	springai::AIFloat3 GetHaven(CCircuitUnit* unit, float* outReach = nullptr) const;
+	CCircuitUnit* GetCommHaven(CCircuitUnit* unit) const;  // the commander to retreat to, nullptr = none fits
 	// Where the path heads (the repairer, else the flee goal, else the haven) and how close counts as there
 	springai::AIFloat3 GetGoal(CCircuitUnit* unit, float& outRange) const;
 	void ApplyPath(const CQueryPathSingle* query);
@@ -67,6 +70,7 @@ private:
 	std::shared_ptr<IPathQuery> costQuery;  // owner
 	springai::AIFloat3 fleeGoal;
 	int fleeFrame;  // flee start, -1 = plain retreat
+	bool isRefollow;  // left its wait spot to catch up with a haven that moved (the commander): keeps the wait timer
 };
 
 } // namespace circuit

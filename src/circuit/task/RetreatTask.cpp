@@ -34,6 +34,7 @@ CRetreatTask::CRetreatTask(ITaskManager* mgr, int timeout)
 		, lastHavenSqDist(-1.f)
 		, fleeGoal(-RgtVector)
 		, fleeFrame(-1)
+		, isRefollow(false)
 {
 }
 
@@ -101,11 +102,45 @@ void CRetreatTask::EnqueueRepair(CCircuitUnit* unit)
 	}
 }
 
-AIFloat3 CRetreatTask::GetHaven(CCircuitUnit* unit) const
+AIFloat3 CRetreatTask::GetHaven(CCircuitUnit* unit, float* outReach) const
 {
 	CCircuitAI* circuit = manager->GetCircuit();
-	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
-	return utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
+	if (outReach != nullptr) {
+		*outReach = factoryMgr->GetAssistDef()->GetBuildDistance();
+	}
+	// Havens are nanos in reach of a factory: a factory without one repairs nothing
+	const AIFloat3 haven = factoryMgr->GetClosestHaven(unit);
+	if (utils::is_valid(haven)) {
+		return haven;
+	}
+	CCircuitUnit* comm = GetCommHaven(unit);
+	if (comm != nullptr) {
+		if (outReach != nullptr) {
+			*outReach = comm->GetCircuitDef()->GetBuildDistance();
+		}
+		return comm->GetPos(circuit->GetLastFrame());
+	}
+	return circuit->GetSetupManager()->GetBasePos();
+}
+
+CCircuitUnit* CRetreatTask::GetCommHaven(CCircuitUnit* unit) const
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	CSetupManager* setupMgr = circuit->GetSetupManager();
+	if (!setupMgr->IsCommHaven()) {
+		return nullptr;
+	}
+	CCircuitUnit* comm = setupMgr->GetCommander();
+	if ((comm == nullptr) || (comm == unit) || (comm->GetTask() == nullptr)
+		|| (comm->GetTask()->GetType() == IUnitTask::Type::RETREAT))  // hurt or fleeing itself: heads home anyway
+	{
+		return nullptr;
+	}
+	if (!circuit->GetTerrainManager()->CanMoveToPos(unit->GetArea(), comm->GetPos(circuit->GetLastFrame()))) {
+		return nullptr;
+	}
+	return comm;
 }
 
 AIFloat3 CRetreatTask::GetGoal(CCircuitUnit* unit, float& outRange) const
@@ -120,8 +155,10 @@ AIFloat3 CRetreatTask::GetGoal(CCircuitUnit* unit, float& outRange) const
 		outRange = squareSize * 2;
 		return fleeGoal;
 	}
-	outRange = circuit->GetFactoryManager()->GetAssistDef()->GetBuildDistance() * 0.6f + squareSize;  // well inside a caretaker's reach
-	return GetHaven(unit);
+	float reach;
+	const AIFloat3 haven = GetHaven(unit, &reach);
+	outRange = reach * 0.6f + squareSize;  // well inside the caretaker's (or commander's) reach
+	return haven;
 }
 
 void CRetreatTask::RemoveAssignee(CCircuitUnit* unit)
@@ -196,7 +233,9 @@ void CRetreatTask::Update()
 		// Waited at haven too long without a repairer: return to duty.
 		// A builder working on it restarts the wait, so the timeout never cuts a repair short.
 		bool isWaitOver = false;
-		if ((waitTimeout > 0) && (State::REGROUP == state) && (repairer == nullptr) && !unit->GetCircuitDef()->IsPlane()) {
+		if ((waitTimeout > 0) && ((State::REGROUP == state) || isRefollow) && (repairer == nullptr)
+			&& !unit->GetCircuitDef()->IsPlane())
+		{
 			if (circuit->GetBuilderManager()->IsRepairAssigned(unit->GetId())) {
 				regroupFrame = frame;
 			} else {
@@ -209,6 +248,23 @@ void CRetreatTask::Update()
 			RemoveAssignee(unit);
 			circuit->GetBuilderManager()->OnRetreatEnd(unit);
 		} else if (unit->IsForceUpdate(frame) || isExecute) {
+			// Waiting at a haven that moved off (the commander walked away) or changed (a factory's first nano is
+			// up): on the way again
+			if ((State::REGROUP == state) && (repairer == nullptr) && !unit->GetCircuitDef()->IsPlane()) {
+				float reach;
+				const AIFloat3 haven = GetHaven(unit, &reach);
+				const float maxDist = reach + unit->GetCircuitDef()->GetRadius() + SQUARE_SIZE * 2;
+				if (unit->GetPos(frame).SqDistance2D(haven) > SQUARE(maxDist)) {
+					state = State::ROAM;
+					// Chasing the commander keeps the wait timer; a new nano haven is a fresh trip
+					isRefollow = !utils::is_valid(circuit->GetFactoryManager()->GetClosestHaven(unit));
+					lastHavenSqDist = -1.f;
+					if (unit->GetTravelAct() == nullptr) {
+						PushTravelAct(unit);
+					}
+					unit->GetTravelAct()->StateActivate();
+				}
+			}
 			Start(unit);
 		}
 	}
@@ -252,14 +308,15 @@ void CRetreatTask::OnUnitIdle(CCircuitUnit* unit)
 	}
 
 	const bool isFleeGoal = (repairer == nullptr) && IsFlee();
-	const AIFloat3 haven = (repairer != nullptr) ? repairer->GetPos(frame) : isFleeGoal ? fleeGoal : GetHaven(unit);
+	float havenReach = 0.f;
+	const AIFloat3 haven = (repairer != nullptr) ? repairer->GetPos(frame) : isFleeGoal ? fleeGoal : GetHaven(unit, &havenReach);
 
 	// Stop well inside the repairer's build range (same margin as the retreat path), so the wait spot
 	// can't end up on the edge or outside of it
 	const float repairDist = (repairer != nullptr)
 			? repairer->GetCircuitDef()->GetBuildDistance()
 			: isFleeGoal ? (float)(circuit->GetPathfinder()->GetSquareSize() * 2)
-			: circuit->GetFactoryManager()->GetAssistDef()->GetBuildDistance();
+			: havenReach;
 	const float maxDist = repairDist * 0.6f + cdef->GetRadius();  // big units can't get their center any closer
 	const AIFloat3& unitPos = unit->GetPos(frame);
 	const float sqDist = unitPos.SqDistance2D(haven);
@@ -286,7 +343,10 @@ void CRetreatTask::OnUnitIdle(CCircuitUnit* unit)
 			unit->GetTravelAct()->StateFinish();
 		}
 		if (State::REGROUP != state) {
-			regroupFrame = frame;
+			if (!isRefollow) {  // caught up with the commander again: the wait goes on from the first arrival
+				regroupFrame = frame;
+			}
+			isRefollow = false;
 			circuit->GetFactoryManager()->AssistNear(unit);  // nano.hand_off: arrived in the nanos' reach, hurt
 		}
 		state = State::REGROUP;
@@ -303,6 +363,7 @@ void CRetreatTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 		return;
 	}
 	state = State::ROAM;
+	isRefollow = false;
 
 	if (unit->GetTravelAct() == nullptr) {
 		PushTravelAct(unit);  // IsAttrBoost units don't get one on AssignTo
