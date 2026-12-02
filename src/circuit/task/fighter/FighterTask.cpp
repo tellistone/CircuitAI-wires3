@@ -1204,6 +1204,14 @@ float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, f
 			: std::max(0.f, threatMap->GetThreatAt(unit, pos) - exclThreat);
 }
 
+bool IFighterTask::IsUnitInDanger(CCircuitUnit* unit, int frame, float share) const
+{
+	const float safeThreat = GetEscapeSafeThreat();
+	// Cloaked asked last: an engine call
+	return (safeThreat > 0.f) && IsDangerAt(unit, unit->GetPos(frame), safeThreat * share)
+		&& !unit->GetUnit()->IsCloaked();
+}
+
 bool IFighterTask::IsDangerAt(CCircuitUnit* unit, const AIFloat3& p, float strength) const
 {
 	const float threat = GetTaskThreatAt(unit, p);

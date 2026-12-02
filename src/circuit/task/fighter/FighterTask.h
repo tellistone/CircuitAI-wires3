@@ -47,6 +47,13 @@ protected:
 public:
 
 	FightType GetFightType() const { return fightType; }
+	// Running from danger: an escape, a squad flee, an artillery flee. Default: never
+	virtual bool IsEscaping(int frame) const { return false; }
+	// Standing to fight where it is: no escape, endangered units aren't pulled back. Default: never
+	virtual bool IsStandingGround(int frame) const { return false; }
+	// The threat where the unit stands reaches the task's escape line (GetEscapeSafeThreat) x share, as the squad
+	// escape marks endangered units (a cloaked unit can't be shot). A task with no escape: never
+	bool IsUnitInDanger(CCircuitUnit* unit, int frame, float share) const;
 	const springai::AIFloat3& GetPosition() const { return position; }
 
 	float GetAttackPower() const { return attackPower; }
