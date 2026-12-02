@@ -99,8 +99,9 @@ public:
 	CRecruitTask* UpdateEscalationAA(CCircuitUnit* unit);
 	bool IsHighPriority(CAllyUnit* unit) const;
 	// nano.hand_off: there may be work for nanos at unit (a new frame, a hit, a retreat arriving): the free ones in reach
-	// look for a job now, not when their 3 s wait or the idle pass ends
-	void AssistNear(CCircuitUnit* unit);
+	// look for a job now, not when their 3 s wait or the idle pass ends. isHit: unit is hurt, so nanos on a frame in reach
+	// look too (nano.repair_first)
+	void AssistNear(CCircuitUnit* unit, bool isHit = false);
 
 	CCircuitDef* GetFactoryToBuild(springai::AIFloat3 position = -RgtVector,
 								   bool isStart = false, bool isReset = false);

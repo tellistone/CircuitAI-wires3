@@ -843,7 +843,7 @@ int CFactoryManager::UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder)
 // The same look as ever (CreateAssistTask). A waiting nano that looked in the last ASSIST_RELOOK frames is skipped:
 // hits come many a frame in a fight, and one that found nothing would scan again for each
 static constexpr int ASSIST_RELOOK = FRAMES_PER_SEC / 4;
-void CFactoryManager::AssistNear(CCircuitUnit* unit)
+void CFactoryManager::AssistNear(CCircuitUnit* unit, bool isHit)
 {
 	if (assists.empty()) {
 		return;
@@ -851,11 +851,23 @@ void CFactoryManager::AssistNear(CCircuitUnit* unit)
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
 	const float radius = unit->GetCircuitDef()->GetRadius();
+	// nano.repair_first: a finished unit hurt in reach also takes the nanos off frames. Only inside the 0.9 scan of
+	// CreateAssistTask, so the new look finds it, and not one being reclaimed, which that look skips
+	const bool isRepair = isHit && !unit->GetUnit()->IsBeingBuilt() && !circuit->GetBuilderManager()->IsReclaimed(unit);
 	for (auto& kv : assists) {
 		CCircuitUnit* nano = kv.first;
-		const IUnitTask::Type type = nano->GetTask()->GetType();
-		const bool isFree = (type == IUnitTask::Type::IDLE)
+		IUnitTask* task = nano->GetTask();
+		const IUnitTask::Type type = task->GetType();
+		bool isFree = (type == IUnitTask::Type::IDLE)
 				|| ((type == IUnitTask::Type::WAIT) && (frame >= nano->GetTaskFrame() + ASSIST_RELOOK));
+		if (!isFree && isRepair && (nano != unit) && (type == IUnitTask::Type::FACTORY)
+			&& (static_cast<IBuilderTask*>(task)->GetBuildType() == IBuilderTask::BuildType::REPAIR))
+		{
+			CAllyUnit* target = circuit->GetFriendlyUnit(static_cast<CSRepairTask*>(task)->GetTargetId());
+			const float scan = nano->GetCircuitDef()->GetBuildDistance() * 0.9f;
+			isFree = (target != nullptr) && target->GetUnit()->IsBeingBuilt()
+					&& (nano->GetPos(frame).SqDistance2D(pos) <= SQUARE(scan));
+		}
 		const float reach = nano->GetCircuitDef()->GetBuildDistance() + radius;
 		if (isFree && (nano->GetPos(frame).SqDistance2D(pos) <= SQUARE(reach))) {
 			AssignTask(nano, CreateAssistTask(nano));
@@ -904,7 +916,7 @@ int CFactoryManager::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	// A repair job for the nanos in reach. Not for a hit that left full health (EMP, slow, capture): nothing to repair
 	if (unit->GetUnit()->GetHealth() < unit->GetUnit()->GetMaxHealth()) {
-		AssistNear(unit);
+		AssistNear(unit, true);
 	}
 	return 0; //signaling: OK
 }
@@ -1856,18 +1868,19 @@ IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
 		}
 	}
 	utils::free_clear(units);
-	// Construction task. Metal empty: a damaged unit and reclaim first, as CSRepairTask::Update would move the nano on
-	// from a frame that isn't high priority to them
+	// nano.repair_first: a damaged unit before any frame. Repair costs no metal, and a unit at full health holds the line
+	// now, where a frame only helps once it's done
+	if (repairTarget != nullptr) {
+		return EnqueueRepair(IBuilderTask::Priority::NORMAL, repairTarget);
+	}
+	// Construction task. Metal empty: reclaim before a frame that isn't high priority, as CSRepairTask::Update would move
+	// the nano on from such a frame
 	auto assistFrame = [this, buildTarget]() {
 		return EnqueueRepair(buildTarget->GetCircuitDef()->IsMobile() ? IBuilderTask::Priority::HIGH
 				: IBuilderTask::Priority::NORMAL, buildTarget);
 	};
 	if ((buildTarget != nullptr) && (!isMetalEmpty || isBuildHigh)) {
 		return assistFrame();
-	}
-	if (repairTarget != nullptr) {
-		// Repair task
-		return EnqueueRepair(IBuilderTask::Priority::NORMAL, repairTarget);
 	}
 	if (isMetalEmpty && circuit->GetCallback()->IsFeaturesIn(pos, radius)) {
 		// Reclaim task

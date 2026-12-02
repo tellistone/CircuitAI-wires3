@@ -99,59 +99,44 @@ void CSRepairTask::Update()
 		IBuilderTask* task = nullptr;
 		CAllyUnit* newTarget = nullptr;  // of a new repair job, nullptr for reclaim
 		if (repTarget->GetUnit()->IsBeingBuilt()) {
-			CFactoryManager* factoryMgr = circuit->GetFactoryManager();
-			if (economyMgr->IsMetalEmpty() && !factoryMgr->IsHighPriority(repTarget)) {
-				// Check for damaged units
-				CBuilderManager* builderMgr = circuit->GetBuilderManager();
-				circuit->UpdateFriendlyUnits();
-				auto us = circuit->GetCallback()->GetFriendlyUnitsIn(nanoPos, radius * 0.9f);
-				for (Unit* u : us) {
-					CAllyUnit* candUnit = circuit->GetFriendlyUnit(u);
-					if ((candUnit == nullptr) || builderMgr->IsReclaimed(candUnit)) {
-						continue;
-					}
-					if (!u->IsBeingBuilt() && (u->GetHealth() < u->GetMaxHealth())) {
-						task = factoryMgr->EnqueueRepair(IBuilderTask::Priority::NORMAL, candUnit);
-						newTarget = candUnit;
-						break;
-					}
-				}
-				utils::free_clear(us);
-				if (task == nullptr) {
-					// Reclaim task
-					if (circuit->GetCallback()->IsFeaturesIn(nanoPos, radius)) {
-						task = factoryMgr->EnqueueReclaim(IBuilderTask::Priority::NORMAL, nanoPos, radius);
-					}
-				}
-			}
-		} else if (economyMgr->IsMetalFull()) {
-			// Check for units under construction
+			// nano.repair_first: a damaged unit in reach before the frame, the one with the most metal value at stake,
+			// as CFactoryManager::CreateAssistTask picks. A repair isn't left for a frame (no metal-full switch)
 			CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 			CBuilderManager* builderMgr = circuit->GetBuilderManager();
-			const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+			float curLoss = 0.f;
 			circuit->UpdateFriendlyUnits();
 			auto us = circuit->GetCallback()->GetFriendlyUnitsIn(nanoPos, radius * 0.9f);
 			for (Unit* u : us) {
 				CAllyUnit* candUnit = circuit->GetFriendlyUnit(u);
-				if ((candUnit == nullptr) || builderMgr->IsReclaimed(candUnit)) {
+				if ((candUnit == nullptr) || (candUnit == nano) || (candUnit->GetCircuitDef() == nullptr)
+					|| builderMgr->IsReclaimed(candUnit) || u->IsBeingBuilt())
+				{
 					continue;
 				}
-				bool isHighPrio = factoryMgr->IsHighPriority(candUnit);
-				if (u->IsBeingBuilt() && ((candUnit->GetCircuitDef()->GetBuildTime() < maxCost) || isHighPrio)) {
-					IBuilderTask::Priority priority = isHighPrio ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
-					task = factoryMgr->EnqueueRepair(priority, candUnit);
+				const float maxHealth = u->GetMaxHealth();
+				const float loss = candUnit->GetCircuitDef()->GetCostM() * (maxHealth - u->GetHealth()) / maxHealth;
+				if (loss > curLoss) {
+					curLoss = loss;
 					newTarget = candUnit;
-					break;
 				}
 			}
 			utils::free_clear(us);
+			if (newTarget != nullptr) {
+				task = factoryMgr->EnqueueRepair(IBuilderTask::Priority::NORMAL, newTarget);
+			} else if (economyMgr->IsMetalEmpty() && !factoryMgr->IsHighPriority(repTarget)) {
+				// Reclaim task
+				if (circuit->GetCallback()->IsFeaturesIn(nanoPos, radius)) {
+					task = factoryMgr->EnqueueReclaim(IBuilderTask::Priority::NORMAL, nanoPos, radius);
+				}
+			}
 		}
 
 		if (task != nullptr) {
 			decltype(units) tmpUnits = units;
 			for (CCircuitUnit* unit : tmpUnits) {
 				// Only the nanos that reach the new job (the scan was round the first one); the rest look again
-				const bool isReach = (newTarget == nullptr) || IsInReach(unit, newTarget, frame);
+				const bool isReach = (newTarget == nullptr)
+						|| ((newTarget != unit) && IsInReach(unit, newTarget, frame));  // a nano can't repair itself
 				manager->AssignTask(unit, isReach ? static_cast<IUnitTask*>(task) : manager->GetIdleTask());
 			}
 			manager->AbortTask(this);
