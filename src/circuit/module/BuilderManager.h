@@ -75,6 +75,12 @@ public:
 	// the current one, or of another kind that rates under switch_other x it; back, the same kind nearer than switch x
 	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut off
 	IUnitTask* MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current);
+	// economy.builder_jobs.big_assist: the job to help instead of starting this one. For a static costing big_assist
+	// metal or more that isn't started yet: a job of the same UnitDef whose frame is up, else one that builders work on,
+	// else our unfinished frame of it that no job builds (a repair job for it is made). nullptr = start it.
+	// unit: the builder that would take it. Two unstarted jobs that both have builders lead one way round only (by
+	// address) when unit is on one of them, so two such builders never swap
+	IBuilderTask* GetBigLead(const IBuilderTask* task, CCircuitUnit* unit);
 	// A job at jobPos is no nearer our base than unit is now, give or take its build range
 	bool IsJobForward(CCircuitUnit* unit, const springai::AIFloat3& jobPos) const;
 	// economy.builder_jobs.chain: a builder whose job ends takes its next job in the same frame (AssignNext), not on
@@ -758,6 +764,7 @@ private:
 	float jobSwitchForward;  // switch_forward
 	float jobSwitchOther;  // switch_other
 	float jobCommitSec;
+	float bigAssistCost;  // builder_jobs.big_assist: metal cost from which a static is never started twice at once, 0 = off
 	CMexBoard* mexBoard = nullptr;  // owner
 	bool isPrioRepairSafe;  // apply builder threat check to NOW repair of mobile units
 	bool isPrioRepairSafeStatic;  // same for static units

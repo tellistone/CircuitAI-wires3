@@ -411,6 +411,7 @@ void CBuilderManager::ReadConfig()
 	jobSwitchOther = utils::clamp(jobs.get("switch_other", 0.5f).asFloat(), 0.f, 1.f);
 	jobCommitSec = std::max(jobs.get("commit_sec", 4.f).asFloat(), 0.f);
 	isJobChain = jobs.get("chain", true).asBool();
+	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
@@ -1344,7 +1345,76 @@ bool CBuilderManager::IsBuilderInArea(CCircuitDef* buildDef, const AIFloat3& pos
 
 IUnitTask* CBuilderManager::MakeTask(CCircuitUnit* unit)
 {
-	return DefaultMakeTask(unit);
+	IUnitTask* task = DefaultMakeTask(unit);
+	// builder_jobs.big_assist: a job picked or made outside the pick's loop (a new energy job, a commander's) that
+	// would start a second frame of an expensive static: help the first one instead
+	if ((task != nullptr) && (task->GetType() == IUnitTask::Type::BUILDER)) {
+		IBuilderTask* lead = GetBigLead(static_cast<IBuilderTask*>(task), unit);
+		if ((lead != nullptr) && lead->CanAssignTo(unit)) {
+			return lead;
+		}
+	}
+	return task;
+}
+
+IBuilderTask* CBuilderManager::GetBigLead(const IBuilderTask* task, CCircuitUnit* unit)
+{
+	if ((bigAssistCost <= 0.f) || (task->GetType() != IUnitTask::Type::BUILDER) || (task->GetTarget() != nullptr)) {
+		return nullptr;  // off, or its frame is up already
+	}
+	CCircuitDef* buildDef = task->GetBuildDef();
+	if ((buildDef == nullptr) || buildDef->IsMobile() || (buildDef->GetCostM() < bigAssistCost)) {
+		return nullptr;
+	}
+	// The builder is on this job already (a switch): another unstarted one with builders is its lead only one way
+	// round, or two builders on two such jobs would swap with each other
+	const bool isOnTask = (unit != nullptr) && (task->GetAssignees().find(unit) != task->GetAssignees().end());
+	IBuilderTask* working = nullptr;
+	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
+		for (IBuilderTask* t : tasks) {
+			if ((t == task) || (t->GetBuildDef() == nullptr) || !(*t->GetBuildDef() == *buildDef)) {
+				continue;
+			}
+			if (t->GetTarget() != nullptr) {
+				if ((t->GetBuildType() == IBuilderTask::BuildType::RECLAIM)
+					|| (reclaimedUnits.find(t->GetTarget()) != reclaimedUnits.end())
+					|| !t->GetTarget()->GetUnit()->IsBeingBuilt())
+				{
+					continue;  // a frame going away, or a finished one under repair
+				}
+				return t;  // its frame is up: the best to help
+			}
+			if ((working == nullptr) && !t->GetAssignees().empty()
+				&& (!isOnTask || std::less<const IBuilderTask*>()(t, task)))
+			{
+				working = t;
+			}
+		}
+	}
+	if (working != nullptr) {
+		return working;
+	}
+	// Our frame of it with no job on it (a job given up, an interrupted build): finish it
+	for (auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* frame = kv.second;
+		if (!(*frame->GetCircuitDef() == *buildDef) || !frame->GetUnit()->IsBeingBuilt()
+			|| (reclaimedUnits.find(frame) != reclaimedUnits.end()))
+		{
+			continue;
+		}
+		auto it = unfinishedUnits.find(frame);
+		if (it != unfinishedUnits.end()) {
+			return it->second;
+		}
+		// Not NOW: that pulls builders off their jobs (PullRepairer)
+		const IBuilderTask::Priority priority = (task->GetPriority() == IBuilderTask::Priority::NOW)
+				? IBuilderTask::Priority::HIGH : task->GetPriority();
+		IBuilderTask* repair = EnqueueRepair(priority, frame);
+		if (repair != nullptr) {
+			return repair;
+		}
+	}
+	return nullptr;
 }
 
 void CBuilderManager::AbortTask(IUnitTask* task)
@@ -1701,6 +1771,11 @@ bool CBuilderManager::IsJobForward(CCircuitUnit* unit, const AIFloat3& jobPos) c
 
 IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current)
 {
+	// builder_jobs.big_assist: walking to start an expensive static whose twin got going meanwhile: help that one
+	IBuilderTask* lead = GetBigLead(current, unit);
+	if ((lead != nullptr) && lead->CanAssignTo(unit)) {
+		return lead;
+	}
 	if (mexBoard->IsActive()) {
 		return MakeUrgentTask(unit, current);
 	}
@@ -1954,7 +2029,11 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	// Singus within singu_share of that: they sit closer to base workers and would fill the share first
 	const bool isEscSinguOff = !isEscalationFree && !isEscalationOff && IsEscalationFull(unit, true);
 	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
-		for (const IBuilderTask* candidate : tasks) {
+		for (const IBuilderTask* listed : tasks) {
+			// builder_jobs.big_assist: a second frame of an expensive static is never started, its first is rated in
+			// its place (a repair job a lead may make joins the set: std::set iterators stay valid)
+			const IBuilderTask* lead = GetBigLead(listed, unit);
+			const IBuilderTask* candidate = (lead != nullptr) ? lead : listed;
 			const bool isNow = (candidate->GetPriority() == IBuilderTask::Priority::NOW);
 			// Escalation jobs are free of the stall rule and the priority repair cap: the factories are idle for them
 			const bool isEscalation = isNow && IsEscalationTask(candidate);
