@@ -21,19 +21,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     than that is forgotten.
   - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till
     overrun. It attacks a raid in reach that it beats: engaged at a strongpoint first, else the one in the open that
-    reaches an attractive site soonest, kept through a short loss of sight. Else it screens from the spot that leaves
-    the least value late, out of every raid's range plus `screen_margin_sec` (2) of its travel. With no raid tracked
-    it screens against phantoms at our current line's chokes. Other raids in sight and in reach get detachments.
-    Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may
-    attack and whether the fight is the plan's, and judges them with the strength it counts there.
-  - Solo hunters spread over the sites: each goes to a site its turrets and riots don't hold against the biggest raid,
-    the one with the fewest riots first, then the most exposed. One moves when its site holds without it (a turret
-    went up there) or has 2 riots more than a short site, and otherwise holds its site whatever the odds. Each waits
-    within `anchor_leash` (400) of its site with no target: raid defence decides where they stand, and they no longer
-    park at chokes (with raid defence off they walk round our held ground). Guard slots never pull an anchored riot,
-    and a new one takes no guard slot while the plan runs. The commander is called to a site at least one raider short without it, and builds the factory's
-    turret there. A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
-    time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
+    reaches an attractive site soonest, kept through a short loss of sight. A raid the strongpoints there beat on
+    their own (turrets, riots, the called commander) is left to them, so nobody crowds the commander. Else it screens
+    from the spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its
+    travel. With no raid tracked it screens against phantoms at our current line's chokes. Other raids in sight and in
+    reach get detachments. Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal,
+    the raid they may attack and whether the fight is the plan's, and judges them with the strength it counts there.
+  - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold
+    against the biggest raid, the one with the fewest riots first, then the most exposed. One moves when its site
+    holds without it (a turret went up there) or has 2 riots more than a short site, and otherwise holds its site
+    whatever the odds. Each waits within `anchor_leash` (400) of its site with no target: raid defence decides where
+    they stand, and they no longer park at chokes (with raid defence off they walk round our held ground). Guard slots
+    never pull an anchored riot, and a new one takes no guard slot while the plan runs. The commander is called to a
+    site at least one raider short without it, and builds the factory's turret there. A raided factory short of cover
+    gets a turret facing the raid when the constructors can finish it in time (each for the time it has there), with
+    constructors pulled till it builds in `strongpoint_build_sec` (10).
   - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
     than the main body; any more go back to scouting.
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence

@@ -856,10 +856,12 @@ int CRaidDefence::FindSite(int id) const
 bool CRaidDefence::IsTarget(const SRaid& r, bool isCurrent) const
 {
 	// A raid the main body or a detachment may attack: real, in sight or radar (the current one: out of both for under
-	// posture_hold_sec), tracked. A rush is the set piece's: ours only engaged at a strongpoint, while the set piece isn't
-	// on it
+	// posture_hold_sec), tracked, and not one the strongpoints there beat on their own (turrets, anchored riots, the
+	// called commander: COF without us of cof_fight; the current one: cof_attack), which is left to them. A rush is the
+	// set piece's: ours only engaged at a strongpoint, while the set piece isn't on it
 	const float maxUnseen = isCurrent ? (float)cfg.holdFrames / FRAMES_PER_SEC : 0.f;
-	if (r.members.empty() || (r.unseenSec > maxUnseen) || !r.isTracked) {
+	const float held = isCurrent ? cfg.cofAttack : cfg.cofFight;
+	if (r.members.empty() || (r.unseenSec > maxUnseen) || !r.isTracked || (GetCofAt(0.f, r.pos) >= held)) {
 		return false;
 	}
 	const CSetPiece* setPiece = circuit->GetMilitaryManager()->GetSetPiece();
@@ -1245,8 +1247,8 @@ void CRaidDefence::OrderScouts()
 
 void CRaidDefence::UpdateAnchors()
 {
-	// The solo hunters (quota.solo_hunt) anchor at sites, spread out. Short: a site its turrets and riots don't hold
-	// against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest
+	// The solo hunters (quota.solo_hunt) anchor at sites, spread out. Short: a site its turrets, riots and the called
+	// commander don't hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest
 	// riots, the most exposed first (none short: the site with the fewest). An anchored one goes there too when its own
 	// site holds without it, or has 2 riots more than a short site; else it stays
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -1266,7 +1268,7 @@ void CRaidDefence::UpdateAnchors()
 	std::vector<float> need(n);
 	std::vector<int> count(n, 0);
 	for (size_t i = 0; i < n; ++i) {
-		need[i] = sites[i].biggest - sites[i].cover;
+		need[i] = sites[i].biggest - sites[i].cover - sites[i].comm;
 	}
 	auto powerOf = [this](ICoreUnit::Id id) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(id);

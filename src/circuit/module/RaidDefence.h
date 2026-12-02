@@ -71,8 +71,9 @@ class ISquadTask;
  * - Attack: a raid in sight (the current one: out of sight for under posture_hold_sec), tracked, no detachment's, whose
  *   spot the core reaches within horizon_sec, where COF with us counted reaches cof_fight if it is engaged at a
  *   strongpoint (in turret range, or within its range of an anchored riot or the called commander), else cof_attack.
- *   Engaged raids first, then the one that reaches an attractive site soonest; kept while it holds cof_fight. A rush:
- *   only engaged, while the set piece isn't on it.
+ *   Engaged raids first, then the one that reaches an attractive site soonest; kept while it holds cof_fight. Not one
+ *   the strongpoints there beat on their own (COF without us of cof_fight; the current one: cof_attack): the called
+ *   commander is a riot of its own, and nobody crowds it. A rush: only engaged, while the set piece isn't on it.
  * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
  *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the earliest
  *   raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not conceded is
@@ -89,8 +90,8 @@ class ISquadTask;
  *   over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
- * - Anchors: the solo hunters spread over the sites. Short: a site its turrets and riots don't hold against the
- *   biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest riots, the most
+ * - Anchors: the solo hunters spread over the sites. Short: a site its turrets, riots and the called commander don't
+ *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the short site with the fewest riots, the most
  *   exposed first (value x how much sooner the earliest raid gets there than the main body); none short, to the site
  *   with the fewest. An anchored one goes there too when its own site holds without it (a turret went up there) or has
  *   2 riots more than a short site; else it stays, whatever the odds there. It stands between its site and the raid
