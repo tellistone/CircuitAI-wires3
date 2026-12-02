@@ -14,7 +14,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `siege_offset`, `siege_build_sec`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
-    (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
+    (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3), but an attack from the screen and a move
+    toward safety are at once.
   - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each worth itself plus its job,
     so a constructor building a mex is defended like one; at most `max_sites` (6), past that the two nearest merge, so
     the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware travel map,
@@ -57,6 +58,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
     reserve is short, set pieces take no raid groups away from our ground.
+  - A `RAIDDEF loss` line for each mex, constructor or factory lost: the killer's raid, when it was first tracked, its
+    time then to the site it reached soonest against our nearest group's, how long till the main body or a detachment
+    attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the race to the
+    mex we lose: warning, positions, decision or aim.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage

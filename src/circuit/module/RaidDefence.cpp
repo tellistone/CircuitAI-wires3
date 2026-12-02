@@ -520,6 +520,7 @@ void CRaidDefence::UpdateRaids(int frame, const std::vector<SCounted>& counted)
 			isPrevTaken[m.prev] = true;
 			next[m.next].id = raids[m.prev].id;
 			next[m.next].isTracked = raids[m.prev].isTracked;  // MeasureRaid's keep
+			next[m.next].hist = raids[m.prev].hist;
 		}
 	}
 
@@ -531,6 +532,10 @@ void CRaidDefence::UpdateRaids(int frame, const std::vector<SCounted>& counted)
 		r.id = (r.id < 0) ? nextRaidId++ : r.id;
 		r.force = GetForceAt(r.pos);
 		MeasureRaid(r);
+		if (r.isTracked && (r.hist.trackFrame < 0) && !r.siteSec.empty()) {
+			const size_t i = std::min_element(r.siteSec.begin(), r.siteSec.end()) - r.siteSec.begin();
+			r.hist = {frame, sites[i].id, r.siteSec[i], GetGroupSec(sites[i]), -1};
+		}
 		isStandby &= !r.isTracked || r.isRush;
 		biggest = r.isRush ? biggest : std::max(biggest, r.threat);
 	}
@@ -785,6 +790,17 @@ float CRaidDefence::GetArriveSec(const SSite& site, CCircuitUnit* unit) const
 	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
 	return (pos.SqDistance2D(site.pos) <= SQUARE(cfg.anchorLeash * 1.5f)) ? 0.f
 			: GetSec(site, pos, unit->GetCircuitDef()->GetSpeed());
+}
+
+float CRaidDefence::GetGroupSec(const SSite& site) const
+{
+	float minSec = NONE_SEC;
+	for (const SGroup& g : groups) {
+		if (g.strength > 0.f) {  // not a scout
+			minSec = std::min(minSec, GetSec(site, g.pos, repSpeed));
+		}
+	}
+	return minSec;
 }
 
 float CRaidDefence::GetPowerInTime(const SSite& site, ICoreUnit::Id id) const
@@ -1093,8 +1109,9 @@ bool CRaidDefence::IsInReach(const SBody& b, const SRaid& r) const
 
 const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) const
 {
-	// Its current raid while it holds cof_fight; else, once the posture has held, a new one: engaged at a strongpoint or
-	// hitting our assets first, then the one that reaches an attractive site soonest. In reach, and no detachment's
+	// Its current raid while it holds cof_fight; else a new one (from a screen at once, else once the posture has held):
+	// engaged at a strongpoint or hitting our assets first, then the one that reaches an attractive site soonest. In
+	// reach, and no detachment's
 	auto isOk = [this, &b](const SRaid& r, bool isCurrent) {
 		return IsTarget(r, isCurrent) && (detachments.find(r.id) == detachments.end()) && IsInReach(b, r)
 				&& IsBeaten(r, b.strength, isCurrent);
@@ -1103,8 +1120,8 @@ const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) c
 	if ((current != nullptr) && isOk(*current, true)) {
 		return current;
 	}
-	if (!IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
-		return nullptr;  // a move toward the enemy waits till the posture has held
+	if ((b.posture != Posture::SCREEN) && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
+		return nullptr;  // fresh from a withdraw or another attack: it waits
 	}
 	auto secOf = [this](size_t i) {
 		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f : GetSoonestAttractive(raids[i]);
@@ -1151,6 +1168,11 @@ void CRaidDefence::SetPosture(SBody& body, Posture posture, int raidId, const AI
 				POSTURE_NAMES[static_cast<int>(body.posture)], POSTURE_NAMES[static_cast<int>(posture)], body.strength,
 				body.pos.x, body.pos.z, goal.x, goal.z, raidId);
 		body.postureFrame = (posture != body.posture) ? frame : body.postureFrame;
+	}
+	for (SRaid& r : raids) {
+		if ((posture == Posture::ATTACK) && (r.id == raidId) && (r.hist.attackFrame < 0)) {
+			r.hist.attackFrame = frame;  // the loss log's
+		}
 	}
 	body.posture = posture;
 	body.raidId = raidId;
@@ -1931,7 +1953,7 @@ bool CRaidDefence::IsRecentAttacker(ICoreUnit::Id id, int frame) const
 
 void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
-	// Metal of our mexes, constructors and factories lost to the counted enemy roles
+	// Metal of our mexes, constructors and factories lost to the counted enemy roles; each such loss logged
 	if (!IsOn() || (attacker == nullptr)) {
 		return;
 	}
@@ -1939,6 +1961,9 @@ void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 	const CCircuitDef* cdef = unit->GetCircuitDef();
 	if ((cdef->IsMex() || cdef->IsBuilder()) && (edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
 		lostMetal += cdef->GetCostM();
+	}
+	if (cdef->IsMex() || cdef->IsBuilder()) {
+		LogLoss(unit, attacker);
 	}
 }
 
@@ -1965,6 +1990,37 @@ void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 /*
  * Logs
  */
+
+void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
+{
+	// A mex, constructor or factory lost: the killer's raid, when it was first tracked, its time then to the site it
+	// reached soonest against our nearest group's (warning, positions), how long till we attacked it (decision), and the
+	// plan now with its goal and nearest group against the loss (aim)
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = unit->GetPos(frame);
+	auto it = std::find_if(raids.begin(), raids.end(), [attacker](const SRaid& r) {
+		return std::binary_search(r.members.begin(), r.members.end(), attacker->GetId());
+	});
+	char raid[160] = "no tracked raid";
+	if ((it != raids.end()) && (it->hist.trackFrame >= 0)) {
+		const SRaid::SHistory& h = it->hist;
+		char attack[32] = "never";
+		if (h.attackFrame >= 0) {
+			snprintf(attack, sizeof(attack), "%.0f s after", float(h.attackFrame - h.trackFrame) / FRAMES_PER_SEC);
+		}
+		snprintf(raid, sizeof(raid), "raid #%i, tracked %.0f s before, %.0f s from site #%i then (us %.0f s), attacked %s",
+				it->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, h.ourSec, attack);
+	}
+	float nearest = -1.f;  // none
+	for (const SGroup& g : groups) {
+		const float dist = g.pos.distance2D(pos);
+		nearest = ((g.strength > 0.f) && ((nearest < 0.f) || (dist < nearest))) ? dist : nearest;
+	}
+	circuit->LOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, goal %.0f elmos off, nearest group %.0f elmos off",
+			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid,
+			isDispersed ? "dispersed" : POSTURE_NAMES[static_cast<int>(main.posture)],
+			utils::is_valid(main.goal) ? main.goal.distance2D(pos) : -1.f, nearest);
+}
 
 void CRaidDefence::LogState(int frame)
 {

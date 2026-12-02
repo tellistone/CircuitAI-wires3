@@ -39,7 +39,8 @@ class ISquadTask;
  * One number decides: the correlation of forces (COF) at a spot, our strength that can be there plus the turret cover and
  * strongpoints there, over the enemy's force there by the force balance (CAttackBalance::GetForceAt, aircraft aside).
  * cof_attack and above attacks, cof_fight and above fights where it stands, under cof_withdraw withdraws. A move toward
- * the enemy waits till the posture has held posture_hold_sec; a move toward safety is at once.
+ * the enemy waits till the posture has held posture_hold_sec, but an attack from the screen and a move toward safety
+ * are at once.
  * Measure, each second:
  * - Raids (enemy groups): CEnemyManager::MakeBlobs over the counted enemies (an enemy_roles type, or a commander or a
  *   mobile riot: a rush; mobile, not flying, armed against land or water, seen within horizon_sec and fading to half
@@ -134,7 +135,7 @@ class ISquadTask;
  * have thr_mod 0 for target picks (GetFreeThreatAt).
  * The window: the plan runs until the ally team's finished mexes reach mex_share of the map's spots; then every group is
  * released for good. Logs: RAIDDEF state every 10 s while there is something to show; posture, detachment, anchor,
- * call, recruit and release lines; RAIDDEF minute.
+ * call, recruit and release lines; a loss line for each mex, constructor or factory lost (LogLoss); RAIDDEF minute.
  */
 class CRaidDefence {
 public:
@@ -194,6 +195,15 @@ public:
 		bool isTracked = false;  // it reaches a site within horizon_sec (TRACK_KEEP x once tracked)
 		std::vector<ICoreUnit::Id> members;  // ascending
 		std::vector<float> siteSec;  // tE to each site (the sites' order)
+		// For the loss log: when it was first tracked, its time then to the site it reached soonest and our nearest
+		// group's, and when the main body or a detachment first attacked it
+		struct SHistory {
+			int trackFrame = -1;
+			int siteId = -1;
+			float raidSec = 0.f;
+			float ourSec = 0.f;
+			int attackFrame = -1;
+		} hist;
 	};
 
 	CRaidDefence(CCircuitAI* circuit, const SConfig& cfg);
@@ -378,6 +388,7 @@ private:
 		return GetArriveSec(site, unit) <= earliest;
 	}
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
+	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
 	float GetSoonestAttractive(const SRaid& r) const;  // its tE to the attractive site it reaches soonest
@@ -445,6 +456,7 @@ private:
 	static bool IsCalm(const ISquadTask* group, int frame);  // no target, not fleeing, not committed
 
 	void LogState(int frame);
+	void LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF loss: why we didn't get there first
 
 	CCircuitAI* circuit;
 	SConfig cfg;
