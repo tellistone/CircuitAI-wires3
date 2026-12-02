@@ -48,6 +48,7 @@ CSetupManager::CSetupManager(CCircuitAI* circuit, CSetupData* setupData)
 		, lanePos(-RgtVector)
 		, emptyShield(0.f)
 		, retreatWait(0)
+		, isCommHaven(true)
 		, commChoice(nullptr)
 {
 	const char* setupScript = circuit->GetGame()->GetSetupScript();
@@ -318,6 +319,7 @@ void CSetupManager::ReadConfig()
 	emptyShield = shield.get((unsigned)0, 0.f).asFloat();
 	fullShield = shield.get((unsigned)1, 0.6f).asFloat();
 	retreatWait = root["retreat"].get("wait_timeout", 0.f).asFloat() * FRAMES_PER_SEC;
+	isCommHaven = root["retreat"].get("comm_haven", true).asBool();
 
 	const Json::Value& comm = root["commander"];
 	const Json::Value& items = comm["unit"];
