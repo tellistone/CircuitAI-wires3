@@ -41,7 +41,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     (turrets, riots, the called commander) is left to them, so nobody crowds the commander. Else it screens from the
     spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its travel. With
     no raid tracked it screens against phantoms at our current line's chokes. Other raids in sight and in reach get
-    detachments, which meet their raids the same way.
+    detachments, which meet and keep after their raids the same way.
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
     and whether the fight is the plan's, and judges them with the strength it counts there.
   - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold
@@ -60,10 +60,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
     reserve is short, set pieces take no raid groups away from our ground.
-  - A `RAIDDEF loss` line for each mex, constructor or factory lost: the killer's raid, when it was first tracked, its
-    time then to the site it reached soonest against our nearest group's, how long till the main body, a detachment or
-    its pickets attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the
-    race to the mex we lose: warning, positions, decision or aim.
+  - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
+    frame cancelled or decayed): the killer's raid, when it was first tracked, its time then to the site it reached
+    soonest against our nearest group's, how long till the main body, a detachment or its pickets attacked it, and the
+    plan, its goal and our nearest group against the loss. It shows which part of the race to the mex we lose: warning,
+    positions, decision or aim.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage

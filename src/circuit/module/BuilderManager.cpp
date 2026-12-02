@@ -1572,6 +1572,9 @@ IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
 	if (IsHomeFight(unit)) {
 		return nullptr;  // MakeDangerTask's IsHomeFight fights
 	}
+	if (!circuit->GetTerrainManager()->CanReachAt(unit, spot, unit->GetCircuitDef()->GetBuildDistance())) {
+		return nullptr;  // a stand job it can't reach would only be aborted and made again
+	}
 	// Else it stands at the site's spot, between the site and the raid: a stand job, kept while the spot is
 	IUnitTask* task = unit->GetTask();
 	const bool isStanding = (task != nullptr) && (task->GetType() == IUnitTask::Type::BUILDER)

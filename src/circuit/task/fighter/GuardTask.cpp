@@ -214,9 +214,9 @@ void CFGuardTask::OnUnitIdle(CCircuitUnit* unit)
 	CCircuitAI* circuit = manager->GetCircuit();
 	CCircuitUnit* vip = circuit->GetTeamUnit(vipId);
 	if (vip != nullptr) {
-		// Its patrol ended (or a move failed): sent again
+		// Its patrol ended (or a move failed): sent again on the next update, not at once, so a spot it can't
+		// reach doesn't make an order and idle every frame
 		interposeSpot = -RgtVector;
-		Interpose(unit, vip);
 	} else {
 		manager->AbortTask(this);
 	}
@@ -456,8 +456,12 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 	const AIFloat3& enemyPos = isInterposing ? nearest->GetPos() : circuit->GetEnemyManager()->GetEnemyPos();
 	AIFloat3 spot = utils::get_step_2d(vipPos, enemyPos, std::min(cfg.interposeDist, vipPos.distance2D(enemyPos) / 2.f));
 	CTerrainManager::CorrectPosition(spot);
-	if (!circuit->GetTerrainManager()->CanMoveToPos(unit->GetArea(), spot)) {
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	if (!terrainMgr->CanMoveToPos(unit->GetArea(), spot)) {
 		spot = vipPos;
+		if (!terrainMgr->CanMoveToPos(unit->GetArea(), spot)) {
+			return;  // nowhere to stand: kept as it is
+		}
 	}
 	// Re-order only when the spot moved noticeably (facing the enemy at large, a walking vip's moves a lot), so the
 	// guard isn't spammed with commands

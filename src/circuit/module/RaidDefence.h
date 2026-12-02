@@ -68,8 +68,8 @@ class ISquadTask;
  *   of our raiders of the roles in whole units.
  * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
- * post's) to the post with the fewest, the soonest raided (or phantom) first, and one from the post with the most to
- * that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
+ * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
+ * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
  * its earliest raid), may attack that raid once it is tracked, and keep their own escape; they count at the site if
  * there before its earliest raid. A tracked raid (not a rush) needs the main body when, at the attractive site it
  * reaches soonest, an even share of R over the posts with the site's cover, anchors and commander has COF under
@@ -100,8 +100,8 @@ class ISquadTask;
  *   SCREEN_SWITCH_SEC for posture_hold_sec.
  * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
  *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
- *   cof_fight; it meets its raid as the main body does, and rejoins once its raid is gone or it no longer holds
- *   cof_fight.
+ *   cof_fight; it meets and keeps after its raid as the main body does, and rejoins once its raid is gone (or out of
+ *   sight while another raid in sight hits our assets) or it no longer holds cof_fight.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold
  *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
@@ -392,6 +392,7 @@ private:
 		return GetArriveSec(site, unit) <= earliest;
 	}
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
+	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
