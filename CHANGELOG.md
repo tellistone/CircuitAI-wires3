@@ -44,17 +44,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     detachments, which meet and keep after their raids the same way.
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
     and whether the fight is the plan's, and judges them with the strength it counts there.
-  - Solo hunters spread over the sites: each goes to a site its turrets, riots and the called commander don't hold
-    against the biggest raid, then to one where a constructor of ours works out of turret cover, then to one with no
-    turret cover, then the one with the fewest riots, then the one nearest the front (the soonest a raid, or a phantom
-    at our line's chokes, gets there). One moves when another site is a better tier than its own (a turret went up
-    there, or a constructor moved out of turret cover elsewhere) or, both short, its own has 2 riots more, and otherwise
-    holds its site whatever the odds. Each waits within `anchor_leash` (400) of its site with no target: raid defence
-    decides where they stand, and they no longer park at chokes (with raid defence off they walk round our held ground).
-    Guard slots never pull an anchored riot, and a new one takes no guard slot while the plan runs. The commander is
-    called to a site at least one raider short without it whose spot it can reach, and builds the factory's turret
-    there, else stands where an anchored riot waits, between the site and the raid, on a patrol of that spot (no guard
-    order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in time
+  - Solo hunters spread over the sites: each goes to a site with no riot where a constructor of ours works out of
+    turret cover, then to one its turrets, riots and the called commander don't hold against the biggest raid, then to
+    one with no turret cover, then the one with the fewest riots, then the one nearest the front (the soonest a raid,
+    or a phantom at our line's chokes, gets there). One moves when another site is a better tier than its own (a
+    constructor moved out of turret cover elsewhere, or a turret went up there) or, both short, its own has 2 riots
+    more, and otherwise holds its site whatever the odds. The constructor and no-cover tiers count only for a site with
+    no riot yet, so one riot answers each and the rest spread by need and count. Each waits within `anchor_leash` (400)
+    of its site with no target: raid defence decides where they stand, and they no longer park at chokes (with raid
+    defence off they walk round our held ground). Guard slots never pull an anchored riot, and a new one takes no guard
+    slot while the plan runs. The commander is called to a site at least one raider short without it whose spot (or,
+    when that is over a cliff or water, the site itself) it can reach, and builds the factory's turret there, else
+    stands where an anchored riot waits, between the site and the raid, on a patrol of that spot (no guard order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in time
     (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
   - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
     than the main body; any more go back to scouting.
@@ -742,6 +743,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **A slow AI frame names itself in the infolog.** In a release build each timed part of the AI (the events, the
+  managers' updates, `Update`'s ally team, scheduled tasks and unit actions) that takes 50 ms or more logs
+  `SLOW <ai> | <ms> ms | <part>`, and each fight task whose update takes 50 ms or more logs its fight type and size
+  (`CSlowScope`, `CMilitaryManager::UpdateFight`). A frame where the AI's events took 50 ms or more in all logs
+  `SLOW <ai> | <ms> ms | frame <f>: <n> events, most of topic <t> (x<k>)` (topics as `AISEvents.h`), which catches
+  many quick events as well as one slow one. Nothing is logged while the AI keeps up.
 - **Raid defence** (`quota.raid_defence`, new, on in behaviour.json: `enable`, `roles` ["raider"], `enemy_roles`
   ["raider"], `mex_share` 0.33, `margin` 1.3, `max_share` 0.6, `post_min` 1.25, `react_sec` 8; `quota.protect` now
   on too). Early in the game a share of our raiders defends our mexes, constructors and factories, sized by the

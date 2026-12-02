@@ -111,19 +111,20 @@ class ISquadTask;
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
  * - Anchors: the solo hunters spread over the sites. Short: a site its turrets, riots and the called commander don't
- *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: short first,
- *   then one with a constructor out of turret cover, then one with no turret cover, then the fewest riots, then the
- *   nearest the front (the soonest its earliest raid, or a phantom at our line's chokes, gets there). An anchored one
- *   goes there too when that is a better tier (short, a bare constructor, no turret cover) than its own judged without
- *   it, or as good, short, and its own has 2 riots more; else it stays, whatever the odds there. It stands between its
+ *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one with no
+ *   riot where a constructor works out of turret cover first, then a short one, then one with no riot and no turret
+ *   cover, then the fewest riots, then the nearest the front (the soonest its earliest raid, or a phantom at our line's
+ *   chokes, gets there). An anchored one goes there too when that is a better tier (riotless bare constructor, short,
+ *   riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
+ *   stays, whatever the odds there. One riot answers a tier: the rest spread by need and count. It stands between its
  *   site and the raid that reaches it soonest, anchor_leash out or half the way, waits there with no target
  *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. The plan's: guard slots
  *   never pull an anchored hunter, and a new one takes no guard slot (CMilitaryManager).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
- *   factory's first) if it gets there first and can reach the site's spot; released once the shortfall without it is
- *   under one raider, or no raid comes, for posture_hold_sec (or at once, the spot out of its reach), and not called
- *   again for posture_hold_sec after. There it builds the factory's turret,
- *   fights at home, or stands at the site's spot between the site and the raid (an anchored riot's; CBuilderManager).
+ *   factory's first) if it gets there first and can reach the site's spot or else the site; released once the shortfall
+ *   without it is under one raider, or no raid comes, for posture_hold_sec (or at once, both out of its reach), and not
+ *   called again for posture_hold_sec after. There it builds the factory's turret, fights at home, or stands at the
+ *   site's spot between the site and the raid (an anchored riot's, else the site; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
@@ -401,6 +402,7 @@ private:
 		return GetArriveSec(site, unit) <= earliest;
 	}
 	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
+	float GetDefencePower(const ISquadTask* group) const;  // its GetSafeThreat, a raid group's x GetUnitPowerMod
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed

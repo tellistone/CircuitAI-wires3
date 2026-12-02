@@ -5283,9 +5283,16 @@ void CMilitaryManager::UpdateFight()
 			fightUpdates.pop_back();
 			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
+			const auto t0 = std::chrono::steady_clock::now();
 			task->Update();
 			if (!task->IsDead()) {
 				task->LateUpdate();
+			}
+			// A slow one names itself (as SCOPED_TIME's CSlowScope): its fight type and size
+			const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+			if (ms >= CSlowScope::SLOW_MS) {
+				circuit->LOG("SLOW %i | %i ms | fight task type %i, %i units", circuit->GetSkirmishAIId(), ms,
+						static_cast<int>(static_cast<IFighterTask*>(task)->GetFightType()), (int)task->GetAssignees().size());
 			}
 			++fightIterator;
 			n--;

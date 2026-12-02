@@ -241,8 +241,8 @@ protected:
 	// inside it, as the threat map splits enemy shields); empty when the group has no shields
 	std::vector<float> GetShieldShares(int frame) const;
 	float GetStrengthSum() const;  // sum of GetUnitStrengths
-	// What a unit of ours counts for in this group's judgments (its strength, its flee's ally cover): 1, but a raid
-	// defence group's (CRaidDefence::GetUnitPowerMod)
+	// What a unit of ours counts for in this group's strength (judged against the raid view's threat in a raid task): 1,
+	// but a raid defence group's (CRaidDefence::GetUnitPowerMod)
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const { return 1.f; }
 	// Group strength the task's escape compares threat against; <= 0: no escape, firing spots aren't limited
 	virtual float GetEscapeSafeThreat() const { return -1.f; }

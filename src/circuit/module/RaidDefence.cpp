@@ -707,8 +707,8 @@ void CRaidDefence::MeasureSites()
 	// Per site: its earliest raid (rushes too), and with the phantoms in standby; the cover at its weakest static, the
 	// enemy's force, and our strength there in time: the riots it holds, the called commander, the main body (at its fire
 	// sack while withdrawing, else wherever it gets first). Poor: its cover and anchors beat the biggest tracked raid
-	// that reaches it within horizon_sec (Bmax when none), kept down to POOR_KEEP of that. Exposure: its value x how
-	// much sooner the earliest raid or phantom gets there than the main body (none: 2 x horizon_sec away)
+	// that reaches it within horizon_sec (Bmax when none), kept down to POOR_KEEP of that. A bare builder: a constructor
+	// of ours there out of turret cover (the riots' tiers)
 	for (size_t i = 0; i < sites.size(); ++i) {
 		SSite& s = sites[i];
 		const SRaid* first = nullptr;
@@ -892,6 +892,21 @@ float CRaidDefence::GetCofAt(float strength, const AIFloat3& pos) const
 	return (strength + GetCoverAt(pos) + GetAnchorsNear(pos, FIGHT_RADIUS)) / std::max(GetForceAt(pos), THREAT_MIN);
 }
 
+float CRaidDefence::GetDefencePower(const ISquadTask* g) const
+{
+	// GetSafeThreat in raid defence's measure: a raid group's (not the plan's yet) with each unit x GetUnitPowerMod, as a
+	// defence group counts its own
+	if (!cfg.isRaidFactor || (g->GetFightType() == IFighterTask::FightType::RAID_DEFEND)) {
+		return g->GetSafeThreat();
+	}
+	const float mod = g->GetSafeThreat() / std::max(g->GetRallyStrength(), THREAT_MIN);
+	float sum = 0.f;
+	for (CCircuitUnit* unit : g->GetAssignees()) {
+		sum += GetOurPower(unit) * mod;
+	}
+	return sum;
+}
+
 float CRaidDefence::GetRaidStrength(int* outUnits) const
 {
 	float sum = 0.f;
@@ -901,7 +916,7 @@ float CRaidDefence::GetRaidStrength(int* outUnits) const
 		for (const IFighterTask* t : militaryMgr->GetTasks(type)) {
 			const ISquadTask* g = static_cast<const ISquadTask*>(t);
 			if (!g->IsDead() && (g->GetLeader() != nullptr)) {
-				sum += g->GetSafeThreat();
+				sum += GetDefencePower(g);
 				units += g->GetAssignees().size();
 			}
 		}
@@ -1367,8 +1382,11 @@ void CRaidDefence::UpdateDetachments(int frame)
 	// untracked) or it no longer holds cof_fight: its groups rejoin the main body (OrderGroups)
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const SRaid* r = FindRaid(it->first);
-		// Its raid out of sight while another that the main body may attack hits us (as PickTarget): it joins that
-		const bool isGhost = (r != nullptr) && (r->unseenSec > 0.f) && IsHitByOther(main, *r);
+		// Its raid out of sight while another hits us that the main body, with it back (no core: it alone), may attack
+		// (as PickTarget): it rejoins for that one
+		SBody joined = utils::is_valid(main.pos) ? main : it->second;
+		joined.strength = main.strength + it->second.strength;
+		const bool isGhost = (r != nullptr) && (r->unseenSec > 0.f) && IsHitByOther(joined, *r);
 		if ((r != nullptr) && !isGhost && IsTarget(*r, true) && IsBeaten(*r, it->second.strength, true)) {
 			SetPosture(it->second, Posture::ATTACK, r->id, GetRaidGoal(*r), frame);
 			++it;
@@ -1539,11 +1557,12 @@ void CRaidDefence::OrderScouts()
 void CRaidDefence::UpdateAnchors()
 {
 	// The solo hunters (quota.solo_hunt) anchor at sites. Short: a site its turrets, riots and the called commander don't
-	// hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: short first,
-	// then one with a constructor out of turret cover, then one with no turret cover, then the fewest riots, then the
-	// nearest the front (the soonest a raid, or a phantom at our line's chokes, gets there). An anchored one goes to the
-	// best site when that is a better tier (short, a bare constructor, no turret cover) than its own judged without it,
-	// or as good, short, and its own has 2 riots more; else it stays
+	// hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one with no
+	// riot where a constructor works out of turret cover first, then a short one, then one with no riot and no turret
+	// cover, then the fewest riots, then the nearest the front (the soonest a raid, or a phantom at our line's chokes,
+	// gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor, short,
+	// riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
+	// stays. One riot answers a tier: the rest spread by need and count, not all to one constructor
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1573,7 +1592,10 @@ void CRaidDefence::UpdateAnchors()
 		++count[i];
 	}
 	auto isShort = [&need](int i) { return need[i] > 0.f; };
-	auto tier = [&](int i) { return std::make_tuple(isShort(i), sites[i].isBareBuilder, sites[i].cover <= 0.f); };
+	auto tier = [&](int i) {
+		const bool isEmpty = (count[i] == 0);
+		return std::make_tuple(isEmpty && sites[i].isBareBuilder, isShort(i), isEmpty && (sites[i].cover <= 0.f));
+	};
 	for (ICoreUnit::Id id : hunters) {
 		auto it = anchors.find(id);
 		const int own = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
@@ -1637,7 +1659,8 @@ void CRaidDefence::UpdateCall(int frame)
 	// The commander (not in a set piece): called to the site with a shortfall of at least one raider that a raid reaches
 	// within horizon_sec (the factory's first, else the biggest shortfall) if it gets there before that raid; released
 	// once the shortfall without it is under one raider, or no raid comes, for posture_hold_sec, and not called again for
-	// posture_hold_sec after. Its spot there is an anchored riot's, one it can reach (else not called, or released)
+	// posture_hold_sec after. Its spot there is an anchored riot's, else the site itself when it can't reach that (a
+	// spot over a cliff or water); a site it can reach neither of isn't called, and the call is released at once
 	CCircuitUnit* comm = GetCommander();
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
@@ -1652,13 +1675,17 @@ void CRaidDefence::UpdateCall(int frame)
 	auto canStand = [terrainMgr, comm](const AIFloat3& spot) {
 		return terrainMgr->CanReachAt(comm, spot, comm->GetCircuitDef()->GetBuildDistance());
 	};
+	auto standSpot = [&canStand](const SSite& s, const AIFloat3& post) {  // invalid: neither in reach
+		return canStand(post) ? post : canStand(s.pos) ? s.pos : AIFloat3(-RgtVector);
+	};
 	const int called = FindSite(call.post.siteId);
 	if ((call.commId == comm->GetId()) && (called >= 0)) {
 		const SSite& s = sites[called];
 		const bool isCovered = (s.GetShortfall() + s.comm < minShort) || (s.early > cfg.horizonSec);
 		call.coveredFrame = GetSince(isCovered, call.coveredFrame, frame);
 		UpdateAnchor(call.post);
-		if (!IsHeld(call.coveredFrame, frame, cfg.holdFrames) && canStand(call.post.spot)) {
+		call.post.spot = standSpot(s, call.post.spot);
+		if (!IsHeld(call.coveredFrame, frame, cfg.holdFrames) && utils::is_valid(call.post.spot)) {
 			return;
 		}
 		circuit->LOG("RAIDDEF call: commander released from site #%i", s.id);
@@ -1673,13 +1700,14 @@ void CRaidDefence::UpdateCall(int frame)
 	const int best = FindBest(sites.size(), [&](size_t i) {
 		const SSite& s = sites[i];
 		return (s.GetShortfall() >= minShort) && (s.early <= cfg.horizonSec) && IsInTime(s, comm, s.early)
-				&& canStand(GetPostSpot(s));
+				&& utils::is_valid(standSpot(s, GetPostSpot(s)));
 	}, [this](size_t i) { return std::make_pair(sites[i].factoryId >= 0, sites[i].GetShortfall()); });
 	if (best >= 0) {
 		call = SCall();
 		call.commId = comm->GetId();
 		call.post.siteId = sites[best].id;
 		UpdateAnchor(call.post);
+		call.post.spot = standSpot(sites[best], call.post.spot);
 		circuit->LOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
 	}
 }
@@ -1927,7 +1955,7 @@ std::vector<CCircuitUnit*> CRaidDefence::TakeUnits(ISquadTask* group, const AIFl
 	// power x sqrt(health share), in the group's measure) is under need
 	const int frame = circuit->GetLastFrame();
 	std::vector<CCircuitUnit*> units(group->GetAssignees().begin(), group->GetAssignees().end());
-	outStrength = group->GetSafeThreat();
+	outStrength = GetDefencePower(group);
 	if (outStrength <= wholeMod * need) {
 		return units;
 	}

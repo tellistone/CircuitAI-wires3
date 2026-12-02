@@ -1166,7 +1166,7 @@ bool ISquadTask::IsFleeCovered(const AIFloat3& pos, float enemyThreat, float all
 		}
 		const AIFloat3& allyPos = ally->GetPos(frame);
 		if (utils::is_valid(allyPos) && (allyPos.SqDistance2D(pos) <= sqRadius)) {
-			cover += GetCoverPower(ally) * GetUnitPowerMod(adef);
+			cover += GetCoverPower(ally);
 			if (cover - enemyThreat >= allyThreat) {
 				return true;
 			}
