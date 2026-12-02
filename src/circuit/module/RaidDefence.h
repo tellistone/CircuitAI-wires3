@@ -94,7 +94,8 @@ class ISquadTask;
  *   site and the raid that reaches it soonest, anchor_leash out or half the way, and hunts only within anchor_leash + its
  *   range of its site. It swaps to a site a raid reaches within horizon_sec whose exposure beats its own by SWAP_MOD
  *   (held posture_hold_sec), if it gets there first and could get back first. COF at its site under cof_withdraw: back
- *   to the nearest site with turrets or a factory (its own first: onto the site), till cof_fight with it counted.
+ *   to the nearest site with turrets or a factory (its own first: onto the site), till cof_fight with it counted. The
+ *   plan's: guard slots never pull an anchored hunter, and a new one takes no guard slot (CMilitaryManager).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
  *   factory's first) if it gets there first; released once the shortfall without it is under one raider, or no raid
  *   comes, for posture_hold_sec, and not called again for posture_hold_sec after. There it builds the factory's turret,
