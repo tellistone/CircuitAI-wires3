@@ -10,6 +10,7 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
+#include "terrain/TerrainManager.h"
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
@@ -76,6 +77,12 @@ void CBStandTask::Update()
 		return;
 	}
 	IBuilderTask::Update();
+}
+
+bool CBStandTask::IsReachable(CCircuitUnit* unit, const AIFloat3& endPos)
+{
+	CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
+	return terrainMgr->CanReachAt(unit, endPos, unit->GetCircuitDef()->GetBuildDistance());
 }
 
 void CBStandTask::Execute(CCircuitUnit* unit)

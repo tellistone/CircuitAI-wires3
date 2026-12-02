@@ -31,6 +31,8 @@ public:
 	virtual void Update() override;
 
 protected:
+	// Its spot faces the raid, so threat there is expected: reachable is enough (the walk's route still avoids threat)
+	virtual bool IsReachable(CCircuitUnit* unit, const springai::AIFloat3& endPos) override;
 	virtual void Execute(CCircuitUnit* unit) override;
 
 public:

@@ -735,7 +735,7 @@ void CRaidDefence::MeasureSites()
 		const float mainSec = utils::is_valid(main.pos) ? GetSec(s, main.pos, main.pace) : 2.f * cfg.horizonSec;
 		const bool isMain = utils::is_valid(main.pos) && (mainSec <= s.early)
 				&& ((main.posture != Posture::WITHDRAW) || (main.siteId == s.id));
-		s.main = isDispersed ? GetPicketsAt(s.id) : isMain ? main.strength : 0.f;
+		s.main = isDispersed ? GetPicketsAt(s) : isMain ? main.strength : 0.f;
 		s.biggest = -1.f;
 		for (const SRaid& r : raids) {
 			s.biggest = (r.siteSec[i] <= cfg.horizonSec) ? std::max(s.biggest, r.force) : s.biggest;
@@ -786,10 +786,13 @@ float CRaidDefence::GetSecTo(const AIFloat3& pos, float speed, const AIFloat3& s
 
 float CRaidDefence::GetArriveSec(const SSite& site, CCircuitUnit* unit) const
 {
+	return GetArriveSec(site, unit->GetPos(circuit->GetLastFrame()), unit->GetCircuitDef()->GetSpeed());
+}
+
+float CRaidDefence::GetArriveSec(const SSite& site, const AIFloat3& pos, float speed) const
+{
 	// 0 there already (within 1.5 x anchor_leash), else its walk
-	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
-	return (pos.SqDistance2D(site.pos) <= SQUARE(cfg.anchorLeash * 1.5f)) ? 0.f
-			: GetSec(site, pos, unit->GetCircuitDef()->GetSpeed());
+	return (pos.SqDistance2D(site.pos) <= SQUARE(cfg.anchorLeash * 1.5f)) ? 0.f : GetSec(site, pos, speed);
 }
 
 float CRaidDefence::GetGroupSec(const SSite& site) const
@@ -930,8 +933,8 @@ void CRaidDefence::UpdateMode(int frame)
 {
 	// A tracked raid needs the main body when, at the attractive site it reaches soonest, an even share of R over the
 	// posts, with the site's cover, anchors and commander, has COF under cof_fight against it. Dispersed till one
-	// does, then one main body till none has for disperse_sec. Into one body at once; back to pickets the main body's
-	// posture and detachments start afresh
+	// does, then one main body till none has for disperse_sec and it is screening with no detachment out. Into one
+	// body at once; back to pickets the main body's posture and detachments start afresh
 	const std::vector<int> posts = GetPosts();
 	const float share = reserveR / std::max<size_t>(posts.size(), 1);
 	for (const SRaid& r : raids) {
@@ -948,8 +951,10 @@ void CRaidDefence::UpdateMode(int frame)
 		concentrateFrame = frame;
 		break;
 	}
+	// Not in the middle of a fight: the main body screening, no detachment out
 	const bool wasDispersed = isDispersed;
-	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty()
+	const bool isCalm = (main.posture == Posture::SCREEN) && detachments.empty();
+	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty() && (wasDispersed || isCalm)
 			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames));
 	if (isDispersed && !wasDispersed) {
 		circuit->LOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
@@ -1035,15 +1040,18 @@ CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
 	SOrder order;
 	order.goal = GetPostSpot(sites[site]);
 	order.body = PicketBody(sites[site].id);
-	order.raidId = (raid != nullptr) ? raid->id : -1;
+	order.raidId = ((raid != nullptr) && raid->isTracked) ? raid->id : -1;
 	return order;
 }
 
-float CRaidDefence::GetPicketsAt(int siteId) const
+float CRaidDefence::GetPicketsAt(const SSite& site) const
 {
+	// Not fleeing, and there before its earliest raid (as the main body is counted)
 	float sum = 0.f;
 	for (const SGroup& g : groups) {
-		sum += (g.body == PicketBody(siteId)) ? g.strength : 0.f;
+		const bool isIn = (g.body == PicketBody(site.id)) && !g.isFleeing
+				&& (GetArriveSec(site, g.pos, g.task->GetLowestSpeed()) <= site.early);
+		sum += isIn ? g.strength : 0.f;
 	}
 	return sum;
 }
@@ -1128,8 +1136,8 @@ const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) c
 	if ((current != nullptr) && !isGhost && isOk(*current, true)) {
 		return current;
 	}
-	if ((b.posture != Posture::SCREEN) && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
-		return nullptr;  // fresh from a withdraw or another attack: it waits
+	if ((b.posture != Posture::SCREEN) && !isGhost && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
+		return nullptr;  // fresh from a withdraw or another attack: it waits (not to leave a ghost for a hitting raid)
 	}
 	auto secOf = [this](size_t i) {
 		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f : GetSoonestAttractive(raids[i]);
@@ -1177,14 +1185,21 @@ void CRaidDefence::SetPosture(SBody& body, Posture posture, int raidId, const AI
 				body.pos.x, body.pos.z, goal.x, goal.z, raidId);
 		body.postureFrame = (posture != body.posture) ? frame : body.postureFrame;
 	}
-	for (SRaid& r : raids) {
-		if ((posture == Posture::ATTACK) && (r.id == raidId) && (r.hist.attackFrame < 0)) {
-			r.hist.attackFrame = frame;  // the loss log's
-		}
+	if (posture == Posture::ATTACK) {
+		NoteAttack(raidId, frame);
 	}
 	body.posture = posture;
 	body.raidId = raidId;
 	body.goal = goal;
+}
+
+void CRaidDefence::NoteAttack(int raidId, int frame)
+{
+	for (SRaid& r : raids) {
+		if ((r.id == raidId) && (r.hist.attackFrame < 0)) {
+			r.hist.attackFrame = frame;
+		}
+	}
 }
 
 AIFloat3 CRaidDefence::GetHome() const
@@ -1403,7 +1418,12 @@ void CRaidDefence::OrderGroups()
 		if (isDispersed) {  // a picket its post's order (UpdatePickets has moved the rest)
 			const int i = IsPicketBody(g.body) ? FindSite(SCOUT_BODY - g.body) : -1;
 			if (i >= 0) {
-				g.task->SetOrder(GetPicketOrder(i));
+				const SOrder order = GetPicketOrder(i);
+				g.task->SetOrder(order);
+				const CEnemyInfo* target = g.task->GetTarget();
+				if ((target != nullptr) && IsRaidMember(order.raidId, target->GetId())) {
+					NoteAttack(order.raidId, circuit->GetLastFrame());  // its pickets are on it
+				}
 			}
 			continue;
 		}
@@ -1968,14 +1988,11 @@ bool CRaidDefence::IsRecentAttacker(ICoreUnit::Id id, int frame) const
 void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	// Metal of our assets lost to the counted enemy roles; each asset lost, to anything, logged
-	if (!IsOn() || (attacker == nullptr)) {
-		return;
-	}
-	const CCircuitDef* edef = attacker->GetCircuitDef();
 	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if (!IsAsset(cdef)) {
+	if (!IsOn() || !IsAsset(cdef)) {
 		return;
 	}
+	const CCircuitDef* edef = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
 	if ((edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
 		lostMetal += cdef->GetCostM();
 	}
@@ -2014,7 +2031,7 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
 	auto it = std::find_if(raids.begin(), raids.end(), [attacker](const SRaid& r) {
-		return std::binary_search(r.members.begin(), r.members.end(), attacker->GetId());
+		return (attacker != nullptr) && std::binary_search(r.members.begin(), r.members.end(), attacker->GetId());
 	});
 	char raid[160] = "no tracked raid";
 	if ((it != raids.end()) && (it->hist.trackFrame >= 0)) {

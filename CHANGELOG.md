@@ -26,11 +26,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     forgotten.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
     fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
-    (where an anchored riot waits), free to attack that raid and keeping its own escape. A tracked raid (a rush aside)
-    needs the main body when, at the site it reaches soonest, an even share of the reserve plus that site's turrets,
-    riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once, and they spread
-    out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always). With no raid on, the
-    reserve is held near its floor, `min_share` of our raiders, so `min_share` sets how many stand picket.
+    (where an anchored riot waits), free to attack that raid once it is tracked and keeping its own escape. A tracked
+    raid (a rush aside) needs the main body when, at the site it reaches soonest, an even share of the reserve plus that
+    site's turrets, riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once,
+    and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
+    main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
+    our raiders, so `min_share` sets how many stand picket.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
@@ -60,9 +61,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
     reserve is short, set pieces take no raid groups away from our ground.
   - A `RAIDDEF loss` line for each mex, constructor or factory lost: the killer's raid, when it was first tracked, its
-    time then to the site it reached soonest against our nearest group's, how long till the main body or a detachment
-    attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the race to the
-    mex we lose: warning, positions, decision or aim.
+    time then to the site it reached soonest against our nearest group's, how long till the main body, a detachment or
+    its pickets attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the
+    race to the mex we lose: warning, positions, decision or aim.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage

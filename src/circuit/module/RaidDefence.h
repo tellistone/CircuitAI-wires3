@@ -70,11 +70,11 @@ class ISquadTask;
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's) to the post with the fewest, the soonest raided (or phantom) first, and one from the post with the most to
  * that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
- * its earliest raid), may attack that raid, and keep their own escape. A tracked raid (not a rush) needs the main body
- * when, at the
- * attractive site it reaches soonest, an even share of R over the posts with the site's cover, anchors and commander
- * has COF under cof_fight against it: then the units are one main body (below), at once, till no raid has needed it for
- * disperse_sec (< 0: one main body always).
+ * its earliest raid), may attack that raid once it is tracked, and keep their own escape; they count at the site if
+ * there before its earliest raid. A tracked raid (not a rush) needs the main body when, at the attractive site it
+ * reaches soonest, an even share of R over the posts with the site's cover, anchors and commander has COF under
+ * cof_fight against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec
+ * (< 0: one main body always) and the main body is screening with no detachment out.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
  * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with
@@ -387,6 +387,7 @@ private:
 	// Seconds from pos to spot at speed: the map of the site nearest spot, then the hop
 	float GetSecTo(const springai::AIFloat3& pos, float speed, const springai::AIFloat3& spot) const;
 	float GetArriveSec(const SSite& site, CCircuitUnit* unit) const;  // 0 there already (1.5 x anchor_leash)
+	float GetArriveSec(const SSite& site, const springai::AIFloat3& pos, float speed) const;  // ... from pos
 	bool IsInTime(const SSite& site, CCircuitUnit* unit, float earliest) const {
 		return GetArriveSec(site, unit) <= earliest;
 	}
@@ -419,6 +420,7 @@ private:
 	const SRaid* PickTarget(const SBody& b, int frame) const;  // the main body's attack; nullptr: none
 	void UpdateMainBody(int frame);
 	void SetPosture(SBody& body, Posture posture, int raidId, const springai::AIFloat3& goal, int frame);
+	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)
 	springai::AIFloat3 GetHome() const;
 	int PickSack(const SBody& b, int skip = -1) const;  // the site index (not skip); -1: none
 	springai::AIFloat3 StepIntoCover(const springai::AIFloat3& pos) const;
@@ -434,7 +436,7 @@ private:
 	void UpdateMode(int frame);  // dispersed or one main body
 	void UpdatePickets();
 	SOrder GetPicketOrder(size_t site) const;
-	float GetPicketsAt(int siteId) const;  // the strength of the site's pickets
+	float GetPicketsAt(const SSite& site) const;  // the strength of the site's pickets there before its earliest raid
 	// Between the site and the raid that reaches it soonest (or the phantom): an anchored riot's spot, its pickets'
 	springai::AIFloat3 GetPostSpot(const SSite& s) const;
 
