@@ -10,6 +10,7 @@
 
 #include "module/UnitModule.h"
 #include "task/static/RecruitTask.h"
+#include "task/builder/BuilderTask.h"
 #include "unit/CircuitUnit.h"
 
 #include <map>
@@ -102,6 +103,21 @@ public:
 	// look for a job now, not when their 3 s wait or the idle pass ends
 	void AssistNear(CCircuitUnit* unit);
 
+	// Rebuild beside orphan nanos: our finished nanos (caretakers) in reach of no living factory, as a lost factory
+	// leaves them. The factory centre that reaches the most of them (the most central among ties) where the threat map
+	// shows no threat now; -RgtVector if none. outCount: the nanos it reaches. Cached for 1 s
+	springai::AIFloat3 GetOrphanNanoSite(unsigned* outCount = nullptr);
+	unsigned CountOrphanNanosAt(const springai::AIFloat3& pos);  // orphan nanos a factory centred at pos reaches
+	// A factory lost with nanos about it and not replaced yet: one goes up beside them as soon as it's safe there,
+	// ahead of the switch timer and the factory floor. unit: the constructor asking (nullptr: any). nullptr if none due
+	IBuilderTask* UpdateRebuild(CCircuitUnit* unit);
+	// A factory job at site (GetOrphanNanoSite): its constructor places it in reach of as many orphan nanos as it can
+	// (CBFactoryTask::FindBuildSite). Counts as the replacement for a lost factory
+	IBuilderTask* EnqueueOrphanFactory(IBuilderTask::Priority priority, CCircuitDef* facDef,
+									   const springai::AIFloat3& site);
+	// The lost factory's type if it can be made now, else the usual pick for site
+	CCircuitDef* GetRebuildDef(const springai::AIFloat3& site, bool isStart);
+
 	CCircuitDef* GetFactoryToBuild(springai::AIFloat3 position = -RgtVector,
 								   bool isStart = false, bool isReset = false);
 	void AddFactory(const CCircuitDef* cdef);
@@ -137,6 +153,17 @@ private:
 	std::map<CCircuitUnit*, std::set<CCircuitUnit*>> assists;  // nano 1:n factory
 	std::vector<springai::AIFloat3> havens;  // position behind factory
 	std::map<ICoreUnit::Id, IBuilderTask*> repairedUnits;
+
+	// Rebuild beside orphan nanos (GetOrphanNanoSite)
+	const std::vector<CCircuitUnit*>& GetOrphanNanos();
+	std::vector<CCircuitUnit*> orphanNanos;
+	int orphanFrame = -1;
+	springai::AIFloat3 orphanSite = -RgtVector;
+	unsigned orphanCount = 0;
+	int orphanSiteFrame = -1;
+	CCircuitDef* rebuildDef = nullptr;  // the last factory type lost with nanos about it
+	int rebuildCount = 0;  // factories lost with nanos about them, not yet replaced
+	int rebuildTryFrame = 0;
 
 	CFactoryData* factoryData;
 	struct SFactory {

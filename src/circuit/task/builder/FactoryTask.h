@@ -28,6 +28,8 @@ protected:
 
 public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
+	// Rebuild beside orphan nanos: the site goes in reach of as many of them as it can (CFactoryManager::GetOrphanNanoSite)
+	void SetNanoSite(bool value) { isNanoSite = value; }
 
 private:
 	virtual void FindBuildSite(CCircuitUnit* builder, const springai::AIFloat3& pos, float searchRadius) override;
@@ -38,6 +40,8 @@ private:
 	void ReplaceSite(CCircuitUnit* unit);
 
 	bool isPlop;
+	bool isNanoSite = false;
+	unsigned nanoNeed = 0;  // nano site search: the orphan nanos a site must reach; 0 = any site
 	int stallFrame;  // plop: frame the commander last moved (to stallPos) without a frame placed; -1 = not yet
 	int checkFrame;  // plop: next stall check
 	springai::AIFloat3 stallPos;

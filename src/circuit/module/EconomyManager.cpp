@@ -1959,6 +1959,17 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	}
 
 	/*
+	 * rebuild a lost factory beside the nanos it left, once it's safe there
+	 */
+	if (factoryTasks.empty()) {
+		IBuilderTask* task = factoryMgr->UpdateRebuild(unit);
+		if (task != nullptr) {
+			lastFacFrame = frame;
+			return task;
+		}
+	}
+
+	/*
 	 * check buildpower
 	 */
 	const float metalIncome = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome())/* * ecoFactor*/;
@@ -2079,6 +2090,21 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	}
 	if (facDef->IsRoleSupport()) {
 		buildPos = circuit->GetSetupManager()->GetBasePos();
+	}
+
+	// Orphan nanos (a lost factory's) the threat map shows safe now: the new factory goes in reach of them
+	if (!isStart) {
+		const AIFloat3 site = factoryMgr->GetOrphanNanoSite();
+		if (utils::is_valid(site) && terrainMgr->CanBeBuiltAtSafe(facDef, site)
+			&& ((unit == nullptr) || terrainMgr->CanReachAtSafe(unit, site, unit->GetCircuitDef()->GetBuildDistance())))
+		{
+			lastFacFrame = frame;
+			floorLog(facDef->GetDef()->GetName());
+			IBuilderTask::Priority priority = ((builderMgr->GetWorkerCount() <= 2) || !factoryMgr->HasBuilderFactory(frame))
+					? IBuilderTask::Priority::NOW
+					: isBelowMin ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
+			return factoryMgr->EnqueueOrphanFactory(priority, facDef, site);
+		}
 	}
 
 	const float sqStartDist = enemyPos.SqDistance2D(circuit->GetSetupManager()->GetStartPos());

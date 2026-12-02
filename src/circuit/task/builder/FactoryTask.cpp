@@ -192,13 +192,18 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		}
 		return false;
 	};
-	CTerrainManager::TerrainPredicate predicate = [this, terrainMgr, builder, &isAvoidUnits, &isBadSite](const AIFloat3& p) {
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
+	CTerrainManager::TerrainPredicate predicate = [this, terrainMgr, factoryMgr, builder, &isAvoidUnits, &isBadSite](
+			const AIFloat3& p) {
 		return terrainMgr->CanReachAtSafe(builder, p, builder->GetCircuitDef()->GetBuildDistance())
-				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)));
+				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)))
+				&& ((nanoNeed == 0) || (factoryMgr->CountOrphanNanosAt(p) >= nanoNeed));
 	};
 	CMap* map = circuit->GetMap();
-	auto checkFacing = [this, map, terrainMgr, &predicate, &pos, searchRadius]() {
-		AIFloat3 bp = terrainMgr->FindBuildSite(buildDef, pos, searchRadius, facing, predicate);
+	AIFloat3 searchPos = pos;
+	float searchRad = searchRadius;
+	auto checkFacing = [this, map, terrainMgr, &predicate, &searchPos, &searchRad]() {
+		AIFloat3 bp = terrainMgr->FindBuildSite(buildDef, searchPos, searchRad, facing, predicate);
 		if (!utils::is_valid(bp)) {
 			return false;
 		}
@@ -245,6 +250,35 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		facing = opposite[facing];
 		return checkFacing();
 	};
+
+	// Rebuild beside orphan nanos: from the centre that reaches the most of them (fresh: some may have died, or be
+	// safe no more), a site that reaches them all, then half of them, then one; else the usual search about the centre
+	if (isNanoSite && !isPlop) {
+		unsigned count = 0;
+		const AIFloat3 site = factoryMgr->GetOrphanNanoSite(&count);
+		if (utils::is_valid(site) && (count > 0)) {
+			searchPos = site;
+			searchRad = factoryMgr->GetAssistDef()->GetBuildDistance()
+					+ std::max(buildDef->GetDef()->GetXSize(), buildDef->GetDef()->GetZSize()) * SQUARE_SIZE;
+			const unsigned needs[] = {count, (count + 1) / 2, 1};
+			unsigned lastNeed = 0;
+			for (unsigned need : needs) {
+				if (need == lastNeed) {
+					continue;
+				}
+				lastNeed = nanoNeed = need;
+				if (checkFacings()) {
+					circuit->LOG("REBUILD site (%.0f, %.0f) reaches %u of %u orphan nanos", buildPos.x, buildPos.z,
+							factoryMgr->CountOrphanNanosAt(buildPos), count);
+					nanoNeed = 0;
+					return;
+				}
+			}
+			nanoNeed = 0;
+			searchPos = site;
+			searchRad = searchRadius;
+		}
+	}
 
 	if (!checkFacings() && isAvoidUnits) {
 		isAvoidUnits = false;  // all taken or failed: a site to wait on beats Execute's fallback, a random base and no factory

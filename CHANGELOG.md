@@ -7,6 +7,17 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A lost factory is rebuilt beside the nanos (caretakers) it left (`REBUILD` log lines).**
+  - Orphan nanos are finished nanos of ours in reach of no living factory; nanos still in reach of one don't count.
+  - When a factory dies with nanos in its reach that no other factory reaches, a replacement of the same type (else
+    the usual pick) is queued at HIGH beside them as soon as the threat map shows no threat at the site, ahead of the
+    switch timer and the factory floor. If it was our last constructor factory, the NOW replacement goes there if it's
+    safe when a constructor takes the job, else next to the constructor as before.
+  - Any other new factory (switch timer, `factory_income` floor) also goes beside orphan nanos while some are safe.
+  - The site: the factory centre in reach (build distance less 16 elmos) of the most orphan nanos, the most central
+    among ties; the constructor takes the nearest open site in reach of them all, else of half, else of one, else
+    the usual search about that centre.
+
 - **Raid defence siege: known raiders count, constructors commit to the factory's defence, and enemies by the
   factory are free targets (`quota.raid_defence.siege_build_sec`, `siege_zero_dist`, `siege_lost_sec`, new keys).**
   - E counts the threat of known enemy raiders and scouts in sight, or out of it for under `siege_lost_sec` (60),

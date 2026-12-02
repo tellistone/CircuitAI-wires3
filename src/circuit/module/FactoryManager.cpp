@@ -17,6 +17,8 @@
 #include "task/static/WaitTask.h"
 #include "task/static/RepairTask.h"
 #include "task/static/ReclaimTask.h"
+#include "task/builder/FactoryTask.h"
+#include "map/ThreatMap.h"
 #include "unit/FactoryData.h"
 #include "CircuitAI.h"
 #include "util/Scheduler.h"
@@ -33,6 +35,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 
 namespace circuit {
 
@@ -103,6 +106,29 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 		IUnitTask* task = unit->GetTask();
 		task->OnUnitDestroyed(unit, attacker);  // can change task
 		unit->GetTask()->RemoveAssignee(unit);  // Remove unit from IdleTask
+
+		// Rebuild beside orphan nanos: a nano in this factory's reach and no other's is left without work
+		if ((unit->GetTask()->GetType() != IUnitTask::Type::NIL)
+			&& (factoryDefs.find(unit->GetCircuitDef()->GetId()) != factoryDefs.end()))
+		{
+			for (const SFactory& fac : factories) {
+				if (fac.unit != unit) {
+					continue;
+				}
+				for (CCircuitUnit* ass : fac.nanos) {
+					auto it = assists.find(ass);
+					if ((it != assists.end()) && (it->second.size() == 1)) {
+						rebuildDef = unit->GetCircuitDef();
+						++rebuildCount;
+						orphanFrame = orphanSiteFrame = -1;
+						this->circuit->LOG("REBUILD lost %s with %i nanos in reach: %i to replace",
+								rebuildDef->GetDef()->GetName(), (int)fac.nanos.size(), rebuildCount);
+						break;
+					}
+				}
+				break;
+			}
+		}
 
 		// NOTE: Do not del if factory rotation wanted
 //		DelFactory(unit->GetCircuitDef());
@@ -1499,6 +1525,153 @@ bool CFactoryManager::IsHighPriority(CAllyUnit* unit) const
 	return IBuilderTask::Priority::HIGH == it->second->GetPriority();
 }
 
+// Margin inside a nano's build distance: the factory's centre is that close, so EnableFactory (unit centres within the
+// nano's build distance) counts the nano as the factory's, and the engine (build distance + factory radius) agrees
+static constexpr float ORPHAN_MARGIN = SQUARE_SIZE * 2;
+
+const std::vector<CCircuitUnit*>& CFactoryManager::GetOrphanNanos()
+{
+	const int frame = circuit->GetLastFrame();
+	if (orphanFrame == frame) {
+		return orphanNanos;
+	}
+	orphanFrame = frame;
+	orphanNanos.clear();
+	for (const auto& kv : assists) {
+		if (kv.second.empty() && !kv.first->IsDead()) {
+			orphanNanos.push_back(kv.first);
+		}
+	}
+	return orphanNanos;
+}
+
+unsigned CFactoryManager::CountOrphanNanosAt(const AIFloat3& pos)
+{
+	const int frame = circuit->GetLastFrame();
+	unsigned count = 0;
+	for (CCircuitUnit* nano : GetOrphanNanos()) {
+		const float reach = nano->GetCircuitDef()->GetBuildDistance() - ORPHAN_MARGIN;
+		if (nano->GetPos(frame).SqDistance2D(pos) < SQUARE(reach)) {
+			++count;
+		}
+	}
+	return count;
+}
+
+AIFloat3 CFactoryManager::GetOrphanNanoSite(unsigned* outCount)
+{
+	const int frame = circuit->GetLastFrame();
+	if ((orphanSiteFrame >= 0) && (frame < orphanSiteFrame + FRAMES_PER_SEC)) {
+		if (outCount != nullptr) {
+			*outCount = orphanCount;
+		}
+		return orphanSite;
+	}
+	orphanSiteFrame = frame;
+	orphanSite = -RgtVector;
+	orphanCount = 0;
+
+	const std::vector<CCircuitUnit*>& nanos = GetOrphanNanos();
+	if (nanos.empty()) {
+		rebuildCount = 0;  // none left to rebuild for (dead, or a new factory reaches them)
+	} else {
+		std::vector<std::pair<AIFloat3, float>> spots;  // position, squared reach
+		spots.reserve(nanos.size());
+		for (CCircuitUnit* nano : nanos) {
+			const float reach = nano->GetCircuitDef()->GetBuildDistance() - ORPHAN_MARGIN;
+			spots.emplace_back(nano->GetPos(frame), SQUARE(reach));
+		}
+		// Candidate centres on a grid within reach of each nano; score: nanos reached, then the least squared distance
+		CThreatMap* threatMap = circuit->GetThreatMap();
+		const float step = SQUARE_SIZE * 4;
+		const float mapX = circuit->GetTerrainManager()->GetTerrainWidth();
+		const float mapZ = circuit->GetTerrainManager()->GetTerrainHeight();
+		float bestSqSum = std::numeric_limits<float>::max();
+		for (const auto& spot : spots) {
+			const float reach = std::sqrt(spot.second);
+			for (float dz = -reach; dz <= reach; dz += step) {
+				for (float dx = -reach; dx <= reach; dx += step) {
+					if (SQUARE(dx) + SQUARE(dz) >= spot.second) {
+						continue;
+					}
+					AIFloat3 p(spot.first.x + dx, spot.first.y, spot.first.z + dz);
+					if ((p.x < 0.f) || (p.z < 0.f) || (p.x >= mapX) || (p.z >= mapZ)) {
+						continue;
+					}
+					unsigned count = 0;
+					float sqSum = 0.f;
+					for (const auto& other : spots) {
+						const float sqDist = other.first.SqDistance2D(p);
+						if (sqDist < other.second) {
+							++count;
+							sqSum += sqDist;
+						}
+					}
+					if ((count < orphanCount) || ((count == orphanCount) && (sqSum >= bestSqSum))) {
+						continue;
+					}
+					if (threatMap->GetAllThreatAt(p) > THREAT_MIN) {
+						continue;  // not safe now
+					}
+					orphanCount = count;
+					bestSqSum = sqSum;
+					orphanSite = p;
+				}
+			}
+		}
+	}
+	if (outCount != nullptr) {
+		*outCount = orphanCount;
+	}
+	return orphanSite;
+}
+
+CCircuitDef* CFactoryManager::GetRebuildDef(const AIFloat3& site, bool isStart)
+{
+	if ((rebuildDef != nullptr) && rebuildDef->IsAvailable(circuit->GetLastFrame())) {
+		return rebuildDef;
+	}
+	return GetFactoryToBuild(site, isStart);
+}
+
+IBuilderTask* CFactoryManager::EnqueueOrphanFactory(IBuilderTask::Priority priority, CCircuitDef* facDef,
+													const AIFloat3& site)
+{
+	CBuilderManager* builderMgr = circuit->GetBuilderManager();
+	IBuilderTask* task = builderMgr->EnqueueFactory(priority, facDef, site, 0.f);
+	static_cast<CBFactoryTask*>(task)->SetNanoSite(true);
+	if (rebuildCount > 0) {
+		--rebuildCount;
+	}
+	const int frame = circuit->GetLastFrame();
+	circuit->LOG("REBUILD %i:%02i %s at (%.0f, %.0f), %u orphan nanos in reach", frame / FRAMES_PER_SEC / 60,
+			frame / FRAMES_PER_SEC % 60, facDef->GetDef()->GetName(), site.x, site.z, orphanCount);
+	return task;
+}
+
+IBuilderTask* CFactoryManager::UpdateRebuild(CCircuitUnit* unit)
+{
+	const int frame = circuit->GetLastFrame();
+	if ((rebuildCount <= 0) || (frame < rebuildTryFrame)) {
+		return nullptr;
+	}
+	rebuildTryFrame = frame + FRAMES_PER_SEC * 5;
+	const AIFloat3 site = GetOrphanNanoSite();
+	if (!utils::is_valid(site)) {
+		return nullptr;  // none left, or not safe there now
+	}
+	if ((unit != nullptr) && !circuit->GetTerrainManager()->CanReachAtSafe(unit, site,
+			unit->GetCircuitDef()->GetBuildDistance()))
+	{
+		return nullptr;
+	}
+	CCircuitDef* facDef = GetRebuildDef(site, false);
+	if (facDef == nullptr) {
+		return nullptr;
+	}
+	return EnqueueOrphanFactory(IBuilderTask::Priority::HIGH, facDef, site);
+}
+
 CCircuitDef* CFactoryManager::GetFactoryToBuild(AIFloat3 position, bool isStart, bool isReset)
 {
 	CCircuitDef* facDef = factoryData->GetFactoryToBuild(circuit, position, isStart, isReset);
@@ -1642,10 +1815,23 @@ void CFactoryManager::DisableFactory(CCircuitUnit* unit)
 				builderMgr->AbortTask(nowJob);  // finish the frame first
 			}
 		} else if (nowJob == nullptr) {
-			// Built next to the first constructor that takes it
-			CCircuitDef* facDef = GetFactoryToBuild(-RgtVector, true, true);
-			if (facDef != nullptr) {
-				builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, -RgtVector);
+			// Beside the nanos the lost factory left, if it's safe there; else next to the first constructor that takes it
+			const AIFloat3 site = GetOrphanNanoSite();
+			CCircuitDef* facDef = utils::is_valid(site) ? GetRebuildDef(site, true) : nullptr;
+			if ((facDef != nullptr) && (GetRoleDef(facDef, ROLE_TYPE(BUILDER)) != nullptr)
+				&& GetRoleDef(facDef, ROLE_TYPE(BUILDER))->IsAvailable(frame))
+			{
+				EnqueueOrphanFactory(IBuilderTask::Priority::NOW, facDef, site);
+			} else {
+				facDef = GetFactoryToBuild(-RgtVector, true, true);
+				if (facDef != nullptr) {
+					IBuilderTask* task = builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, -RgtVector);
+					// Not safe there now: it may be once a constructor takes the job, and then the site goes there
+					static_cast<CBFactoryTask*>(task)->SetNanoSite(true);
+					if (rebuildCount > 0) {
+						--rebuildCount;  // replaced elsewhere: the nanos wait for the next new factory (economy's pick)
+					}
+				}
 			}
 		}
 	};
