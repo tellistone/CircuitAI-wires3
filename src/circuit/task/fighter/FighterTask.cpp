@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/FighterTask.h"
+#include "task/fighter/SquadTask.h"
 #include "task/RetreatTask.h"
 #include "map/InfluenceMap.h"
 #include "map/ThreatMap.h"
@@ -1202,6 +1203,15 @@ float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, f
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatExcl(unit, pos, exclThreat)
 			: std::max(0.f, threatMap->GetThreatAt(unit, pos) - exclThreat);
+}
+
+bool IFighterTask::IsLightPlantReleased(CCircuitUnit* unit, int frame, float dangerShare) const
+{
+	if (isSquad && static_cast<const ISquadTask*>(this)->IsFleeing(frame)) {
+		return true;  // the group runs: it goes with it
+	}
+	const float safeThreat = GetEscapeSafeThreat();
+	return (safeThreat > 0.f) && IsDangerAt(unit, unit->GetPos(frame), safeThreat * dangerShare);
 }
 
 bool IFighterTask::IsDangerAt(CCircuitUnit* unit, const AIFloat3& p, float strength) const

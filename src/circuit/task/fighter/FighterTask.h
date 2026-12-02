@@ -47,6 +47,11 @@ protected:
 public:
 
 	FightType GetFightType() const { return fightType; }
+	// "light_plant" (CMilitaryManager::UpdatePlant): the unit must be free to move. Its group is running
+	// (ISquadTask::IsFleeing), or the threat where it stands (GetTaskThreatAt) reaches what the task's escape allows
+	// for GetEscapeSafeThreat x dangerShare (IsDangerAt, the same line the squad escape marks endangered units by;
+	// a task with no escape: never)
+	bool IsLightPlantReleased(CCircuitUnit* unit, int frame, float dangerShare) const;
 	const springai::AIFloat3& GetPosition() const { return position; }
 
 	float GetAttackPower() const { return attackPower; }

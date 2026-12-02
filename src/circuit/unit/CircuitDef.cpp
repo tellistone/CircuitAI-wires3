@@ -54,6 +54,7 @@ CCircuitDef::AttrName CCircuitDef::attrNames = {
 	{"kite",         CCircuitDef::AttrType::KITE},
 	{"protect",      CCircuitDef::AttrType::PROTECT},
 	{"solo_hunt",    CCircuitDef::AttrType::SOLO_HUNT},
+	{"light_plant",  CCircuitDef::AttrType::LIGHT_PLANT},
 };
 CCircuitDef::FireName CCircuitDef::fireNames = {
 	{"hold",   CCircuitDef::FireType::HOLD},

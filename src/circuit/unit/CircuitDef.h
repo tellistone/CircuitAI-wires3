@@ -117,6 +117,9 @@ public:
 	 * PLANT:     never moves (no move, fight, jump or gather orders) while its target or an armed enemy it can hit is
 	 *            in LOS and in its weapon range, or a "plant".threats enemy seen lately has it in its weapon range
 	 *            (behaviour.json "plant"; CMilitaryManager::UpdatePlant)
+ * LIGHT_PLANT: as PLANT for its target or an armed enemy it can hit ("plant".threats don't count), but it moves again
+ *            when its group runs (escape) or retreats, its own task is a retreat, or the threat where it stands
+ *            reaches its task's escape line x "light_plant".danger (behaviour.json "light_plant"). PLANT wins if both
 	 * KITE:      an enemy of this type is kited: our ranged units with firing spots keep out of quota.kite x their range
 	 *            of it, whatever they target (IFighterTask::FindFireSpot)
 	 * PROTECT:   an anti-heavy squad or artillery task holding a unit of this type is a protect ward (quota.protect)
@@ -127,14 +130,15 @@ public:
 		MELEE = 0, BOOST, NO_JUMP, NO_STRAFE,
 		STOCK, SIEGE, RET_HOLD, RET_FIGHT,
 		JUMP, DG_COST, DG_STILL, ANTI_STAT,
-		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT, _SIZE_};
+		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT, LIGHT_PLANT, _SIZE_};
 	enum AttrMask: RoleM {
 		MELEE = 0x00000001, BOOST   = 0x00000002, NO_JUMP  = 0x00000004, NO_STRAFE = 0x00000008,
 		STOCK = 0x00000010, SIEGE   = 0x00000020, RET_HOLD = 0x00000040, RET_FIGHT = 0x00000080,
 		JUMP  = 0x00000100, DG_COST = 0x00000200, DG_STILL = 0x00000400, ANTI_STAT = 0x00000800,
 		REARM = 0x00001000, NO_DGUN = 0x00002000, PRIO_REPAIR = 0x00004000, GUARDED = 0x00008000,
 		RAID_TARGET = 0x00010000, NO_FORM = 0x00020000, CLOAK_ROUTE = 0x00040000,
-		PLANT = 0x00080000, KITE = 0x00100000, PROTECT = 0x00200000, SOLO_HUNT = 0x00400000};
+		PLANT = 0x00080000, KITE = 0x00100000, PROTECT = 0x00200000, SOLO_HUNT = 0x00400000,
+		LIGHT_PLANT = 0x00800000};
 	using AttrT = std::underlying_type<AttrType>::type;
 	using AttrM = std::underlying_type<AttrMask>::type;
 
@@ -220,6 +224,7 @@ public:
 	bool IsAttrNoForm()     const { return attr & AttrMask::NO_FORM; }
 	bool IsAttrCloakRoute() const { return attr & AttrMask::CLOAK_ROUTE; }
 	bool IsAttrPlant()      const { return attr & AttrMask::PLANT; }
+	bool IsAttrLightPlant() const { return attr & AttrMask::LIGHT_PLANT; }
 	bool IsAttrKite()       const { return attr & AttrMask::KITE; }
 	bool IsAttrProtect()    const { return attr & AttrMask::PROTECT; }
 	bool IsAttrSoloHunt()   const { return attr & AttrMask::SOLO_HUNT; }
