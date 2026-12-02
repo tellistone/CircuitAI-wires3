@@ -304,7 +304,7 @@ void CRaidDefence::UpdateSites(int frame)
 {
 	// Our finished statics: each factory its own site, mexes by metal cluster; energy and our ground constructors (the
 	// commander aside: a strongpoint of its own; each at its job, else where it stands) join the nearest site within
-	// SITE_JOIN_DIST (else their own); then the two nearest sites merge till MAX_SITES are left. A site keeps the id,
+	// SITE_JOIN_DIST (else their own); then the two nearest sites merge till max_sites are left. A site keeps the id,
 	// map and poor mark of an old one within SITE_KEEP_DIST
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
@@ -382,7 +382,7 @@ void CRaidDefence::UpdateSites(int frame)
 	}
 	// The two nearest (not two factories) merge, into the factory's or the more valuable one: the sites stay spread over
 	// our ground, and an outlying expansion keeps a site of its own (riots anchor at sites)
-	while (next.size() > MAX_SITES) {
+	while (next.size() > cfg.maxSites) {
 		size_t a = 0, b = 0;
 		float minSqDist = std::numeric_limits<float>::max();
 		for (size_t i = 0; i < next.size(); ++i) {

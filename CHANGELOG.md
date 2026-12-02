@@ -7,21 +7,22 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence is one plan: a main body that screens, attacks and withdraws by the correlation of forces, with
-  riots, the commander and a factory turret as strongpoints (`quota.raid_defence`: `cof_attack`, `cof_fight`,
-  `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`, `horizon_sec`,
-  `strongpoint_build_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`, `siege_offset`, `siege_build_sec`,
-  retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
+- **Raid defence is one plan: a main body that screens, attacks and withdraws by the correlation of forces, with riots,
+  the commander and a factory turret as strongpoints (`quota.raid_defence`: `cof_attack`, `cof_fight`, `cof_withdraw`,
+  `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`, `horizon_sec`, `strongpoint_build_sec`,
+  `max_sites`, new; `post_min`, `react_sec`, `siege_comm_dist`, `siege_offset`, `siege_build_sec`, retired;
+  `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
   - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each worth itself plus its job,
-    so a constructor building a mex is defended like one; at most 6, past that the two nearest merge, so the sites stay
-    spread over our ground and an outlying expansion keeps its own) each keep a threat-aware travel map, read both ways:
-    our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of sight). A raid
-    that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
-    hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
-    `horizon_sec` is forgotten.
+    so a constructor building a mex is defended like one; at most `max_sites` (6), past that the two nearest merge, so
+    the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware travel map,
+    read both ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of
+    sight). Each map is a path search over the whole map, redone every 5 s, so more sites cost more. A raid that reaches
+    a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one hitting our mexes,
+    constructors or factories, a far mex merged into another site too; one out of sight longer than `horizon_sec` is
+    forgotten.
   - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till overrun.
     It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first (both at
     `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive site

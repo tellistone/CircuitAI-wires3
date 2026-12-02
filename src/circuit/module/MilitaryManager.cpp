@@ -859,6 +859,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.tripwireScouts = int(num("tripwire_scouts", 1.f, 0.f, 5.f));
 			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
 			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);
+			cfg.maxSites = size_t(num("max_sites", 6.f, 1.f, 20.f));
 			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
 			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);

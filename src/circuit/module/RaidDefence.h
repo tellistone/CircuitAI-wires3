@@ -50,7 +50,7 @@ class ISquadTask;
  *   hit our mex, constructor or factory within ATTACKER_FRAMES; a merged site's far mex too). A rush is the set piece's
  *   (CSetPiece): not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
- *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most MAX_SITES
+ *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most max_sites
  *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
  *   outlying expansion keeps its own), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income
  *   x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a threat-aware
@@ -147,6 +147,7 @@ public:
 		int tripwireScouts = 1;  // per approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
+		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		// Siege
 		float siegeMin = 2.f;  // E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
@@ -256,7 +257,6 @@ private:
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr int COVER_FRAMES = FRAMES_PER_SEC * 5;  // the turret list's interval
 	static constexpr int STATE_LOG_FRAMES = FRAMES_PER_SEC * 10;
-	static constexpr size_t MAX_SITES = 6;
 	static constexpr int SITE_FRAMES = FRAMES_PER_SEC * 10;
 	static constexpr float SITE_JOIN_DIST = 600.f;  // energy this near a site joins it
 	static constexpr float SITE_KEEP_DIST = 400.f;  // a new site this near an old one is that one (id, map, poor mark)
