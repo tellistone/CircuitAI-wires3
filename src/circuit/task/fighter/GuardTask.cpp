@@ -17,6 +17,7 @@
 #include "task/fighter/AttackTask.h"
 #include "terrain/TerrainManager.h"
 #include "unit/CircuitUnit.h"
+#include "unit/enemy/EnemyManager.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "CircuitAI.h"
 #include "util/Utils.h"
@@ -94,11 +95,8 @@ void CFGuardTask::Start(CCircuitUnit* unit)
 	CCircuitAI* circuit = manager->GetCircuit();
 	CCircuitUnit* vip = circuit->GetTeamUnit(vipId);
 	if (vip != nullptr) {
-		isInterposing = false;  // a new guard starts on the engine Guard; Update moves it in front when an enemy comes
-		TRY_UNIT(circuit, unit,
-			unit->GetUnit()->Guard(vip->GetUnit());
-			unit->CmdWantedSpeed(NO_SPEED_LIMIT);
-		)
+		interposeSpot = -RgtVector;  // a new guard: sent at once
+		Interpose(unit, vip);
 	} else {
 		manager->AbortTask(this);
 	}
@@ -216,9 +214,9 @@ void CFGuardTask::OnUnitIdle(CCircuitUnit* unit)
 	CCircuitAI* circuit = manager->GetCircuit();
 	CCircuitUnit* vip = circuit->GetTeamUnit(vipId);
 	if (vip != nullptr) {
-		// The move to an interpose spot has a Guard queued behind it, so going idle means the queue ended
-		// (or a move failed): follow the vip again, and let the next Update send a fresh spot if still needed
-		GuardVip(unit, vip);
+		// Its patrol ended (or a move failed): sent again
+		interposeSpot = -RgtVector;
+		Interpose(unit, vip);
 	} else {
 		manager->AbortTask(this);
 	}
@@ -419,22 +417,15 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 	}
 }
 
-void CFGuardTask::GuardVip(CCircuitUnit* unit, CCircuitUnit* vip)
-{
-	isInterposing = false;
-	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->Guard(vip->GetUnit());
-	)
-}
-
 void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 {
-	// Stand between the vip and the nearest armed ground enemy, instead of the engine Guard
-	// (which only follows the vip and shoots back at whatever last hit it)
-	const CMilitaryManager::SGuardCfg& cfg = static_cast<CMilitaryManager*>(manager)->GetGuardCfg();
-	if ((cfg.interposeDist <= 0.f) || (unit->Blocker() != nullptr)) {
+	// No engine Guard (that only follows the vip, on any side): the guard stands interpose distance from the vip (at
+	// most halfway) towards the nearest armed ground enemy within interpose range, else towards the enemy at large
+	// (CEnemyManager::GetEnemyPos), on a patrol of that spot so it fights what comes; sent again once the spot moves
+	if (unit->Blocker() != nullptr) {
 		return;
 	}
+	const CMilitaryManager::SGuardCfg& cfg = static_cast<CMilitaryManager*>(manager)->GetGuardCfg();
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& vipPos = vip->GetPos(frame);
@@ -461,41 +452,22 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 			nearest = enemy;
 		}
 	}
-	if (nearest == nullptr) {
-		if (isInterposing) {
-			GuardVip(unit, vip);  // threat gone: back to following
-		}
-		return;
-	}
-
-	// A spot on the line vip -> enemy, never more than halfway to the enemy
-	AIFloat3 dir = nearest->GetPos() - vipPos;
-	dir.y = 0.f;
-	const float len = dir.Length2D();
-	if (len < 1.f) {
-		return;
-	}
-	dir /= len;
-	AIFloat3 spot = vipPos + dir * std::min(cfg.interposeDist, len * 0.5f);
+	isInterposing = (nearest != nullptr);
+	const AIFloat3& enemyPos = isInterposing ? nearest->GetPos() : circuit->GetEnemyManager()->GetEnemyPos();
+	AIFloat3 spot = utils::get_step_2d(vipPos, enemyPos, std::min(cfg.interposeDist, vipPos.distance2D(enemyPos) / 2.f));
 	CTerrainManager::CorrectPosition(spot);
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	if (!terrainMgr->CanMoveToPos(unit->GetArea(), spot)) {
-		if (isInterposing) {
-			GuardVip(unit, vip);
-		}
-		return;
+	if (!circuit->GetTerrainManager()->CanMoveToPos(unit->GetArea(), spot)) {
+		spot = vipPos;
 	}
 	// Re-order only when the spot moved noticeably, so the guard isn't spammed with commands
-	if (isInterposing && (spot.SqDistance2D(interposeSpot) < SQUARE(SQUARE_SIZE * 4))) {
+	if (utils::is_valid(interposeSpot) && (spot.SqDistance2D(interposeSpot) < SQUARE(SQUARE_SIZE * 4))) {
 		return;
 	}
-	isInterposing = true;
 	interposeSpot = spot;
 	TRY_UNIT(circuit, unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-		// Queued after the move: from the spot the guard follows the vip (the engine keeps a stopped guard on
-		// the side it came from, i.e. the enemy's side) instead of standing still until the next Update
-		unit->GetUnit()->Guard(vip->GetUnit(), UNIT_COMMAND_OPTION_SHIFT_KEY);
+		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY,
+				frame + FRAMES_PER_SEC * 60);
 		unit->CmdWantedSpeed(NO_SPEED_LIMIT);
 	)
 }

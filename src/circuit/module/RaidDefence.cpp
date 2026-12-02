@@ -726,7 +726,7 @@ void CRaidDefence::MeasureSites()
 		for (const auto& kv : anchors) {
 			s.anchors += (kv.second.siteId == s.id) ? GetPowerInTime(s, kv.first) : 0.f;
 		}
-		s.comm = (call.siteId == s.id) ? GetPowerInTime(s, call.commId) : 0.f;
+		s.comm = (call.post.siteId == s.id) ? GetPowerInTime(s, call.commId) : 0.f;
 		const float mainSec = utils::is_valid(main.pos) ? GetSec(s, main.pos, main.pace) : 2.f * cfg.horizonSec;
 		const bool isMain = utils::is_valid(main.pos) && (mainSec <= s.early)
 				&& ((main.posture != Posture::WITHDRAW) || (main.siteId == s.id));
@@ -1558,7 +1558,7 @@ void CRaidDefence::UpdateCall(int frame)
 	// The commander (not in a set piece): called to the site with a shortfall of at least one raider that a raid reaches
 	// within horizon_sec (the factory's first, else the biggest shortfall) if it gets there before that raid; released
 	// once the shortfall without it is under one raider, or no raid comes, for posture_hold_sec, and not called again for
-	// posture_hold_sec after
+	// posture_hold_sec after. Its spot there is an anchored riot's
 	CCircuitUnit* comm = GetCommander();
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
@@ -1569,12 +1569,13 @@ void CRaidDefence::UpdateCall(int frame)
 		return;
 	}
 	const float minShort = std::max(oneRaider, THREAT_MIN);
-	const int called = FindSite(call.siteId);
+	const int called = FindSite(call.post.siteId);
 	if ((call.commId == comm->GetId()) && (called >= 0)) {
 		const SSite& s = sites[called];
 		const bool isCovered = (s.GetShortfall() + s.comm < minShort) || (s.early > cfg.horizonSec);
 		call.coveredFrame = GetSince(isCovered, call.coveredFrame, frame);
 		if (!IsHeld(call.coveredFrame, frame, cfg.holdFrames)) {
+			UpdateAnchor(call.post);
 			return;
 		}
 		circuit->LOG("RAIDDEF call: commander released from site #%i", s.id);
@@ -1593,8 +1594,9 @@ void CRaidDefence::UpdateCall(int frame)
 	if (best >= 0) {
 		call = SCall();
 		call.commId = comm->GetId();
-		call.siteId = sites[best].id;
-		circuit->LOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.siteId, sites[best].GetShortfall());
+		call.post.siteId = sites[best].id;
+		UpdateAnchor(call.post);
+		circuit->LOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
 	}
 }
 
@@ -1614,24 +1616,11 @@ bool CRaidDefence::IsCalled(const CCircuitUnit* comm) const
 	return IsOn() && (comm->GetId() == call.commId);
 }
 
-CCircuitUnit* CRaidDefence::GetCallUnit(bool& outIsFactory) const
+AIFloat3 CRaidDefence::GetCallSpot(CCircuitUnit*& outFactory) const
 {
-	// The called site's factory, else its static nearest the raid that reaches it soonest
-	outIsFactory = false;
-	const int i = FindSite(call.siteId);
-	if (!IsOn() || (i < 0)) {
-		return nullptr;
-	}
-	const SSite& s = sites[i];
-	outIsFactory = (s.factoryId >= 0);
-	if (outIsFactory) {
-		return circuit->GetTeamUnit(s.factoryId);
-	}
-	const AIFloat3& toward = utils::is_valid(s.earlyPos) ? s.earlyPos : s.pos;
-	auto it = std::min_element(s.statics.begin(), s.statics.end(), [&toward](const auto& a, const auto& b) {
-		return a.second.SqDistance2D(toward) < b.second.SqDistance2D(toward);
-	});
-	return (it != s.statics.end()) ? circuit->GetTeamUnit(it->first) : nullptr;
+	const int i = IsOn() ? FindSite(call.post.siteId) : -1;
+	outFactory = ((i >= 0) && (sites[i].factoryId >= 0)) ? circuit->GetTeamUnit(sites[i].factoryId) : nullptr;
+	return (i >= 0) ? call.post.spot : AIFloat3(-RgtVector);
 }
 
 void CRaidDefence::UpdateFortify()
@@ -2016,8 +2005,8 @@ void CRaidDefence::LogState(int frame)
 			isDispersed ? "dispersed" : POSTURE_NAMES[static_cast<int>(main.posture)], isStandby ? " (standby)" : "",
 			main.strength, main.pos.x, main.pos.z, main.goal.x, main.goal.z, main.raidId,
 			detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
-			(call.siteId >= 0) ? ("at site #" + utils::int_to_string(call.siteId)).c_str() : "free", (int)phantoms.size(),
-			siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
+			(call.post.siteId >= 0) ? ("at site #" + utils::int_to_string(call.post.siteId)).c_str() : "free",
+			(int)phantoms.size(), siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
 }
 
 void CRaidDefence::Log()

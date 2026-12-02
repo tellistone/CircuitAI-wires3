@@ -50,7 +50,7 @@
 #include "task/builder/ReclaimTask.h"
 #include "task/builder/RestoreTask.h"
 #include "task/builder/PatrolTask.h"
-#include "task/builder/GuardTask.h"
+#include "task/builder/StandTask.h"
 #include "task/builder/EscortTask.h"
 #include "task/fighter/SquadTask.h"
 #include "task/fighter/ArtilleryTask.h"
@@ -82,7 +82,7 @@ static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered
 static constexpr int BUILDER_IDLE_WAIT = FRAMES_PER_SEC * 3;  // other builders idle in a flee zone with no safe job look again after this
 static constexpr int TURRET_ASK_FRAMES = FRAMES_PER_SEC * 10;  // an after-flee turret request lasts this long
 static constexpr float SIEGE_OFFSET = 48.f;  // quota.raid_defence: the factory's turret this far past its footprint
-static constexpr int SIEGE_GUARD_FRAMES = FRAMES_PER_SEC * 10;  // ... a called commander's guard job, renewed while called
+static constexpr int SIEGE_STAND_FRAMES = FRAMES_PER_SEC * 10;  // ... a called commander's stand job, renewed while called
 // Commander attack (commander.json attack, TryCommAttack)
 static constexpr unsigned COMM_ATTACK_TICKS = 4;  // tried on every 4th flee pass (2 s)
 static constexpr float COMM_ATTACK_HEALTH_MARGIN = 0.15f;  // and at least its retreat health + this
@@ -1173,11 +1173,11 @@ IBuilderTask* CBuilderManager::EnqueueTerraform(IBuilderTask::Priority priority,
 	return task;
 }
 
-IBuilderTask* CBuilderManager::EnqueueGuard(IBuilderTask::Priority priority,
-											CCircuitUnit* target,
+IBuilderTask* CBuilderManager::EnqueueStand(IBuilderTask::Priority priority,
+											const AIFloat3& spot,
 											int timeout)
 {
-	IBuilderTask* task = new CBGuardTask(this, priority, target, timeout);
+	IBuilderTask* task = new CBStandTask(this, priority, spot, timeout);
 	buildUpdates.push_back(task);
 	return task;
 }
@@ -1559,25 +1559,25 @@ bool CBuilderManager::IsSiegeCall(CCircuitUnit* unit) const
 
 IUnitTask* CBuilderManager::MakeSiegeTask(CCircuitUnit* unit)
 {
-	bool isFactory;
-	CCircuitUnit* target = circuit->GetMilitaryManager()->GetRaidDefence()->GetCallUnit(isFactory);
-	if (target == nullptr) {
+	CCircuitUnit* factory;
+	const AIFloat3 spot = circuit->GetMilitaryManager()->GetRaidDefence()->GetCallSpot(factory);
+	if (!utils::is_valid(spot)) {
 		return nullptr;
 	}
 	// At a factory, its turret job while there is one (ZK builds it as metal comes)
-	IBuilderTask* defence = isFactory ? FindSiegeDefence(target) : nullptr;
+	IBuilderTask* defence = (factory != nullptr) ? FindSiegeDefence(factory) : nullptr;
 	if ((defence != nullptr) && ((unit->GetTask() == defence) || defence->CanAssignTo(unit))) {
 		return defence;
 	}
 	if (IsHomeFight(unit)) {
 		return nullptr;  // MakeDangerTask's IsHomeFight fights
 	}
-	// Else it stands by the static: a guard job, kept while it is that one's
+	// Else it stands at the site's spot, between the site and the raid: a stand job, kept while the spot is
 	IUnitTask* task = unit->GetTask();
-	const bool isGuarding = (task != nullptr) && (task->GetType() == IUnitTask::Type::BUILDER)
+	const bool isStanding = (task != nullptr) && (task->GetType() == IUnitTask::Type::BUILDER)
 			&& (static_cast<IBuilderTask*>(task)->GetBuildType() == IBuilderTask::BuildType::GUARD)
-			&& (static_cast<CBGuardTask*>(task)->GetVipId() == target->GetId());
-	return isGuarding ? task : EnqueueGuard(IBuilderTask::Priority::NOW, target, SIEGE_GUARD_FRAMES);
+			&& (static_cast<IBuilderTask*>(task)->GetTaskPos().SqDistance2D(spot) < 1.f);
+	return isStanding ? task : EnqueueStand(IBuilderTask::Priority::NOW, spot, SIEGE_STAND_FRAMES);
 }
 
 // Just past the factory's footprint

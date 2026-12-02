@@ -47,9 +47,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     whatever the odds. Each waits within `anchor_leash` (400) of its site with no target: raid defence decides where
     they stand, and they no longer park at chokes (with raid defence off they walk round our held ground). Guard slots
     never pull an anchored riot, and a new one takes no guard slot while the plan runs. The commander is called to a
-    site at least one raider short without it, and builds the factory's turret there. A raided factory short of cover
-    gets a turret facing the raid when the constructors can finish it in time (each for the time it has there), with
-    constructors pulled till it builds in `strongpoint_build_sec` (10).
+    site at least one raider short without it, and builds the factory's turret there, else stands where an anchored
+    riot waits, between the site and the raid, on a patrol of that spot (no guard order). A raided factory short of
+    cover gets a turret facing the raid when the constructors can finish it in time (each for the time it has there),
+    with constructors pulled till it builds in `strongpoint_build_sec` (10).
   - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
     than the main body; any more go back to scouting.
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
@@ -60,6 +61,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage
     bypass).
+
+- **No unit guards with an engine Guard order: guards stand between their charge and the enemy (`guard.interpose`
+  defaults unchanged; distance 0 now means at the builder, not the engine Guard).** A builder's guard slot no longer
+  follows its builder on a Guard order. Its guard stands `interpose` distance (120) from the builder, at most halfway,
+  towards the nearest armed ground enemy seen within `interpose` range (600), else towards the enemy at large (the mean
+  of the enemy groups we know), on a patrol of that spot so it fights what comes, and is sent again as the spot moves.
+  Raid defence's called commander stands at its site's spot in the same way (see above) instead of guarding a mex,
+  solar or factory.
 
 - **Waiting raid groups stand still.** A raid group waiting at a spot (raid defence's goal, a set piece's point) or
   regrouping gives each unit its own fixed spot by it, a golden angle apart by unit id, and a patrol on that very spot,
@@ -566,11 +575,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
-- **Raid defence's commander call: only a commander is called, and its guard ends with the call.** The call took the
+- **Raid defence's commander call: only a commander is called, and its stand ends with the call.** The call took the
   first of the builder manager's flee states, which holds every ground builder with the flee on, so a constructor could
   be called and set to guard a mex or solar. And the guard job outlived the call: a builder standing at its job keeps
   it, and the job's timeout only counts while nobody is on it, so the guard went on for good. The call now takes our
-  first commander, and the guard job ends once its unit is no longer called.
+  first commander, its job is a stand between the site and the raid (no guard order), and the job ends once its unit
+  is no longer called.
 
 - **Tower jobs are no longer dropped for any threat at their site.** The pick lets a builder take an armed build under
   threat (the turret makes the spot safe), and keeps it out of flee zones only. But the job's next update tested the

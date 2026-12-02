@@ -115,7 +115,7 @@ class ISquadTask;
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
  *   factory's first) if it gets there first; released once the shortfall without it is under one raider, or no raid
  *   comes, for posture_hold_sec, and not called again for posture_hold_sec after. There it builds the factory's turret,
- *   fights at home, or stands by the static nearest the raid (CBuilderManager).
+ *   fights at home, or stands at the site's spot between the site and the raid (an anchored riot's; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
@@ -257,8 +257,8 @@ public:
 	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
-	// Where it is called: the site's factory (outIsFactory), else its static nearest the raid; nullptr: none
-	CCircuitUnit* GetCallUnit(bool& outIsFactory) const;
+	// Where it is called: its site's spot (-RgtVector: none), and the site's factory (outFactory; nullptr: none)
+	springai::AIFloat3 GetCallSpot(CCircuitUnit*& outFactory) const;
 
 private:
 	static constexpr float FADE_FRAMES = FRAMES_PER_SEC * 15.f;
@@ -348,7 +348,7 @@ private:
 	};
 	struct SCall {
 		ICoreUnit::Id commId = -1;
-		int siteId = -1;
+		SAnchor post;  // its site, and its spot there
 		int coveredFrame = -1;  // the shortfall covered without it (or no raid) since
 		int releaseFrame = -1;  // released then: not called again for posture_hold_sec
 	};

@@ -317,8 +317,8 @@ public:
 								   float cost = 1.0f,
 								   bool isActive = true,
 								   int timeout = ASSIGN_TIMEOUT);
-	IBuilderTask* EnqueueGuard(IBuilderTask::Priority priority,
-							   CCircuitUnit* target,
+	IBuilderTask* EnqueueStand(IBuilderTask::Priority priority,
+							   const springai::AIFloat3& spot,
 							   int timeout = ASSIGN_TIMEOUT);
 	IUnitTask* EnqueueWait(int timeout);
 	CRetreatTask* EnqueueRetreat();
@@ -642,7 +642,7 @@ private:
 	// current one (a defence it was cornered into, or is building)
 	bool MakeDangerTask(CCircuitUnit* unit, SCommState* commState, IUnitTask*& outTask);
 	// IsSiegeCall: at a factory, its turret job while there is one; else nullptr in a home fight (MakeDangerTask's
-	// IsHomeFight fights), else it stands by the site's static nearest the raid (a guard job)
+	// IsHomeFight fights), else it stands at the site's spot between the site and the raid (a stand job)
 	IUnitTask* MakeSiegeTask(CCircuitUnit* unit);
 	// A walking builder in the opening: the danger exits, then a pick only while a NOW job or a stall fix it could
 	// take waits, kept only if it is one
