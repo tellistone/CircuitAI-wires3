@@ -416,20 +416,18 @@ void CDefendTask::FallbackBasePos()
 
 void CDefendTask::FallbackPatrol()
 {
-	// Solo hunters with no target park at their quota.raid_defence anchor (on the spot), else at a short choke of our
-	// line, spread out (CMilitaryManager::GetSoloPark). With none, each walks to a random cluster we hold, and picks
-	// another once there
+	// Solo hunters with no target wait where quota.raid_defence anchors them (on the spot). Not anchored (raid defence
+	// off), each walks to a random cluster we hold, and picks another once there
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& startPos = leader->GetPos(frame);
 	const float sqNear = SQUARE(DEFAULT_SLACK * 4);
-	const bool isAnchored = (circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader) != nullptr);
-	const AIFloat3 park = circuit->GetMilitaryManager()->GetSoloPark(this, leader);
-	if (utils::is_valid(park)) {
-		if (startPos.SqDistance2D(park) < (isAnchored ? SQUARE(DEFAULT_SLACK) : sqNear)) {
-			return;  // parked: wait for a target
+	const CRaidDefence::SAnchor* anchor = circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader);
+	if (anchor != nullptr) {
+		if (startPos.SqDistance2D(anchor->spot) < SQUARE(DEFAULT_SLACK)) {
+			return;  // at its spot: wait for a target
 		}
-		patrolPos = park;
+		patrolPos = anchor->spot;
 	} else if (!utils::is_valid(patrolPos) || (startPos.SqDistance2D(patrolPos) < sqNear)) {
 		// A random one of the PATROL_NEAREST held cluster points nearest it, other than where it stands: it moves
 		// round our ground near it, not across the map to an ally's far flank

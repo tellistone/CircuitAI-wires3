@@ -81,7 +81,7 @@ public:
 	// quota.hold_choke: where the attack group led by leader holds (claiming a free slot once it has a spot there),
 	// -RgtVector if nowhere
 	springai::AIFloat3 GetHoldSpot(CCircuitUnit* leader);
-	// The spot an attack group holds at this choke of the front (also quota.solo_hunt parking); -RgtVector if none
+	// The spot an attack group holds at this choke of the front; -RgtVector if none
 	springai::AIFloat3 FindHoldSpot(int chokeId, CCircuitUnit* leader) const;
 	// The task ended, or ran from danger: its claim goes, and it may not claim again for banFrames
 	void ReleaseHold(const IFighterTask* task, int banFrames);

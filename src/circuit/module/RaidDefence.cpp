@@ -1268,20 +1268,34 @@ void CRaidDefence::UpdateAnchors(int frame)
 		CCircuitUnit* hunter = circuit->GetTeamUnit(kv.first);
 		need[FindSite(kv.second.siteId)] -= (hunter != nullptr) ? IFighterTask::GetCoverPower(hunter) : 0.f;
 	}
-	// A new hunter: the factory while it needs strength, then the attractive site with the most exposure that does,
-	// else the factory (the greedy minimax: each strongpoint to where it is short the most)
+	// Short: the factory while it needs strength, an attractive exposed site that does. A new hunter goes to the short
+	// factory, else the short site with the most exposure, else the factory (the greedy minimax: each strongpoint to
+	// where it is short the most). An anchored one whose site holds without it (a turret went up there) goes to the
+	// short site the same way, if there is one; one falling back stays
+	auto isShort = [this, &need](size_t i) {
+		const SSite& s = sites[i];
+		return (need[i] > 0.f) && ((s.factoryId >= 0) || (!s.isPoor && (s.exposure > 0.f)));
+	};
 	for (ICoreUnit::Id id : hunters) {
-		if ((anchors.find(id) != anchors.end()) || (n == 0)) {
+		auto it = anchors.find(id);
+		const int own = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
+		const float power = IFighterTask::GetCoverPower(circuit->GetTeamUnit(id));
+		if ((n == 0) || ((own >= 0) && ((it->second.backId >= 0) || (need[own] + power > 0.f)))) {
 			continue;
 		}
-		const int best = FindBest(n, [](size_t) { return true; }, [this, &need](size_t i) {
-			const SSite& s = sites[i];
-			const bool isFactory = (s.factoryId >= 0);
-			const bool isShort = (need[i] > 0.f) && (isFactory || (!s.isPoor && (s.exposure > 0.f)));
-			return std::make_tuple(isShort, isFactory, s.exposure);
+		const int best = FindBest(n, [](size_t) { return true; }, [this, &isShort](size_t i) {
+			return std::make_tuple(isShort(i), sites[i].factoryId >= 0, sites[i].exposure);
 		});
-		anchors[id].siteId = sites[best].id;
-		need[best] -= IFighterTask::GetCoverPower(circuit->GetTeamUnit(id));
+		if ((own >= 0) && ((best == own) || !isShort(best))) {
+			continue;
+		}
+		if (own >= 0) {
+			circuit->LOG("RAIDDEF anchor: %s %i moves site #%i -> #%i (held without it)",
+					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[own].id, sites[best].id);
+			need[own] += power;
+		}
+		anchors[id] = SAnchor{sites[best].id};
+		need[best] -= power;
 	}
 	for (auto& kv : anchors) {
 		UpdateAnchor(circuit->GetTeamUnit(kv.first), kv.second, frame);

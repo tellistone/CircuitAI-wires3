@@ -74,7 +74,6 @@ namespace circuit {
 using namespace springai;
 
 #define RESPONSE_HOLD		3  // UpdateResponseGates samples (2 s apart) a gate change or an unlock must hold
-#define SOLO_PARK_KEEP		(FRAMES_PER_SEC * 30)  // quota.solo_hunt: a parking claim outlives its choke's last short by this
 #define POOL_COPIES			8  // QueueTowers: most walks of a pooled list
 #define SPOT_GIVE_UP		(FRAMES_PER_SEC * 600)  // choke.spot.enable: two failures this close give a type up this long
 
@@ -1283,8 +1282,6 @@ void CMilitaryManager::ReadConfig()
 				soloHunt.roleMask |= CCircuitDef::GetMask(it->second.type);
 			}
 			soloHunt.mexShare = solo.get("mex", 0.25f).asFloat();
-			soloHunt.chokeDist = std::max(solo.get("choke_dist", soloHunt.chokeDist).asFloat(), 0.f);
-			soloHunt.chokeSpread = std::max(solo.get("choke_spread", soloHunt.chokeSpread).asFloat(), 0.f);
 			soloHunt.maxFrame = std::max(solo.get("max_sec", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC;
 			soloHunt.isOver = (soloHunt.roleMask == 0) || (soloHunt.mexShare <= 0.f);
 		}
@@ -2328,105 +2325,14 @@ void CMilitaryManager::UpdateSoloHunt()
 	metalMgr->MarkAllyMexes();
 	const int spotCount = metalMgr->GetSpots().size();
 	const float share = (spotCount > 0) ? (float)metalMgr->GetMexCount() / spotCount : 1.f;  // no spots: over at once
-	if (IsSoloParkOn()) {
-		circuit->GetChokeMap()->Request();  // builds the choke map if nothing else asked for it
-	}
 	const int frame = circuit->GetLastFrame();
 	const bool isTimeUp = (soloHunt.maxFrame > 0) && (frame >= soloHunt.maxFrame);  // max_sec: e.g. FFA, big maps
 	if ((share >= soloHunt.mexShare) || isTimeUp) {
 		soloHunt.isOver = true;
-		soloParks.clear();
 		soloCommitIds.clear();  // the ones still in a committed fight stay in the army
 		circuit->LOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,
 				isTimeUp ? "max_sec" : "mex", metalMgr->GetMexCount(), spotCount, share, soloHunt.mexShare);
 	}
-}
-
-AIFloat3 CMilitaryManager::GetSoloPark(const IFighterTask* task, CCircuitUnit* leader)
-{
-	// quota.raid_defence: its anchor while the plan has one for it
-	const CRaidDefence::SAnchor* anchor = raidDefence->FindAnchor(leader);
-	if (anchor != nullptr) {
-		soloParks.erase(task);
-		return anchor->spot;
-	}
-	const CChokeMap* chokeMap = circuit->GetChokeMap();
-	const std::vector<CFrontline::SFront>& front = frontline->GetFront();
-	if (!IsSoloParkOn() || !chokeMap->IsReady() || front.empty()) {
-		soloParks.erase(task);
-		return -RgtVector;
-	}
-	// Keep the claim while its choke is on our line and was short within SOLO_PARK_KEEP (no hop away from a choke a
-	// new tower just covered or whose enemy sighting just went stale, and back a minute later)
-	const int frame = circuit->GetLastFrame();
-	auto it = soloParks.find(task);
-	if (it != soloParks.end()) {
-		auto fit = std::find_if(front.begin(), front.end(),
-				[it](const CFrontline::SFront& f) { return f.chokeId == it->second.chokeId; });
-		if (fit != front.end()) {
-			if (fit->IsShort()) {
-				it->second.shortFrame = frame;
-			}
-			if (frame - it->second.shortFrame < SOLO_PARK_KEEP) {
-				return it->second.spot;
-			}
-		}
-		soloParks.erase(it);
-	}
-
-	// Shortness, 0 to 2: the share of its line our ground-hitting towers don't cover, plus its shortfall against the
-	// enemy army outside it over the biggest one
-	float maxShortfall = 0.f;
-	for (const CFrontline::SFront& f : front) {
-		maxShortfall = std::max(maxShortfall, f.GetShortfall());
-	}
-	std::map<int, int> parked;  // choke id -> other hunters parked there
-	for (const auto& kv : soloParks) {
-		++parked[kv.second.chokeId];
-	}
-	// Only chokes into a region where we have a structure (our team's, built or being built)
-	std::set<int> ourRegions;
-	for (const auto& kv : circuit->GetTeamUnits()) {
-		if (!kv.second->GetCircuitDef()->IsMobile()) {
-			ourRegions.insert(chokeMap->GetRegionAt(kv.second->GetPos(frame)));
-		}
-	}
-	const CRegionGraph& graph = chokeMap->GetGraph();
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const AIFloat3& pos = leader->GetPos(frame);
-	const CFrontline::SFront* best = nullptr;
-	AIFloat3 bestCentre;
-	float bestScore = -std::numeric_limits<float>::max();
-	for (const CFrontline::SFront& f : front) {
-		const int choke = graph.FindChoke(f.chokeId);
-		const int inner = graph.FindRegion(f.innerRegionId);
-		if (!f.IsShort() || (choke < 0) || (inner < 0) || (ourRegions.find(inner) == ourRegions.end())) {
-			continue;
-		}
-		const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[choke].centre);
-		if (!terrainMgr->CanMoveToPos(leader->GetArea(), centre)) {
-			continue;
-		}
-		const float shortness = (1.f - f.cover) + ((maxShortfall > 0.f) ? std::max(f.GetShortfall(), 0.f) / maxShortfall : 0.f);
-		auto pit = parked.find(f.chokeId);
-		const int others = (pit != parked.end()) ? pit->second : 0;
-		const float score = shortness - pos.distance2D(centre) / soloHunt.chokeDist - soloHunt.chokeSpread * others;
-		if (score > bestScore) {
-			bestScore = score;
-			best = &f;
-			bestCentre = centre;
-		}
-	}
-	if (best == nullptr) {
-		return -RgtVector;
-	}
-	// The hold spot attack groups take there (inner side, set back), else the middle of the gap
-	AIFloat3 spot = frontline->FindHoldSpot(best->chokeId, leader);
-	if (!utils::is_valid(spot)) {
-		spot = bestCentre;
-	}
-	soloParks[task] = {best->chokeId, spot, frame};
-	return spot;
 }
 
 IFighterTask* CMilitaryManager::EnqueueGuard(CCircuitUnit* vip)
@@ -2453,7 +2359,6 @@ void CMilitaryManager::DequeueTask(IUnitTask* task, bool done)
 			commAttacks.erase(taskF);
 			priorityArtyTasks.erase(taskF);
 			frontline->ReleaseHold(taskF, 0);
-			soloParks.erase(taskF);
 			OnRallyTaskEnd(attackRally, taskF);
 			OnRallyTaskEnd(raidRally, taskF);
 			protect->OnTaskEnd(taskF);  // its address may be reused by a new task before the next update

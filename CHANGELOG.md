@@ -11,7 +11,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   riots, the commander and a factory turret as strongpoints (`quota.raid_defence`: `cof_attack`, `cof_fight`,
   `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`, `horizon_sec`,
   `strongpoint_build_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`, `siege_offset`, `siege_build_sec`,
-  retired).**
+  retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
@@ -27,10 +27,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may
     attack and whether the fight is the plan's, and judges them with the strength it counts there.
   - Solo hunters are anchored at the most exposed site (the factory first), within `anchor_leash` (400) of it, and
-    stay there: guard slots never pull an anchored riot, and a new one takes no guard slot while the plan runs. The
-    commander is called to a site at least one raider short without it, and builds the factory's turret there. A
-    raided factory short of cover gets a turret facing the raid when the constructors can finish it in time (each for
-    the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
+    wait there with no target: raid defence decides where they stand, and they no longer park at chokes (with raid
+    defence off they walk round our held ground). One whose site holds without it, once a turret goes up there,
+    moves to a site that is short. Guard slots never pull an anchored riot, and a new one takes no guard slot while
+    the plan runs. The commander is called to a site at least one raider short without it, and builds the factory's
+    turret there. A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
+    time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
   - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
     than the main body; any more go back to scouting.
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
