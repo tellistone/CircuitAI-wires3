@@ -64,6 +64,7 @@ public:
 	bool IsSquadThreat() const { return isSquad && (areaPower * 2.f <= attackPower); }
 	// The unit's task IsSquadThreat: its routes use the squad threat layers (CPathFinder)
 	static bool IsSquadThreat(CCircuitUnit* unit);
+	static bool IsOnFightTask(const CCircuitUnit* unit, FightType type);  // the unit is on a fighter task of this type
 	// Route this unit on the cloak (decloak-range) layer with no threat cap: it is cloaked (not under water without
 	// sonar stealth) and its task trusts the cloak (CAntiHeavyTask: mines and the cloak_route attribute only)
 	virtual bool IsCloakRoute(CCircuitUnit* unit) const;
@@ -228,8 +229,8 @@ protected:
 	FireSpot FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
 			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos) const;
 
-	// Each unit's health-scaled power (pwr_mod power x sqrt(health %)), in the order of 'units'. With shields in
-	// the group, power has the unit's share of their charges (GetShieldShares) in place of its own full shield.
+	// Each unit's health-scaled power (pwr_mod power x sqrt(health %) x GetUnitPowerMod), in the order of 'units'. With
+	// shields in the group, power has the unit's share of their charges (GetShieldShares) in place of its own full shield.
 	// Health takes engine calls, so it is read once per frame, and again when the group changed or a unit was hit
 	struct SUnitStrength {
 		CCircuitUnit* unit;
@@ -240,6 +241,9 @@ protected:
 	// inside it, as the threat map splits enemy shields); empty when the group has no shields
 	std::vector<float> GetShieldShares(int frame) const;
 	float GetStrengthSum() const;  // sum of GetUnitStrengths
+	// What a unit of ours counts for in this group's strength (judged against the raid view's threat in a raid task): 1,
+	// but a raid defence group's (CRaidDefence::GetUnitPowerMod)
+	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const { return 1.f; }
 	// Group strength the task's escape compares threat against; <= 0: no escape, firing spots aren't limited
 	virtual float GetEscapeSafeThreat() const { return -1.f; }
 	int attackRepeat = FRAMES_PER_SEC * 3;  // re-send attack orders this often (frames)

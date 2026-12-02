@@ -74,7 +74,6 @@ namespace circuit {
 using namespace springai;
 
 #define RESPONSE_HOLD		3  // UpdateResponseGates samples (2 s apart) a gate change or an unlock must hold
-#define SOLO_PARK_KEEP		(FRAMES_PER_SEC * 30)  // quota.solo_hunt: a parking claim outlives its choke's last short by this
 #define POOL_COPIES			8  // QueueTowers: most walks of a pooled list
 #define SPOT_GIVE_UP		(FRAMES_PER_SEC * 600)  // choke.spot.enable: two failures this close give a type up this long
 
@@ -812,8 +811,7 @@ void CMilitaryManager::ReadConfig()
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
 	}
 	{
-		// quota.raid_defence: {enable, roles, enemy_roles, mex_share, margin, max_share, post_min, react_sec}
-		// (CRaidDefence). Missing (or not an object): off; keys as quota.protect's
+		// quota.raid_defence (CRaidDefence): see behaviour.json. Missing (or not an object): off; keys as quota.protect's
 		const Json::Value& q = quotas["raid_defence"];
 		if (!q.isNull() && !q.isObject()) {
 			circuit->LOG("CONFIG %s: quota.raid_defence must be an object, it is off", cfgName.c_str());
@@ -841,32 +839,38 @@ void CMilitaryManager::ReadConfig()
 				}
 				return (mask != 0) ? mask : def;
 			};
-			const Json::Value& qen = q["enable"];
-			if (!qen.isNull() && !qen.isBool()) {
-				circuit->LOG("CONFIG %s: quota.raid_defence.enable must be true or false, it is off", cfgName.c_str());
-			}
-			cfg.isEnabled = qen.isBool() && qen.asBool();
+			auto flag = [&](const char* key) {  // missing: false
+				const Json::Value& v = q[key];
+				if (!v.isNull() && !v.isBool()) {
+					circuit->LOG("CONFIG %s: quota.raid_defence.%s must be true or false, it is off", cfgName.c_str(), key);
+				}
+				return v.isBool() && v.asBool();
+			};
+			cfg.isEnabled = flag("enable");
+			cfg.isRaidFactor = flag("raid_factor");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.mexShare = num("mex_share", 0.33f, 0.f, 1.f);
 			cfg.margin = num("margin", 1.3f, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", 0.6f, 0.f, 1.f);
 			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
-			cfg.postMin = num("post_min", 1.25f, 0.f, 10.f);
-			cfg.reactSec = num("react_sec", 8.f, 1.f, 60.f);
+			cfg.cofAttack = num("cof_attack", 1.1f, 0.1f, 10.f);
+			cfg.cofFight = std::min(num("cof_fight", 0.85f, 0.1f, 10.f), cfg.cofAttack);
+			cfg.cofWithdraw = std::min(num("cof_withdraw", 0.67f, 0.f, 10.f), cfg.cofFight);
+			cfg.holdFrames = int(num("posture_hold_sec", 3.f, 0.f, 60.f) * FRAMES_PER_SEC);
+			cfg.screenMarginSec = num("screen_margin_sec", 2.f, 0.f, 30.f);
+			cfg.anchorLeash = num("anchor_leash", 400.f, 0.f, 3000.f);
+			cfg.tripwireScouts = int(num("tripwire_scouts", 1.f, 0.f, 5.f));
+			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
+			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);
+			cfg.maxSites = size_t(num("max_sites", 6.f, 1.f, 20.f));
+			cfg.disperseFrames = int(num("disperse_sec", 15.f, -1.f, 600.f) * FRAMES_PER_SEC);
 			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
 			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
-			cfg.siegeCommDist = num("siege_comm_dist", 800.f, 0.f, 5000.f);
-			cfg.siegeOffset = num("siege_offset", 48.f, 0.f, 1000.f);
 			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
 			cfg.siegePreventFrames = int(num("siege_prevent_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
-			cfg.siegeBuildSec = num("siege_build_sec", 10.f, 0.f, 600.f);
 			cfg.siegeZeroDist = num("siege_zero_dist", 460.f, 0.f, 5000.f);
 			cfg.siegeLostFrames = int(num("siege_lost_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
-		}
-		if (cfg.isEnabled && !protect->IsEnabled()) {
-			circuit->LOG("CONFIG %s: quota.raid_defence is on but quota.protect is off: posts only, raids "
-					"get no incident wards", cfgName.c_str());
 		}
 		raidDefence = std::make_unique<CRaidDefence>(circuit, cfg);
 	}
@@ -1234,7 +1238,7 @@ void CMilitaryManager::ReadConfig()
 	guard.safeFrames = std::max(0.f, guardCfg.get("safe_time", 5.f).asFloat()) * FRAMES_PER_SEC;
 	guard.pullRange = guardCfg.get("pull_range", 800.f).asFloat();
 	const Json::Value& interpose = guardCfg["interpose"];
-	guard.interposeDist = interpose.get((unsigned)0, 120.f).asFloat();
+	guard.interposeDist = std::max(0.f, interpose.get((unsigned)0, 120.f).asFloat());
 	guard.interposeRange = interpose.get((unsigned)1, 600.f).asFloat();
 	const float threatCd = guardCfg.get("threat_cooldown", 10.f).asFloat();
 	guard.threatCooldown = (threatCd < 0.f) ? -1 : int(threatCd * FRAMES_PER_SEC);
@@ -1269,7 +1273,7 @@ void CMilitaryManager::ReadConfig()
 		}
 	}
 
-	// quota.solo_hunt: {"roles": [...], "mex": 0.25}. Missing block or no known roles = off
+	// quota.solo_hunt: {"roles": [...], "mex": 0.25}. Missing block, or no known roles and no "solo_hunt" attribute = off
 	{
 		const Json::Value& solo = root["quota"]["solo_hunt"];
 		if (!solo.isNull() && !solo.isObject()) {
@@ -1284,10 +1288,11 @@ void CMilitaryManager::ReadConfig()
 				soloHunt.roleMask |= CCircuitDef::GetMask(it->second.type);
 			}
 			soloHunt.mexShare = solo.get("mex", 0.25f).asFloat();
-			soloHunt.chokeDist = std::max(solo.get("choke_dist", soloHunt.chokeDist).asFloat(), 0.f);
-			soloHunt.chokeSpread = std::max(solo.get("choke_spread", soloHunt.chokeSpread).asFloat(), 0.f);
 			soloHunt.maxFrame = std::max(solo.get("max_sec", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC;
-			soloHunt.isOver = (soloHunt.roleMask == 0) || (soloHunt.mexShare <= 0.f);
+			// "solo_hunt" attribute: hunters whatever their role (attributes are read by now)
+			auto& allDefs = circuit->GetCircuitDefs();
+			const bool isAttr = std::any_of(allDefs.begin(), allDefs.end(), [](const CCircuitDef& d) { return d.IsAttrSoloHunt(); });
+			soloHunt.isOver = ((soloHunt.roleMask == 0) && !isAttr) || (soloHunt.mexShare <= 0.f);
 		}
 	}
 
@@ -1609,7 +1614,7 @@ void CMilitaryManager::Init()
 		}
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateAhStats, this), FRAMES_PER_SEC, offset + 2);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::LogAhStats, this), FRAMES_PER_SEC * 60, offset + 3);
-		// quota.raid_defence: before the protect, which takes its incidents (same frame, registered first)
+		// quota.raid_defence: its orders before the protect and set piece read them (same frame, registered first)
 		if (raidDefence->IsEnabled()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateRaidDefence, this), FRAMES_PER_SEC, offset + 2);
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CRaidDefence::Log, raidDefence.get()), FRAMES_PER_SEC * 60, offset + 3);
@@ -2150,7 +2155,9 @@ void CMilitaryManager::UpdateSetPiece()
 
 float CMilitaryManager::GetCommitBoost(const IFighterTask* task, const AIFloat3& pos) const
 {
-	return std::max(protect->GetBoost(task, pos), setPiece->GetBoost(task, pos));
+	const float plan = (task->GetFightType() == IFighterTask::FightType::RAID_DEFEND)
+			? static_cast<const CRaidDefendTask*>(task)->GetPlanBoost(pos) : 1.f;
+	return std::max({protect->GetBoost(task, pos), setPiece->GetBoost(task, pos), plan});
 }
 
 void CMilitaryManager::UpdateRaidDefence()
@@ -2292,12 +2299,12 @@ bool CMilitaryManager::IsSoloHuntRole(const CCircuitDef* cdef) const
 	const CCircuitDef::RoleT mainRole = cdef->GetMainRole();
 	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole)
 			| CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
-	return !soloHunt.isOver && ((soloHunt.roleMask & mask) != 0);
+	return !soloHunt.isOver && (((soloHunt.roleMask & mask) != 0) || cdef->IsAttrSoloHunt());
 }
 
-void CMilitaryManager::NoteSoloProtect(CCircuitUnit* unit)
+void CMilitaryManager::NoteSoloCommit(CCircuitUnit* unit)
 {
-	soloProtectIds.insert(unit->GetId());
+	soloCommitIds.insert(unit->GetId());
 }
 
 void CMilitaryManager::UpdateSoloHunt()
@@ -2307,127 +2314,34 @@ void CMilitaryManager::UpdateSoloHunt()
 	if (soloHunt.isOver) {
 		return;
 	}
-	// Hunters that went to a quota.protect fight: back to hunting alone once their attack group (or the one it merged
-	// into) no longer protects or gathers. Anything else they went to (retreat, a guard slot, ...) brings them back by
-	// MakeTask
-	for (auto it = soloProtectIds.begin(); it != soloProtectIds.end();) {
+	// Hunters that went to a quota.protect fight or a set piece: back to hunting alone once their attack group (or the
+	// one it merged into) is no longer committed. Anything else they went to (retreat, a guard slot, ...) brings them
+	// back by MakeTask
+	for (auto it = soloCommitIds.begin(); it != soloCommitIds.end();) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(*it);
-		IUnitTask* task = (unit != nullptr) ? unit->GetTask() : nullptr;
-		const bool isAttack = (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
-				&& (static_cast<IFighterTask*>(task)->GetFightType() == IFighterTask::FightType::ATTACK);
-		if (isAttack && (static_cast<ISquadTask*>(task)->IsProtecting() || static_cast<ISquadTask*>(task)->IsGathering())) {
+		const bool isAttack = (unit != nullptr) && IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::ATTACK);
+		if (isAttack && static_cast<ISquadTask*>(unit->GetTask())->IsCommitted()) {
 			++it;
 			continue;
 		}
 		if (isAttack && IsSoloHuntRole(unit->GetCircuitDef())) {  // the role check: a unit id can be reused
 			AssignTask(unit, EnqueueSoloHunt());
 		}
-		it = soloProtectIds.erase(it);
+		it = soloCommitIds.erase(it);
 	}
 
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	metalMgr->MarkAllyMexes();
 	const int spotCount = metalMgr->GetSpots().size();
 	const float share = (spotCount > 0) ? (float)metalMgr->GetMexCount() / spotCount : 1.f;  // no spots: over at once
-	if (IsSoloParkOn()) {
-		circuit->GetChokeMap()->Request();  // builds the choke map if nothing else asked for it
-	}
 	const int frame = circuit->GetLastFrame();
 	const bool isTimeUp = (soloHunt.maxFrame > 0) && (frame >= soloHunt.maxFrame);  // max_sec: e.g. FFA, big maps
 	if ((share >= soloHunt.mexShare) || isTimeUp) {
 		soloHunt.isOver = true;
-		soloParks.clear();
-		soloProtectIds.clear();  // the ones still in a protect fight stay in the army
+		soloCommitIds.clear();  // the ones still in a committed fight stay in the army
 		circuit->LOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,
 				isTimeUp ? "max_sec" : "mex", metalMgr->GetMexCount(), spotCount, share, soloHunt.mexShare);
 	}
-}
-
-AIFloat3 CMilitaryManager::GetSoloPark(const IFighterTask* task, CCircuitUnit* leader)
-{
-	const CChokeMap* chokeMap = circuit->GetChokeMap();
-	const std::vector<CFrontline::SFront>& front = frontline->GetFront();
-	if (!IsSoloParkOn() || !chokeMap->IsReady() || front.empty()) {
-		soloParks.erase(task);
-		return -RgtVector;
-	}
-	// Keep the claim while its choke is on our line and was short within SOLO_PARK_KEEP (no hop away from a choke a
-	// new tower just covered or whose enemy sighting just went stale, and back a minute later)
-	const int frame = circuit->GetLastFrame();
-	auto it = soloParks.find(task);
-	if (it != soloParks.end()) {
-		auto fit = std::find_if(front.begin(), front.end(),
-				[it](const CFrontline::SFront& f) { return f.chokeId == it->second.chokeId; });
-		if (fit != front.end()) {
-			if (fit->IsShort()) {
-				it->second.shortFrame = frame;
-			}
-			if (frame - it->second.shortFrame < SOLO_PARK_KEEP) {
-				return it->second.spot;
-			}
-		}
-		soloParks.erase(it);
-	}
-
-	// Shortness, 0 to 2: the share of its line our ground-hitting towers don't cover, plus its shortfall against the
-	// enemy army outside it over the biggest one
-	float maxShortfall = 0.f;
-	for (const CFrontline::SFront& f : front) {
-		maxShortfall = std::max(maxShortfall, f.GetShortfall());
-	}
-	std::map<int, int> parked;  // choke id -> other hunters parked there
-	for (const auto& kv : soloParks) {
-		++parked[kv.second.chokeId];
-	}
-	// Only chokes into a region where we have a structure (our team's, built or being built)
-	std::set<int> ourRegions;
-	for (const auto& kv : circuit->GetTeamUnits()) {
-		if (!kv.second->GetCircuitDef()->IsMobile()) {
-			ourRegions.insert(chokeMap->GetRegionAt(kv.second->GetPos(frame)));
-		}
-	}
-	const CRegionGraph& graph = chokeMap->GetGraph();
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const AIFloat3& pos = leader->GetPos(frame);
-	const CFrontline::SFront* best = nullptr;
-	AIFloat3 bestCentre;
-	float bestScore = -std::numeric_limits<float>::max();
-	for (const CFrontline::SFront& f : front) {
-		const int choke = graph.FindChoke(f.chokeId);
-		const int inner = graph.FindRegion(f.innerRegionId);
-		if (!f.IsShort() || (choke < 0) || (inner < 0) || (ourRegions.find(inner) == ourRegions.end())) {
-			continue;
-		}
-		const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[choke].centre);
-		if (!terrainMgr->CanMoveToPos(leader->GetArea(), centre)) {
-			continue;
-		}
-		const float shortness = (1.f - f.cover) + ((maxShortfall > 0.f) ? std::max(f.GetShortfall(), 0.f) / maxShortfall : 0.f);
-		auto pit = parked.find(f.chokeId);
-		const int others = (pit != parked.end()) ? pit->second : 0;
-		const float score = shortness - pos.distance2D(centre) / soloHunt.chokeDist - soloHunt.chokeSpread * others;
-		if (score > bestScore) {
-			bestScore = score;
-			best = &f;
-			bestCentre = centre;
-		}
-	}
-	if (best == nullptr) {
-		return -RgtVector;
-	}
-	// The hold spot attack groups take there (inner side, set back), else the middle of the gap
-	AIFloat3 spot = frontline->FindHoldSpot(best->chokeId, leader);
-	if (!utils::is_valid(spot)) {
-		spot = bestCentre;
-	}
-	soloParks[task] = {best->chokeId, spot, frame};
-	return spot;
-}
-
-AIFloat3 CMilitaryManager::GetSoloParkSpot(const IFighterTask* task) const
-{
-	auto it = soloParks.find(task);
-	return (it != soloParks.end()) ? it->second.spot : AIFloat3(-RgtVector);
 }
 
 IFighterTask* CMilitaryManager::EnqueueGuard(CCircuitUnit* vip)
@@ -2454,7 +2368,6 @@ void CMilitaryManager::DequeueTask(IUnitTask* task, bool done)
 			commAttacks.erase(taskF);
 			priorityArtyTasks.erase(taskF);
 			frontline->ReleaseHold(taskF, 0);
-			soloParks.erase(taskF);
 			OnRallyTaskEnd(attackRally, taskF);
 			OnRallyTaskEnd(raidRally, taskF);
 			protect->OnTaskEnd(taskF);  // its address may be reused by a new task before the next update
@@ -2827,7 +2740,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 	b.balance -= cost;
 	task->SetCharge(cost, static_cast<int>(turretSpend));
 	if ((turretSpend != TurretSpend::OTHER) && (turretSpend != TurretSpend::CORNERED)
-		&& (turretSpend != TurretSpend::SIEGE) && (turretSpend != TurretSpend::GUARD))
+		&& (turretSpend != TurretSpend::RAID) && (turretSpend != TurretSpend::GUARD))
 	{
 		b.askCost = 0.f;  // a waiting spender got its tower (the others never wait)
 		b.askFrame = -1;
@@ -2837,7 +2750,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 const char* CMilitaryManager::GetSpendName(int spend)
 {
 	static const char* names[] = {"other", "porc", "prevent (free)", "picker", "cornered", "base", "guard", "escort", "hub",
-			"creep", "siege"};
+			"creep", "raid"};
 	return ((spend >= 0) && (spend < static_cast<int>(TurretSpend::_SIZE_))) ? names[spend] : "?";
 }
 
@@ -3664,18 +3577,10 @@ bool CMilitaryManager::IsRaider(const CCircuitDef* cdef) const
 	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(RAIDER);
 }
 
-// The unit is on a fighter task of this type
-static bool IsOnFightTask(const CCircuitUnit* unit, IFighterTask::FightType type)
-{
-	const IUnitTask* task = unit->GetTask();
-	return (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
-		&& (static_cast<const IFighterTask*>(task)->GetFightType() == type);
-}
-
 bool CMilitaryManager::IsScouting(const CCircuitUnit* unit) const
 {
 	// On a scout task, or on a raid stint (CScoutTask: no safe route to its spot), which comes back to scouting
-	return IsOnFightTask(unit, IFighterTask::FightType::SCOUT) || IsScoutStint(unit);
+	return IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::SCOUT) || IsScoutStint(unit);
 }
 
 void CMilitaryManager::SetScoutStint(const CCircuitUnit* unit, int endFrame)
@@ -3780,7 +3685,9 @@ void CMilitaryManager::UpdateMexBonus(SUnitQuota& quota, bool isRaider)
 		auto it = refUnits.find(cdef->GetMobileId());
 		if (it == refUnits.end()) {
 			refUnits[cdef->GetMobileId()] = unit;
-		} else if (IsOnFightTask(unit, fightType) && !IsOnFightTask(it->second, fightType)) {
+		} else if (IFighterTask::IsOnFightTask(unit, fightType)
+			&& !IFighterTask::IsOnFightTask(it->second, fightType))
+		{
 			it->second = unit;  // a unit already on that task is the best stand-in
 		}
 	}
@@ -5054,17 +4961,19 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		task = IFighterTask::IsArmedUnit(cdef) ? EnqueueAttackBound(unit) : EnqueueTask(IFighterTask::FightType::SUPPORT);
 	} else {
 		// Any configured role may take a free guard slot (a constructor under threat now), unless it is a raider beside
-		// a raid on our ground (quota.raid_defence: it defends, staying for that fight); else, quota.raid_defence
-		// (tier 1): while the reserve is short, a new raider defends
+		// a tracked raid (quota.raid_defence: it joins the main body, staying for that fight) or a solo hunter while a
+		// raid is on (it anchors at a site); else, quota.raid_defence (tier 1): while the reserve is short, a new
+		// raider defends, and a scout takes a free approach
+		const bool isSoloHunter = IsSoloHuntRole(cdef) && IFighterTask::IsArmedUnit(cdef);
 		const bool isRaidNear = raidDefence->IsRole(cdef)
 				&& raidDefence->IsRaidNear(unit->GetPos(circuit->GetLastFrame()));
-		task = isRaidNear ? nullptr : FindGuardTask(unit);
+		task = (isRaidNear || (isSoloHunter && raidDefence->IsRaidOn())) ? nullptr : FindGuardTask(unit);
 		if (task == nullptr) {
 			task = raidDefence->MakeTask(unit, isRaidNear);
 		}
 		if (task != nullptr) {
 			// guard or defence group picked above
-		} else if (IsSoloHuntRole(cdef) && IFighterTask::IsArmedUnit(cdef)) {
+		} else if (isSoloHunter) {
 			// quota.solo_hunt: alone on our ground until the one-off mex switch, then attack-bound
 			task = EnqueueSoloHunt();
 		} else if (it != types.end()) {
@@ -5377,9 +5286,16 @@ void CMilitaryManager::UpdateFight()
 			fightUpdates.pop_back();
 			ReleaseDeadTask(task);  // delete task (a unit still on it is moved off first)
 		} else {
+			const auto t0 = std::chrono::steady_clock::now();
 			task->Update();
 			if (!task->IsDead()) {
 				task->LateUpdate();
+			}
+			// A slow one names itself (as SCOPED_TIME's CSlowScope): its fight type and size
+			const int ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+			if (ms >= CSlowScope::SLOW_MS) {
+				circuit->LOG("SLOW %i | %i ms | fight task type %i, %i units", circuit->GetSkirmishAIId(), ms,
+						static_cast<int>(static_cast<IFighterTask*>(task)->GetFightType()), (int)task->GetAssignees().size());
 			}
 			++fightIterator;
 			n--;

@@ -11,6 +11,7 @@
 #include "map/ThreatMap.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "module/RaidDefence.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -105,10 +106,9 @@ void CDefendTask::Update()
 	 * Promote task if possible
 	 */
 	CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
-	// quota.protect: committed to a fight (acting, or gathering for a raid incident's), the gathering group leaves at
-	// once as a new group, which is committed instead
+	// quota.protect: committed to a fight, the gathering group leaves at once as a new group, which is committed instead
 	CProtect* protect = militaryMgr->GetProtect();
-	const bool isProtect = IsProtecting() || IsGathering();
+	const bool isProtect = IsProtecting();
 	if (isSolo) {
 		CCircuitUnit* unit = leader;
 		// quota.solo_hunt: the one-off switch is over, the unit joins the army as any attack-bound unit
@@ -121,7 +121,7 @@ void CDefendTask::Update()
 		if (isProtect) {
 			IFighterTask* task = militaryMgr->EnqueueTask(FightType::ATTACK);
 			protect->Transfer(this, task);  // before the unit leaves: leaving ends this task
-			militaryMgr->NoteSoloProtect(unit);
+			militaryMgr->NoteSoloCommit(unit);
 			manager->AssignTask(unit, task);
 			return;
 		}
@@ -263,6 +263,10 @@ bool CDefendTask::FindTarget()
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
+	// quota.raid_defence: an anchored solo hunter hunts only within anchor_leash + its range of its site
+	CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
+	const float sqLeash = SQUARE(raidDefence->GetConfig().anchorLeash + weaponRange);
 
 	CEnemyInfo* bestTarget = nullptr;
 	float minSqDist = std::numeric_limits<float>::max();
@@ -279,7 +283,8 @@ bool CDefendTask::FindTarget()
 
 		const AIFloat3& ePos = enemy->GetPos();
 		if ((inflMap->GetAllyDefendInflAt(ePos) < INFL_EPS)
-			|| !terrainMgr->CanMoveToPos(area, ePos))
+			|| !terrainMgr->CanMoveToPos(area, ePos)
+			|| ((anchor != nullptr) && (anchor->site.SqDistance2D(ePos) > sqLeash)))
 		{
 			continue;
 		}
@@ -411,18 +416,18 @@ void CDefendTask::FallbackBasePos()
 
 void CDefendTask::FallbackPatrol()
 {
-	// Solo hunters with no target park at a short choke of our line, spread out (CMilitaryManager::GetSoloPark).
-	// With none, each walks to a random cluster we hold, and picks another once there
+	// Solo hunters with no target wait where quota.raid_defence anchors them (on the spot). Not anchored (raid defence
+	// off), each walks to a random cluster we hold, and picks another once there
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& startPos = leader->GetPos(frame);
 	const float sqNear = SQUARE(DEFAULT_SLACK * 4);
-	const AIFloat3 park = circuit->GetMilitaryManager()->GetSoloPark(this, leader);
-	if (utils::is_valid(park)) {
-		if (startPos.SqDistance2D(park) < sqNear) {
-			return;  // parked: wait for a target
+	const CRaidDefence::SAnchor* anchor = circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader);
+	if (anchor != nullptr) {
+		if (startPos.SqDistance2D(anchor->spot) < SQUARE(DEFAULT_SLACK)) {
+			return;  // at its spot: wait for a target
 		}
-		patrolPos = park;
+		patrolPos = anchor->spot;
 	} else if (!utils::is_valid(patrolPos) || (startPos.SqDistance2D(patrolPos) < sqNear)) {
 		// A random one of the PATROL_NEAREST held cluster points nearest it, other than where it stands: it moves
 		// round our ground near it, not across the map to an ally's far flank

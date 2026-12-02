@@ -13,6 +13,8 @@
 #include "unit/ally/AllyTeam.h"
 #include "util/Defines.h"
 
+#include <array>
+#include <chrono>
 #include <memory>
 #include <unordered_map>
 #include <map>
@@ -106,6 +108,12 @@ private:
 	int HandleEndEvent(int topic, const void* data);
 	int HandleResignEvent(int topic, const void* data);
 	EventHandlerPtr eventHandler;
+	// A slow frame names itself too (CSlowScope): this AI's time in its outermost events from one update to the next,
+	// with how many there were of each topic (AISEvents.h), logged at the next update
+	void LogSlowFrame();
+	std::chrono::steady_clock::duration frameTime;
+	std::array<int, 32> frameEvents;  // by topic
+	int eventDepth;
 
 	int ownerTeamId;
 	springai::Economy* economy;
@@ -367,6 +375,19 @@ private:
 public:
 	std::shared_ptr<CDebugDrawer>& GetDebugDrawer() { return debugDrawer; }
 #endif
+};
+
+// SCOPED_TIME in a release build: a scope that took SLOW_MS or more is logged ("SLOW <ai> | <ms> ms | <what>"),
+// so a game that slows down names the AI's part of the frame in the infolog
+class CSlowScope {
+public:
+	static constexpr int SLOW_MS = 50;
+	CSlowScope(CCircuitAI* ai, const char* what) : ai(ai), what(what), t0(std::chrono::steady_clock::now()) {}
+	~CSlowScope();  // CircuitAI.cpp
+private:
+	CCircuitAI* ai;
+	const char* what;
+	std::chrono::steady_clock::time_point t0;
 };
 
 } // namespace circuit

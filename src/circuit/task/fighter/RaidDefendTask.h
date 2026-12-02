@@ -9,55 +9,61 @@
 #define SRC_CIRCUIT_TASK_FIGHTER_RAIDDEFENDTASK_H_
 
 #include "task/fighter/RaidTask.h"
+#include "module/RaidDefence.h"
 
 namespace circuit {
 
 /*
- * A raid group that defends our ground (quota.raid_defence, CRaidDefence). CRaidDefence gives it a slot: a post by
- * our undefended mexes and factories. Everything else is the raid group's own: target pick and fight check, escape,
- * flee grace, scoots, regroup, firing spots, routes under its strength. Its hooks (CRaidTask):
- * - merges only with defence groups of the same post or the same protect commit, checked every MERGE_PARK_UPDATES
- *   updates while it waits; never in a raid rally, never chases a bigger group
- * - new targets: on our ground within react_sec of its post (threat-aware travel, CRaidDefence::GetSlotSec), or in
- *   contact; its current target is kept out to TARGET_KEEP x react_sec on any ground; any in its protect ward's zone
+ * A raid group that defends our ground (quota.raid_defence). The plan (CRaidDefence) gives it an order each second:
+ * where to go, which enemy group it may attack, and whether the fight is the plan's. How it moves and fights stays the
+ * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
+ * firing spots. Its hooks (CRaidTask):
+ * - merges only with defence groups of the same body (the main body, a detachment) or the same protect commit, checked
+ *   every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never chases a bigger group
+ * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
+ *   stands); any in its protect ward's zone. A scout's group takes none
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
- * - home ground: its own distance curve (quota.thr_mod.distance.raid_defend, the raid curve if unset)
- * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its post (CRaidTask::WaitAt).
- *   Committed to a raid incident in its no-go: the same where protect says (its gathering post); in its go: the
- *   raid's way to the goal
- * - its escape runs to the nearest post with no more threat than the raid's haven
+ * - escape: off in a fight the plan ordered (an attack, the hold at a fire sack that holds), unless committed to a ward;
+ *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven
+ * - within FIGHT_RADIUS of its goal it judges with the strength the plan counts there (GetPlanBoost: the body there,
+ *   the turret cover, the anchored riots and commander)
+ * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its goal (CRaidTask::WaitAt). Committed
+ *   to a commander ward by quota.protect: the raid's way to the ward's goal
  */
 class CRaidDefendTask: public CRaidTask {
 public:
 	CRaidDefendTask(ITaskManager* mgr, float powerMod);
 	virtual ~CRaidDefendTask();
 
-	// Merges only (CheckMergeTask asks with the other group's leader): it leads a defence group of the same slot
-	// that moves like ours
+	// Merges only (CheckMergeTask asks with the other group's leader): it leads a defence group of the same body that
+	// moves like ours
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override;
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 	virtual bool IsRallyCompatible(CCircuitUnit* unit) const override { return false; }  // never in a raid rally
 
-	void SetSlot(int id);  // CRaidDefence: where it waits from now on
-	int GetSlot() const { return slotId; }  // -1: none
+	void SetOrder(const CRaidDefence::SOrder& value);  // CRaidDefence, each second
+	const CRaidDefence::SOrder& GetOrder() const { return order; }
+	// Its order's boost within FIGHT_RADIUS of the goal, else 1 (CMilitaryManager::GetCommitBoost)
+	float GetPlanBoost(const springai::AIFloat3& pos) const;
 
 protected:
-	virtual bool HasRoom() const override;  // its slot holds less than it needs
+	virtual bool HasRoom() const override { return false; }  // units join only by the plan (recruits, merges)
 	virtual ISquadTask* GetRaidMergeTask() override;
 	virtual bool IsChaseAllowed() const override { return false; }
+	virtual bool IsEscapeOff() const override { return order.isFight && !IsCommitted(); }
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
 	virtual bool IsContestedAllowed() const override { return false; }
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
+	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
 
 private:
 	static constexpr float CONTACT_SLACK = 100.f;  // in contact: within the leader's range + this
-	static constexpr float TARGET_KEEP = 1.5f;  // the current target is kept out to this x react_sec
-	static constexpr float FLEE_HOME_DIST = 400.f;  // a haven this near is no escape (CRaidTask::Flee)
+	static constexpr float TARGET_KEEP = 1.25f;  // the current target in contact is kept out to this x that reach
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
 
-	int slotId;
+	CRaidDefence::SOrder order;
 };
 
 } // namespace circuit

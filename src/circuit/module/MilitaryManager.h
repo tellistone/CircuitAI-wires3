@@ -128,22 +128,13 @@ public:
 	// reinforce the rally host or the nearest compatible group, else a new attack group
 	IFighterTask* EnqueueAttackBound(CCircuitUnit* unit);
 	// quota.solo_hunt: a one-unit defend task that hunts enemies on our ground and never merges or promotes, until
-	// the one-off switch flips (IsSoloHuntOver); then the unit is attack-bound
+	// the one-off switch flips (IsSoloHuntOver); then the unit is attack-bound. With no target it waits where
+	// quota.raid_defence anchors it (CDefendTask::FallbackPatrol)
 	IFighterTask* EnqueueSoloHunt();
 	bool IsSoloHuntRole(const CCircuitDef* cdef) const;
 	bool IsSoloHuntOver() const { return soloHunt.isOver; }
-	// quota.solo_hunt.choke_dist > 0: frontline chokes feed solo hunters' parking (CFrontline::Update builds them)
-	bool IsSoloParkOn() const { return !soloHunt.isOver && (soloHunt.chokeDist > 0.f); }
-	// Where a solo hunter with no target parks: a short choke of our line (CFrontline's C) whose inner region holds
-	// one of our structures, by shortness minus distance / choke_dist minus choke_spread per other hunter parked
-	// there; kept while the choke is on our line and was short within SOLO_PARK_KEEP.
-	// -RgtVector: none (no choke map yet, none short or reachable)
-	springai::AIFloat3 GetSoloPark(const IFighterTask* task, CCircuitUnit* leader);
-	// The spot the hunter's task holds now (GetSoloPark's last pick), -RgtVector: none. quota.raid_defence counts a
-	// parked hunter at the post nearest it
-	springai::AIFloat3 GetSoloParkSpot(const IFighterTask* task) const;
-	// A solo hunter left for a quota.protect commit: it goes back to hunting alone once its group stops protecting
-	void NoteSoloProtect(CCircuitUnit* unit);
+	// A solo hunter left for a quota.protect commit or a set piece: it hunts alone again once its group isn't committed
+	void NoteSoloCommit(CCircuitUnit* unit);
 	// An anti-heavy unit's squad: one of its type nearby with room (CAntiHeavyTask::CanAssignTo), else a new one.
 	// Mines always get a new one (each lays its field somewhere else)
 	IFighterTask* EnqueueAntiHeavy(CCircuitUnit* unit);
@@ -229,7 +220,7 @@ public:
 	 * cap if need be (the account then stops filling until it is spent below the cap), so a lost position can be
 	 * rebuilt. A finished mex of ours that dies, to anything, pays mex_loss metal in, past the cap too
 	 */
-	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, SIEGE,
+	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, RAID,
 		_SIZE_};
 	class TurretScope {  // the spender of the DEFENCE jobs queued while it lives
 	public:
@@ -344,8 +335,8 @@ public:
 		float safeAlly;  // builder is safe (guard leaves) if allied influence minus guards >= this, <= 0 = never safe
 		float safeEnemy;  // ... and enemy influence <= this
 		int safeFrames;  // builder must stay safe this long before its guard leaves
-		float interposeDist;  // guard stands this far from its vip towards the nearest armed enemy, <= 0 = plain engine Guard
-		float interposeRange;  // ... for enemies within this distance of the vip
+		float interposeDist;  // guard stands this far from its vip towards the nearest armed enemy, 0 = at the vip
+		float interposeRange;  // ... for enemies within this distance of the vip, else towards the enemy at large
 		float pullRange;  // empty active slot pulls the nearest eligible unit within this range, <= 0 = no pull
 		float threatRatio;  // ... only when threat at the guard > this * guard's own threat (0 = any threat)
 		float guardedMaxShare;  // same as maxShare, separate pool for slots of "guarded" units
@@ -577,7 +568,8 @@ public:
 	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
 	// quota.set_piece: one planned attack by every group in reach on an enemy force on our ground (CSetPiece)
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
-	// What a committed group's strength is multiplied by at pos: the larger of the protect's and the set piece's boost
+	// What a group's strength is multiplied by at pos: the largest of the protect's, the set piece's and (a defence
+	// group) quota.raid_defence's plan boost (CRaidDefendTask::GetPlanBoost)
 	float GetCommitBoost(const IFighterTask* task, const springai::AIFloat3& pos) const;
 	// quota.attack_path_dynamic_cost: per route kind, threat cost = threat x (1 + threat / the allowance there)
 	bool IsAttackRouteDynamic(AttackRoute route) const { return attackPathDynamic[static_cast<int>(route)]; }
@@ -990,18 +982,10 @@ private:
 	struct SSoloHunt {
 		CCircuitDef::RoleM roleMask = 0;
 		float mexShare = 0.25f;
-		float chokeDist = 2000.f;  // choke_dist: elmos away that cost as much as a choke's whole shortness; 0 = no parking
-		float chokeSpread = 1.f;  // choke_spread: shortness taken off per other hunter parked at the choke
 		int maxFrame = 0;  // max_sec in frames: the switch flips by then whatever the mex share; 0 = no cap
 		bool isOver = true;
 	} soloHunt;
-	struct SSoloPark {
-		int chokeId;
-		springai::AIFloat3 spot;
-		int shortFrame;  // its choke was last short then: the claim holds SOLO_PARK_KEEP after
-	};
-	std::map<const IFighterTask*, SSoloPark> soloParks;
-	std::set<int> soloProtectIds;  // NoteSoloProtect
+	std::set<int> soloCommitIds;  // NoteSoloCommit
 	void UpdateSoloHunt();
 	bool attackIdleMerge;  // quota.attack_merge.idle_merge
 	int heavySeenFrame;  // IsEnemyHeavySeen cache: frame heavySeenAge was measured at

@@ -31,9 +31,25 @@ static inline springai::AIFloat3 get_radial_pos(const springai::AIFloat3& pos, f
 	return pos + offset * radius;
 }
 
+// A fixed spot on a ring round pos for seed (a unit id): ids land a golden angle apart, so a group spreads out and a
+// unit's spot stays the same
+static inline springai::AIFloat3 get_ring_pos(const springai::AIFloat3& pos, float radius, int seed)
+{
+	const float angle = std::fmod(seed * 2.39996323, 2 * M_PI);  // the golden angle, radians
+	return pos + springai::AIFloat3(std::cos(angle), 0.f, std::sin(angle)) * radius;
+}
+
 static inline bool is_valid(const springai::AIFloat3& pos)
 {
 	return pos.x != -RgtVector.x;
+}
+
+// pos moved dist toward to, on the ground plane (y kept); pos itself when to is (almost) there
+static inline springai::AIFloat3 get_step_2d(const springai::AIFloat3& pos, const springai::AIFloat3& to, float dist)
+{
+	const springai::AIFloat3 dir(to.x - pos.x, 0.f, to.z - pos.z);
+	const float len = dir.Length2D();
+	return (len > 1.f) ? springai::AIFloat3(pos + dir * (dist / len)) : pos;
 }
 
 // Squared 2D distance from p to the segment a-b
