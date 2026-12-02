@@ -51,12 +51,13 @@ class ISquadTask;
  *   (CSetPiece): not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
  *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most MAX_SITES
- *   (the least valuable joins the nearest), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's
- *   income x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a
- *   threat-aware travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and
- *   speed, the raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering
- *   its weakest static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down
- *   to POOR_KEEP of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
+ *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
+ *   outlying expansion keeps its own), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income
+ *   x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a threat-aware
+ *   travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and speed, the
+ *   raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest
+ *   static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
+ *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
  *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first. A site's
  *   shortfall: its force over those and its cover.

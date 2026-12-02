@@ -16,9 +16,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3); a move toward safety is at once.
   - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each worth itself plus its job,
-    so a constructor building a mex is defended like one; at most 6) each keep a threat-aware travel map, read both
-    ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of sight). A
-    raid that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
+    so a constructor building a mex is defended like one; at most 6, past that the two nearest merge, so the sites stay
+    spread over our ground and an outlying expansion keeps its own) each keep a threat-aware travel map, read both ways:
+    our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of sight). A raid
+    that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
     hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
     `horizon_sec` is forgotten.
   - The defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it till overrun.

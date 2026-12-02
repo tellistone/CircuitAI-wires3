@@ -304,8 +304,8 @@ void CRaidDefence::UpdateSites(int frame)
 {
 	// Our finished statics: each factory its own site, mexes by metal cluster; energy and our ground constructors (the
 	// commander aside: a strongpoint of its own; each at its job, else where it stands) join the nearest site within
-	// SITE_JOIN_DIST (else their own); then the least valuable site (not a factory's) joins the nearest other one till
-	// MAX_SITES are left. A site keeps the id, map and poor mark of an old one within SITE_KEEP_DIST
+	// SITE_JOIN_DIST (else their own); then the two nearest sites merge till MAX_SITES are left. A site keeps the id,
+	// map and poor mark of an old one within SITE_KEEP_DIST
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
@@ -380,17 +380,30 @@ void CRaidDefence::UpdateSites(int frame)
 		});
 		addStatic((i >= 0) ? next[i] : addSite(j.pos), j.unit, j.pos, j.value);
 	}
+	// The two nearest (not two factories) merge, into the factory's or the more valuable one: the sites stay spread over
+	// our ground, and an outlying expansion keeps a site of its own (riots anchor at sites)
 	while (next.size() > MAX_SITES) {
-		auto least = std::min_element(next.begin(), next.end(), [](const SSite& a, const SSite& b) {
-			return (a.factoryId < 0) && ((b.factoryId >= 0) || (a.value < b.value));
-		});
-		const int into = FindNearestSite(next, least->pos, [&least](const SSite& s) { return &s != &*least; });
-		if ((least->factoryId >= 0) || (into < 0)) {
+		size_t a = 0, b = 0;
+		float minSqDist = std::numeric_limits<float>::max();
+		for (size_t i = 0; i < next.size(); ++i) {
+			for (size_t j = i + 1; j < next.size(); ++j) {
+				const float sqDist = next[i].pos.SqDistance2D(next[j].pos);
+				if ((sqDist < minSqDist) && ((next[i].factoryId < 0) || (next[j].factoryId < 0))) {
+					minSqDist = sqDist;
+					a = i;
+					b = j;
+				}
+			}
+		}
+		if (a == b) {
 			break;  // only factories left
 		}
-		next[into].statics.insert(next[into].statics.end(), least->statics.begin(), least->statics.end());
-		next[into].value += least->value;
-		next.erase(least);
+		if ((next[a].factoryId < 0) && ((next[b].factoryId >= 0) || (next[b].value > next[a].value))) {
+			std::swap(a, b);  // a: the one kept
+		}
+		next[a].statics.insert(next[a].statics.end(), next[b].statics.begin(), next[b].statics.end());
+		next[a].value += next[b].value;
+		next.erase(next.begin() + b);
 	}
 	for (SSite& s : next) {
 		const int old = FindNearestSite(sites, s.pos, [&s](const SSite& o) {
