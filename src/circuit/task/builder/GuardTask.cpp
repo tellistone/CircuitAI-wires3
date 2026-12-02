@@ -11,6 +11,8 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include <algorithm>
+
 namespace circuit {
 
 CBGuardTask::CBGuardTask(ITaskManager* mgr, Priority priority, CCircuitUnit* vip, int timeout)
@@ -53,6 +55,16 @@ void CBGuardTask::Stop(bool done)
 	}
 
 	IBuilderTask::Stop(done);
+}
+
+void CBGuardTask::Update()
+{
+	CBuilderManager* builderMgr = static_cast<CBuilderManager*>(manager);
+	if (std::none_of(units.begin(), units.end(), [builderMgr](CCircuitUnit* u) { return builderMgr->IsSiegeCall(u); })) {
+		manager->AbortTask(this);
+		return;
+	}
+	IBuilderTask::Update();
 }
 
 void CBGuardTask::Execute(CCircuitUnit* unit)

@@ -566,6 +566,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **Raid defence's commander call: only a commander is called, and its guard ends with the call.** The call took the
+  first of the builder manager's flee states, which holds every ground builder with the flee on, so a constructor could
+  be called and set to guard a mex or solar. And the guard job outlived the call: a builder standing at its job keeps
+  it, and the job's timeout only counts while nobody is on it, so the guard went on for good. The call now takes our
+  first commander, and the guard job ends once its unit is no longer called.
+
 - **Tower jobs are no longer dropped for any threat at their site.** The pick lets a builder take an armed build under
   threat (the turret makes the spot safe), and keeps it out of flee zones only. But the job's next update tested the
   site with `CanReachAtSafe`, which fails on any threat in the threat map, last-known ghosts of enemies long gone

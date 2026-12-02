@@ -282,8 +282,7 @@ void CRaidDefence::ScanRaiders()
 		best = kept;
 	}
 	rep = (best != byMobile.end()) ? best->second.second : nullptr;
-	const auto& comms = circuit->GetBuilderManager()->GetComms();
-	rep = ((rep == nullptr) && !comms.empty()) ? comms.begin()->first : rep;
+	rep = (rep == nullptr) ? GetCommander() : rep;
 	const CCircuitDef* rdef = (rep != nullptr) ? rep->GetCircuitDef() : nullptr;
 	repMobileId = (rdef != nullptr) ? rdef->GetMobileId() : -1;
 	repSpeed = (rdef != nullptr) ? rdef->GetSpeed() : 0.f;
@@ -1560,8 +1559,7 @@ void CRaidDefence::UpdateCall(int frame)
 	// within horizon_sec (the factory's first, else the biggest shortfall) if it gets there before that raid; released
 	// once the shortfall without it is under one raider, or no raid comes, for posture_hold_sec, and not called again for
 	// posture_hold_sec after
-	const auto& comms = circuit->GetBuilderManager()->GetComms();
-	CCircuitUnit* comm = comms.empty() ? nullptr : comms.begin()->first;
+	CCircuitUnit* comm = GetCommander();
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
 		if (call.commId >= 0) {
@@ -1598,6 +1596,17 @@ void CRaidDefence::UpdateCall(int frame)
 		call.siteId = sites[best].id;
 		circuit->LOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.siteId, sites[best].GetShortfall());
 	}
+}
+
+CCircuitUnit* CRaidDefence::GetCommander() const
+{
+	// The builder manager's flee states hold every ground builder with the flee on, constructors too: the first
+	// commander of them. nullptr: none
+	const auto& comms = circuit->GetBuilderManager()->GetComms();
+	auto it = std::find_if(comms.begin(), comms.end(), [](const auto& kv) {
+		return kv.first->GetCircuitDef()->IsRoleComm();
+	});
+	return (it != comms.end()) ? it->first : nullptr;
 }
 
 bool CRaidDefence::IsCalled(const CCircuitUnit* comm) const

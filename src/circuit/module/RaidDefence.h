@@ -428,6 +428,7 @@ private:
 	void UpdateAnchors();
 	void UpdateAnchor(SAnchor& a) const;
 	void UpdateCall(int frame);
+	CCircuitUnit* GetCommander() const;  // our first commander with a flee state (GetComms holds constructors too)
 	void UpdateFortify();
 
 	// Reserve

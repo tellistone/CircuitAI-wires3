@@ -24,6 +24,10 @@ public:
 	virtual void RemoveAssignee(CCircuitUnit* unit) override;
 
 	virtual void Stop(bool done) override;
+	// The called commander's stand by a static (quota.raid_defence; CBuilderManager::MakeSiegeTask is its only maker):
+	// it ends once the call does. Reevaluate keeps a builder that stands at its job, and the timeout counts only while
+	// nobody is on it, so without this the guard outlived the call
+	virtual void Update() override;
 
 protected:
 	virtual void Execute(CCircuitUnit* unit) override;
