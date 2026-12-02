@@ -7,6 +7,23 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A lost factory is rebuilt on its own spot, so the caretakers it leaves idle get used (`REBUILD` log lines).**
+  - Idle caretakers are those a destroyed factory had in reach and no other factory did. Caretakers in reach of a
+    living factory never count (an air plant switched off while air isn't worth it included).
+  - The lost factory's spot is kept while any of them stands idle in reach of it. The rebuild goes on that spot
+    with the old facing (the constructor reclaims the wreck as it builds). If that's taken, it goes to the nearest
+    site in reach of all of them, then half, then one.
+  - No factory left that makes constructors: the replacement is queued at once, as before, with no waiting. It
+    goes on the lost spot if that's safe when a constructor takes the job (the type lost, if it makes
+    constructors), else next to the constructor.
+  - Otherwise a replacement is owed for 2 minutes: the economy's switch and floor wait, and once the spot has had
+    no threat for 3 s the lost type is queued there at HIGH. Unsafe for 2 minutes: given up.
+  - Any new factory from the switch timer or the `factory_income` floor also goes on a lost spot that has had no
+    threat for 3 s and still has idle caretakers.
+  - If a rebuild is lost within 3 minutes of being queued, there's no rebuild on that spot for 3 minutes.
+  - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
+    economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
+
 - **Raid defence is one plan: pickets spread over our sites, or a main body that screens, attacks and withdraws by the
   correlation of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`:
   `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`,
