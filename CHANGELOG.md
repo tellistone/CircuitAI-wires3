@@ -16,14 +16,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3), but an attack from the screen and a move
     toward safety are at once.
-  - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each worth itself plus its job,
-    so a constructor building a mex is defended like one; at most `max_sites` (6), past that the two nearest merge, so
-    the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware travel map,
-    read both ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has been out of
-    sight). Each map is a path search over the whole map, redone every 5 s, so more sites cost more. A raid that reaches
-    a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one hitting our mexes,
-    constructors or factories, a far mex merged into another site too; one out of sight longer than `horizon_sec` is
-    forgotten.
+  - Sites (factories, mex clusters, energy, and our ground constructors at their jobs, each constructor worth its full
+    cost plus its job, so one building a mex is defended like one; at most `max_sites` (6), past that the two nearest
+    merge, so the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware
+    travel map, read both ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has
+    been out of sight). Each map is a path search over the whole map, redone every 5 s, so more sites cost more. A raid
+    that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
+    hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
+    `horizon_sec` is forgotten.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
     fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
     (where an anchored riot waits), free to attack that raid once it is tracked and keeping its own escape. A tracked
@@ -54,8 +54,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     more, and otherwise holds its site whatever the odds. The constructor and no-cover tiers count only for a site with
     no riot yet, so one riot answers each and the rest spread by need and count. Each waits within `anchor_leash` (400)
     of its site with no target: raid defence decides where they stand, and they no longer park at chokes (with raid
-    defence off they walk round our held ground). Guard slots never pull an anchored riot, and a new one takes no guard
-    slot while the plan runs. The commander is called to a site at least one raider short without it whose spot (or,
+    defence off they walk round our held ground). Guard slots win over the plan except while a raid is on (T > 0 or
+    outnumbered): they may pull its pickets, main body and anchored riots, and a new riot takes a free slot first;
+    while a raid is on, the plan keeps its units and tier 2 takes calm raider guards. The commander is called to a site at least one raider short without it whose spot (or,
     when that is over a cliff or water, the site itself) it can reach, and builds the factory's turret there, else
     stands where an anchored riot waits, between the site and the raid, on a patrol of that spot (no guard order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in time
     (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).

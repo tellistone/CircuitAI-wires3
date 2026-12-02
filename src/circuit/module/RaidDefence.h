@@ -55,7 +55,7 @@ class ISquadTask;
  *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most max_sites
  *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
  *   outlying expansion keeps its own), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income
- *   x INCOME_SEC; a constructor's + its job's (a mex it builds as much as a finished one). Each has a threat-aware
+ *   x INCOME_SEC; a constructor its full cost + its job's (a mex it builds as much as a finished one). Each has a threat-aware
  *   travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and speed, the
  *   raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest
  *   static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
@@ -118,8 +118,8 @@ class ISquadTask;
  *   riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
  *   stays, whatever the odds there. One riot answers a tier: the rest spread by need and count. It stands between its
  *   site and the raid that reaches it soonest, anchor_leash out or half the way, waits there with no target
- *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. The plan's: guard slots
- *   never pull an anchored hunter, and a new one takes no guard slot (CMilitaryManager).
+ *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. Guard slots win (they
+ *   pull an anchored hunter, and a new one takes a free slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
  *   factory's first) if it gets there first and can reach the site's spot or else the site; released once the shortfall
  *   without it is under one raider, or no raid comes, for posture_hold_sec (or at once, both out of its reach), and not
@@ -222,6 +222,9 @@ public:
 	bool IsEnabled() const { return cfg.isEnabled; }
 	// Enabled, and the window still open (the ally team's mexes haven't reached mex_share yet)
 	bool IsOn() const { return cfg.isEnabled && !isOver; }
+	// A raid is on (T > 0, or outnumbered): tier 2 takes calm raider guards, and the plan keeps its units from guard
+	// slots. Else guard slots win: they may pull the reserve's units and anchored hunters
+	bool IsRaidOn() const { return IsOn() && ((threatT > 0.f) || siege.isOutnumbered); }
 	// A tracked raid (not a rush) within protect's zone of pos: a raider there doesn't leave for a guard slot
 	bool IsRaidNear(const springai::AIFloat3& pos) const;
 	// A main role of ours that defends (matched as guard.roles: its own name or the role it acts as); not a flyer, nor

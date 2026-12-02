@@ -368,7 +368,7 @@ void CRaidDefence::UpdateSites(int frame)
 		}
 		addStatic(next[it->second], unit, pos, valueOf(cdef, pos));
 	}
-	// A constructor is worth its own value + its job's (a mex it builds as much as a finished one)
+	// A constructor is worth its full cost + its job's value (a mex it builds as much as a finished one)
 	for (CCircuitUnit* unit : circuit->GetBuilderManager()->GetWorkers()) {
 		CCircuitDef* cdef = unit->GetCircuitDef();
 		const IUnitTask* task = unit->GetTask();
@@ -380,7 +380,7 @@ void CRaidDefence::UpdateSites(int frame)
 		const bool isAt = (job != nullptr) && utils::is_valid(job->GetPosition());
 		const AIFloat3 pos = isAt ? job->GetPosition() : unit->GetPos(frame);
 		const CCircuitDef* jobDef = isAt ? job->GetBuildDef() : nullptr;
-		joins.push_back({unit, pos, valueOf(cdef, pos) + ((jobDef != nullptr) ? valueOf(jobDef, pos) : 0.f)});
+		joins.push_back({unit, pos, cdef->GetCostM() + ((jobDef != nullptr) ? valueOf(jobDef, pos) : 0.f)});
 	}
 	for (const SJoin& j : joins) {
 		const int i = FindNearestSite(next, j.pos, [&j](const SSite& s) {
@@ -1795,7 +1795,7 @@ void CRaidDefence::Recruit(int frame)
 	// units nearest the main body
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const AIFloat3 home = GetHome();
-	const bool isRaid = (threatT > 0.f) || siege.isOutnumbered;
+	const bool isRaid = IsRaidOn();
 	const float maxSec = siege.isOutnumbered ? NONE_SEC : cfg.horizonSec + (float)(frame - shortFrame) / FRAMES_PER_SEC;
 	auto isFree = [this, militaryMgr, frame, isRaid](CCircuitUnit* u) {
 		return IsRole(u->GetCircuitDef()) && !militaryMgr->IsScouting(u)
