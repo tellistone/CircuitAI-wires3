@@ -479,7 +479,7 @@ bool IFighterTask::OrderInDisc(std::vector<SFireClaim>& claims, const SOrder& or
 		}
 		if (enemy != unit->GetTarget()) {
 			CCircuitDef* edef = enemy->GetCircuitDef();
-			circuit->LOG("ESCORT %s #%i on %s%s", unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
+			circuit->DLOG("ESCORT %s #%i on %s%s", unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
 					(edef != nullptr) ? edef->GetDef()->GetName() : "blip", (enemy == target) ? " (group target)" : "");
 		}
 		claim.pos = firePos;
@@ -495,7 +495,7 @@ void IFighterTask::HoldInDisc(SFireClaim& claim, float discRadius, int frame, in
 	CCircuitUnit* unit = claim.unit;
 	CCircuitAI* circuit = manager->GetCircuit();
 	if (unit->GetTarget() != nullptr) {
-		circuit->LOG("ESCORT %s #%i holds: nothing to hit from its disc", unit->GetCircuitDef()->GetDef()->GetName(),
+		circuit->DLOG("ESCORT %s #%i holds: nothing to hit from its disc", unit->GetCircuitDef()->GetDef()->GetName(),
 				unit->GetId());
 	}
 	fireSpots.erase(unit);
@@ -1202,6 +1202,14 @@ float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, f
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatExcl(unit, pos, exclThreat)
 			: std::max(0.f, threatMap->GetThreatAt(unit, pos) - exclThreat);
+}
+
+bool IFighterTask::IsUnitInDanger(CCircuitUnit* unit, int frame, float share) const
+{
+	const float safeThreat = GetEscapeSafeThreat();
+	// Cloaked asked last: an engine call
+	return (safeThreat > 0.f) && IsDangerAt(unit, unit->GetPos(frame), safeThreat * share)
+		&& !unit->GetUnit()->IsCloaked();
 }
 
 bool IFighterTask::IsDangerAt(CCircuitUnit* unit, const AIFloat3& p, float strength) const

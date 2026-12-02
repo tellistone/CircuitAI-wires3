@@ -464,7 +464,7 @@ void CSetPiece::JoinArty(int frame)
 	}
 	if (joined > 0) {
 		stats.arties += joined;
-		circuit->LOG("SETPIECE arty: %i artillery units join (%i in all)", joined, static_cast<int>(arties.size()));
+		circuit->DLOG("SETPIECE arty: %i artillery units join (%i in all)", joined, static_cast<int>(arties.size()));
 	}
 }
 
@@ -473,7 +473,7 @@ void CSetPiece::LeaveArty(const IFighterTask* task)
 	if (arties.erase(task) > 0) {
 		lateJoins.insert(task);  // not again this run: a spot without a route would bring it back every 6 s
 		++stats.artyLeaves;
-		circuit->LOG("SETPIECE arty: one leaves, no firing spot on the target or route to one (%i in all)",
+		circuit->DLOG("SETPIECE arty: one leaves, no firing spot on the target or route to one (%i in all)",
 				static_cast<int>(arties.size()));
 	}
 }
@@ -507,7 +507,7 @@ void CSetPiece::UpdateHeld(int frame)
 	if (!chokeMap->IsReady()) {
 		if (!isNotReadyLogged) {
 			isNotReadyLogged = true;
-			circuit->LOG("SETPIECE waits: the choke map isn't ready (no scan until it is)");
+			circuit->DLOG("SETPIECE waits: the choke map isn't ready (no scan until it is)");
 		}
 		return;
 	}
@@ -1346,7 +1346,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	}
 	arriveFrame = frame + static_cast<int>(goSec * FRAMES_PER_SEC) + ARRIVE_SLACK;  // log only: the label's
 	++stats.starts;
-	circuit->LOG("SETPIECE start%s: %s, P %.1f vs T %.1f%s (x%.2f; %.1f of it from %i enemies around it), %i"
+	circuit->DLOG("SETPIECE start%s: %s, P %.1f vs T %.1f%s (x%.2f; %.1f of it from %i enemies around it), %i"
 			" groups (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f, %.0f),"
 			" arrival in %.0f s",
 			cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away", startPower, startDanger,
@@ -1430,7 +1430,7 @@ void CSetPiece::UpdateTarget(int frame)
 		&& std::all_of(commits.begin(), commits.end(), [](const auto& kv) { return kv.second.isRaid; }))
 	{
 		isRaidOnly = true;
-		circuit->LOG("SETPIECE view: raid groups only, the raid view (T %.1f, %.1f on the plain)", shape.raidDanger,
+		circuit->DLOG("SETPIECE view: raid groups only, the raid view (T %.1f, %.1f on the plain)", shape.raidDanger,
 				shape.danger);
 	}
 	if (isRaidOnly && shape.isRiot) {  // raid groups don't take on a riot
@@ -1614,7 +1614,7 @@ void CSetPiece::NoteArrival(SCommit& c, int frame)
 		maxLate = (timedArrivals == 0) ? late : std::max(maxLate, late);
 		++timedArrivals;
 	}
-	circuit->LOG("SETPIECE arrive%s: a group of %i (%.1f) after %.1f s, %+.1f s from the plan",
+	circuit->DLOG("SETPIECE arrive%s: a group of %i (%.1f) after %.1f s, %+.1f s from the plan",
 			(isTimed && (late > LATE_FRAMES)) ? " late" : "", static_cast<int>(c.task->GetAssignees().size()),
 			c.task->GetRallyStrength(), float(frame - startFrame) / FRAMES_PER_SEC, float(late) / FRAMES_PER_SEC);
 }
@@ -1837,7 +1837,7 @@ void CSetPiece::UpdateFollow(int frame)
 	}
 	if (sent > 0) {
 		stats.follows += sent;
-		circuit->LOG("SETPIECE follow: %i held groups go in behind the first contact, %.1f s from the plan", sent,
+		circuit->DLOG("SETPIECE follow: %i held groups go in behind the first contact, %.1f s from the plan", sent,
 				float(frame - arriveFrame) / FRAMES_PER_SEC);
 	}
 }
@@ -1871,7 +1871,7 @@ bool CSetPiece::StepBack(SCommit& c, int frame)
 	c.isGated = false;  // back to the gate after (Gate)
 	c.releaseFrame = std::max(c.planFrame - GetWalkFrames(c, c.point), frame + GetBackFrames(c, frame) + STEP_PAUSE);
 	ForceUpdate(task, frame);  // it turns back now
-	circuit->LOG("SETPIECE step back: a group of %i (%.1f) in contact %.1f s early, back to (%.0f, %.0f) to come in"
+	circuit->DLOG("SETPIECE step back: a group of %i (%.1f) in contact %.1f s early, back to (%.0f, %.0f) to come in"
 			" with the rest", static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(),
 			float(c.planFrame - frame) / FRAMES_PER_SEC, point.x, point.z);
 	return true;
@@ -1911,7 +1911,7 @@ void CSetPiece::Retime(int frame)
 	const float worstStrength = w.task->GetRallyStrength();
 	const int budget = std::min(MAX_SLIP - slipFrames, MAX_GROUP_SLIP - w.slipFrames);
 	if ((slip > budget + STUCK_FRAMES) && IsWaveStrong(frame, worst)) {
-		circuit->LOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, stuck past its share (%.0f s, %.0f s in"
+		circuit->DLOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, stuck past its share (%.0f s, %.0f s in"
 				" all): let go, the rest keep their time", worstSize, worstStrength, float(slip) / FRAMES_PER_SEC,
 				float(MAX_GROUP_SLIP) / FRAMES_PER_SEC, float(MAX_SLIP) / FRAMES_PER_SEC);
 		Revert(worst, RevertWhy::LATE, frame);
@@ -1938,7 +1938,7 @@ void CSetPiece::Retime(int frame)
 			++timedIn;
 		}
 	}
-	circuit->LOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, the wave waits for it, arrival in %.1f s"
+	circuit->DLOG("SETPIECE slip: a group of %i (%.1f) %.1f s behind the plan, the wave waits for it, arrival in %.1f s"
 			" (%i reinforcements timed in)", worstSize, worstStrength, float(slip) / FRAMES_PER_SEC,
 			float(arriveFrame - frame) / FRAMES_PER_SEC, timedIn);
 	SetLabel();
@@ -2044,7 +2044,7 @@ void CSetPiece::Go(int apart, int frame)
 	++stats.goes;
 	stats.lateGoes += (apart > 0) ? 1 : 0;
 	stats.gateWaitSum += float(waited) / FRAMES_PER_SEC;
-	circuit->LOG("SETPIECE go%s: %i groups go in, %i waited at the gate (up to %.1f s), %.1f s from the plan%s",
+	circuit->DLOG("SETPIECE go%s: %i groups go in, %i waited at the gate (up to %.1f s), %.1f s from the plan%s",
 			(apart > 0) ? " (late)" : "", groups, gated, float(waited) / FRAMES_PER_SEC,
 			float(frame - arriveFrame) / FRAMES_PER_SEC, (apart > 0) ? ", some still on their way" : "");
 }
@@ -2099,7 +2099,7 @@ void CSetPiece::ShiftPoint(SCommit& c, int clock, int frame)
 	if (off > 0) {
 		++ring.backs;
 		++stats.ringBacks;
-		circuit->LOG("SETPIECE ring: a group of %i (%.1f) back %.0f elmos, the target %.1f s nearer than its hold",
+		circuit->DLOG("SETPIECE ring: a group of %i (%.1f) back %.0f elmos, the target %.1f s nearer than its hold",
 				static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(), moved,
 				float(off) / FRAMES_PER_SEC);
 	} else {
@@ -2165,7 +2165,7 @@ void CSetPiece::Join(int frame)
 		c.isFollow = IsToFollow(c);
 		TimeGroup(c, c.isReinforce ? (frame + walk) : plan, walk, frame);
 		++stats.lateJoins;
-		circuit->LOG("SETPIECE join: a group of %i (%.1f), %s, contact in %.1f s",
+		circuit->DLOG("SETPIECE join: a group of %i (%.1f), %s, contact in %.1f s",
 				static_cast<int>(task->GetAssignees().size()), task->GetRallyStrength(),
 				c.isReinforce ? "a reinforcement (it can't make the plan)" : "timed into the ring",
 				float(walk) / FRAMES_PER_SEC);
@@ -2198,7 +2198,7 @@ void CSetPiece::Rush(SCommit& chased, float allBase, int frame)
 			released += (&c != &chased) ? 1 : 0;
 		}
 	}
-	circuit->LOG("SETPIECE rush: a group of %i (%.1f, %.0f%% of P) caught early in contact, every group goes now (%i"
+	circuit->DLOG("SETPIECE rush: a group of %i (%.1f, %.0f%% of P) caught early in contact, every group goes now (%i"
 			" more released)", static_cast<int>(chased.task->GetAssignees().size()), chased.task->GetRallyStrength(),
 			100.f * GetBase(chased.task) / std::max(allBase, 1e-3f), released);
 	SetLabel();
@@ -2211,7 +2211,7 @@ void CSetPiece::Revert(const IFighterTask* task, RevertWhy why, int frame)
 		return;
 	}
 	ISquadTask* group = it->second.task;
-	circuit->LOG("SETPIECE revert (%s): a group of %i (%.1f)", REVERT_NAMES[static_cast<size_t>(why)],
+	circuit->DLOG("SETPIECE revert (%s): a group of %i (%.1f)", REVERT_NAMES[static_cast<size_t>(why)],
 			static_cast<int>(group->GetAssignees().size()), group->GetRallyStrength());
 	++reverts[static_cast<size_t>(why)];
 	lateJoins.insert(task);  // let go: it doesn't join again this run (Join)
@@ -2279,7 +2279,7 @@ void CSetPiece::End(EndWhy why, int frame)
 		snprintf(spreadText + len, sizeof(spreadText) - len, ", plan moved back %.0f s",
 				float(slipFrames) / FRAMES_PER_SEC);
 	}
-	circuit->LOG("SETPIECE end (%s) after %.1f s: %i groups left, %i members left (P %.1f vs T %.1f, %.1f of it from"
+	circuit->DLOG("SETPIECE end (%s) after %.1f s: %i groups left, %i members left (P %.1f vs T %.1f, %.1f of it from"
 			" %i enemies around it; at the start P %.1f vs T %.1f, %.1f around), %i killed (%.0f of %.0f threat)%s;"
 			" ring: %i back, %i in, %i stopped%s; %i step backs%s; %i of our buildings lost to it (%i before any"
 			" arrival); cooldown %.0f s", END_NAMES[static_cast<size_t>(why)], float(frame - startFrame) / FRAMES_PER_SEC,
@@ -2470,7 +2470,7 @@ void CSetPiece::LogMinute()
 	if ((stats.starts == 0) && (stats.contactSkips == 0) && !isRunning) {
 		return;
 	}
-	circuit->LOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
+	circuit->DLOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
 			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
 			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"

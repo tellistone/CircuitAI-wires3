@@ -537,7 +537,7 @@ void CFGuardTask::DebugLog(CCircuitUnit* vip, const char* event) const
 	}
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
-	circuit->LOG("GUARD %s | vip %i %s | guard %s | ally %.2f enemy %.2f | safe %i (for %.1fs) retreat %i cooldown %.1fs",
+	circuit->DLOG("GUARD %s | vip %i %s | guard %s | ally %.2f enemy %.2f | safe %i (for %.1fs) retreat %i cooldown %.1fs",
 			event, vip->GetId(), vip->GetCircuitDef()->GetDef()->GetName(),
 			units.empty() ? "none" : (*units.begin())->GetCircuitDef()->GetDef()->GetName(),
 			lastAlly, lastEnemy, isVipSafe, (safeSince < 0) ? 0.f : float(frame - safeSince) / FRAMES_PER_SEC,

@@ -46,6 +46,7 @@ public:
 
 	bool IsAntiHeavy() const { return isAntiHeavy; }
 	bool IsFleeing() const { return isFleeing; }
+	virtual bool IsEscaping(int frame) const override { return isFleeing; }
 	// CSetPiece::ForEachArty: a firing spot on the running set piece's members (FindFireSpot), here or to walk to; none
 	// found: not looked for again for 6 s
 	bool HasSetPieceSpot(CCircuitUnit* unit);

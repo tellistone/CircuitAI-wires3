@@ -61,6 +61,8 @@ public:
 	// Running along an escape path, or recharging low shields (quota.attack_shield_flee): neither covers allies nor
 	// counts as support (protect, attack balance)
 	virtual bool IsFleeing(int frame) const override { return (frame < fleeFrame) || isShieldLow; }
+	// No flee and no pull-back (UpdateEscape): a fight inside the base defence radius, or cornered there
+	virtual bool IsStandingGround(int frame) const override { return IsHoldingGround(frame) || isCorneredHold; }
 	// The cover this group lends our other attack groups (quota.attack_ally_cover, CAllyCover): the strength it picks
 	// with (GetPickStrength: lower for a few seconds after an escape) around its leader, out to its fire range past its
 	// units' spread. false: none (fleeing)

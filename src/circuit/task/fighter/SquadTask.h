@@ -73,6 +73,7 @@ public:
 	bool IsProtecting() const;
 	// Running along an escape path: a committed group counts 0 meanwhile. Default: never
 	virtual bool IsFleeing(int frame) const { return false; }
+	virtual bool IsEscaping(int frame) const override { return IsFleeing(frame) || IsFleeRunning(); }
 	/*
 	 * Set piece attack (quota.set_piece, CSetPiece)
 	 */

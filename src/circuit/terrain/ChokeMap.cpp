@@ -404,7 +404,7 @@ void CChokeMap::InitMoveClasses()
 			text << "[vehicle]";
 		}
 	}
-	circuit->LOG("%s", text.str().c_str());
+	circuit->DLOG("%s", text.str().c_str());
 }
 
 std::shared_ptr<CChokeMap::SBuildJob> CChokeMap::MakeJob(bool isMasks, bool isGraph, const std::vector<int>& trafficClasses)
@@ -676,7 +676,7 @@ void CChokeMap::ApplyJob(SBuildJob& job)
 			isTrafficDirty |= isReady;
 			isOpennessDirty = true;
 		}
-		circuit->LOG("CHOKE masks: %.1f ms%s", job.maskMs, job.isMasksChanged ? ", changed" : "");
+		circuit->DLOG("CHOKE masks: %.1f ms%s", job.maskMs, job.isMasksChanged ? ", changed" : "");
 	}
 	if (job.isGraph || job.isTerrainCheck) {
 		isTerrainPending = job.isTerrainDeferred;  // the graph was checked against these masks
@@ -696,7 +696,7 @@ void CChokeMap::ApplyJob(SBuildJob& job)
 			MakeDestinations();
 		}
 		nextAnalysisFrame = frame;
-		circuit->LOG("CHOKE graph: %i regions, %i chokes, %.1f ms on %ix%i cells%s", (int)graph.GetRegions().size(),
+		circuit->DLOG("CHOKE graph: %i regions, %i chokes, %.1f ms on %ix%i cells%s", (int)graph.GetRegions().size(),
 				(int)graph.GetChokes().size(), job.graphMs, graph.GetMask().width, graph.GetMask().height,
 				DescribeRelaxed().c_str());
 		overlay->OnGraphBuilt();
@@ -709,7 +709,7 @@ void CChokeMap::ApplyJob(SBuildJob& job)
 			pendingTraffic.erase(std::remove(pendingTraffic.begin(), pendingTraffic.end(), c), pendingTraffic.end());
 		}
 		Reblend();
-		circuit->LOG("CHOKE traffic: %i layers, %.1f ms", (int)job.trafficTypes.size(), job.trafficMs);
+		circuit->DLOG("CHOKE traffic: %i layers, %.1f ms", (int)job.trafficTypes.size(), job.trafficMs);
 	}
 	isReady = !graph.IsEmpty();
 	++version;

@@ -1,5 +1,11 @@
 // Mono-space font required
 {
+// Master switch for debug output. true = the feature log lines in infolog (RAIDDEF, SETPIECE, BALANCE, PROTECT, CHOKE, TURRET, REBUILD, ...),
+// the public chat lines (economy.chat, set_piece.chat) and the set piece map labels, as their own keys say. false = all of them off,
+// whatever those keys say (also flee_log, guard.debug, economy.opening.log, economy.restore.log): false for a release (as shipped), true for test games.
+// Always printed: the version, terrain and config-load lines, CONFIG warnings, errors, RESIGN and TASK orphan; SLOW frame warnings
+// are debug lines, as are the startup config summaries (DENSITY, MS_PULL config, THR_MOD config, ...). Missing = true
+"debug_log": false,
 "quota": {
 	"scout": 1,  // max scout units out of raiders
 	"scout_per_mex": 1.0,
@@ -437,6 +443,19 @@
 	"keep_sec": 20.0,  // (b) a threat on radar counts this long after it left LOS (a recloaked Phantom: its 17 s reload); out of radar and LOS it doesn't
 	"hold_sec": 2.0,  // a planted unit stays this long after the reason last held
 	"idle_sec": 8.0  // planted for (a) only with its weapon ready this long (not hitting): (a) is ignored this long, so its task can move it
+},
+
+// "attribute": ["light_plant"] (per unit) = as "plant" (a) only: never moves while its target or an armed enemy in LOS
+// is within reach ("plant" reach, hold_sec and idle_sec apply; "plant".threats don't), UNLESS it must move: its task
+// is a health retreat, its group runs (attack/raid escape, low shields, anti-air/anti-heavy flee, artillery flee), or
+// the threat where it stands reaches its group's escape line (the threat the squad pulls endangered units back from)
+// x "danger" (not while an attack group holds ground in the base defence radius). Then it unplants at once and isn't
+// planted again for "mute_sec". A unit not yet planted plants only under that line x quota.danger_margin[0], so one
+// hit doesn't release it again. Groups with no escape (defend, guard, rally, support) release it only on a health
+// retreat. A unit with both attributes is a "plant" one
+"light_plant": {
+	"danger": 1.0,  // its spot is too threatened at this x the threat its group's escape tolerates there (1 = the escape's own line; higher = more stubborn)
+	"mute_sec": 4.0  // after a release a target doesn't plant it again for this long (no stop-start at the danger line)
 },
 
 // Anti-heavy squads (main role anti_heavy: Lance, Ultimatum, Scorpion, Merlin, ...)

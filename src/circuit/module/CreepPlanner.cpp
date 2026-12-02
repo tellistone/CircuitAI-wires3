@@ -71,7 +71,7 @@ void CCreepPlanner::Update()
 
 	if (frame >= logFrame) {
 		logFrame = frame + LOG_FRAMES;
-		circuit->LOG("CREEP %i of %i steps queued or under way, %i lanes of a line of %i; this second skipped: %i not "
+		circuit->DLOG("CREEP %i of %i steps queued or under way, %i lanes of a line of %i; this second skipped: %i not "
 				"live, %i resting, %i stepping, %i claimed, %i helped, %i no turret, %i no progress, %i in enemy reach, "
 				"%i with no builder near, %i ends under threat; %i lost lately", (int)jobLanes.size(), most,
 				(int)lanes.size(), lineSize, skips[NOT_LIVE], skips[RESTING], skips[STEPPING], skips[CLAIMED],

@@ -721,7 +721,10 @@ private:
 	void Unplant(CCircuitUnit* unit, bool isPlayer);
 	void ReadPlantThreats(int frame);  // plantThreats: the "plant".threats enemies that count now
 	enum class PlantReason: char {NONE, TARGET, THREAT};  // (a) a target in reach, (b) a threat has it in range
-	PlantReason GetPlantReason(CCircuitUnit* unit, int frame);
+	PlantReason GetPlantReason(CCircuitUnit* unit, int frame, bool isLight);
+	// "light_plant": must the unit be free to move (its task a retreat, its group running, its spot too threatened)?
+	// isPlanted: judged at the danger line; not yet planted: under the line x quota.danger_margin
+	bool IsLightPlantReleased(CCircuitUnit* unit, int frame, bool isPlanted) const;
 	// Response gates and income multipliers (response.<role>.territory_max, unlock_after, income_curve), every 2 s
 	void UpdateResponseGates();
 	void UpdateAllyResponse();
@@ -973,8 +976,11 @@ private:
 		int keepFrames;  // "plant".keep_sec in frames: a threat on radar counts this long after it left LOS
 		int holdFrames;  // "plant".hold_sec in frames: a planted unit stays this long after the reason last held
 		int idleFrames;  // "plant".idle_sec in frames: planted for a target only, weapon ready this long: (a) muted
+		float lightDanger;  // "light_plant".danger: x the task's escape strength where the unit stands (too threatened)
+		int lightMuteFrames;  // "light_plant".mute_sec in frames: after a release, a target doesn't plant it this long
 	} plantCfg;
 	std::vector<CEnemyUnit*> plantThreats;  // UpdatePlant: the threats that count now
+	bool isPlantThreats = false;  // a "plant" type and "plant".threats exist: plantThreats is read
 	std::unordered_map<CCircuitDef::Id, ballistics::SShell> plantShells;  // per plant type: its main weapon's shell
 	bool attackBaseGather;  // quota.attack_merge.base_gather
 	// quota.solo_hunt: units of these main roles hunt alone on our ground until the ally team first holds mex x the
