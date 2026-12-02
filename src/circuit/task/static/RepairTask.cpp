@@ -79,23 +79,30 @@ void CSRepairTask::Update()
 		}
 		// Measured from each nano, not from where the target stood when the job began: a target that left a nano's
 		// reach frees that nano. Jobs are taken at 0.9 of the range, so a target on the edge doesn't flip it
+		CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 		decltype(units) outUnits;
 		for (CCircuitUnit* unit : units) {
 			if (!IsInReach(unit, repTarget, frame)) {
 				outUnits.insert(unit);
 			}
 		}
-		if (outUnits.size() == units.size()) {
+		const bool isAllOut = (outUnits.size() == units.size());
+		if (isAllOut) {
 			manager->AbortTask(this);
-			return;
+		} else {
+			for (CCircuitUnit* unit : outUnits) {
+				manager->AssignTask(unit, manager->GetIdleTask());
+			}
 		}
 		for (CCircuitUnit* unit : outUnits) {
-			manager->AssignTask(unit, manager->GetIdleTask());
+			factoryMgr->AssistNext(unit);  // at once, not after the idle pass's guard
+		}
+		if (isAllOut) {
+			return;
 		}
 		// nano.repair_first: the job order of CFactoryManager::PickAssistJob, looked at again from the first nano. A frame
 		// gives way to what comes before it; a repair only while it's under fire (to a frame or a repair not under fire),
 		// so two repairs never trade places as their lost health shrinks, and a frame never takes over from a frame
-		CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 		const bool isFrame = repTarget->GetUnit()->IsBeingBuilt();
 		if (!isFrame && !factoryMgr->IsRepairSlow(repTarget)) {
 			return;
@@ -112,12 +119,15 @@ void CSRepairTask::Update()
 		IBuilderTask* task = factoryMgr->EnqueueAssist(job, nano);
 		decltype(units) tmpUnits = units;
 		for (CCircuitUnit* unit : tmpUnits) {
-			// Only the nanos that reach the new job (the scan was round the first one); the rest look again
-			const bool isReach = (job.target == nullptr)
-					|| ((job.target != unit) && IsInReach(unit, job.target, frame));  // a nano can't repair itself
-			manager->AssignTask(unit, isReach ? static_cast<IUnitTask*>(task) : manager->GetIdleTask());
+			// Only the nanos that reach the new job (the scan was round the first one, which always does); the rest
+			// keep working on this one
+			if ((job.target == nullptr) || ((job.target != unit) && IsInReach(unit, job.target, frame))) {
+				manager->AssignTask(unit, task);
+			}
 		}
-		manager->AbortTask(this);
+		if (units.empty()) {
+			manager->AbortTask(this);
+		}
 	}
 }
 
@@ -136,7 +146,20 @@ void CSRepairTask::Finish()
 
 void CSRepairTask::OnUnitIdle(CCircuitUnit* unit)
 {
+	// Done (the target is whole or gone): its nanos take their next job now, not after the idle pass's 20-frame guard;
+	// repairs now come between frames (nano.repair_first). Not on an order the engine refused, which would ask again
+	// each frame
+	CCircuitAI* circuit = manager->GetCircuit();
+	CAllyUnit* repTarget = circuit->GetFriendlyUnit(targetId);
+	const bool isDone = (repTarget == nullptr) || (!repTarget->GetUnit()->IsBeingBuilt()
+			&& (repTarget->GetUnit()->GetHealth() >= repTarget->GetUnit()->GetMaxHealth()));
+	const decltype(units) nanos = units;  // copy: DoneTask empties it
 	manager->DoneTask(this);
+	if (isDone) {
+		for (CCircuitUnit* nano : nanos) {
+			circuit->GetFactoryManager()->AssistNext(nano);
+		}
+	}
 }
 
 void CSRepairTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)

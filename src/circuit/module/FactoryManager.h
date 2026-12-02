@@ -109,6 +109,9 @@ public:
 		bool isSlow = false;  // REPAIR: under fire (IsRepairSlow)
 	};
 	SAssistJob PickAssistJob(CCircuitUnit* nano);
+	// An idle nano's next job now, not after the idle pass's 20-frame guard. None: it stays idle for that pass, not on
+	// a 3 s wait that a frame started in the next few frames wouldn't end (AssistNear's ASSIST_RELOOK)
+	bool AssistNext(CCircuitUnit* nano);
 	IBuilderTask* EnqueueAssist(const SAssistJob& job, CCircuitUnit* nano);  // nullptr for NONE
 	// Zero-K repairs a unit hit in the last 10 s at 1/4 speed. Only our own units' hits are seen: an ally's never is
 	bool IsRepairSlow(CAllyUnit* unit) const;

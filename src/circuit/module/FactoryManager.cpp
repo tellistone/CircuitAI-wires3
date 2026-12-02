@@ -1862,6 +1862,19 @@ IBuilderTask* CFactoryManager::EnqueueAssist(const SAssistJob& job, CCircuitUnit
 	}
 }
 
+bool CFactoryManager::AssistNext(CCircuitUnit* nano)
+{
+	if (nano->GetTask() != idleTask) {
+		return false;
+	}
+	IBuilderTask* task = EnqueueAssist(PickAssistJob(nano), nano);
+	if (task == nullptr) {
+		return false;
+	}
+	AssignTask(nano, task);
+	return true;
+}
+
 IUnitTask* CFactoryManager::CreateAssistTask(CCircuitUnit* unit)
 {
 	IBuilderTask* task = EnqueueAssist(PickAssistJob(unit), unit);
