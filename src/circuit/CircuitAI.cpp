@@ -1019,6 +1019,9 @@ int CCircuitAI::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker, int weapon
 //		return 0;
 //	}
 //	unit->SetDamagedFrame(lastFrame);
+	if (damage >= 0.01f) {  // as Zero-K's unit_repair_speed.lua counts a hit (CFactoryManager::IsRepairSlow)
+		unit->SetDamagedFrame(lastFrame);
+	}
 
 	// Unseen attacker: paint a fake enemy on the threat map. Skip friendly fire, or our own army
 	// becomes a threat that groups and builders avoid.

@@ -306,6 +306,9 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 	}
 
 	isMobileBuilding = customParams.find("mobilebuilding") != customParams.end();  // Zero-K tests it is there
+	// The AI interface has no UnitDef.repairable. Zero-K sets it false on its drones and on the two dontcount units
+	// that regen (Wolverine mine, temporary shield); the engine refuses a repair order on them
+	isRepairable = !IsParamOn(customParams, "is_drone") && !IsParamOn(customParams, "dontcount");
 
 	it = customParams.find("is_drone");
 	if ((it != customParams.end()) && (utils::string_to_int(it->second) == 1)) {

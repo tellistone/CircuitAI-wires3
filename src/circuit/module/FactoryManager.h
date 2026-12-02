@@ -99,9 +99,23 @@ public:
 	CRecruitTask* UpdateEscalationAA(CCircuitUnit* unit);
 	bool IsHighPriority(CAllyUnit* unit) const;
 	// nano.hand_off: there may be work for nanos at unit (a new frame, a hit, a retreat arriving): the free ones in reach
-	// look for a job now, not when their 3 s wait or the idle pass ends. isHit: unit is hurt, so nanos on a frame in reach
-	// look too (nano.repair_first)
-	void AssistNear(CCircuitUnit* unit, bool isHit = false);
+	// look for a job now, not when their 3 s wait or the idle pass ends
+	void AssistNear(CCircuitUnit* unit);
+
+	// nano.repair_first: a nano's job, the one order for CreateAssistTask and the static repair/reclaim tasks' re-look.
+	// By value per build-power second in Zero-K: a repair gives 1.5 (repairspeed = workertime / 0.666, no metal), a frame
+	// 1, a repair of a unit hit in the last 10 s 0.375 (unit_repair_speed.lua: 4x slower). So: repair, frame, repair
+	// under fire, but metal empty (a frame stalls) only a high-priority frame goes before a repair, and reclaim before
+	// the other frames, as ever
+	struct SAssistJob {
+		enum class Kind: char {NONE, REPAIR, FRAME, RECLAIM} kind = Kind::NONE;
+		CAllyUnit* target = nullptr;  // REPAIR, FRAME
+		bool isSlow = false;  // REPAIR: under fire (IsRepairSlow)
+	};
+	SAssistJob PickAssistJob(CCircuitUnit* nano);
+	IBuilderTask* EnqueueAssist(const SAssistJob& job, CCircuitUnit* nano);  // nullptr for NONE
+	// Zero-K repairs a unit hit in the last 10 s at 1/4 speed. Only our own units' hits are seen: an ally's never is
+	bool IsRepairSlow(CAllyUnit* unit) const;
 
 	CCircuitDef* GetFactoryToBuild(springai::AIFloat3 position = -RgtVector,
 								   bool isStart = false, bool isReset = false);

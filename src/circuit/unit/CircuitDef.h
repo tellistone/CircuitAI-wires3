@@ -373,6 +373,7 @@ public:
 	// temporary shield)
 	bool IsMobileBuilding() const { return isMobileBuilding; }
 	bool IsAbleToRepair()  const { return isAbleToRepair; }
+	bool IsRepairable()    const { return isRepairable; }
 	bool IsAbleToReclaim() const { return isAbleToReclaim; }
 	bool IsAbleToAssist()  const { return isAbleToAssist; }
 	bool IsAssistable()    const { return buildTime < 1e6f; }
@@ -572,6 +573,7 @@ private:
 	bool isAbleToJump : 1;
 	bool isMobileBuilding : 1;
 	bool isAbleToRepair : 1;
+	bool isRepairable : 1;  // others can repair it once finished
 	bool isAbleToReclaim : 1;
 	bool isAbleToAssist : 1;
 
