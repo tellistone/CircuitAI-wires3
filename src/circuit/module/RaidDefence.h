@@ -60,11 +60,13 @@ class ISquadTask;
  *   raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest
  *   static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
  *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
- * - Our strength at a site, there or getting there before the earliest raid: the riots anchored to it, the commander
- *   called to it, and the main body: at its fire sack while withdrawing, else at every site it reaches first
- *   (dispersed: its pickets). A site's shortfall: its force over those and its cover. With raid_factor each unit of
- *   ours (turrets too) counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids'
- *   threat has theirs.
+ * - Our strength at a site, interposed in time: at its post spot (between it and its earliest raid, anchor_leash out or
+ *   half the way) before that raid gets there (ours: to the site by its map and out to the spot, 0 within
+ *   ANCHOR_MOVE_DIST of the spot; the raid's: its tE less the spot's hop at its speed). Those: the riots anchored to
+ *   it, the commander called to it, and the main body: at its fire sack while withdrawing, else at every site it
+ *   interposes at (dispersed: its pickets). A site's shortfall: its force over those and its cover. With raid_factor
+ *   each unit of ours (turrets too) counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments,
+ *   as the raids' threat has theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T
  *   less the anchored riots' plain power (GetCoverPower, no raid_thr_mod; wherever they stand), at most max_share of our raid groups' strength
@@ -74,8 +76,8 @@ class ISquadTask;
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
  * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
  * its earliest raid), may attack that raid once it is tracked, and keep their own escape; they count at the site if
- * there before its earliest raid. A tracked raid (not a rush) needs the main body when, at the attractive site it
- * reaches soonest, its pickets (those there before its earliest raid; while one main body, the whole units it would
+ * interposed in time. A tracked raid (not a rush) needs the main body when, at the attractive site it
+ * reaches soonest, its pickets (those interposed in time; while one main body, the whole units it would
  * get if the defenders were dealt out now) with the site's cover, anchors and commander have COF under cof_fight
  * against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec (< 0:
  * one main body always) and the main body is screening with no detachment out.
@@ -111,21 +113,25 @@ class ISquadTask;
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
- * - Anchors: the solo hunters spread over the sites. Short: a site its turrets, riots and the called commander don't
- *   hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one with no
- *   riot where a constructor works out of turret cover first, then a short one, then one with no riot and no turret
- *   cover, then the fewest riots, then the nearest the front (the soonest its earliest raid, or a phantom at our line's
- *   chokes, gets there). An anchored one goes there too when that is a better tier (riotless bare constructor, short,
- *   riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
- *   stays, whatever the odds there. One riot answers a tier: the rest spread by need and count. It stands between its
- *   site and the raid that reaches it soonest, anchor_leash out or half the way, waits there with no target
- *   (quota.solo_hunt's parking), and hunts only within anchor_leash + its range of its site. Guard slots win (they
- *   pull an anchored hunter, and a new one takes a free slot first) except while a raid is on (IsRaidOn).
- * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec (the
- *   factory's first) if it gets there first and can reach the site's spot or else the site; released once the shortfall
- *   without it is under one raider, or no raid comes, for posture_hold_sec (or at once, both out of its reach), and not
- *   called again for posture_hold_sec after. There it builds the factory's turret, fights at home, or stands at the
- *   site's spot between the site and the raid (an anchored riot's, else the site; CBuilderManager).
+ * - Anchors: the solo hunters spread over the sites (the solo hunt doesn't end while raid defence is on). Short: a site
+ *   its turrets, riots and the called commander don't hold against the biggest raid that reaches it (Bmax when none). A
+ *   new hunter goes to the best site: one with no riot that a raid reaches within horizon_sec and that this riot
+ *   interposes at in time (raided) first, then one with no riot where a constructor works out of turret cover, then a
+ *   short one, then one with no riot and no turret cover, then the fewest riots, then the nearest the front (the
+ *   soonest its earliest raid, or a phantom at our line's chokes, gets there). An anchored one goes there too when that
+ *   is a better tier (raided, riotless bare constructor, short, riotless and uncovered) than its own judged without it,
+ *   or as good, short, and its own has 2 riots more; else it stays, whatever the odds there. One riot answers a tier:
+ *   the rest spread by need and count. It stands between its site and the raid that reaches it soonest, anchor_leash
+ *   out or half the way, waits there with no target (quota.solo_hunt's parking), and hunts only within anchor_leash +
+ *   its range of its site. Guard slots win (they pull an anchored hunter, and a new one takes a free slot first) except
+ *   while a raid is on (IsRaidOn).
+ * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
+ *   interposes there in time, or else gets to the site within horizon_sec after the raid (late: a site holds several
+ *   statics; those it interposes at first, then the factory's), and can reach the site's spot or else the site;
+ *   released once the shortfall without it is under one raider, or no raid comes, for posture_hold_sec (or at once,
+ *   both out of its reach), and not called again for posture_hold_sec after. There it builds the factory's turret,
+ *   fights at home, or stands at the site's spot between the site and the raid (an anchored riot's, else the site;
+ *   CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
@@ -328,9 +334,9 @@ private:
 		ICoreUnit::Id factoryId = -1;  // a factory's site; -1: mexes and energy
 		std::vector<std::pair<ICoreUnit::Id, springai::AIFloat3>> statics;
 		float cover = 0.f;  // at its weakest static
-		float anchors = 0.f;  // the riots anchored there, there or in time
-		float comm = 0.f;  // the commander called there, there or in time
-		float main = 0.f;  // the main body: at its fire sack while withdrawing, else wherever it gets there in time
+		float anchors = 0.f;  // the riots anchored there, interposed in time (IsInterposed)
+		float comm = 0.f;  // the commander called there, interposed in time
+		float main = 0.f;  // the main body: at its fire sack while withdrawing, else wherever it interposes in time
 		float force = 0.f;  // the enemy's (GetForceAt)
 		float biggest = 0.f;  // the biggest tracked raid's force that reaches it within horizon_sec; none: Bmax
 		bool isBareBuilder = false;  // a constructor of ours there is out of turret cover
@@ -338,6 +344,8 @@ private:
 		springai::AIFloat3 earlyPos = -RgtVector;
 		float earlyAny = std::numeric_limits<float>::max();  // ... with the phantoms in standby
 		springai::AIFloat3 earlyAnyPos = -RgtVector;
+		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): between it and its earliest raid
+		float postEarly = std::numeric_limits<float>::max();  // the earliest raid's time to the post spot
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetShortfall() const { return force - cover - anchors - comm - main; }
@@ -405,9 +413,15 @@ private:
 	bool IsInTime(const SSite& site, CCircuitUnit* unit, float earliest) const {
 		return GetArriveSec(site, unit) <= earliest;
 	}
+	// Interposed: at the site's post spot, between it and its earliest raid, before that raid gets there
+	float GetInterposeSec(const SSite& site, const springai::AIFloat3& pos, float speed) const;
+	bool IsInterposed(const SSite& site, const springai::AIFloat3& pos, float speed) const {
+		return GetInterposeSec(site, pos, speed) <= site.postEarly;
+	}
+	bool IsInterposed(const SSite& site, CCircuitUnit* unit) const;
 	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
 	float GetDefencePower(const ISquadTask* group) const;  // its GetSafeThreat, a raid group's x GetUnitPowerMod
-	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it is there before a raid
+	float GetPowerInTime(const SSite& site, ICoreUnit::Id id) const;  // the unit's power if it interposes in time
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
@@ -455,7 +469,7 @@ private:
 	void UpdateMode(int frame);  // dispersed or one main body
 	void UpdatePickets();
 	SOrder GetPicketOrder(size_t site) const;
-	float GetPicketsAt(const SSite& site) const;  // the strength of the site's pickets there before its earliest raid
+	float GetPicketsAt(const SSite& site) const;  // the strength of the site's pickets interposed in time
 	// Between the site and the raid that reaches it soonest (or the phantom): an anchored riot's spot, its pickets'
 	springai::AIFloat3 GetPostSpot(const SSite& s) const;
 

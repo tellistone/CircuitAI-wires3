@@ -2316,8 +2316,9 @@ void CMilitaryManager::NoteSoloCommit(CCircuitUnit* unit)
 
 void CMilitaryManager::UpdateSoloHunt()
 {
-	// One-off: once the ally team's finished mexes reach mex x the map's spots, solo hunters turn attack-bound for
-	// good (CDefendTask::Update hands each one over); losing mexes later doesn't switch it back
+	// One-off: once the ally team's finished mexes reach mex x the map's spots (or at max_sec), and raid defence is off,
+	// solo hunters turn attack-bound for good (CDefendTask::Update hands each one over); losing mexes later doesn't
+	// switch it back. While raid defence is on it keeps them as its riots (anchors)
 	if (soloHunt.isOver) {
 		return;
 	}
@@ -2343,7 +2344,7 @@ void CMilitaryManager::UpdateSoloHunt()
 	const float share = (spotCount > 0) ? (float)metalMgr->GetMexCount() / spotCount : 1.f;  // no spots: over at once
 	const int frame = circuit->GetLastFrame();
 	const bool isTimeUp = (soloHunt.maxFrame > 0) && (frame >= soloHunt.maxFrame);  // max_sec: e.g. FFA, big maps
-	if ((share >= soloHunt.mexShare) || isTimeUp) {
+	if (((share >= soloHunt.mexShare) || isTimeUp) && !raidDefence->IsOn()) {  // raid defence keeps its riots
 		soloHunt.isOver = true;
 		soloCommitIds.clear();  // the ones still in a committed fight stay in the army
 		circuit->DLOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,
