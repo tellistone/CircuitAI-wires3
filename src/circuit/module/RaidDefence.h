@@ -75,9 +75,10 @@ class ISquadTask;
  * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) wait at its spot (an anchored riot's: towards
  * its earliest raid), may attack that raid once it is tracked, and keep their own escape; they count at the site if
  * there before its earliest raid. A tracked raid (not a rush) needs the main body when, at the attractive site it
- * reaches soonest, an even share of R over the posts with the site's cover, anchors and commander has COF under
- * cof_fight against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec
- * (< 0: one main body always) and the main body is screening with no detachment out.
+ * reaches soonest, its pickets (those there before its earliest raid; while one main body, the whole units it would
+ * get if the defenders were dealt out now) with the site's cover, anchors and commander have COF under cof_fight
+ * against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec (< 0:
+ * one main body always) and the main body is screening with no detachment out.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
  * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with

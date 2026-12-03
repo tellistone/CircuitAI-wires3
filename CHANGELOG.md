@@ -44,8 +44,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
     fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
     (where an anchored riot waits), free to attack that raid once it is tracked and keeping its own escape. A tracked
-    raid (a rush aside) needs the main body when, at the site it reaches soonest, an even share of the reserve plus that
-    site's turrets, riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once,
+    raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets (those there before the
+    raid; while one main body, the whole units it would get if they spread now) plus that site's turrets, riots and
+    commander fall under `cof_fight` against it. Then every unit joins one main body at once,
     and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
     main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
     our raiders, so `min_share` sets how many stand picket. The anchored riots' plain power (not x their

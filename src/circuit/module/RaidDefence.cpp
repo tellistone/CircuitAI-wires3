@@ -969,21 +969,32 @@ std::vector<int> CRaidDefence::GetPosts() const
 
 void CRaidDefence::UpdateMode(int frame)
 {
-	// A tracked raid needs the main body when, at the attractive site it reaches soonest, an even share of R over the
-	// posts, with the site's cover, anchors and commander, has COF under cof_fight against it. Dispersed till one
-	// does, then one main body till none has for disperse_sec and it is screening with no detachment out. Into one
-	// body at once; back to pickets the main body's posture and detachments start afresh
+	// A tracked raid needs the main body when, at the attractive site it reaches soonest, its pickets, with the site's
+	// cover, anchors and commander, have COF under cof_fight against it. Its pickets: dispersed, those there before
+	// its earliest raid; else the whole units it would get if the defenders were dealt out as UpdatePickets does (a
+	// unit at a time, the soonest raided post first). Dispersed till one does, then one main body till none has for
+	// disperse_sec and it is screening with no detachment out. Into one body at once; back to pickets the main body's
+	// posture and detachments start afresh
 	const std::vector<int> posts = GetPosts();
-	const float share = reserveR / std::max<size_t>(posts.size(), 1);
+	auto picketsAt = [this, &posts](int i) {
+		if (isDispersed) {
+			return sites[i].main;  // GetPicketsAt
+		}
+		const int rank = std::count_if(posts.begin(), posts.end(), [this, i](int k) {
+			return sites[k].earlyAny < sites[i].earlyAny;
+		});
+		const int n = defendingCount, p = std::max<int>(posts.size(), 1);
+		return (n / p + ((rank < n % p) ? 1 : 0)) * oneOurs;
+	};
 	for (const SRaid& r : raids) {
 		const int i = FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
 				[&r](size_t i) { return -r.siteSec[i]; });
-		const float held = (i >= 0) ? share + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
+		const float held = (i >= 0) ? picketsAt(i) + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
 		if (!r.isTracked || r.isRush || (i < 0) || (held >= cfg.cofFight * r.force)) {
 			continue;  // a rush is the set piece's
 		}
 		if (isDispersed) {
-			circuit->DLOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's share (%.1f with its strongpoints)",
+			circuit->DLOG("RAIDDEF concentrate: raid #%i (force %.1f) beats site #%i's pickets (%.1f with its strongpoints)",
 					r.id, r.force, sites[i].id, held);
 		}
 		concentrateFrame = frame;
