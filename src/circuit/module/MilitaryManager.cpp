@@ -861,6 +861,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.holdFrames = int(num("posture_hold_sec", 3.f, 0.f, 60.f) * FRAMES_PER_SEC);
 			cfg.screenMarginSec = num("screen_margin_sec", 2.f, 0.f, 30.f);
 			cfg.anchorLeash = num("anchor_leash", 400.f, 0.f, 3000.f);
+			cfg.watchDist = num("watch_dist", 1000.f, 0.f, 5000.f);
 			cfg.tripwireScouts = int(num("tripwire_scouts", 1.f, 0.f, 5.f));
 			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
 			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);

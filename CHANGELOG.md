@@ -49,16 +49,19 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     pickets and the main body;
     constructors for a factory turret still count by the site.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
-    fewest first, the soonest raided next, each waiting at its site's post spot, between the site and the raid or
-    choke that reaches it soonest, free to attack that raid once it is tracked and keeping its own escape. A tracked
-    raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets (those interposed in time,
-    below; while one main body, the whole units it would get if they spread now) plus that site's turrets, riots and
-    commander fall under `cof_fight` against it. Then every unit joins one main body at once, and they spread out again
-    once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the main body is screening
-    with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of our raiders, so
-    `min_share` sets how many stand picket, rounded up to whole raiders (one while we have any). `riot_cut` (0.5) of the
-    plain power (not x their `raid_thr_mod`) of the anchored riots comes off the reserve's target, never below that
-    floor, so riots free some raiders for raiding but not all they could.
+    fewest first, the soonest raided next, each its site's tripwire while no raid in sight (or radar) reaches the site
+    within `horizon_sec`: it watches `watch_dist` (1000; 0: off) out from the site toward its soonest approach, a choke
+    of our current line (at most at it), and backs into position once one does (till none is within 1.5x `horizon_sec`):
+    the site's post spot, between the site and the raid or choke that reaches it soonest. It may attack that raid once
+    it is tracked and keeps its own escape. This does the tripwire scouts' job, so `tripwire_scouts` is 0 in
+    behaviour.json. A tracked raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets
+    (those interposed in time, below; while one main body, the whole units it would get if they spread now) plus that
+    site's turrets, riots and commander fall under `cof_fight` against it. Then every unit joins one main body at once,
+    and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
+    main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
+    our raiders, so `min_share` sets how many stand picket, rounded up to whole raiders (one while we have any).
+    `riot_cut` (0.5) of the plain power (not x their `raid_thr_mod`) of the anchored riots comes off the reserve's
+    target, never below that floor, so riots free some raiders for raiding but not all they could.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive

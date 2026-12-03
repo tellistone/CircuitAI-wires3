@@ -75,13 +75,15 @@ class ISquadTask;
  * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
- * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) wait at its post spot
- * (towards its earliest raid), may attack that raid once it is tracked, and keep their own escape; they count at the site if
- * interposed in time. A tracked raid (not a rush) needs the main body when, at the attractive site it
- * reaches soonest, its pickets (those interposed in time; while one main body, the whole units it would
- * get if the defenders were dealt out now) with the site's cover, anchors and commander have COF under cof_fight
- * against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec (< 0:
- * one main body always) and the main body is screening with no detachment out.
+ * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) are
+ * its tripwire while no raid in sight (or radar) reaches the site within horizon_sec (once back, till none within
+ * TRACK_KEEP x that): they watch watch_dist out toward its soonest approach (the phantom; at most at it). Else they
+ * wait at its post spot (towards its earliest raid). They may attack that raid once it is tracked, and keep their own
+ * escape; they count at the site if interposed in time. A tracked raid (not a rush) needs the main body when, at the
+ * attractive site it reaches soonest, its pickets (those interposed in time; while one main body, the whole units it
+ * would get if the defenders were dealt out now) with the site's cover, anchors and commander have COF under cof_fight
+ * against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec (< 0: one
+ * main body always) and the main body is screening with no detachment out.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
  * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with
@@ -175,6 +177,7 @@ public:
 		int holdFrames = FRAMES_PER_SEC * 3;  // posture_hold_sec
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float anchorLeash = 400.f;
+		float watchDist = 1000.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		int tripwireScouts = 1;  // per approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
@@ -351,6 +354,8 @@ private:
 		springai::AIFloat3 earlyAnyPos = -RgtVector;
 		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): between it and its earliest raid
 		float postEarly = std::numeric_limits<float>::max();  // the earliest raid's time to the post spot
+		springai::AIFloat3 watch = -RgtVector;  // while isWatch, its pickets' spot: watch_dist out toward its approach
+		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetShortfall() const { return force - cover - anchors - comm - main; }

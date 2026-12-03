@@ -710,17 +710,29 @@ void CRaidDefence::MeasureSites()
 	// before the raid: the riots it holds, the called commander, the main body (at its fire sack while withdrawing, else
 	// wherever it interposes). Poor: its cover and anchors beat the biggest tracked raid
 	// that reaches it within horizon_sec (Bmax when none), kept down to POOR_KEEP of that. A bare builder: a constructor
-	// of ours there out of turret cover (the riots' tiers)
+	// of ours there out of turret cover (the riots' tiers). Its pickets watch while no raid in sight (or radar) reaches
+	// it within horizon_sec (once back, till none within TRACK_KEEP x that): watch_dist out toward its soonest approach
+	// (at most at it), to see a raid coming; else they are back at the post
 	for (size_t i = 0; i < sites.size(); ++i) {
 		SSite& s = sites[i];
 		const SRaid* first = nullptr;
 		const SRaid* phantom = nullptr;
 		s.early = GetEarliest(raids, i, true, &first);
-		const float earlyPhantom = isStandby ? GetEarliest(phantoms, i, true, &phantom) : NONE_SEC;
+		const float earlyPhantom = GetEarliest(phantoms, i, true, &phantom);
 		s.earlyPos = (first != nullptr) ? first->pos : AIFloat3(-RgtVector);
-		s.earlyAny = std::min(s.early, earlyPhantom);
-		s.earlyAnyPos = (earlyPhantom < s.early) ? phantom->pos : s.earlyPos;
+		s.earlyAny = isStandby ? std::min(s.early, earlyPhantom) : s.early;
+		s.earlyAnyPos = (s.earlyAny < s.early) ? phantom->pos : s.earlyPos;
 		s.post = GetPostSpot(s);
+		float seenSec = NONE_SEC;
+		for (const SRaid& r : raids) {
+			seenSec = (r.unseenSec <= 0.f) ? std::min(seenSec, r.siteSec[i]) : seenSec;
+		}
+		const float watchSec = cfg.horizonSec * (s.isWatch ? 1.f : TRACK_KEEP);
+		s.isWatch = (cfg.watchDist > 0.f) && (phantom != nullptr) && (seenSec > watchSec);
+		if (s.isWatch) {
+			s.watch = utils::get_step_2d(s.pos, phantom->pos, std::min(cfg.watchDist, s.pos.distance2D(phantom->pos)));
+			CTerrainManager::CorrectPosition(s.watch);
+		}
 		s.postEarly = (first != nullptr) ? std::max(s.early - GetStraightSec(s.post, s.pos, first->speed), 0.f) : s.early;
 		s.cover = std::numeric_limits<float>::max();
 		s.isBareBuilder = false;
@@ -1104,11 +1116,12 @@ void CRaidDefence::UpdatePickets()
 
 CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
 {
-	// Wait at the post's spot, free to attack the raid that reaches it soonest; its own escape
+	// Watch toward the approach while no raid comes, else wait at the post's spot; free to attack the raid that reaches
+	// it soonest; its own escape
 	const SRaid* raid = nullptr;
 	GetEarliest(raids, site, false, &raid);
 	SOrder order;
-	order.goal = GetPostSpot(sites[site]);
+	order.goal = sites[site].isWatch ? sites[site].watch : GetPostSpot(sites[site]);
 	order.body = PicketBody(sites[site].id);
 	order.raidId = ((raid != nullptr) && raid->isTracked) ? raid->id : -1;
 	return order;
@@ -2216,9 +2229,9 @@ void CRaidDefence::LogState(int frame)
 	char entry[160];
 	std::string siteList;
 	for (const SSite& s : sites) {
-		snprintf(entry, sizeof(entry), "#%i%s %.0fm cover %.1f anchors %.1f comm %.1f main %.1f vs %.1f (big %.1f)%s",
+		snprintf(entry, sizeof(entry), "#%i%s %.0fm cover %.1f anchors %.1f comm %.1f main %.1f vs %.1f (big %.1f)%s%s",
 				s.id, (s.factoryId >= 0) ? " factory" : "", s.value, s.cover, s.anchors, s.comm, s.main, s.force,
-				s.biggest, s.isPoor ? " poor" : "");
+				s.biggest, s.isPoor ? " poor" : "", s.isWatch ? " watch" : "");
 		append(siteList, entry);
 	}
 	std::string raidList;
