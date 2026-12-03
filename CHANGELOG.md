@@ -105,8 +105,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
     frame cancelled or decayed; "no known attacker"): the killer's raid, when it was first tracked, its time then to the
     site it reached soonest against our nearest group's, how long till the main body, a detachment or its pickets
-    attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the race to the
-    mex we lose: warning, positions, decision or aim.
+    attacked it, the plan, its goal and our nearest group against the loss, and the killer's unit type. It shows which
+    part of the race to the mex we lose: warning, positions, decision or aim. `RAIDDEF minute` also gives the enemy
+    raider metal killed on our ground by anything of ours (turrets, riots and the commander too), beside what the
+    defence groups killed, for the whole trade against the metal lost to raiders.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage

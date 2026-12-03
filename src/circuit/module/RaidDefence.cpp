@@ -132,6 +132,7 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, lostMetal(0.f)
 		, defendKills(0.f)
 		, raidKills(0.f)
+		, groundKills(0.f)
 		, shareSum(0.f)
 		, shareSamples(0)
 {
@@ -2154,7 +2155,7 @@ void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 
 void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 {
-	// Enemy raiders killed by defence groups, and what raid groups kill off our ground
+	// Enemy raiders killed by defence groups, and on our ground by anything; what raid groups kill off our ground
 	if (!IsOn() || (attackerId < 0)) {
 		return;
 	}
@@ -2163,9 +2164,9 @@ void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 		return;
 	}
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	if (IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::RAID_DEFEND) && (edef != nullptr)
-		&& edef->IsEnemyRoleAny(cfg.enemyRoleMask))
-	{
+	const bool isRaider = (edef != nullptr) && edef->IsEnemyRoleAny(cfg.enemyRoleMask);
+	groundKills += (isRaider && IsOurGround(enemy->GetPos())) ? enemy->GetCost() : 0.f;
+	if (IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::RAID_DEFEND) && isRaider) {
 		defendKills += enemy->GetCost();
 	} else if (IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::RAID) && !IsOurGround(enemy->GetPos())) {
 		raidKills += enemy->GetCost();
@@ -2211,8 +2212,10 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 		snprintf(plan, sizeof(plan), "%s, goal %.0f elmos off", POSTURE_NAMES[static_cast<int>(main.posture)],
 				utils::is_valid(main.goal) ? main.goal.distance2D(pos) : -1.f);
 	}
-	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off",
-			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, plan, nearest);
+	const CCircuitDef* edef = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
+	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off; killer %s",
+			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, plan, nearest,
+			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown");
 }
 
 void CRaidDefence::LogState(int frame)
@@ -2260,13 +2263,16 @@ void CRaidDefence::LogState(int frame)
 
 void CRaidDefence::Log()
 {
-	if (!IsEnabled() || ((lostMetal <= 0.f) && (defendKills <= 0.f) && (raidKills <= 0.f) && (shareSamples == 0))) {
+	if (!IsEnabled() || ((lostMetal <= 0.f) && (defendKills <= 0.f) && (raidKills <= 0.f) && (groundKills <= 0.f)
+		&& (shareSamples == 0)))
+	{
 		return;
 	}
 	circuit->DLOG("RAIDDEF minute: lost to raiders %.0f m, raiders killed by defenders %.0f m, killed by raid groups off "
-			"our ground %.0f m, raiders defending %.0f%%%s", lostMetal, defendKills, raidKills,
-			(shareSamples > 0) ? shareSum / shareSamples * 100.f : 0.f, isOver ? " (over)" : "");
-	lostMetal = defendKills = raidKills = shareSum = 0.f;
+			"our ground %.0f m, raiders defending %.0f%%%s, raiders killed on our ground by anything %.0f m", lostMetal,
+			defendKills, raidKills, (shareSamples > 0) ? shareSum / shareSamples * 100.f : 0.f, isOver ? " (over)" : "",
+			groundKills);
+	lostMetal = defendKills = raidKills = groundKills = shareSum = 0.f;
 	shareSamples = 0;
 }
 

@@ -562,6 +562,7 @@ private:
 	float lostMetal;  // our assets killed by counted enemy roles
 	float defendKills;  // enemy raider metal killed by defence groups
 	float raidKills;  // metal killed by raid groups off our ground
+	float groundKills;  // enemy raider metal killed on our ground by anything of ours (turrets, riots, commander too)
 	float shareSum;  // the share of our raid-role units in defence groups, summed per second
 	int shareSamples;
 };
