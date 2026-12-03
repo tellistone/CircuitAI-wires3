@@ -50,7 +50,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     constructors for a factory turret still count by the site.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
     fewest first, the soonest raided next, each its site's tripwire while no raid in sight (or radar) reaches the site
-    within `horizon_sec`: it watches `watch_dist` (1000; 0: off) out from the site toward its soonest approach, a choke
+    within `horizon_sec`: it watches `watch_dist` (460; 0: off) out from the site toward its soonest approach, a choke
     of our current line (at most at it), and backs into position once one does (till none is within 1.5x `horizon_sec`):
     the site's post spot, between the site and the raid or choke that reaches it soonest. It may attack that raid once
     it is tracked and keeps its own escape. This does the tripwire scouts' job, so `tripwire_scouts` is 0 in

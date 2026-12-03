@@ -177,7 +177,7 @@ public:
 		int holdFrames = FRAMES_PER_SEC * 3;  // posture_hold_sec
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float anchorLeash = 400.f;
-		float watchDist = 1000.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
+		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		int tripwireScouts = 1;  // per approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
