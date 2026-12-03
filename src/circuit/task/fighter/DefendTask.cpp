@@ -263,10 +263,10 @@ bool CDefendTask::FindTarget()
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
-	// quota.raid_defence: an anchored solo hunter hunts only within anchor_leash + its range of its site
-	CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
-	const float sqLeash = SQUARE(raidDefence->GetConfig().anchorLeash + weaponRange);
+	// quota.raid_defence: an anchored solo hunter interposes, not chases: it hunts only within its range of its spot
+	const CRaidDefence::SAnchor* anchor = isSolo ? circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader)
+			: nullptr;
+	const float sqLeash = SQUARE(weaponRange);
 
 	CEnemyInfo* bestTarget = nullptr;
 	float minSqDist = std::numeric_limits<float>::max();
@@ -284,7 +284,7 @@ bool CDefendTask::FindTarget()
 		const AIFloat3& ePos = enemy->GetPos();
 		if ((inflMap->GetAllyDefendInflAt(ePos) < INFL_EPS)
 			|| !terrainMgr->CanMoveToPos(area, ePos)
-			|| ((anchor != nullptr) && (anchor->site.SqDistance2D(ePos) > sqLeash)))
+			|| ((anchor != nullptr) && (anchor->spot.SqDistance2D(ePos) > sqLeash)))
 		{
 			continue;
 		}
