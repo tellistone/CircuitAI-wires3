@@ -854,6 +854,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.margin = num("margin", 1.3f, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", 0.6f, 0.f, 1.f);
 			cfg.minShare = num("min_share", 0.f, 0.f, 1.f);
+			cfg.riotCut = num("riot_cut", 0.5f, 0.f, 1.f);
 			cfg.cofAttack = num("cof_attack", 1.1f, 0.1f, 10.f);
 			cfg.cofFight = std::min(num("cof_fight", 0.85f, 0.1f, 10.f), cfg.cofAttack);
 			cfg.cofWithdraw = std::min(num("cof_withdraw", 0.67f, 0.f, 10.f), cfg.cofFight);

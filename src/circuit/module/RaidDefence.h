@@ -69,9 +69,9 @@ class ISquadTask;
  *   as the raids' threat has theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T
- *   less the plain power (GetCoverPower, no raid_thr_mod) of the anchored riots in place (in time at a site a raid in T
- *   reaches within TRACK_KEEP x horizon_sec), at most max_share of our raid groups' strength (no cap while
- *   outnumbered), never below the standing pickets: min_share of our raiders of the roles, rounded up to whole units.
+ *   less riot_cut x the plain power (GetCoverPower, no raid_thr_mod) of the anchored riots, wherever they stand, at
+ *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets:
+ *   min_share of our raiders of the roles, rounded up to whole units.
  * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
@@ -168,6 +168,7 @@ public:
 		float margin = 1.3f;
 		float maxShare = 0.6f;
 		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
+		float riotCut = 0.5f;  // riot_cut: this share of the anchored riots' plain power comes off D
 		float cofAttack = 1.1f;
 		float cofFight = 0.85f;
 		float cofWithdraw = 0.67f;
@@ -512,7 +513,7 @@ private:
 	float oneRaider;  // the most threat one counted raider has shown, with its count weight
 	float needD;
 	float floorD;  // standing pickets: min_share of our raiders, in whole units
-	float riotsD;  // the anchored riots' plain power, off D
+	float riotsD;  // riot_cut x the anchored riots' plain power, off D
 	float reserveR;  // our defence groups' strength, scouts aside
 	unsigned int raiderCount;  // our raiders of the roles, whatever their task
 	unsigned int defendingCount;  // ... of them in defence groups

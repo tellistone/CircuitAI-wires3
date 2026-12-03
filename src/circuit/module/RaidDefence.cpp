@@ -753,18 +753,13 @@ void CRaidDefence::MeasureSites()
 void CRaidDefence::UpdateNeed()
 {
 	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T less
-	// the plain power (no raid_thr_mod) of the anchored riots in place: in time at a site one of those raids reaches
-	// within TRACK_KEEP x horizon_sec (a riot elsewhere doesn't meet them); at most max_share of our raid groups'
-	// strength (no cap while outnumbered), never below the standing pickets: min_share of all our raiders of the roles,
-	// rounded up to whole units (one while we have any), each at a defending unit's mean strength
+	// riot_cut x the plain power (no raid_thr_mod) of the anchored riots, wherever they stand; at most max_share of our
+	// raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share of all our raiders
+	// of the roles, rounded up to whole units (one while we have any), each at a defending unit's mean strength
 	threatT = 0.f;
-	std::vector<bool> isRaided(sites.size(), false);
 	for (const SRaid& r : raids) {
 		const bool isThreat = r.isTracked && !r.isRush && (GetSoonestAttractive(r) <= TRACK_KEEP * cfg.horizonSec);
 		threatT += isThreat ? r.threat : 0.f;
-		for (size_t i = 0; isThreat && (i < sites.size()); ++i) {
-			isRaided[i] = isRaided[i] || (r.siteSec[i] <= TRACK_KEEP * cfg.horizonSec);
-		}
 	}
 	int units = 0;
 	const float strength = GetRaidStrength(&units);
@@ -772,10 +767,8 @@ void CRaidDefence::UpdateNeed()
 	floorD = std::max(std::ceil(cfg.minShare * raiderCount - 0.01f), 0.f) * oneOurs;
 	riotsD = 0.f;
 	for (const auto& kv : anchors) {
-		const int i = FindSite(kv.second.siteId);
-		const bool isIn = (i >= 0) && isRaided[i] && (GetPowerInTime(sites[i], kv.first, kv.second.spot) > 0.f);
 		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
-		riotsD += (isIn && (unit != nullptr)) ? IFighterTask::GetCoverPower(unit) : 0.f;
+		riotsD += (unit != nullptr) ? cfg.riotCut * IFighterTask::GetCoverPower(unit) : 0.f;
 	}
 	const float cap = siege.isOutnumbered ? std::numeric_limits<float>::max() : cfg.maxShare * strength;
 	needD = std::max(std::min(cfg.margin * threatT - riotsD, cap), floorD);

@@ -56,9 +56,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     commander fall under `cof_fight` against it. Then every unit joins one main body at once, and they spread out again
     once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the main body is screening
     with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of our raiders, so
-    `min_share` sets how many stand picket, rounded up to whole raiders (one while we have any). The plain power (not x
-    their `raid_thr_mod`) of the anchored riots in place, in time at a site a counted raid reaches, comes off the
-    reserve's target, so riots free raiders only from raids they can meet, never below that floor.
+    `min_share` sets how many stand picket, rounded up to whole raiders (one while we have any). `riot_cut` (0.5) of the
+    plain power (not x their `raid_thr_mod`) of the anchored riots comes off the reserve's target, never below that
+    floor, so riots free some raiders for raiding but not all they could.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
