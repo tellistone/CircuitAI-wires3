@@ -80,16 +80,15 @@ class ISquadTask;
  * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
- * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) wait
- * at its post spot: while the site is quiet (no raid in sight, or radar, or lost under WATCH_LOST_SEC, reaches it
- * within
- * horizon_sec; once back, till none within TRACK_KEEP x that) that is watch_dist outside it toward its soonest approach
- * (the phantom; at most at it), its tripwire; else toward its earliest raid. They may attack that raid once it is
- * tracked, and keep their own escape; they count at the site if interposed in time. A tracked raid (not a rush) needs
- * the main body when, at the attractive site it reaches soonest, its pickets (those interposed in time; while one main
- * body, the whole units it would get if the defenders were dealt out now, no more than the main body has there in time)
- * with the site's cover, anchors and commander have COF under cof_fight against it: then the units are one main body
- * (below), at once, till no raid has needed it for disperse_sec (< 0: one main body always) and the main body is
+ * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) are
+ * its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within horizon_sec
+ * (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its soonest approach (the
+ * phantom; at most at it). Else they wait at its post spot (towards its earliest raid). They may attack that raid once
+ * it is tracked, and keep their own escape; they count at the site if interposed in time. A tracked raid (not a rush)
+ * needs the main body when, at the attractive site it reaches soonest, its pickets (those interposed in time; while one
+ * main body, the whole units it would get if the defenders were dealt out now, no more than the main body has there in
+ * time) with the site's cover, anchors and commander have COF under cof_fight against it: then the units are one main
+ * body (below), at once, till no raid has needed it for disperse_sec (< 0: one main body always) and the main body is
  * screening with no detachment out.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
  * way and join an attack only once there):
@@ -372,9 +371,10 @@ private:
 		springai::AIFloat3 earlyPos = -RgtVector;
 		float earlyAny = std::numeric_limits<float>::max();  // ... with the phantoms in standby
 		springai::AIFloat3 earlyAnyPos = -RgtVector;
-		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): its pickets' and where we interpose
+		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): outside it toward its earliest raid
 		float postEarly = std::numeric_limits<float>::max();  // the earliest raid's time to the post spot
-		bool isWatch = false;  // quiet, no raid in sight comes to it: its post watches its approach
+		springai::AIFloat3 watch = -RgtVector;  // its pickets' spot: while isWatch, watch_dist out toward its approach
+		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetShortfall() const { return force - cover - anchors - comm - main; }
@@ -505,8 +505,8 @@ private:
 	SOrder GetPicketOrder(size_t site) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
 	float GetBodyAt(const SSite& site, int body) const;
-	// Its post: quiet, watch_dist out toward its approach (phantom); else between it and the raid that reaches it soonest
-	springai::AIFloat3 GetPostSpot(const SSite& s, const SRaid* phantom) const;
+	// Its post: between it and the raid that reaches it soonest (in standby: the phantom)
+	springai::AIFloat3 GetPostSpot(const SSite& s) const;
 	// Outside the site toward front: dist past its static farthest out along the line from the site to front, at most
 	// frac of the way left from there to front (at that static when front is no farther out)
 	springai::AIFloat3 GetOuterSpot(const SSite& s, const springai::AIFloat3& front, float dist, float frac) const;

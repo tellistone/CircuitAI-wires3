@@ -59,7 +59,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     `riot_keep` (1). `RAIDDEF riot release` log lines.
 
 - **Raid defence waits outside our mexes and constructors, between them and the front.**
-  - The post spot (the pickets' too, watching the approach while the site is quiet), an anchored riot's spot and (with no raid tracked) the main body's screen
+  - The pickets' watch spot, the post spot, an anchored riot's spot and (with no raid tracked) the main body's screen
     spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
     site's centre: a merged site or a spread mex cluster no longer leaves them standing behind its outer mexes.
 

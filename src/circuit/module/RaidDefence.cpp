@@ -760,10 +760,10 @@ void CRaidDefence::MeasureSites()
 	// before the raid: the riots it holds, the called commander, the main body (at its fire sack while withdrawing, else
 	// wherever it interposes). Poor: its cover, anchors and called commander beat the biggest tracked raid
 	// that reaches it within horizon_sec (Bmax when none), kept down to POOR_KEEP of that. A bare builder: a constructor
-	// of ours there out of turret cover (the riots' tiers). Quiet (isWatch) while no raid in sight (or radar) reaches
-	// it within horizon_sec (once back, till none within TRACK_KEEP x that; a raid lost from sight under WATCH_LOST_SEC
-	// still counts): its post then watches its approach (GetPostSpot). The post's hop is off the earliest raid's time
-	// only when the post faces that raid
+	// of ours there out of turret cover (the riots' tiers). Its pickets watch while no raid in sight (or radar) reaches
+	// it within horizon_sec (once back, till none within TRACK_KEEP x that): watch_dist out toward its soonest approach
+	// (at most at it), to see a raid coming; else they are back at the post. A raid lost from sight under WATCH_LOST_SEC
+	// still counts. The post's hop is off the earliest raid's time only when the post faces that raid
 	for (size_t i = 0; i < sites.size(); ++i) {
 		SSite& s = sites[i];
 		const SRaid* first = nullptr;
@@ -782,8 +782,9 @@ void CRaidDefence::MeasureSites()
 		s.biggest = (s.biggest < 0.f) ? threatBmax : s.biggest;
 		const float watchSec = cfg.horizonSec * (s.isWatch ? 1.f : TRACK_KEEP);
 		s.isWatch = (cfg.watchDist > 0.f) && (phantom != nullptr) && (seenSec > watchSec);
-		s.post = GetPostSpot(s, phantom);
-		const bool isFacing = (first != nullptr) && !s.isWatch && (s.earlyAny >= s.early);
+		s.post = GetPostSpot(s);
+		s.watch = s.isWatch ? GetOuterSpot(s, phantom->pos, cfg.watchDist, 1.f) : s.post;
+		const bool isFacing = (first != nullptr) && (s.earlyAny >= s.early);
 		s.postEarly = isFacing ? std::max(s.early - GetStraightSec(s.post, s.pos, first->speed), 0.f) : s.early;
 		s.cover = std::numeric_limits<float>::max();
 		s.isBareBuilder = false;
@@ -1153,12 +1154,12 @@ void CRaidDefence::UpdatePickets()
 
 CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
 {
-	// At the post (watching the approach while the site is quiet); free to attack the raid that reaches it soonest; its
-	// own escape
+	// Watch toward the approach while no raid comes, else wait at the post's spot; free to attack the raid that reaches
+	// it soonest; its own escape
 	const SRaid* raid = nullptr;
 	GetEarliest(raids, site, false, &raid);
 	SOrder order;
-	order.goal = sites[site].post;
+	order.goal = sites[site].watch;
 	order.body = PicketBody(sites[site].id);
 	order.raidId = ((raid != nullptr) && raid->isTracked) ? raid->id : -1;
 	return order;
@@ -1232,7 +1233,7 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	// from there
 	const int i = FindBest(sites.size(), [&r](size_t i) { return r.siteSec[i] < NONE_SEC; },
 			[&r](size_t i) { return -r.siteSec[i]; });
-	if ((i >= 0) && !sites[i].isWatch && (r.siteSec[i] <= sites[i].early) && utils::is_valid(b.pos)
+	if ((i >= 0) && (r.siteSec[i] <= sites[i].early) && utils::is_valid(b.pos)
 		&& IsInterposed(sites[i], b.pos, b.pace))
 	{
 		return sites[i].post;
@@ -1750,13 +1751,10 @@ void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 	}
 }
 
-AIFloat3 CRaidDefence::GetPostSpot(const SSite& s, const SRaid* phantom) const
+AIFloat3 CRaidDefence::GetPostSpot(const SSite& s) const
 {
-	// Quiet: watch_dist out toward its approach (the phantom), at most at it, to see a raid coming. Else toward the raid
-	// that reaches it soonest (in standby: the phantom): anchor_leash past its outermost static or half the way left
-	if (s.isWatch) {
-		return GetOuterSpot(s, phantom->pos, cfg.watchDist, 1.f);
-	}
+	// Outside the site toward the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash past
+	// its outermost static or half the way left
 	return utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, cfg.anchorLeash, 0.5f) : s.pos;
 }
 
