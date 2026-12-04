@@ -862,7 +862,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.screenMarginSec = num("screen_margin_sec", 2.f, 0.f, 30.f);
 			cfg.anchorLeash = num("anchor_leash", 400.f, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", 460.f, 0.f, 5000.f);
-			cfg.tripwireScouts = int(num("tripwire_scouts", 1.f, 0.f, 5.f));
 			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
 			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);
 			cfg.maxSites = size_t(num("max_sites", 6.f, 1.f, 20.f));
@@ -2346,7 +2345,7 @@ void CMilitaryManager::UpdateSoloHunt()
 	const float share = (spotCount > 0) ? (float)metalMgr->GetMexCount() / spotCount : 1.f;  // no spots: over at once
 	const int frame = circuit->GetLastFrame();
 	const bool isTimeUp = (soloHunt.maxFrame > 0) && (frame >= soloHunt.maxFrame);  // max_sec: e.g. FFA, big maps
-	if (((share >= soloHunt.mexShare) || isTimeUp) && !raidDefence->IsOn()) {  // raid defence keeps its riots
+	if (((share >= soloHunt.mexShare) && !raidDefence->IsOn()) || isTimeUp) {  // raid defence keeps its riots till max_sec
 		soloHunt.isOver = true;
 		soloCommitIds.clear();  // the ones still in a committed fight stay in the army
 		circuit->DLOG("SOLO_HUNT: over at frame %i by %s (ally mexes %i / %i = %.2f, mex %.2f)", frame,

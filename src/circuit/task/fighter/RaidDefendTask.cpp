@@ -36,13 +36,12 @@ bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 	{
 		return false;
 	}
-	// A merge: two groups of one body (scouts aside: one each), or committed to the same protect ward, become one
+	// A merge: two groups of one body, or committed to the same protect ward, become one
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
 	const CRaidDefendTask* group = static_cast<const CRaidDefendTask*>(unit->GetTask());
-	const bool isSameBody = (group->GetOrder().body == order.body) && (order.body != CRaidDefence::SCOUT_BODY);
 	return (group->GetLeader() == unit) && !militaryMgr->IsScouting(unit)
 			&& IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio) && IsSpeedSpreadOk(unit)
-			&& (isSameBody || militaryMgr->GetProtect()->IsSameCommit(this, group));
+			&& ((group->GetOrder().body == order.body) || militaryMgr->GetProtect()->IsSameCommit(this, group));
 }
 
 void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)
@@ -78,9 +77,6 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 {
 	if (isZone) {
 		return true;  // quota.protect: committed to its ward's fight
-	}
-	if (order.body == CRaidDefence::SCOUT_BODY) {
-		return false;  // scouts watch, never fight
 	}
 	if (GetMilitaryMgr()->GetRaidDefence()->IsRaidMember(order.raidId, enemy->GetId())) {
 		return true;  // the enemy group the plan sent it against

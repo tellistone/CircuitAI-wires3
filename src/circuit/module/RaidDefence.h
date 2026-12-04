@@ -33,8 +33,8 @@ class ISquadTask;
 
 /*
  * Raid defence (quota.raid_defence): early in the game, one plan made once a second forces enemy raiders to fight our
- * defenders, on the best odds we can get, before they reach a static of ours. It commands our raiders of the roles, new
- * ground scouts, the solo hunters (quota.solo_hunt), the commander and the constructors at the factory. Each keeps its
+ * defenders, on the best odds we can get, before they reach a static of ours. It commands our raiders of the roles,
+ * the solo hunters (quota.solo_hunt), the commander and the constructors at the factory. Each keeps its
  * own way of moving and fighting (threat-aware routes, target picks, firing spots); the plan sets where it goes, what it
  * may attack and whether a fight is the plan's, and the plan wins.
  * One number decides: the correlation of forces (COF) at a spot, our strength that can be there plus the turret cover and
@@ -76,12 +76,14 @@ class ISquadTask;
  * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
  * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) are
- * its tripwire while no raid in sight (or radar) reaches the site within horizon_sec (once back, till none within
- * TRACK_KEEP x that): they watch watch_dist out toward its soonest approach (the phantom; at most at it). Else they
+ * its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within horizon_sec (once
+ * back, till none within TRACK_KEEP x that): they watch watch_dist out toward its soonest approach (the phantom; at most
+ * at it). Else they
  * wait at its post spot (towards its earliest raid). They may attack that raid once it is tracked, and keep their own
  * escape; they count at the site if interposed in time. A tracked raid (not a rush) needs the main body when, at the
  * attractive site it reaches soonest, its pickets (those interposed in time; while one main body, the whole units it
- * would get if the defenders were dealt out now) with the site's cover, anchors and commander have COF under cof_fight
+ * would get if the defenders were dealt out now, no more than the main body has there in time) with the site's cover,
+ * anchors and commander have COF under cof_fight
  * against it: then the units are one main body (below), at once, till no raid has needed it for disperse_sec (< 0: one
  * main body always) and the main body is screening with no detachment out.
  * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
@@ -120,7 +122,7 @@ class ISquadTask;
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
  * Strongpoints:
- * - Anchors: the solo hunters spread over the sites (the solo hunt doesn't end while raid defence is on). Short: a site
+ * - Anchors: the solo hunters spread over the sites (the solo hunt ends only at its max_sec while raid defence is on). Short: a site
  *   its turrets, riots and the called commander don't hold against the biggest raid that reaches it (Bmax when none). A
  *   new hunter goes to the best site: one with no riot where a constructor works out of turret cover first, then a
  *   short one, then one with no riot and no turret cover, then the fewest riots, then the nearest the front (the
@@ -144,9 +146,6 @@ class ISquadTask;
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
  *   builds in strongpoint_build_sec.
- * Scouts (our ground scouts by main role, whatever the roles): one group each, tripwire_scouts per approach; the one
- * nearest the biggest raid stronger than the main body shadows it, out of its range on our side; any more go back to
- * scouting. They never fight and never count.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
  * and calm raider guards while a raid is on, nearest the main body first, within horizon_sec + the time R has been short
  * of their travel (any distance while outnumbered); release immunity is off while a raid is on. Release while
@@ -179,7 +178,6 @@ public:
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float anchorLeash = 400.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
-		int tripwireScouts = 1;  // per approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
@@ -198,15 +196,14 @@ public:
 	// The plan's order to one defence group, each second (CRaidDefendTask::SetOrder)
 	struct SOrder {
 		springai::AIFloat3 goal = -RgtVector;  // where it waits or heads; invalid: where it stands
-		int body = 0;  // whom it merges with: 0 the main body, a raid's id its detachment, SCOUT_BODY a scout of its own
+		int body = 0;  // whom it merges with: 0 the main body, a raid's id its detachment, PicketBody a post's pickets
 		int raidId = -1;  // the raid whose members it may attack; -1: only what it is in contact with
 		bool isFight = false;  // a fight the plan ordered: its own escape is off
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
 	};
-	static constexpr int SCOUT_BODY = -1;
-	// A post's pickets (dispersed): a body of their own per site, below SCOUT_BODY (site ids start at 1)
-	static int PicketBody(int siteId) { return SCOUT_BODY - siteId; }
-	static bool IsPicketBody(int body) { return body < SCOUT_BODY; }
+	// A post's pickets (dispersed): a body of their own per site, below 0 (site ids start at 1)
+	static int PicketBody(int siteId) { return -siteId; }
+	static bool IsPicketBody(int body) { return body < 0; }
 	static constexpr float FIGHT_RADIUS = 600.f;
 	// An enemy group, tracked across seconds; a phantom (no members) stands at an approach
 	struct SRaid {
@@ -245,7 +242,7 @@ public:
 	// A tracked raid (not a rush) within protect's zone of pos: a raider there doesn't leave for a guard slot
 	bool IsRaidNear(const springai::AIFloat3& pos) const;
 	// A main role of ours that defends (matched as guard.roles: its own name or the role it acts as); not a flyer, nor
-	// a scout (scouts are tripwires, whatever the roles)
+	// a scout
 	bool IsRole(const CCircuitDef* cdef) const;
 	// The ally team's territory, or our held ground once the choke map is ready
 	bool IsOurGround(const springai::AIFloat3& pos) const;
@@ -286,8 +283,7 @@ public:
 	bool IsRaidMember(int raidId, ICoreUnit::Id enemyId) const;
 
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
-	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. A new ground scout (its main
-	// role): while an approach lacks its tripwires. nullptr: not wanted
+	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
 	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
 	// The fire sacks: the builder flee's extra spots, a defence group's escape
 	void FillFleeSpots(F3Vec& out) const;
@@ -323,8 +319,8 @@ private:
 	static constexpr float COVER_STEP_DIST = 300.f;  // a spot this far outside a turret's range steps inside it ...
 	static constexpr float COVER_STEP = 0.6f;  // ... to this x its range from the turret
 	static constexpr float ENGAGED_SLACK = 100.f;  // a raid within an anchor's range + this is engaged
-	static constexpr float SHADOW_GAP = 300.f;  // a shadowing scout stays this far out of the raid's range
 	static constexpr float ANCHOR_MOVE_DIST = 150.f;
+	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
 	static constexpr float REP_SWITCH = 1.5f;  // the site maps' movement type changes once another outnumbers it this much
 	static constexpr float RECRUIT_SHORT = 0.8f;
@@ -355,7 +351,7 @@ private:
 		springai::AIFloat3 earlyAnyPos = -RgtVector;
 		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): between it and its earliest raid
 		float postEarly = std::numeric_limits<float>::max();  // the earliest raid's time to the post spot
-		springai::AIFloat3 watch = -RgtVector;  // while isWatch, its pickets' spot: watch_dist out toward its approach
+		springai::AIFloat3 watch = -RgtVector;  // its pickets' spot: while isWatch, watch_dist out toward its approach; else post
 		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
@@ -382,7 +378,7 @@ private:
 	struct SGroup {
 		CRaidDefendTask* task;
 		springai::AIFloat3 pos;
-		float strength;  // 0: a scout
+		float strength;
 		int body;
 		bool isFleeing;
 		bool isCore;
@@ -433,7 +429,7 @@ private:
 	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
 	float GetDefencePower(const ISquadTask* group) const;  // its GetSafeThreat, a raid group's x GetUnitPowerMod
 	// The unit's power if it interposes in time, or is at spot already (an anchored riot's or the called commander's own)
-	float GetPowerInTime(const SSite& site, ICoreUnit::Id id, const springai::AIFloat3& spot = -RgtVector) const;
+	float GetPowerInTime(const SSite& site, ICoreUnit::Id id, const springai::AIFloat3& spot) const;
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
@@ -476,14 +472,14 @@ private:
 	void UpdateDetachments(int frame);
 	void OrderGroups();
 	void UpdateBoost(SBody& b, int bodyId);
-	void OrderScouts();
 
 	// Dispersal
 	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
 	void UpdateMode(int frame);  // dispersed or one main body
 	void UpdatePickets();
 	SOrder GetPicketOrder(size_t site) const;
-	float GetPicketsAt(const SSite& site) const;  // the strength of the site's pickets interposed in time
+	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
+	float GetBodyAt(const SSite& site, int body) const;
 	// Between the site and the raid that reaches it soonest (or the phantom): an anchored riot's spot, its pickets'
 	springai::AIFloat3 GetPostSpot(const SSite& s) const;
 
@@ -520,10 +516,9 @@ private:
 	float needD;
 	float floorD;  // standing pickets: min_share of our raiders, in whole units
 	float riotsD;  // riot_cut x the anchored riots' plain power, off D
-	float reserveR;  // our defence groups' strength, scouts aside
+	float reserveR;  // our defence groups' strength
 	unsigned int raiderCount;  // our raiders of the roles, whatever their task
 	unsigned int defendingCount;  // ... of them in defence groups
-	unsigned int scoutCount;  // scout groups
 	float oneOurs;  // one of our raiders' strength: the reserve's mean per defending unit
 	CCircuitUnit* rep;  // ScanRaiders'
 	int repMobileId;  // its movement type, kept (REP_SWITCH)

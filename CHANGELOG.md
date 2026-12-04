@@ -26,9 +26,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **Raid defence is one plan: pickets spread over our sites, or a main body that screens, attacks and withdraws by the
   correlation of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`:
-  `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`,
-  `horizon_sec`, `strongpoint_build_sec`, `max_sites`, `disperse_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`,
-  `siege_offset`, `siege_build_sec`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
+  `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `watch_dist`,
+  `riot_cut`, `horizon_sec`, `strongpoint_build_sec`, `max_sites`, `disperse_sec`, new; `post_min`, `react_sec`,
+  `siege_comm_dist`, `siege_offset`, `siege_build_sec`, `tripwire_scouts`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3), but an attack from the screen and a move
@@ -51,13 +51,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     pickets and the main body;
     constructors for a factory turret still count by the site.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
-    fewest first, the soonest raided next, each its site's tripwire while no raid in sight (or radar) reaches the site
-    within `horizon_sec`: it watches `watch_dist` (460; 0: off) out from the site toward its soonest approach, a choke
+    fewest first, the soonest raided next, each its site's tripwire while no raid in sight (or radar, or lost under 5 s) reaches
+    the site within `horizon_sec`: it watches `watch_dist` (460; 0: off) out from the site toward its soonest approach, a choke
     of our current line (at most at it), and backs into position once one does (till none is within 1.5x `horizon_sec`):
     the site's post spot, between the site and the raid or choke that reaches it soonest. It may attack that raid once
-    it is tracked and keeps its own escape. This does the tripwire scouts' job, so `tripwire_scouts` is 0 in
-    behaviour.json. A tracked raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets
-    (those interposed in time, below; while one main body, the whole units it would get if they spread now) plus that
+    it is tracked and keeps its own escape. This does the job the tripwire scouts did, so they are gone
+    (`tripwire_scouts` retired): new scouts go on scouting. A tracked raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets
+    (those interposed in time, below; while one main body, the whole units it would get if they spread now, but no
+    more than the main body has there in time, so it doesn't spread out only to gather again at once) plus that
     site's turrets, riots and commander fall under `cof_fight` against it. Then every unit joins one main body at once,
     and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
     main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
@@ -93,14 +94,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     update of its task, 5 to 16 s, so it stood in the wrong place for that long. Guard slots win over the plan except while a raid is
     on (T > 0 or outnumbered): they may pull its pickets, main body and anchored riots, and a new riot takes a free slot
     first; while a raid is on, the plan keeps its units and tier 2 takes calm raider guards. The solo hunt doesn't end
-    while raid defence is on (`quota.solo_hunt` `mex` and `max_sec` wait for it), so the riots stay anchored as long as
-    the plan runs. The commander is called to a site at least one raider short without it that it interposes at in time,
+    by `quota.solo_hunt` `mex` while raid defence is on, so the riots stay anchored as long as the plan runs; its
+    `max_sec` still ends it. The commander is called to a site at least one raider short without it that it interposes at in time,
     or else reaches before the raid (the ones it interposes at first), whose spot (or, when that is over a cliff or water, the site itself) it can reach, and builds the factory's
     turret there, else stands as an anchored riot does (by its own range), between the raid and our static nearest it,
     on a patrol of that spot (no guard order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
     time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
-  - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
-    than the main body; any more go back to scouting.
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
     called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
