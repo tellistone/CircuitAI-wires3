@@ -540,11 +540,14 @@ bool CRaidTask::FindTarget()
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
-	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it): the base defence radius is home too
+	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
 	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
-			: (isDefender || IsOnHomeGround(pos)) ? RaiderRule::HOME : RaiderRule::AWAY;
+			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
 	sqRaiderPickRange = minSqDist;
 	isRaiderSkipped = false;
+	std::erase_if(homeRaiderFrames, [frame = circuit->GetLastFrame()](const auto& kv) {
+		return frame >= kv.second + HOME_RAIDER_KEEP;
+	});
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -731,8 +734,17 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	const int frame = manager->GetCircuit()->GetLastFrame();
 	const AIFloat3& ePos = enemy->GetPos();
 	if (raiderRule == RaiderRule::HOME) {
-		// Any in pick range; beyond it a route goal only on our ground too
-		return (leader->GetPos(frame).SqDistance2D(ePos) <= sqRaiderPickRange) || IsOnHomeGround(ePos);
+		// Any in pick range; beyond it a route goal only on our ground too, or there within HOME_RAIDER_KEEP (one pacing
+		// the edge of our ground doesn't flip the route each decision)
+		if (leader->GetPos(frame).SqDistance2D(ePos) <= sqRaiderPickRange) {
+			return true;
+		}
+		if (IsOnHomeGround(ePos)) {
+			homeRaiderFrames[enemy->GetId()] = frame;
+			return true;
+		}
+		auto it = homeRaiderFrames.find(enemy->GetId());
+		return (it != homeRaiderFrames.end()) && (frame < it->second + HOME_RAIDER_KEEP);
 	}
 	// AWAY: only in contact, within our unit's or its own range + CONTACT_SLACK of any of our units (the group spreads
 	// well past its leader)
@@ -750,6 +762,10 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const
 {
 	CCircuitAI* circuit = manager->GetCircuit();
+	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
+	if (circuit->GetSetupManager()->GetBasePos().SqDistance2D(pos) < SQUARE(baseRange)) {
+		return true;  // the base defence radius
+	}
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	chokeMap->Request();  // built on request (as the raid defence and the set piece ask for it); once only
 	if (!chokeMap->IsReady()) {

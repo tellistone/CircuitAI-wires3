@@ -100,17 +100,19 @@ protected:
 	springai::AIFloat3 nearFightPos;  // -RgtVector: none since other orders
 
 	bool FindTarget();
-	// quota.raid_home_raiders: pos is in a choke-map region held by our ally team, or contested with our buildings in
-	// it (CChokeMap::IsOursOrContested); off the region graph (deep water, a cliff), our influence territory. True while
-	// the choke map isn't built yet (the rule waits for it)
+	// quota.raid_home_raiders: pos is within the base defence radius, or in a choke-map region held by our ally team,
+	// or contested with our buildings in it (CChokeMap::IsOursOrContested); off the region graph (deep water, a cliff),
+	// our influence territory. True while the choke map isn't built yet (the rule waits for it)
 	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
 	// quota.raid_home_raiders, for enemy raiders and scouts this pick (FindTarget sets it; committed fights and our
-	// current target always pass). AWAY, our leader off our ground and out of the base defence radius: only one in
-	// contact with any of our units. HOME: any in pick range, and as a route goal only one on our ground (no walk to
-	// the border after a raider it would drop there)
+	// current target always pass). AWAY, our leader off our ground: only one in contact with any of our units. HOME:
+	// any in pick range, and as a route goal only one on our ground (no walk to the border after a raider it would drop
+	// there), or there within HOME_RAIDER_KEEP
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
 	float sqRaiderPickRange = 0.f;  // HOME: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
+	mutable std::map<ICoreUnit::Id, int> homeRaiderFrames;  // HOME: raiders and scouts last seen on our ground, and when
+	static constexpr int HOME_RAIDER_KEEP = FRAMES_PER_SEC * 5;
 	void ApplyTargetPath(const CQueryPathMulti* query);
 	// isContestedAllowed: may head for a contested cluster (not after a failed route to targets: its path is uncapped)
 	void FallbackRaid(bool isContestedAllowed = true);
