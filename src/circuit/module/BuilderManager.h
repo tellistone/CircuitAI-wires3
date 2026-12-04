@@ -252,9 +252,9 @@ public:
 	bool IsRestoreSafe(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isKeep = false);
 
 	// Mex rebuild (economy.json "mex_rebuild"), every second: a finished mex we lost gets its job again once its spot
-	// has had no threat for <safe_sec>, and the nearest constructor or commander that walks there within <pull_sec>
-	// (on anything but a mex, a health retreat or player control; within its own mex job rules; not one pulled there
-	// before) is taken off its task for it. The mex board leaves these spots to it
+	// has had no threat for <safe_sec>, and the nearest constructor that walks there within <pull_sec> (the commander
+	// aside; idle or on a job below HIGH; not one pulled there before) is taken off its job for it. The mex board
+	// leaves these spots to it
 	bool IsRebuildSpot(int spot) const;
 private:
 	void UpdateRebuilds();

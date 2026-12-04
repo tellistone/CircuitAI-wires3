@@ -168,8 +168,8 @@
 	"mex_escort": [[8, 300], [16, 0]],
 
 	// A finished mex we lost gets its job back once its spot has had no threat for <safe_sec>, and the nearest
-	// constructor or commander that walks there within <pull_sec> (on anything but a mex, a health retreat or player
-	// control; not one that dropped that job already) is taken off its task for it. The opening's mex board leaves these spots to it.
+	// constructor that walks there within <pull_sec> (idle or on a job below HIGH; never the commander; each pulled
+	// to a spot once) is taken off its job for it. The opening's mex board leaves these spots to it.
 	// pull_sec 0 = off: a lost mex's job is queued once, 20 s after, if safe then
 	"mex_rebuild": {"safe_sec": 3, "pull_sec": 20},
 

@@ -1693,18 +1693,18 @@ bool CBuilderManager::IsRebuildSpot(int spot) const
 void CBuilderManager::UpdateRebuilds()
 {
 	// A lost mex's spot: done once it is closed with no mex job on it (rebuilt, or someone else's); safe for safe_sec:
-	// its job, and the nearest free constructor (or commander) within pull_sec for a job with nobody on it
+	// its job, and the nearest free constructor within pull_sec for a job with nobody on it
 	const int frame = circuit->GetLastFrame();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CCircuitDef* mexDef = economyMgr->GetMexDef();
 	const CMetalData::Metals& spots = circuit->GetMetalManager()->GetSpots();
-	// Free: on anything but a mex, a health retreat or player control (the commander too)
+	// Free: idle, waiting, or on a job below HIGH (no commander). Wider (any task but a mex, the commander too) lost
+	// more to raiders in tests: 590 m median over 58 games against 462 m over 40
 	auto isFree = [](const IUnitTask* task) {
-		return (task->GetType() != IUnitTask::Type::PLAYER) && (task->GetType() != IUnitTask::Type::RETREAT)
-			&& ((task->GetType() != IUnitTask::Type::BUILDER)
-				|| (static_cast<const IBuilderTask*>(task)->GetBuildType() != IBuilderTask::BuildType::MEX));
+		return (task->GetType() == IUnitTask::Type::IDLE) || (task->GetType() == IUnitTask::Type::WAIT)
+			|| ((task->GetType() == IUnitTask::Type::BUILDER) && (task->GetPriority() < IUnitTask::Priority::HIGH));
 	};
 	std::erase_if(rebuilds, [&](SRebuild& r) {
 		const AIFloat3& pos = spots[r.spot].position;
@@ -1727,7 +1727,8 @@ void CBuilderManager::UpdateRebuilds()
 		for (CCircuitUnit* worker : workers) {
 			const CCircuitDef* cdef = worker->GetCircuitDef();
 			const float sec = worker->GetPos(frame).distance2D(pos) / std::max(cdef->GetSpeed(), 1.f);
-			if ((std::find(r.pulledIds.begin(), r.pulledIds.end(), worker->GetId()) != r.pulledIds.end()) || !isFree(worker->GetTask()) || !cdef->CanBuild(mexDef) || (sec >= bestSec)
+			if ((std::find(r.pulledIds.begin(), r.pulledIds.end(), worker->GetId()) != r.pulledIds.end())
+				|| cdef->IsRoleComm() || !isFree(worker->GetTask()) || !cdef->CanBuild(mexDef) || (sec >= bestSec)
 				|| !terrainMgr->CanReachAtSafe(worker, pos, cdef->GetBuildDistance()))
 			{
 				continue;

@@ -30,9 +30,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
   - A finished mex we lose gets its job back once its spot has had no threat for `safe_sec` (3). The nearest
-    constructor or commander that walks there within `pull_sec` (20) is taken off whatever it does for it, unless it
-    is building a mex, retreating for repair or under player control. A commander keeps its own mex job rules, and a
-    builder that drops the job isn't pulled to that spot again.
+    constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job below
+    HIGH priority. The commander is never pulled, and a builder is pulled to a spot only once. A wider pull (any task
+    but a mex, the commander too) lost more to raiders in tests: median 590 m over 58 games against 462 m over 40.
   - The opening's mex planner leaves these spots alone. `pull_sec` 0 turns it off, and the old 20 s check comes back.
   - `MEX_REBUILD` log lines.
 
