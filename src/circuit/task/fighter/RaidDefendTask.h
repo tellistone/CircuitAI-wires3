@@ -54,6 +54,7 @@ protected:
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
 	virtual bool IsContestedAllowed() const override { return false; }
+	virtual float GetLeadSec() const override;  // quota.raid_defence.lead_sec
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;

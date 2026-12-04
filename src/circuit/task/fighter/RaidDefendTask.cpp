@@ -92,6 +92,11 @@ bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitD
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 
+float CRaidDefendTask::GetLeadSec() const
+{
+	return GetMilitaryMgr()->GetRaidDefence()->GetConfig().leadSec;
+}
+
 float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const
 {
 	return GetMilitaryMgr()->GetRaidDefence()->GetUnitPowerMod(cdef);

@@ -675,12 +675,13 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 
+		const AIFloat3 goal = enemy->GetInterceptPos(pos, lowestSpeed, GetLeadSec());  // where we meet it
 		if (isEnemyUrgent) {
-			urgentPositions.push_back(ePos);
+			urgentPositions.push_back(goal);
 		} else {
-			enemyPositions.push_back(ePos);
+			enemyPositions.push_back(goal);
 			if (CMilitaryManager::IsInContested(contested, ePos)) {
-				contestedPositions.push_back(ePos);
+				contestedPositions.push_back(goal);
 				sqContestedDist = std::min(sqContestedDist, sqDist);
 			} else {
 				sqOtherDist = std::min(sqOtherDist, sqDist);
@@ -1075,18 +1076,26 @@ void CRaidTask::ApplyChasePath(const CQueryPathSingle* query)
 
 void CRaidTask::AttackDirect(int frame)
 {
-	// Same re-order rule as IFighterTask::Attack, without firing spots
+	// Same re-order rule as IFighterTask::Attack, without firing spots. A unit out of range of the target, while the
+	// group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each time (no tile: the
+	// plain attack follows once in range)
 	const int targetTile = manager->GetCircuit()->GetInflMap()->Pos2Index(target->GetFightPos());
 	const bool isRepeatAttack = (frame >= attackFrame + attackRepeat);
 	attackFrame = isRepeatAttack ? frame : attackFrame;
+	const float leadSec = GetLeadSec();
+	const int timeout = frame + FRAMES_PER_SEC * 60;
 	for (CCircuitUnit* unit : units) {
 		if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
 			continue;
 		}
 		unit->GetTravelAct()->StateWait();
 		fireSpots.erase(unit);
-		if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
-			unit->Attack(target, targetTile, frame + FRAMES_PER_SEC * 60, IsShieldDive(unit, target));
+		const AIFloat3& uPos = unit->GetPos(frame);
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if ((leadSec > 0.f) && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
+			unit->Attack(target->GetInterceptPos(uPos, cdef->GetSpeed(), leadSec), target, -1, timeout);
+		} else if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
+			unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
 		}
 	}
 }

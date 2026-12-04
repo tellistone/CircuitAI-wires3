@@ -58,6 +58,9 @@ protected:
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
 	// May it route to enemies in contested clusters (quota.contested)? Default: yes
 	virtual bool IsContestedAllowed() const { return true; }
+	// How far ahead of a moving enemy it heads, to meet it where it will be (CEnemyInfo::GetInterceptPos): its routes,
+	// and a moving target out of a unit's range. Default: 0, where it is
+	virtual float GetLeadSec() const { return 0.f; }
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
 	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within

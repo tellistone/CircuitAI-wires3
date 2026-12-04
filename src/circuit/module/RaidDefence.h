@@ -122,6 +122,9 @@ class ISquadTask;
  *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
  *   CMilitaryManager::GetCommitBoost.
+ * - Lead (lead_sec): our raiders and the anchored riots head where a moving raider will be by the time they get there,
+ *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
+ *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
  * Strongpoints:
  * - Anchors: the solo hunters spread over the sites (the solo hunt ends only at its max_sec while raid defence is on). Short: a site
  *   its turrets, riots and the called commander don't hold against the biggest raid that reaches it (Bmax when none). A
@@ -181,6 +184,7 @@ public:
 		float anchorLeash = 400.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
+		float leadSec = 5.f;  // lead_sec: our raiders and anchored riots head where a moving raider will be, this far ahead at most
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		int disperseFrames = FRAMES_PER_SEC * 15;  // disperse_sec: pickets again once no raid has needed the main body

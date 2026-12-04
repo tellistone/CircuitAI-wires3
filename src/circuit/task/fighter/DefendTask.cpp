@@ -194,7 +194,9 @@ void CDefendTask::Update()
 		// FIXME: 300.f ~ slack. Defenders must not jiggle near base
 		if (position.SqDistance2D(startPos) < SQUARE(highestRange + 300.f)) {
 			state = State::ENGAGE;
-			Attack(frame);
+			if (!LeadTarget(frame)) {
+				Attack(frame);
+			}
 			return;
 		}
 	}
@@ -416,6 +418,32 @@ void CDefendTask::FallbackBasePos()
 			this->ApplyBasePos(static_cast<const CQueryPathSingle*>(query));
 		}
 	});
+}
+
+bool CDefendTask::LeadTarget(int frame)
+{
+	// An anchored riot, out of range of a moving target: it fights its way to where it meets it (lead_sec), within its
+	// range of its spot, instead of to a firing spot by where the target is now. false: not that
+	CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
+	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
+	const AIFloat3& pos = leader->GetPos(frame);
+	if ((anchor == nullptr) || (target == nullptr) || !IsMoving(target)
+		|| (pos.SqDistance2D(target->GetPos()) <= SQUARE(lowestRange)))
+	{
+		return false;
+	}
+	AIFloat3 spot = target->GetInterceptPos(pos, lowestSpeed, raidDefence->GetConfig().leadSec);
+	const float leash = leader->GetCircuitDef()->GetMaxRange();
+	if (anchor->spot.SqDistance2D(spot) > SQUARE(leash)) {
+		spot = utils::get_step_2d(anchor->spot, spot, leash);
+	}
+	for (CCircuitUnit* unit : units) {
+		if (unit->Blocker() == nullptr) {
+			unit->GetTravelAct()->StateWait();
+			unit->Attack(spot, target, -1, frame + FRAMES_PER_SEC * 60);  // no tile: Attack's own orders once in range
+		}
+	}
+	return true;
 }
 
 void CDefendTask::FallbackPatrol()

@@ -24,6 +24,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
+- **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
+  (`quota.raid_defence.lead_sec`, new, 5).**
+  - The intercept point is the raider's spot ahead on its heading, by the time we take to get there, at most `lead_sec`
+    ahead of it (`CEnemyInfo::GetInterceptPos`). Out of sight and radar: its last spot.
+  - A defence group's route to a raid beyond its sight goes there (it went to the raid's spot, a chase), and a unit out
+    of range of a moving target fights its way there, then attacks once in range.
+  - An anchored riot out of range of a moving target fights its way there too, within its range of its spot, instead of
+    to a firing spot by where the target is now.
+  - The commander's home fight (`CCombatTask`) attacks once its target is in its weapon's range. The test read a
+    squared distance against the range, so it led all but point-blank. Out of range it leads through the same intercept
+    point, at most 3 s ahead (was 3 s or 300 elmos straight ahead).
+
 - **Raid defence is one plan: pickets spread over our sites, or a main body that screens, attacks and withdraws by the
   correlation of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`:
   `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `watch_dist`,
