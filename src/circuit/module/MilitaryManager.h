@@ -510,6 +510,8 @@ public:
 	// quota.raid_attack_factor (default true): attack groups judge enemy raiders and scouts outside the base
 	// defence radius and their fire range with their strength x their units' raid_thr_mod (CAttackTask::GetRaidFactor)
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
+	// quota.raid_home_raiders: raid groups pick enemy raiders and scouts only while on our ground (CRaidTask::IsOnHomeGround)
+	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
 	void AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attackerDefId, float damage);
@@ -935,6 +937,7 @@ private:
 	float dangerMarginMod = 1.f;  // quota.danger_margin[1]
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
+	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log
 	int raidEscapes = 0;  // AddRaidEscape since the last log
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off

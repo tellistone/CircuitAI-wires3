@@ -98,6 +98,9 @@ protected:
 	springai::AIFloat3 nearFightPos;  // -RgtVector: none since other orders
 
 	bool FindTarget();
+	// quota.raid_home_raiders: the leader stands in a choke-map region held by our ally team, or contested with our
+	// buildings in it (CChokeMap::IsOursOrContested). True while the choke map isn't built yet (the rule waits for it)
+	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
 	void ApplyTargetPath(const CQueryPathMulti* query);
 	// isContestedAllowed: may head for a contested cluster (not after a failed route to targets: its path is uncapped)
 	void FallbackRaid(bool isContestedAllowed = true);

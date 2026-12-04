@@ -16,6 +16,7 @@
 #include "module/Protect.h"
 #include "module/SetPiece.h"
 #include "setup/SetupManager.h"
+#include "terrain/ChokeMap.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
 #include "terrain/path/QueryPathSingle.h"
@@ -539,6 +540,9 @@ bool CRaidTask::FindTarget()
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
+	// quota.raid_home_raiders: a raid group (not a raid defence group) off our ground picks no enemy raider or scout
+	const bool isRaiderBan = (fightType == FightType::RAID) && GetMilitaryMgr()->IsRaidHomeRaiders()
+			&& !IsOnHomeGround(pos);
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -627,7 +631,9 @@ bool CRaidTask::FindTarget()
 		bool isBuilder;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		if (edef != nullptr) {
-			if (isAntiStatic && edef->IsMobile()) {
+			if ((isAntiStatic && edef->IsMobile())
+				|| (isRaiderBan && edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)))
+			{
 				continue;
 			}
 			targetCat = edef->GetCategory();
@@ -711,6 +717,16 @@ bool CRaidTask::FindTarget()
 
 	return true;
 	// Return: target, startPos=leader->pos, urgentPositions and enemyPositions
+}
+
+bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const
+{
+	CChokeMap* chokeMap = manager->GetCircuit()->GetChokeMap();
+	chokeMap->Request();  // built on request (as the raid defence and the set piece ask for it); once only
+	if (!chokeMap->IsReady()) {
+		return true;
+	}
+	return chokeMap->IsOursOrContested(chokeMap->GetRegionAt(pos));
 }
 
 void CRaidTask::ApplyTargetPath(const CQueryPathMulti* query)

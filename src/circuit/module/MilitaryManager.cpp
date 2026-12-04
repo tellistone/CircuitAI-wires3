@@ -659,6 +659,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_attack_factor must be true or false, using true", cfgName.c_str());
 	}
 	isRaidAttackFactor = qraidFactor.isBool() ? qraidFactor.asBool() : true;
+	const Json::Value& qhomeRaiders = quotas.get("raid_home_raiders", false);
+	if (!qhomeRaiders.isBool()) {
+		circuit->LOG("CONFIG %s: quota.raid_home_raiders must be true or false, it is off", cfgName.c_str());
+	}
+	isRaidHomeRaiders = qhomeRaiders.isBool() && qhomeRaiders.asBool();
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
 		// that map: the ally that built it first decides the value for all
