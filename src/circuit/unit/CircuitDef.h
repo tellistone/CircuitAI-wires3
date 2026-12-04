@@ -173,6 +173,12 @@ public:
 	void AddEnemyRoles(RoleM mask) { enemyRole |= mask; }
 	void DelEnemyRoles(RoleM mask) { enemyRole &= ~mask; }
 	bool IsEnemyRoleAny(RoleM value) const { return (enemyRole & value) != 0; }
+	// A raider or scout: its main role or one bound to it (cloaked_raider), or a later entry of its role list (Halberd:
+	// assault, raider). It reads our own role mask too, so a "raider" or "scout" attribute (given for our scout quota)
+	// makes enemies of that type count as raiders for the raid task, the attack task's raid factor and raid defence
+	bool IsRaiderOrScout() const {
+		return IsRoleRaider() || IsRoleScout() || IsEnemyRoleAny(RoleMask::RAIDER | RoleMask::SCOUT);
+	}
 
 	void AddAttribute(AttrType type) { attr |= GetMask(static_cast<AttrT>(type)); }
 	void AddRole(RoleT type) { AddRole(type, type); }
