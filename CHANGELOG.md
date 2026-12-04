@@ -7,6 +7,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **An enemy Kodachi (`tankraid`) counts as a raider.** Its config role was `scout` only, so raid defence never
+  tracked a Kodachi raid: in 59 games against ZKGBAI, all 45 of our losses to Kodachis came with no raid tracked. Its
+  role is now `["scout", "raider"]`: ours is still a scout, the enemy's is a raider too (raid defence, the response).
+
 - **Raid defence counts fast unknown radar blips as raiders.** A ground blip never in sight that has moved at
   `blip_speed` (88 elmos/s) or faster counts as a `blip_as` (`shieldraid`) for raid tracking and the siege
   check, until it is seen. Once counted it stays counted while it stops to shoot. ZK raiders go 90 elmos/s and up,

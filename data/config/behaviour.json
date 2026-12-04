@@ -1410,7 +1410,7 @@
 	},
 	"tankraid": {
 		// threat 7.81 at full health (raw, before pwr_mod/thr_mod)
-		"role": ["scout"],
+		"role": ["scout", "raider"],  // ours scout; the enemy's a raider (raid defence tracks it, the response counts it)
 		"attribute": ["scout", "prio_repair"],
 	        "target_dist_mod": 1.5,
 		"thr_mod": 1.1,
