@@ -56,6 +56,9 @@ CSetupManager::CSetupManager(CCircuitAI* circuit, CSetupData* setupData)
 		setupData->ParseSetupScript(circuit, setupScript);
 	}
 	DisabledUnits(setupScript);
+	// A Lua AI's section in the script: ShortName=Chicken: Normal;
+	isChickenGame = std::regex_search(std::string(setupScript),
+			std::regex("shortname\\s*=\\s*[^;]*chicken", std::regex::ECMAScript | std::regex::icase));
 
 	findStart = std::make_shared<CGameTask>(&CSetupManager::FindStart, this);
 	circuit->GetScheduler()->RunTaskEvery(findStart, 1);

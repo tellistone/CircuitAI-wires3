@@ -664,6 +664,10 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_home_raiders must be true or false, it is off", cfgName.c_str());
 	}
 	isRaidHomeRaiders = qhomeRaiders.isBool() && qhomeRaiders.asBool();
+	if (isRaidHomeRaiders && circuit->GetSetupManager()->IsChickenGame()) {
+		isRaidHomeRaiders = false;  // nearly every chicken is a raider: the rule would keep raid groups off them
+		circuit->DLOG("CONFIG %s: quota.raid_home_raiders off in a chicken game", cfgName.c_str());
+	}
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
 		// that map: the ally that built it first decides the value for all
