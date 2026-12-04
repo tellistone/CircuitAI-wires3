@@ -717,9 +717,7 @@ float CAttackTask::GetRaidFactor() const
 
 bool CAttackTask::IsRaidFactorTarget(const CCircuitDef* edef)
 {
-	// Main role or bound to one (cloaked_raider), or a later entry of its role list (Halberd: assault, raider)
-	return (edef != nullptr) && (edef->IsRoleRaider() || edef->IsRoleScout()
-			|| edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT));
+	return (edef != nullptr) && edef->IsRaiderOrScout();
 }
 
 float CAttackTask::GetBaseAllowedThreatAt(const AIFloat3& pos, float strength, float refSqDist) const

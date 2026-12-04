@@ -173,6 +173,11 @@ public:
 	void AddEnemyRoles(RoleM mask) { enemyRole |= mask; }
 	void DelEnemyRoles(RoleM mask) { enemyRole &= ~mask; }
 	bool IsEnemyRoleAny(RoleM value) const { return (enemyRole & value) != 0; }
+	// A raider or scout: its main role or one bound to it (cloaked_raider), or a later entry of its role list (Halberd:
+	// assault, raider)
+	bool IsRaiderOrScout() const {
+		return IsRoleRaider() || IsRoleScout() || IsEnemyRoleAny(RoleMask::RAIDER | RoleMask::SCOUT);
+	}
 
 	void AddAttribute(AttrType type) { attr |= GetMask(static_cast<AttrT>(type)); }
 	void AddRole(RoleT type) { AddRole(type, type); }

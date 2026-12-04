@@ -533,6 +533,11 @@ bool CRaidTask::FindTarget()
 	const float range = std::max(leader->GetUnit()->GetMaxRange() + threatMap->GetSquareSize() * 2,
 								 cdef->GetLosRadius());
 	float minSqDist = SQUARE(range);
+	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
+	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
+			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
+	sqRaiderPickRange = minSqDist;
+	isRaiderSkipped = false;
 	float maxThreat = 0.f;
 	float minPower = maxPower;
 
@@ -540,9 +545,6 @@ bool CRaidTask::FindTarget()
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
-	// quota.raid_home_raiders: a raid group (not a raid defence group) off our ground picks no enemy raider or scout
-	const bool isRaiderBan = (fightType == FightType::RAID) && GetMilitaryMgr()->IsRaidHomeRaiders()
-			&& !IsOnHomeGround(pos);
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -631,9 +633,7 @@ bool CRaidTask::FindTarget()
 		bool isBuilder;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		if (edef != nullptr) {
-			if ((isAntiStatic && edef->IsMobile())
-				|| (isRaiderBan && edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)))
-			{
+			if (isAntiStatic && edef->IsMobile()) {
 				continue;
 			}
 			targetCat = edef->GetCategory();
@@ -696,6 +696,9 @@ bool CRaidTask::FindTarget()
 	if (bestTarget == nullptr) {
 		bestTarget = worstTarget;
 	}
+	if (isRaiderSkipped) {
+		militaryMgr->AddRaidHomeSkip();  // RAID log
+	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
 	// counted quota.contested.bonus times closer, is at least as near as the nearest other enemy.
 	// Not for 10 s after such a route came back empty: then all goals again
@@ -719,14 +722,36 @@ bool CRaidTask::FindTarget()
 	// Return: target, startPos=leader->pos, urgentPositions and enemyPositions
 }
 
+bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const
+{
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if ((raiderRule == RaiderRule::OFF) || isZone || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
+		return true;
+	}
+	const float sqDist = leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos());
+	if (raiderRule == RaiderRule::HOME) {
+		return (sqDist <= sqRaiderPickRange) || IsOnHomeGround(enemy->GetPos());
+	}
+	const bool isContact = (sqDist <= SQUARE(leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK));
+	isRaiderSkipped |= !isContact;
+	return isContact;
+}
+
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const
 {
-	CChokeMap* chokeMap = manager->GetCircuit()->GetChokeMap();
+	CCircuitAI* circuit = manager->GetCircuit();
+	CChokeMap* chokeMap = circuit->GetChokeMap();
 	chokeMap->Request();  // built on request (as the raid defence and the set piece ask for it); once only
 	if (!chokeMap->IsReady()) {
 		return true;
 	}
-	return chokeMap->IsOursOrContested(chokeMap->GetRegionAt(pos));
+	const int region = chokeMap->GetRegionAt(pos);
+	if (region != CRegionGraph::NO_REGION) {
+		return chokeMap->IsOursOrContested(region);
+	}
+	AIFloat3 p = pos;
+	CTerrainManager::CorrectPosition(p);
+	return circuit->GetInflMap()->IsAllyTerritory(p, INFL_EPS);
 }
 
 void CRaidTask::ApplyTargetPath(const CQueryPathMulti* query)

@@ -3799,7 +3799,7 @@ void CMilitaryManager::LogRaidStats()
 {
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
-	if (raidDamage.empty() && (raidEscapes == 0)) {
+	if (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0)) {
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
@@ -3825,10 +3825,12 @@ void CMilitaryManager::LogRaidStats()
 	if (byDamage.size() > MAX_TYPES) {
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
-	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i raid groups now; damage to raid and scout units %.0f: %s",
-			raidEscapes, (int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
+	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks off our ground passed on raiders or scouts, %i raid groups"
+			" now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips,
+			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
+	raidHomeSkips = 0;
 }
 
 float CMilitaryManager::GetBaseThrBonus(float sqDistToBase) const
