@@ -245,6 +245,7 @@ void CRaidTask::Start(CCircuitUnit* unit)
 	}
 	if (!pPath->posPath.empty()) {
 		unit->GetTravelAct()->SetPath(pPath);
+		unit->GetTravelAct()->JoinPath(unit->GetPos(manager->GetCircuit()->GetLastFrame()));  // on from where it is
 		unit->GetTravelAct()->StateActivate();
 	}
 }

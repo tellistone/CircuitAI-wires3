@@ -14,11 +14,35 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include "Command.h"
+
 namespace circuit {
 
 using namespace springai;
 
 static constexpr float NEW_GOAL_DIST = 200.f;  // a goal moved this far: the next update decides again
+static constexpr float CARROT_DIST = 200.f;  // RAIDDEF groups: the route's point this far along past the leader
+static constexpr float TURN_DEG = 60.f;  // ... a new route turned: its carrot this far off the old one's
+
+// The point dist along route past its point nearest pos; -RgtVector: no route
+static AIFloat3 GetCarrot(const F3Vec& route, const AIFloat3& pos, float dist)
+{
+	if (route.size() < 2) {
+		return -RgtVector;
+	}
+	size_t near = 0;
+	for (size_t i = 1; i < route.size(); ++i) {
+		near = (route[i].SqDistance2D(pos) < route[near].SqDistance2D(pos)) ? i : near;
+	}
+	for (size_t i = near; i + 1 < route.size(); ++i) {
+		const float seg = route[i].distance2D(route[i + 1]);
+		if (seg >= dist) {
+			return route[i] + (route[i + 1] - route[i]) * (dist / seg);
+		}
+		dist -= seg;
+	}
+	return route.back();
+}
 
 CRaidDefendTask::CRaidDefendTask(ITaskManager* mgr, float powerMod)
 		: CRaidTask(mgr, FightType::RAID_DEFEND, 0.f, powerMod)
@@ -57,18 +81,48 @@ void CRaidDefendTask::Update()
 void CRaidDefendTask::TallyTime(int frame)
 {
 	// RAIDDEF groups: what it does now, for the time since its last sample, en route to its goal or there; how far its
-	// leader got against the group's pace, toward the goal and toward its move destination
+	// leader got against the group's pace, toward the goal, and toward the end and the carrot of the route it walked
 	using Doing = CRaidDefence::Doing;
 	const AIFloat3& pos = leader->GetPos(frame);
+	ITravelAction* travel = leader->GetTravelAct();
+	const std::shared_ptr<PathInfo>& walked = travel->GetPath();
+	const bool isRoute = (walked != nullptr) && (walked->posPath.size() >= 2);
 	float routeLen = 0.f, routeStraight = 0.f;  // a new route to walk: its length against the straight line
-	if ((pPath.get() != tallyPath) && (pPath->posPath.size() > 2)) {
-		const F3Vec& route = pPath->posPath;
+	bool isTurn = false;
+	if (isRoute && (walked.get() != tallyPath)) {
+		const F3Vec& route = walked->posPath;
 		for (size_t i = 1; i < route.size(); ++i) {
 			routeLen += route[i - 1].distance2D(route[i]);
 		}
-		routeStraight = route.front().distance2D(route.back());
+		routeStraight = std::max(route.front().distance2D(route.back()), 1.f);
+		const AIFloat3 carrot = GetCarrot(route, pos, CARROT_DIST);
+		if (utils::is_valid(tallyCarrot)) {
+			AIFloat3 a = carrot - pos, b = tallyCarrot - pos;
+			a.y = b.y = 0.f;
+			const float ab = a.Length2D() * b.Length2D();
+			isTurn = (ab > 1.f) && ((a.x * b.x + a.z * b.z) / ab < cosf(TURN_DEG * math::PI / 180.f));
+		}
 	}
-	tallyPath = pPath.get();
+	tallyPath = isRoute ? walked.get() : nullptr;
+	// Its leader's first order: where it points against the carrot, and its kind
+	int cmdDir = 0, cmdType = 4;
+	if (isRoute) {
+		const AIFloat3 carrot = GetCarrot(walked->posPath, pos, CARROT_DIST);
+		auto commands = leader->GetUnit()->GetCurrentCommands();
+		if (!commands.empty()) {
+			const int id = commands.front()->GetId();
+			cmdType = (id == 10) ? 0 : (id == 16) ? 1 : (id == 15) ? 2 : (id == 20) ? 3 : 4;  // CMD_MOVE etc.
+			const std::vector<float> params = commands.front()->GetParams();
+			if (params.size() >= 3) {
+				const float ax = params[0] - pos.x, az = params[2] - pos.z;
+				const float bx = carrot.x - pos.x, bz = carrot.z - pos.z;
+				const float ab = sqrtf((ax * ax + az * az) * (bx * bx + bz * bz));
+				const float cos = (ab > 1.f) ? (ax * bx + az * bz) / ab : 1.f;
+				cmdDir = (cos > 0.7f) ? 1 : (cos > -0.7f) ? 2 : 3;
+			}
+		}
+		utils::free_clear(commands);
+	}
 	if ((leader == tallyLeader) && (frame - tallyFrame <= FRAMES_PER_SEC * 2) && utils::is_valid(order.goal)) {
 		const Doing doing = (frame < fleeFrame) ? Doing::FLEE
 				: (State::REGROUP == state) ? Doing::REGROUP
@@ -80,12 +134,16 @@ void CRaidDefendTask::TallyTime(int frame)
 				pos.SqDistance2D(order.goal) > SQUARE(CRaidDefence::FIGHT_RADIUS), order.raidId >= 0, doing,
 				sec * units.size(), lowestSpeed * sec, tallyPos.distance2D(pos),
 				tallyPos.distance2D(order.goal) - pos.distance2D(order.goal),
-				tallyPos.distance2D(tallyDest) - pos.distance2D(tallyDest), routeLen, routeStraight});
+				tallyPos.distance2D(tallyEnd) - pos.distance2D(tallyEnd),
+				tallyPos.distance2D(tallyCarrot) - pos.distance2D(tallyCarrot), utils::is_valid(tallyCarrot), tallyFight,
+				routeLen, routeStraight, isTurn, cmdDir, cmdType});
 	}
 	tallyFrame = frame;
 	tallyLeader = leader;
 	tallyPos = pos;
-	tallyDest = position;
+	tallyEnd = isRoute ? walked->posPath.back() : AIFloat3(-RgtVector);
+	tallyCarrot = isRoute ? GetCarrot(walked->posPath, pos, CARROT_DIST) : AIFloat3(-RgtVector);
+	tallyFight = travel->IsEqual(IUnitAction::Mask::FIGHT);
 }
 
 void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)

@@ -632,6 +632,7 @@ void ISquadTask::ActivePath(float speed)
 	const int frame = manager->GetCircuit()->GetLastFrame();
 	for (CCircuitUnit* unit : units) {
 		unit->GetTravelAct()->SetPath(pPath, GetPathSpeed(unit, frame, speed));
+		unit->GetTravelAct()->JoinPath(unit->GetPos(frame));  // not back to where the route was planned from
 		unit->GetTravelAct()->StateActivate();
 	}
 }

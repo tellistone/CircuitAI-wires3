@@ -29,7 +29,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
     site's centre: a merged site or a spread mex cluster no longer leaves them standing behind its outer mexes.
   - Debug log: `RAIDDEF groups` lines each minute, what raid defence groups with a goal do (walk, park, regroup,
-    engage, flee), how fast they walk and close on their goal, and how much longer their routes are than straight.
+    engage, flee), how fast they walk and close on their goal and on their route, how much longer their routes are
+    than straight, and where their leaders' engine orders point (ahead, aside, behind).
+
+- **Squads join a new route where they are, not at its start (`ITravelAction::JoinPath`).** A route arrives a while
+  after it was asked for, from where the leader stood then, and a unit that goes idle took up its group's route from
+  the start again: in raid defence 3 in 4 orders that sent a leader aside or back pointed at such a start, a median
+  260 elmos away. Now a squad's units (`ISquadTask::ActivePath`) and a raid group's idle unit (`CRaidTask::Start`)
+  join the route at its point with the shortest way to the end (the nearest of those within 32 elmos of it).
 
 - **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
   (`quota.raid_defence.lead_sec`, new, 4).**

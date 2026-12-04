@@ -27,6 +27,9 @@ public:
 	virtual void OnEnd() override;
 
 	void SetPath(const std::shared_ptr<PathInfo>& pPath, float speed = NO_SPEED_LIMIT);
+	// A route planned from where the unit was a while ago (the query's wait, a group's leader): join it where the way
+	// to its end is shortest, not back at its start
+	void JoinPath(const springai::AIFloat3& pos);
 	const std::shared_ptr<PathInfo>& GetPath() const { return pPath; }
 	float GetSpeed() const { return speed; }
 	// A new speed on the same path, sent with the next step

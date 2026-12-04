@@ -2255,12 +2255,20 @@ void CRaidDefence::AddGroupTime(const SGroupSample& s)
 		t.routeLen += s.routeLen;
 		t.routeStraight += s.routeStraight;
 		++t.routes;
+		t.turns += s.isTurn;
 	}
 	if (Doing::MOVE == s.doing) {
 		t.moved += s.moved;
 		t.movedGoal += s.closed;
-		t.movedDest += s.closedDest;
 		t.moveTop += s.top;
+		if (s.isRoute) {
+			t.routeMoved += s.moved;
+			t.movedEnd += s.closedEnd;
+			t.movedCarrot += s.closedCarrot;
+			t.fightMoved += s.isFight ? s.moved : 0.f;
+			t.cmdDirSec[s.cmdDir] += s.unitSec;
+			t.cmdTypeSec[s.cmdType] += s.unitSec;
+		}
 	}
 }
 
@@ -2279,10 +2287,21 @@ void CRaidDefence::LogGroups()
 		for (int k = 0; k < static_cast<int>(Doing::_SIZE_); ++k) {
 			list += utils::string_format(" %s %.0f%%", names[k], t.sec[k] / total * 100.f);
 		}
-		circuit->DLOG("RAIDDEF groups %s: %.0f unit-s;%s; walking at %.0f%% of pace, %.0f%% toward the goal, %.0f%% toward "
-				"the route's end; closing at %.0f%% overall; %i new routes, %.0f%% longer than straight", zones[i], total,
-				list.c_str(), pct(t.moved, t.moveTop), pct(t.movedGoal, t.moveTop), pct(t.movedDest, t.moveTop),
-				pct(t.closed, t.top), t.routes, pct(t.routeLen - t.routeStraight, t.routeStraight));
+		circuit->DLOG("RAIDDEF groups %s: %.0f unit-s;%s; walking at %.0f%% of pace, %.0f%% of the way toward the goal; "
+				"%.0f%% of the way on a route (%.0f%% of that by Fight), %.0f%% of it toward the route's end, %.0f%% toward "
+				"its carrot; closing at %.0f%% overall; %i new routes, %.0f%% longer than straight, %i turned",
+				zones[i], total, list.c_str(), pct(t.moved, t.moveTop), pct(t.movedGoal, t.moved),
+				pct(t.routeMoved, t.moved), pct(t.fightMoved, t.routeMoved), pct(t.movedEnd, t.routeMoved),
+				pct(t.movedCarrot, t.routeMoved), pct(t.closed, t.top), t.routes,
+				pct(t.routeLen - t.routeStraight, t.routeStraight), t.turns);
+		const float cmdSec = std::accumulate(std::begin(t.cmdDirSec), std::end(t.cmdDirSec), 0.f);
+		if (cmdSec > 0.f) {
+			circuit->DLOG("RAIDDEF groups %s orders: none %.0f%% ahead %.0f%% aside %.0f%% behind %.0f%%; move %.0f%% fight "
+					"%.0f%% patrol %.0f%% attack %.0f%% other %.0f%%", zones[i], pct(t.cmdDirSec[0], cmdSec),
+					pct(t.cmdDirSec[1], cmdSec), pct(t.cmdDirSec[2], cmdSec), pct(t.cmdDirSec[3], cmdSec),
+					pct(t.cmdTypeSec[0], cmdSec), pct(t.cmdTypeSec[1], cmdSec), pct(t.cmdTypeSec[2], cmdSec),
+					pct(t.cmdTypeSec[3], cmdSec), pct(t.cmdTypeSec[4], cmdSec));
+		}
 		t = STally();
 	}
 }

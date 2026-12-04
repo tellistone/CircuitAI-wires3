@@ -262,8 +262,14 @@ public:
 	struct SGroupSample {
 		bool isEnRoute, isRaid;
 		Doing doing;
-		float unitSec, top, moved, closed, closedDest;  // closedDest: toward its move destination of the last sample
+		float unitSec, top, moved, closed;
+		// Toward the route it walked at the last sample: its end, and its carrot (CARROT_DIST along it past the leader)
+		float closedEnd, closedCarrot;
+		bool isRoute, isFight;  // it walked a route at the last sample (else a plain order); a Fight order along it
 		float routeLen, routeStraight;  // a new route since the last sample: its length, and start to end; else 0
+		bool isTurn;  // ... its carrot over TURN_DEG off the old route's
+		int cmdDir;  // its leader's first order's spot against the carrot: 0 none, 1 ahead, 2 aside, 3 behind
+		int cmdType;  // ... that order: 0 move, 1 fight, 2 patrol, 3 attack, 4 other
 	};
 	void AddGroupTime(const SGroupSample& s);
 
@@ -585,10 +591,12 @@ private:
 	int shareSamples;
 	struct STally {  // RAIDDEF groups
 		float sec[static_cast<int>(Doing::_SIZE_)] = {};
-		float moved = 0.f, movedGoal = 0.f, movedDest = 0.f, moveTop = 0.f;  // while walking (MOVE)
+		float moved = 0.f, movedGoal = 0.f, moveTop = 0.f;  // while walking (MOVE)
+		float routeMoved = 0.f, movedEnd = 0.f, movedCarrot = 0.f, fightMoved = 0.f;  // ... along a route
 		float closed = 0.f, top = 0.f;  // all the time
 		float routeLen = 0.f, routeStraight = 0.f;
-		int routes = 0;
+		int routes = 0, turns = 0;
+		float cmdDirSec[4] = {}, cmdTypeSec[5] = {};  // walking on a route: unit-seconds by its leader's first order
 	};
 	STally tallies[4];  // [isEnRoute * 2 + isRaid]
 	void LogGroups();

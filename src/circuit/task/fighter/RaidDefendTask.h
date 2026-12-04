@@ -71,7 +71,9 @@ private:
 	int tallyFrame = -1;
 	CCircuitUnit* tallyLeader = nullptr;
 	springai::AIFloat3 tallyPos;
-	springai::AIFloat3 tallyDest;
+	springai::AIFloat3 tallyEnd = -RgtVector;  // the end and the carrot of the route its leader walked
+	springai::AIFloat3 tallyCarrot = -RgtVector;
+	bool tallyFight = false;
 	const PathInfo* tallyPath = nullptr;
 };
 
