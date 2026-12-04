@@ -533,11 +533,6 @@ bool CRaidTask::FindTarget()
 	const float range = std::max(leader->GetUnit()->GetMaxRange() + threatMap->GetSquareSize() * 2,
 								 cdef->GetLosRadius());
 	float minSqDist = SQUARE(range);
-	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
-	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
-			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
-	sqRaiderPickRange = minSqDist;
-	isRaiderSkipped = false;
 	float maxThreat = 0.f;
 	float minPower = maxPower;
 
@@ -545,6 +540,11 @@ bool CRaidTask::FindTarget()
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
+	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it): the base defence radius is home too
+	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
+			: (isDefender || IsOnHomeGround(pos)) ? RaiderRule::HOME : RaiderRule::AWAY;
+	sqRaiderPickRange = minSqDist;
+	isRaiderSkipped = false;
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -728,13 +728,23 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	if ((raiderRule == RaiderRule::OFF) || isZone || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
 		return true;
 	}
-	const float sqDist = leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos());
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	const AIFloat3& ePos = enemy->GetPos();
 	if (raiderRule == RaiderRule::HOME) {
-		return (sqDist <= sqRaiderPickRange) || IsOnHomeGround(enemy->GetPos());
+		// Any in pick range; beyond it a route goal only on our ground too
+		return (leader->GetPos(frame).SqDistance2D(ePos) <= sqRaiderPickRange) || IsOnHomeGround(ePos);
 	}
-	const bool isContact = (sqDist <= SQUARE(leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK));
-	isRaiderSkipped |= !isContact;
-	return isContact;
+	// AWAY: only in contact, within our unit's or its own range + CONTACT_SLACK of any of our units (the group spreads
+	// well past its leader)
+	const float eRange = edef->GetMaxRange(CCircuitDef::RangeType::LAND);
+	for (CCircuitUnit* unit : units) {
+		const float reach = std::max(unit->GetCircuitDef()->GetMaxRange(), eRange) + CONTACT_SLACK;
+		if (unit->GetPos(frame).SqDistance2D(ePos) <= SQUARE(reach)) {
+			return true;
+		}
+	}
+	isRaiderSkipped = true;
+	return false;
 }
 
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const

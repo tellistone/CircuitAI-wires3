@@ -510,7 +510,7 @@ public:
 	// quota.raid_attack_factor (default true): attack groups judge enemy raiders and scouts outside the base
 	// defence radius and their fire range with their strength x their units' raid_thr_mod (CAttackTask::GetRaidFactor)
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
-	// quota.raid_home_raiders: raid groups pick enemy raiders and scouts only while on our ground (CRaidTask::IsOnHomeGround)
+	// quota.raid_home_raiders: raid groups off our ground pick enemy raiders and scouts only in contact (CRaidTask::IsTargetAllowed)
 	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups

@@ -105,8 +105,9 @@ protected:
 	// the choke map isn't built yet (the rule waits for it)
 	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
 	// quota.raid_home_raiders, for enemy raiders and scouts this pick (FindTarget sets it; committed fights and our
-	// current target always pass). AWAY, our leader off our ground: only one in contact. HOME: any in pick range, and
-	// as a route goal only one on our ground (no walk to the border after a raider it would drop there)
+	// current target always pass). AWAY, our leader off our ground and out of the base defence radius: only one in
+	// contact with any of our units. HOME: any in pick range, and as a route goal only one on our ground (no walk to
+	// the border after a raider it would drop there)
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
 	float sqRaiderPickRange = 0.f;  // HOME: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
