@@ -110,7 +110,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     `max_sec` still ends it. The commander is called to a site at least one raider short without it that it interposes at in time,
     or else reaches before the raid (the ones it interposes at first), whose spot (or, when that is over a cliff or water, the site itself) it can reach, and builds the factory's
     turret there, else stands as an anchored riot does (by its own range), between the raid and our static nearest it,
-    on a patrol of that spot (no guard order). It is released once covered without it (or no raid within 1.5x
+    on a short patrol from that spot (no guard order; a patrol of the spot itself looped in the engine, thousands of
+    events a frame, once the commander stood there). It is released once covered without it (or no raid within 1.5x
     `horizon_sec`) for 10 s, so it stays through a raid's feints; another site that needs it takes it at once. A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
     time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
   - Review fixes (build 47): a detachment with no group left (dead, or committed elsewhere) rejoins instead of
