@@ -302,10 +302,10 @@ private:
 	std::set<IBuilderTask*> escStarted;
 	bool isEscalationBusy = false;
 public:
-private:
-	void PullRepairer(IBuilderTask* task, CCircuitUnit* target);
 	// Free to pull to an urgent job: idle, or on a builder job that isn't urgent itself
 	static bool IsPullable(const IUnitTask* task);
+private:
+	void PullRepairer(IBuilderTask* task, CCircuitUnit* target);
 	bool IsPrioRepairFull(const CCircuitUnit* unit) const;
 public:
 	IBuilderTask* EnqueueReclaim(IBuilderTask::Priority priority,

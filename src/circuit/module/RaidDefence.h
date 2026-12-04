@@ -40,8 +40,8 @@ class ISquadTask;
  * One number decides: the correlation of forces (COF) at a spot, our strength that can be there plus the turret cover and
  * strongpoints there, over the enemy's force there by the force balance (CAttackBalance::GetForceAt, aircraft aside).
  * cof_attack and above attacks, cof_fight and above fights where it stands, under cof_withdraw withdraws. A move toward
- * the enemy waits till the posture has held posture_hold_sec, but an attack from the screen and a move toward safety
- * are at once.
+ * the enemy waits till the posture has held posture_hold_sec, but an attack from the screen or from another attack and
+ * a move toward safety are at once.
  * Measure, each second:
  * - Raids (enemy groups): CEnemyManager::MakeBlobs over the counted enemies (an enemy_roles type, or a commander or a
  *   mobile riot: a rush; mobile, not flying, armed against land or water, seen within horizon_sec and fading to half
@@ -58,7 +58,7 @@ class ISquadTask;
  *   x INCOME_SEC; a constructor its full cost + its job's (a mex it builds as much as a finished one). Each has a threat-aware
  *   travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and speed, the
  *   raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest
- *   static. Poor: cover and anchors beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
+ *   static. Poor: cover, anchors and the called commander beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
  *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, interposed in time: at its post spot (between it and its earliest raid, anchor_leash out or
  *   half the way) before that raid gets there (ours: to the site by its map and out to the spot, 0 within
@@ -116,7 +116,8 @@ class ISquadTask;
  * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
  *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
  *   cof_fight; it meets and keeps after its raid as the main body does, and rejoins once its raid is gone (or out of
- *   sight while another raid in sight hits our assets) or it no longer holds cof_fight.
+ *   sight while another raid in sight hits our assets), it no longer holds cof_fight or it has no group left; its
+ *   groups walk to the main body's core first.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold
  *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
  *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
@@ -439,7 +440,7 @@ private:
 	float GetForceAt(const springai::AIFloat3& pos) const;
 	float GetAnchorsNear(const springai::AIFloat3& pos, float radius) const;
 	float GetCofAt(float strength, const springai::AIFloat3& pos) const;
-	float GetRaidStrength(int* outUnits = nullptr) const;  // our raid and defence groups' GetSafeThreat summed
+	float GetRaidStrength() const;  // our raid and defence groups' GetSafeThreat summed
 	const SRaid* FindRaid(int id) const;
 	int FindSite(int id) const;  // its index; -1: none
 	// The nearest site of list to pos that passes isOk, its index; -1: none
@@ -518,8 +519,9 @@ private:
 	float riotsD;  // riot_cut x the anchored riots' plain power, off D
 	float reserveR;  // our defence groups' strength
 	unsigned int raiderCount;  // our raiders of the roles, whatever their task
+	float raiderPower;  // ... their GetOurPower summed
 	unsigned int defendingCount;  // ... of them in defence groups
-	float oneOurs;  // one of our raiders' strength: the reserve's mean per defending unit
+	float oneOurs;  // one of our raiders' strength: the reserve's mean per defending unit (none: of our raiders)
 	CCircuitUnit* rep;  // ScanRaiders'
 	int repMobileId;  // its movement type, kept (REP_SWITCH)
 	float repSpeed;

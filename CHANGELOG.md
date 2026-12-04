@@ -100,6 +100,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     turret there, else stands as an anchored riot does (by its own range), between the raid and our static nearest it,
     on a patrol of that spot (no guard order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
     time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
+  - Review fixes (build 47): a detachment with no group left (dead, or committed elsewhere) rejoins instead of
+    holding its raid for the strongpoints, and a rejoining detachment's groups walk to the main body's core with
+    their escape on instead of taking its attack order. From one attack the main body switches to another raid at
+    once (only a withdraw waits `posture_hold_sec`), not via a second of screening. With no defence group yet, the
+    standing pickets' floor counts our raiders of the roles at their own strength, so D no longer drops to 0 while
+    our raiders all guard. A factory turret is queued only if the constructors that will come (free ones; the
+    commander only when called there) can build it before the raid. A site's `poor` test counts the called
+    commander, as the code always did (the docs said otherwise).
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
     called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
