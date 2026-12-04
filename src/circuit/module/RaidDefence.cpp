@@ -22,6 +22,7 @@
 #include "task/fighter/DefendTask.h"
 #include "task/fighter/GuardTask.h"
 #include "task/fighter/RaidDefendTask.h"
+#include "task/fighter/SquadTask.h"
 #include "terrain/ChokeMap.h"
 #include "terrain/TerrainManager.h"
 #include "unit/CircuitUnit.h"
@@ -205,6 +206,7 @@ void CRaidDefence::Update()
 		}
 	}
 	static std::vector<SCounted> counted;  // NOTE: micro-opt
+	UpdateBlips();
 	CollectEnemies(frame, counted);
 	UpdateRaids(frame, counted);
 	UpdatePhantoms();
@@ -438,6 +440,45 @@ void CRaidDefence::UpdateSites(int frame)
 	sites.swap(next);
 }
 
+void CRaidDefence::UpdateBlips()
+{
+	// A radar blip never in sight has no type. One on the ground that has gone faster than blip_speed counts as
+	// blip_as till it is seen (raiders outrun constructors); once fast it stays counted, as raiders stop to shoot
+	if (cfg.blipDef == nullptr) {
+		return;
+	}
+	CMap* map = circuit->GetMap();
+	std::set<ICoreUnit::Id> next;
+	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
+		const CEnemyUnit* e = kv.second;
+		if ((e->GetCircuitDef() != nullptr) || e->IsHidden() || e->IsFake()) {
+			continue;
+		}
+		const bool isKept = blips.contains(e->GetId());
+		const bool isFast = e->IsInRadar() && (e->GetVel().Length2D() * FRAMES_PER_SEC >= cfg.blipSpeed)
+				&& !ISquadTask::IsHighBlip(map, e->GetPos());
+		if (isKept || isFast) {
+			next.insert(e->GetId());
+		}
+		if (isFast && !isKept) {
+			circuit->DLOG("RAIDDEF blip %i counted as %s: %.0f elmos/s at (%.0f, %.0f)", e->GetId(),
+					cfg.blipDef->GetDef()->GetName(), e->GetVel().Length2D() * FRAMES_PER_SEC, e->GetPos().x, e->GetPos().z);
+		}
+	}
+	blips.swap(next);
+}
+
+const CCircuitDef* CRaidDefence::GetGuessDef(const CEnemyUnit* e) const
+{
+	const CCircuitDef* edef = e->GetCircuitDef();
+	return ((edef == nullptr) && blips.contains(e->GetId())) ? cfg.blipDef : edef;
+}
+
+float CRaidDefence::GetGuessThreat(const CEnemyUnit* e) const
+{
+	return (e->GetCircuitDef() == nullptr) ? cfg.blipDef->GetThrDamage() : e->GetThreat();
+}
+
 void CRaidDefence::CollectEnemies(int frame, std::vector<SCounted>& out)
 {
 	// Known enemies of the counted roles, commanders and mobile riots (a rush): mobile, not flying, armed against land or
@@ -448,9 +489,9 @@ void CRaidDefence::CollectEnemies(int frame, std::vector<SCounted>& out)
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
-		const CCircuitDef* edef = e->GetCircuitDef();
+		const CCircuitDef* edef = GetGuessDef(e);  // a fast unknown blip as blip_as
 		if ((edef == nullptr) || !edef->IsMobile() || edef->IsAbleToFly() || !(edef->HasAntiLand() || edef->HasAntiWater())
-			|| e->IsHidden() || e->IsBeingBuilt() || (e->GetThreat() <= 0.f)
+			|| e->IsHidden() || e->IsBeingBuilt() || (GetGuessThreat(e) <= 0.f)
 			|| !e->IsRecentlySeen(frame, lostFrames))
 		{
 			continue;
@@ -459,16 +500,17 @@ void CRaidDefence::CollectEnemies(int frame, std::vector<SCounted>& out)
 		if (!isRush && !edef->IsEnemyRoleAny(cfg.enemyRoleMask)) {
 			continue;
 		}
-		const float threat = e->GetThreat() * edef->GetRaidThrMod();
+		const float threat = GetGuessThreat(e) * edef->GetRaidThrMod();
+		const float count = (e->GetCircuitDef() == nullptr) ? edef->GetRaidCountWeight() : e->GetRaidCountWeight();
 		if (!isRush) {
-			oneRaider = std::max(oneRaider, threat * threatMap->GetCountMod(e->GetRaidCountWeight()));
+			oneRaider = std::max(oneRaider, threat * threatMap->GetCountMod(count));
 		}
 		const int unseen = e->IsInRadarOrLOS() ? 0 : (frame - e->GetLastSeen());
 		const float fade = std::exp2(-unseen / FADE_FRAMES);
 		SCounted c;
 		c.m.pos = e->GetPos();
 		c.m.threat = threat * fade;
-		c.m.count = e->GetRaidCountWeight() * fade;
+		c.m.count = count * fade;
 		c.m.id = e->GetId();
 		c.speed = edef->GetSpeed();
 		c.range = edef->GetMaxRange();
@@ -593,21 +635,21 @@ void CRaidDefence::UpdatePhantoms()
 
 void CRaidDefence::UpdateSiege(int frame)
 {
-	// E: known enemy raiders and scouts, in sight or out of it for under siege_lost_sec, wherever last seen, per
+	// E: known enemy raiders and scouts (and blips counted as blip_as), in sight or out of it for under siege_lost_sec, wherever last seen, per
 	// player of the ally team. A siege needs at least siege_min x the strongest one seen so far, whatever the share
 	float enemy = 0.f;
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
-		const CCircuitDef* edef = e->GetCircuitDef();
+		const CCircuitDef* edef = GetGuessDef(e);  // a fast unknown blip as blip_as
 		if ((edef == nullptr) || edef->IsAbleToFly() || e->IsDead() || e->IsIgnore() || e->IsBeingBuilt()
-			|| (e->GetThreat() <= 0.f)
+			|| (GetGuessThreat(e) <= 0.f)
 			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
 			|| !(e->IsInRadarOrLOS() || (frame - std::max(e->GetLastSeen(), e->GetLastLos()) < cfg.siegeLostFrames)))
 		{
 			continue;
 		}
-		enemy += e->GetThreat();
-		oneSiege = std::max(oneSiege, e->GetThreat());
+		enemy += GetGuessThreat(e);
+		oneSiege = std::max(oneSiege, GetGuessThreat(e));
 	}
 	SSiege next;
 	next.enemy = enemy / std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);

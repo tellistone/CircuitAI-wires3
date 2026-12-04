@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence counts fast unknown radar blips as raiders.** A ground blip never in sight that has moved at
+  `blip_speed` (88 elmos/s) or faster counts as a `blip_as` (`shieldraid`) for raid tracking and the siege
+  check, until it is seen. Once counted it stays counted while it stops to shoot. ZK raiders go 90 elmos/s and up,
+  constructors 87 at most. New keys: `quota.raid_defence.blip_as` ("" turns it off) and `blip_speed`. Debug log:
+  `RAIDDEF blip`.
+
 - **A lost factory is rebuilt on its own spot, so the caretakers it leaves idle get used (`REBUILD` log lines).**
   - Idle caretakers are those a destroyed factory had in reach and no other factory did. Caretakers in reach of a
     living factory never count (an air plant switched off while air isn't worth it included).

@@ -28,6 +28,7 @@ class CAllyUnit;
 class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
+class CEnemyUnit;
 class CRaidDefendTask;
 class IFighterTask;
 class ISquadTask;
@@ -174,6 +175,8 @@ public:
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
+		CCircuitDef* blipDef = nullptr;  // blip_as: a fast ground radar blip of unknown type counts as this till seen; "": off
+		float blipSpeed = 88.f;  // blip_speed (elmos/s): ZK raiders go 90 and up, constructors 87 at most
 		float mexShare = 0.33f;  // off for good once the ally team's finished mexes reach this share of the spots
 		float margin = 0.66f;
 		float maxShare = 0.66f;
@@ -432,6 +435,9 @@ private:
 	bool IsScout(const CCircuitDef* cdef) const;  // a scout by its main role
 	void UpdateCover(int frame);  // the turret list
 	void UpdateSites(int frame);
+	void UpdateBlips();  // the unknown ground blips that have gone faster than blip_speed, till their type is known
+	const CCircuitDef* GetGuessDef(const CEnemyUnit* e) const;  // its type, or blip_as for such a blip
+	float GetGuessThreat(const CEnemyUnit* e) const;  // the same for its threat (its type's damage)
 	void CollectEnemies(int frame, std::vector<SCounted>& out);
 	void UpdateRaids(int frame, const std::vector<SCounted>& counted);
 	void MeasureRaid(SRaid& r) const;  // its tE to each site, and tracked
@@ -580,6 +586,7 @@ private:
 	std::map<ICoreUnit::Id, SAnchor> anchors;  // solo hunter unit id -> its anchor
 	SCall call;
 
+	std::set<ICoreUnit::Id> blips;  // unknown radar blips counted as blip_as (UpdateBlips)
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	SSiege siege;
 	std::vector<ICoreUnit::Id> freeEnemies;  // the enemy mobiles by our factories, this second (GetFreeThreatAt)

@@ -850,6 +850,13 @@ void CMilitaryManager::ReadConfig()
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
+			const std::string blipAs = q.get("blip_as", "shieldraid").asString();
+			cfg.blipDef = blipAs.empty() ? nullptr : circuit->GetCircuitDef(blipAs.c_str());
+			if (!blipAs.empty() && (cfg.blipDef == nullptr)) {
+				circuit->LOG("CONFIG %s: quota.raid_defence.blip_as has unknown unit '%s', it is off", cfgName.c_str(),
+						blipAs.c_str());
+			}
+			cfg.blipSpeed = num("blip_speed", 88.f, 0.f, 1000.f);
 			cfg.mexShare = num("mex_share", 0.33f, 0.f, 1.f);
 			cfg.margin = num("margin", 0.66f, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", 0.66f, 0.f, 1.f);
