@@ -8,6 +8,7 @@
 #include "task/fighter/RaidDefendTask.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "unit/action/TravelAction.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "unit/CircuitUnit.h"
 #include "CircuitAI.h"
@@ -42,6 +43,49 @@ bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 	return (group->GetLeader() == unit) && !militaryMgr->IsScouting(unit)
 			&& IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio) && IsSpeedSpreadOk(unit)
 			&& ((group->GetOrder().body == order.body) || militaryMgr->GetProtect()->IsSameCommit(this, group));
+}
+
+void CRaidDefendTask::Update()
+{
+	CRaidTask::Update();
+	CCircuitAI* circuit = manager->GetCircuit();
+	if (circuit->IsDebugLog() && !IsDead() && (leader != nullptr)) {
+		TallyTime(circuit->GetLastFrame());
+	}
+}
+
+void CRaidDefendTask::TallyTime(int frame)
+{
+	// RAIDDEF groups: what it does now, for the time since its last sample, en route to its goal or there; how far its
+	// leader got against the group's pace, toward the goal and toward its move destination
+	using Doing = CRaidDefence::Doing;
+	const AIFloat3& pos = leader->GetPos(frame);
+	float routeLen = 0.f, routeStraight = 0.f;  // a new route to walk: its length against the straight line
+	if ((pPath.get() != tallyPath) && (pPath->posPath.size() > 2)) {
+		const F3Vec& route = pPath->posPath;
+		for (size_t i = 1; i < route.size(); ++i) {
+			routeLen += route[i - 1].distance2D(route[i]);
+		}
+		routeStraight = route.front().distance2D(route.back());
+	}
+	tallyPath = pPath.get();
+	if ((leader == tallyLeader) && (frame - tallyFrame <= FRAMES_PER_SEC * 2) && utils::is_valid(order.goal)) {
+		const Doing doing = (frame < fleeFrame) ? Doing::FLEE
+				: (State::REGROUP == state) ? Doing::REGROUP
+				: (target != nullptr) ? Doing::ENGAGE
+				: isParked ? Doing::PARK
+				: leader->GetTravelAct()->IsActive() ? Doing::MOVE : Doing::STAND;
+		const float sec = float(frame - tallyFrame) / FRAMES_PER_SEC;
+		GetMilitaryMgr()->GetRaidDefence()->AddGroupTime({
+				pos.SqDistance2D(order.goal) > SQUARE(CRaidDefence::FIGHT_RADIUS), order.raidId >= 0, doing,
+				sec * units.size(), lowestSpeed * sec, tallyPos.distance2D(pos),
+				tallyPos.distance2D(order.goal) - pos.distance2D(order.goal),
+				tallyPos.distance2D(tallyDest) - pos.distance2D(tallyDest), routeLen, routeStraight});
+	}
+	tallyFrame = frame;
+	tallyLeader = leader;
+	tallyPos = pos;
+	tallyDest = position;
 }
 
 void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)

@@ -37,6 +37,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -99,13 +100,6 @@ int CRaidDefence::FindNearestSite(const std::vector<SSite>& list, const AIFloat3
 }
 
 // From `from` toward `to`: dist out, at most frac of the way; on the map
-static AIFloat3 StepToward(const AIFloat3& from, const AIFloat3& to, float dist, float frac)
-{
-	AIFloat3 spot = utils::get_step_2d(from, to, std::min(dist, frac * from.distance2D(to)));
-	CTerrainManager::CorrectPosition(spot);
-	return spot;
-}
-
 CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
@@ -747,7 +741,7 @@ void CRaidDefence::MeasureSites()
 		s.biggest = (s.biggest < 0.f) ? threatBmax : s.biggest;
 		const float watchSec = cfg.horizonSec * (s.isWatch ? 1.f : TRACK_KEEP);
 		s.isWatch = (cfg.watchDist > 0.f) && (phantom != nullptr) && (seenSec > watchSec);
-		s.watch = s.isWatch ? StepToward(s.pos, phantom->pos, cfg.watchDist, 1.f) : s.post;
+		s.watch = s.isWatch ? GetOuterSpot(s, phantom->pos, cfg.watchDist, 1.f) : s.post;
 		const bool isFacing = (first != nullptr) && (s.earlyAny >= s.early);
 		s.postEarly = isFacing ? std::max(s.early - GetStraightSec(s.post, s.pos, first->speed), 0.f) : s.early;
 		s.cover = std::numeric_limits<float>::max();
@@ -1366,7 +1360,7 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		early[i] = GetEarliest(threats, i, false);
 		maxValue = std::max(maxValue, sites[i].value);
 	}
-	// Candidates: the current point, the sites, and points a quarter and half of the way from the 3 attractive sites
+	// Candidates: the current point, the sites (in standby their post spots), and points a quarter and half of the way from the 3 attractive sites
 	// each of the 2 soonest raids reaches soonest towards it; each stepped into a nearby turret's range
 	F3Vec cands;
 	const bool isScreen = (b.posture == Posture::SCREEN);
@@ -1374,7 +1368,7 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		cands.push_back(b.goal);
 	}
 	for (const SSite& s : sites) {
-		cands.push_back(StepIntoCover(s.pos));
+		cands.push_back(StepIntoCover(isStandby ? s.post : s.pos));  // standby: outside the sites, toward the approaches
 	}
 	std::vector<std::pair<float, const SRaid*>> soonest;
 	for (const SRaid& r : threats) {
@@ -1673,20 +1667,38 @@ void CRaidDefence::UpdateAnchors()
 
 AIFloat3 CRaidDefence::GetPostSpot(const SSite& s) const
 {
-	// Between the site and the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash out or
-	// half the way
-	return utils::is_valid(s.earlyAnyPos) ? StepToward(s.pos, s.earlyAnyPos, cfg.anchorLeash, 0.5f) : s.pos;
+	// Outside the site toward the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash past
+	// its outermost static or half the way left
+	return utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, cfg.anchorLeash, 0.5f) : s.pos;
+}
+
+AIFloat3 CRaidDefence::GetOuterSpot(const SSite& s, const AIFloat3& front, float dist, float frac) const
+{
+	// External, not internal: every static of the site (mexes, constructors at their jobs) behind the spot as seen from
+	// front, so a raid meets us before it meets them
+	AIFloat3 dir = front - s.pos;
+	dir.y = 0.f;
+	const float len = dir.Length2D();
+	if (len < 1.f) {
+		return s.pos;
+	}
+	dir /= len;
+	float outer = 0.f;
+	for (const auto& st : s.statics) {
+		outer = std::max(outer, (st.second.x - s.pos.x) * dir.x + (st.second.z - s.pos.z) * dir.z);
+	}
+	AIFloat3 spot = s.pos + dir * (outer + std::min(dist, frac * std::max(len - outer, 0.f)));
+	CTerrainManager::CorrectPosition(spot);
+	return spot;
 }
 
 bool CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
 {
-	// Interposed, not chasing: half its range in front of its site's static nearest the site's earliest raid (a phantom
-	// in standby), between the two (at most half the way), shifting as the raid moves; no raid or no static: the post
-	// spot. Moved past ANCHOR_MOVE_DIST only; true when it moved
+	// Interposed, not chasing: half its range outside its site toward the site's earliest raid (a phantom in standby),
+	// past its outermost static (at most half the way left), shifting as the raid moves; no raid: the site. Moved past
+	// ANCHOR_MOVE_DIST only; true when it moved
 	const SSite& s = sites[FindSite(a.siteId)];
-	const AIFloat3& raid = s.earlyAnyPos;
-	const AIFloat3 asset = utils::is_valid(raid) ? GetNearestStatic(s, raid) : AIFloat3(-RgtVector);
-	const AIFloat3 spot = utils::is_valid(asset) ? StepToward(asset, raid, 0.5f * range, 0.5f) : s.post;
+	const AIFloat3 spot = utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, 0.5f * range, 0.5f) : s.pos;
 	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(ANCHOR_MOVE_DIST))) {
 		return false;  // a site that moved a little (a constructor's next job) keeps it too
 	}
@@ -2233,8 +2245,53 @@ void CRaidDefence::LogState(int frame)
 			(int)phantoms.size(), siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
 }
 
+void CRaidDefence::AddGroupTime(const SGroupSample& s)
+{
+	STally& t = tallies[s.isEnRoute * 2 + s.isRaid];
+	t.sec[static_cast<int>(s.doing)] += s.unitSec;
+	t.closed += s.closed;
+	t.top += s.top;
+	if (s.routeStraight > 0.f) {
+		t.routeLen += s.routeLen;
+		t.routeStraight += s.routeStraight;
+		++t.routes;
+	}
+	if (Doing::MOVE == s.doing) {
+		t.moved += s.moved;
+		t.movedGoal += s.closed;
+		t.movedDest += s.closedDest;
+		t.moveTop += s.top;
+	}
+}
+
+void CRaidDefence::LogGroups()
+{
+	static const char* names[] = {"move", "stand", "park", "regroup", "engage", "flee"};
+	static const char* zones[] = {"at goal", "at a raid", "en route", "en route to a raid"};
+	auto pct = [](float part, float whole) { return (whole > 0.f) ? part / whole * 100.f : 0.f; };
+	for (int i = 3; i >= 0; --i) {
+		STally& t = tallies[i];
+		const float total = std::accumulate(std::begin(t.sec), std::end(t.sec), 0.f);
+		if (total <= 0.f) {
+			continue;
+		}
+		std::string list;
+		for (int k = 0; k < static_cast<int>(Doing::_SIZE_); ++k) {
+			list += utils::string_format(" %s %.0f%%", names[k], t.sec[k] / total * 100.f);
+		}
+		circuit->DLOG("RAIDDEF groups %s: %.0f unit-s;%s; walking at %.0f%% of pace, %.0f%% toward the goal, %.0f%% toward "
+				"the route's end; closing at %.0f%% overall; %i new routes, %.0f%% longer than straight", zones[i], total,
+				list.c_str(), pct(t.moved, t.moveTop), pct(t.movedGoal, t.moveTop), pct(t.movedDest, t.moveTop),
+				pct(t.closed, t.top), t.routes, pct(t.routeLen - t.routeStraight, t.routeStraight));
+		t = STally();
+	}
+}
+
 void CRaidDefence::Log()
 {
+	if (circuit->IsDebugLog()) {
+		LogGroups();
+	}
 	if (!IsEnabled() || ((lostMetal <= 0.f) && (defendKills <= 0.f) && (raidKills <= 0.f) && (groundKills <= 0.f)
 		&& (shareSamples == 0)))
 	{

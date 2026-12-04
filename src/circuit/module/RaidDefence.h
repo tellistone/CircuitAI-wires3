@@ -60,8 +60,8 @@ class ISquadTask;
  *   raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest
  *   static. Poor: cover, anchors and the called commander beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
  *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
- * - Our strength at a site, interposed in time: at its post spot (between it and its earliest raid, anchor_leash out or
- *   half the way) before that raid gets there (ours: to the site by its map and out to the spot, 0 within
+ * - Our strength at a site, interposed in time: at its post spot (outside it toward its earliest raid: anchor_leash
+ *   past its static farthest out that way, or half the way left; GetOuterSpot) before that raid gets there (ours: to the site by its map and out to the spot, 0 within
  *   ANCHOR_MOVE_DIST of the spot; the raid's: its tE less the spot's hop at its speed). Those: the riots anchored to
  *   it (or at their own spot), the commander called to it, and the main body: at its fire sack while withdrawing, else at every site it
  *   interposes at (dispersed: its pickets). A site's shortfall: its force over those and its cover. With raid_factor
@@ -77,8 +77,8 @@ class ISquadTask;
  * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
  * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) are
  * its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within horizon_sec (once
- * back, till none within TRACK_KEEP x that): they watch watch_dist out toward its soonest approach (the phantom; at most
- * at it). Else they
+ * back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its soonest approach (the phantom;
+ * at most at it). Else they
  * wait at its post spot (towards its earliest raid). They may attack that raid once it is tracked, and keep their own
  * escape; they count at the site if interposed in time. A tracked raid (not a rush) needs the main body when, at the
  * attractive site it reaches soonest, its pickets (those interposed in time; while one main body, the whole units it
@@ -107,7 +107,7 @@ class ISquadTask;
  * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
  *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the
  *   earliest raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not
- *   conceded is least. Spots: the sites, and a quarter and half of the way from the 3 attractive sites each of the 2
+ *   conceded is least. Spots: the sites (in standby their post spots, outside them), and a quarter and half of the way from the 3 attractive sites each of the 2
  *   soonest raids reaches first towards it, each stepped into a turret's range when just outside it. Safe: out of every
  *   tracked raid's range + its travel in screen_margin_sec (or where COF with the main body holds cof_fight: beside a
  *   strongpoint), and a fire sack it reaches before every raid. A site no
@@ -134,9 +134,9 @@ class ISquadTask;
  *   is a better tier (riotless bare constructor, short, riotless and uncovered) than its own judged without it, or as
  *   good, short, and its own has 2 riots more; else it stays, whatever the odds there: it doesn't follow the raids from
  *   site to site. One riot answers a tier: the rest spread by need and count. It interposes rather than chases: half
- *   its range in front of its site's static nearest the site's earliest raid (a phantom in standby), between the two
- *   (at most half the way), shifting as the raid moves (past ANCHOR_MOVE_DIST; no raid: the post spot); it waits there
- *   with no target (quota.solo_hunt's parking) and hunts only within its range of that spot. It decides each second,
+ *   its range outside its site toward the site's earliest raid (a phantom in standby), past its static farthest out
+ *   that way (at most half the way left), shifting as the raid moves (past ANCHOR_MOVE_DIST; no raid: the site); it
+ *   waits there with no target (quota.solo_hunt's parking) and hunts only within its range of that spot. It decides each second,
  *   as a raid group does, and at once when its spot moves (others of its kind every 16 updates). Guard slots win (they
  *   pull an anchored hunter, and a new one takes a free slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
@@ -255,6 +255,17 @@ public:
 
 	void Update();  // once a second
 	void Log();  // RAIDDEF minute, once a minute
+	// RAIDDEF groups (debug log): what defence groups with a goal do, in unit-seconds, en route (beyond FIGHT_RADIUS
+	// of the goal) or there, sent against a raid or not; their leaders' way against the group's pace (top) while they
+	// walk, toward the goal and toward the end of the route they walk
+	enum class Doing: char {MOVE = 0, STAND, PARK, REGROUP, ENGAGE, FLEE, _SIZE_};
+	struct SGroupSample {
+		bool isEnRoute, isRaid;
+		Doing doing;
+		float unitSec, top, moved, closed, closedDest;  // closedDest: toward its move destination of the last sample
+		float routeLen, routeStraight;  // a new route since the last sample: its length, and start to end; else 0
+	};
+	void AddGroupTime(const SGroupSample& s);
 
 	// Events (CMilitaryManager): our units hit or lost, enemies we killed
 	static bool IsAsset(const CCircuitDef* cdef);  // a mex, constructor or factory (not the commander)
@@ -356,9 +367,9 @@ private:
 		springai::AIFloat3 earlyPos = -RgtVector;
 		float earlyAny = std::numeric_limits<float>::max();  // ... with the phantoms in standby
 		springai::AIFloat3 earlyAnyPos = -RgtVector;
-		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): between it and its earliest raid
+		springai::AIFloat3 post = -RgtVector;  // its post spot (GetPostSpot): outside it toward its earliest raid
 		float postEarly = std::numeric_limits<float>::max();  // the earliest raid's time to the post spot
-		springai::AIFloat3 watch = -RgtVector;  // its pickets' spot: while isWatch, watch_dist out toward its approach; else post
+		springai::AIFloat3 watch = -RgtVector;  // its pickets' spot: while isWatch, watch_dist outside it toward its approach; else post
 		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
@@ -487,8 +498,11 @@ private:
 	SOrder GetPicketOrder(size_t site) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
 	float GetBodyAt(const SSite& site, int body) const;
-	// Between the site and the raid that reaches it soonest (or the phantom): an anchored riot's spot, its pickets'
+	// Between the site and the raid that reaches it soonest (or the phantom): its pickets' spot
 	springai::AIFloat3 GetPostSpot(const SSite& s) const;
+	// Outside the site toward front: dist past its static farthest out along the line from the site to front, at most
+	// frac of the way left from there to front (at that static when front is no farther out)
+	springai::AIFloat3 GetOuterSpot(const SSite& s, const springai::AIFloat3& front, float dist, float frac) const;
 
 	// Strongpoints
 	void UpdateAnchors();
@@ -569,6 +583,15 @@ private:
 	float groundKills;  // enemy raider metal killed on our ground by anything of ours (turrets, riots, commander too)
 	float shareSum;  // the share of our raid-role units in defence groups, summed per second
 	int shareSamples;
+	struct STally {  // RAIDDEF groups
+		float sec[static_cast<int>(Doing::_SIZE_)] = {};
+		float moved = 0.f, movedGoal = 0.f, movedDest = 0.f, moveTop = 0.f;  // while walking (MOVE)
+		float closed = 0.f, top = 0.f;  // all the time
+		float routeLen = 0.f, routeStraight = 0.f;
+		int routes = 0;
+	};
+	STally tallies[4];  // [isEnRoute * 2 + isRaid]
+	void LogGroups();
 };
 
 } // namespace circuit

@@ -24,6 +24,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
+- **Raid defence waits outside our mexes and constructors, between them and the front.**
+  - The pickets' watch spot, the post spot, an anchored riot's spot and (with no raid tracked) the main body's screen
+    spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
+    site's centre: a merged site or a spread mex cluster no longer leaves them standing behind its outer mexes.
+  - Debug log: `RAIDDEF groups` lines each minute, what raid defence groups with a goal do (walk, park, regroup,
+    engage, flee), how fast they walk and close on their goal, and how much longer their routes are than straight.
+
 - **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
   (`quota.raid_defence.lead_sec`, new, 4).**
   - The intercept point is the raider's spot ahead on its heading, by the time we take to get there, at most `lead_sec`
