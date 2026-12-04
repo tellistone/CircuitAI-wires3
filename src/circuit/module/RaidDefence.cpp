@@ -739,9 +739,12 @@ void CRaidDefence::MeasureSites()
 		s.earlyAnyPos = (s.earlyAny < s.early) ? phantom->pos : s.earlyPos;
 		s.post = GetPostSpot(s);
 		float seenSec = NONE_SEC;
+		s.biggest = -1.f;
 		for (const SRaid& r : raids) {
 			seenSec = (r.unseenSec < WATCH_LOST_SEC) ? std::min(seenSec, r.siteSec[i]) : seenSec;
+			s.biggest = (r.siteSec[i] <= cfg.horizonSec) ? std::max(s.biggest, r.force) : s.biggest;
 		}
+		s.biggest = (s.biggest < 0.f) ? threatBmax : s.biggest;
 		const float watchSec = cfg.horizonSec * (s.isWatch ? 1.f : TRACK_KEEP);
 		s.isWatch = (cfg.watchDist > 0.f) && (phantom != nullptr) && (seenSec > watchSec);
 		s.watch = s.isWatch ? StepToward(s.pos, phantom->pos, cfg.watchDist, 1.f) : s.post;
@@ -765,11 +768,6 @@ void CRaidDefence::MeasureSites()
 		const bool isMain = utils::is_valid(main.pos) && IsInterposed(s, main.pos, main.pace)
 				&& ((main.posture != Posture::WITHDRAW) || (main.siteId == s.id));
 		s.main = isDispersed ? GetBodyAt(s, PicketBody(s.id)) : isMain ? main.strength : 0.f;
-		s.biggest = -1.f;
-		for (const SRaid& r : raids) {
-			s.biggest = (r.siteSec[i] <= cfg.horizonSec) ? std::max(s.biggest, r.force) : s.biggest;
-		}
-		s.biggest = (s.biggest < 0.f) ? threatBmax : s.biggest;
 		const float strong = s.cover + s.anchors + s.comm;
 		s.isPoor = (strong > 0.f) && (strong >= (s.isPoor ? POOR_KEEP : 1.f) * s.biggest);
 	}
@@ -1707,9 +1705,11 @@ void CRaidDefence::UpdateCall(int frame)
 	// The commander (not in a set piece): called to the site with a shortfall of at least one raider that a raid
 	// reaches within horizon_sec, if it interposes there in time or else gets to the site before the raid; those it
 	// interposes at first, then the factory's, then the biggest shortfall. Released once the shortfall without it is
-	// under one raider, or no raid comes, for posture_hold_sec, and not called again for posture_hold_sec after. Its
-	// spot there is an anchored riot's (UpdateAnchor, its own range), else the site itself when it can't reach that (a
-	// spot over a cliff or water); a site it can reach neither of isn't called, and the call is released at once
+	// under one raider, or no raid comes within TRACK_KEEP x horizon_sec, for CALL_RELEASE_FRAMES (it stays through a
+	// raid's feints instead of walking back to its job; another site needing it takes it at once), and not called again
+	// for posture_hold_sec after. Its spot there is an anchored riot's (UpdateAnchor, its own range), else the site
+	// itself when it can't reach that (a spot over a cliff or water); a site it can reach neither of isn't called, and
+	// the call is released at once
 	CCircuitUnit* comm = GetCommander();
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
@@ -1727,25 +1727,11 @@ void CRaidDefence::UpdateCall(int frame)
 	auto standSpot = [&canStand](const SSite& s, const AIFloat3& post) {  // invalid: neither in reach
 		return canStand(post) ? post : canStand(s.pos) ? s.pos : AIFloat3(-RgtVector);
 	};
-	const int called = FindSite(call.post.siteId);
-	if ((call.commId == comm->GetId()) && (called >= 0)) {
-		const SSite& s = sites[called];
-		const bool isCovered = (s.GetShortfall() + s.comm < minShort) || (s.early > cfg.horizonSec);
-		call.coveredFrame = GetSince(isCovered, call.coveredFrame, frame);
+	auto place = [&](const SSite& s) {  // its spot there
 		UpdateAnchor(call.post, comm->GetCircuitDef()->GetMaxRange());
 		call.post.spot = standSpot(s, call.post.spot);
-		if (!IsHeld(call.coveredFrame, frame, cfg.holdFrames) && utils::is_valid(call.post.spot)) {
-			return;
-		}
-		circuit->DLOG("RAIDDEF call: commander released from site #%i", s.id);
-		call = SCall();
-		call.releaseFrame = frame;
-	} else if (call.commId >= 0) {
-		call = SCall();  // its site is gone, or another commander: called afresh
-	}
-	if ((call.releaseFrame >= 0) && (frame - call.releaseFrame < cfg.holdFrames)) {
-		return;
-	}
+	};
+	// The site it would be called to now
 	const int best = FindBest(sites.size(), [&](size_t i) {
 		const SSite& s = sites[i];
 		return (s.GetShortfall() >= minShort) && (s.early <= cfg.horizonSec)
@@ -1754,15 +1740,31 @@ void CRaidDefence::UpdateCall(int frame)
 	}, [this, comm](size_t i) {
 		return std::make_tuple(IsInterposed(sites[i], comm), sites[i].factoryId >= 0, sites[i].GetShortfall());
 	});
-	if (best >= 0) {
+	const int called = FindSite(call.post.siteId);
+	if ((call.commId == comm->GetId()) && (called >= 0)) {
+		const SSite& s = sites[called];
+		const bool isCovered = (s.GetShortfall() + s.comm < minShort) || (s.early > TRACK_KEEP * cfg.horizonSec);
+		call.coveredFrame = GetSince(isCovered, call.coveredFrame, frame);
+		place(s);
+		// Covered while another site needs it: it goes there at once, not after CALL_RELEASE_FRAMES
+		const bool isWanted = isCovered && (best >= 0) && (best != called);
+		if (!IsHeld(call.coveredFrame, frame, CALL_RELEASE_FRAMES) && !isWanted && utils::is_valid(call.post.spot)) {
+			return;
+		}
+		circuit->DLOG("RAIDDEF call: commander released from site #%i", s.id);
 		call = SCall();
-		call.commId = comm->GetId();
-		call.post.siteId = sites[best].id;
-		UpdateAnchor(call.post, comm->GetCircuitDef()->GetMaxRange());
-		call.post.spot = standSpot(sites[best], call.post.spot);
-		circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId,
-				sites[best].GetShortfall());
+		call.releaseFrame = isWanted ? -1 : frame;
+	} else if (call.commId >= 0) {
+		call = SCall();  // its site is gone, or another commander: called afresh
 	}
+	if (((call.releaseFrame >= 0) && (frame - call.releaseFrame < cfg.holdFrames)) || (best < 0)) {
+		return;
+	}
+	call = SCall();
+	call.commId = comm->GetId();
+	call.post.siteId = sites[best].id;
+	place(sites[best]);
+	circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
 }
 
 CCircuitUnit* CRaidDefence::GetCommander() const

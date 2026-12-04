@@ -139,10 +139,11 @@ class ISquadTask;
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
  *   factory's), and can reach the site's spot or else the site;
- *   released once the shortfall without it is under one raider, or no raid comes, for posture_hold_sec (or at once,
- *   both out of its reach), and not called again for posture_hold_sec after. There it builds the factory's turret,
- *   fights at home, or stands at its spot between the raid and our static nearest it (as an anchored riot, by its own
- *   range; else the site; CBuilderManager).
+ *   released once the shortfall without it is under one raider, or no raid comes within TRACK_KEEP x horizon_sec, for
+ *   CALL_RELEASE_FRAMES, so it stays through a raid's feints (at once when another site needs it, or both its spots
+ *   are out of its reach), and not called again for posture_hold_sec after (unless another site took it). There it
+ *   builds the factory's turret, fights at home, or stands at its spot between the raid and our static nearest it (as
+ *   an anchored riot, by its own range; else the site; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
@@ -321,6 +322,7 @@ private:
 	static constexpr float COVER_STEP = 0.6f;  // ... to this x its range from the turret
 	static constexpr float ENGAGED_SLACK = 100.f;  // a raid within an anchor's range + this is engaged
 	static constexpr float ANCHOR_MOVE_DIST = 150.f;
+	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
 	static constexpr float REP_SWITCH = 1.5f;  // the site maps' movement type changes once another outnumbers it this much
