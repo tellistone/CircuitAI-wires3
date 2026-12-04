@@ -301,6 +301,9 @@ public:
 	// Where to fight it: its landing spot while it jumps (CEnemyUnit::UpdateJump), else GetPos
 	const springai::AIFloat3& GetFightPos() const { return data->GetFightPos(); }
 	float GetGroundSpeed() const { return data->GetGroundSpeed(); }
+	// Where a unit at from, at speed (elmos per second), meets it on its heading, at most maxSec ahead of it; out of
+	// sight and radar (or maxSec 0): its spot
+	springai::AIFloat3 GetInterceptPos(const springai::AIFloat3& from, float speed, float maxSec) const;
 
 	float GetThreat() const { return data->GetThreat(); }
 	bool GetParkedSpot(int frame, int parkedFrames, springai::AIFloat3& outPos, int& outEpoch) const {

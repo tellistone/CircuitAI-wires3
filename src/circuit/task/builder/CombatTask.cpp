@@ -26,6 +26,8 @@ namespace circuit {
 
 using namespace springai;
 
+static constexpr float LEAD_SEC = 3.f;  // out of range, it heads where it meets the target, at most this far ahead
+
 CCombatTask::CCombatTask(ITaskManager* mgr, float powerMod)
 		: IFighterTask(mgr, FightType::DEFEND, powerMod)
 {
@@ -84,10 +86,11 @@ void CCombatTask::Execute(CCircuitUnit* unit)
 		return;  // Do not interrupt current action
 	}
 
+	// In its weapon's range it attacks; else it heads where it meets the target, at most LEAD_SEC ahead of it (the
+	// test read a squared distance against the range: it led all but point-blank)
 	const AIFloat3& position = target->GetPos();
 	CCircuitDef* cdef = unit->GetCircuitDef();
-	const float range = std::max(unit->GetUnit()->GetMaxRange(), /*unit->IsUnderWater(frame) ? cdef->GetSonarRadius() : */cdef->GetLosRadius());
-	if (position.SqDistance2D(pos) < range) {
+	if (position.SqDistance2D(pos) < SQUARE(unit->GetUnit()->GetMaxRange())) {
 		if (target->GetUnit()->IsCloaked()) {
 			TRY_UNIT(circuit, unit,
 				unit->CmdAttackGround(position, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
@@ -96,11 +99,7 @@ void CCombatTask::Execute(CCircuitUnit* unit)
 			unit->Attack(target, frame + FRAMES_PER_SEC * 60);
 		}
 	} else {
-		const AIFloat3 velLead = target->GetVel() * FRAMES_PER_SEC * 3;
-		const AIFloat3 lead = velLead.SqLength2D() < SQUARE(300.f)
-				? velLead
-				: AIFloat3(AIFloat3(target->GetVel()).Normalize2D() * 300.f);
-		const AIFloat3 leadPos = position + lead;
+		const AIFloat3 leadPos = target->GetInterceptPos(pos, cdef->GetSpeed(), LEAD_SEC);
 		TRY_UNIT(circuit, unit,
 			unit->CmdMoveTo(leadPos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 		)

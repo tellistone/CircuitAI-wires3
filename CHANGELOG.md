@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence counts fast unknown radar blips as raiders.** A ground blip never in sight that has moved at
+  `blip_speed` (88 elmos/s) or faster counts as a `blip_as` (`shieldraid`) for raid tracking and the siege
+  check, until it is seen. Once counted it stays counted while it stops to shoot. ZK raiders go 90 elmos/s and up,
+  constructors 87 at most. New keys: `quota.raid_defence.blip_as` ("" turns it off) and `blip_speed`. Debug log:
+  `RAIDDEF blip`.
+
 - **A lost factory is rebuilt on its own spot, so the caretakers it leaves idle get used (`REBUILD` log lines).**
   - Idle caretakers are those a destroyed factory had in reach and no other factory did. Caretakers in reach of a
     living factory never count (an air plant switched off while air isn't worth it included).
@@ -24,11 +30,56 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
+- **New `quota.raid_defence` defaults (config and code fallbacks):** `margin` 0.66, `max_share` 0.66, `min_share` 0.2,
+  `cof_attack` 0.66, `cof_fight` 0.5, `cof_withdraw` 0.33, `posture_hold_sec` 2, `anchor_leash` 460, `max_sites` 12,
+  `disperse_sec` 5, `siege_prevent_sec` 30, `siege_lost_sec` 30, `riot_release_sec` 45.
+
+- **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
+  - A finished mex we lose gets its job back once its spot has had no surface threat for `safe_sec` (3), doubled for
+    each earlier loss at that spot (at most x32), so a contested spot isn't fed constructor after constructor. The
+    nearest constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job
+    below HIGH priority. The commander is never pulled, and a builder is pulled to a spot only once. A wider pull (any
+    task but a mex, the commander too) lost more to raiders in tests: median 590 m over 58 games against 462 m over 40.
+  - The opening's mex planner leaves these spots alone. `pull_sec` 0 turns it off, and the old 20 s check comes back.
+  - `MEX_REBUILD` log lines.
+
+- **Raid groups leave the enemies raid defence is dealing with to it.**
+  - A plain raid group no longer picks or routes to a member of a raid that raid defence tracks, unless the enemy is
+    in contact (within its range + 100 elmos), so it still fights back. Freed raiders head out instead of chasing
+    raiders round our base.
+
+- **Raid defence frees its riots when raids stop coming, all but one.**
+  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 45 s, with
+    no rush (a commander or riot push) on our ground and not outnumbered. Then every riot past the first joins the
+    army. The ones at the sites a raid reaches last leave first; the one kept stands where raids come soonest. A riot
+    with a target leaves once its fight is over.
+  - A new riot still anchors at a site, and leaves too while it stays calm. A riot that has left doesn't come back
+    when raids return.
+  - New `quota.raid_defence` keys: `riot_release_sec` (45; 0 = never), `riot_release_raiders` (1),
+    `riot_keep` (1). `RAIDDEF riot release` log lines.
+
+- **Raid defence waits outside our mexes and constructors, between them and the front.**
+  - The pickets' watch spot, the post spot, an anchored riot's spot and (with no raid tracked) the main body's screen
+    spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
+    site's centre: a merged site or a spread mex cluster no longer leaves them standing behind its outer mexes.
+
+- **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
+  (`quota.raid_defence.lead_sec`, new, 4).**
+  - The intercept point is the raider's spot ahead on its heading, by the time we take to get there, at most `lead_sec`
+    ahead of it (`CEnemyInfo::GetInterceptPos`). Out of sight and radar: its last spot.
+  - A defence group's route to a raid beyond its sight goes there (it went to the raid's spot, a chase), and a unit out
+    of range of a moving target fights its way there, then attacks once in range.
+  - An anchored riot out of range of a moving target fights its way there too, within its range of its spot, instead of
+    to a firing spot by where the target is now.
+  - The commander's home fight (`CCombatTask`) attacks once its target is in its weapon's range. The test read a
+    squared distance against the range, so it led all but point-blank. Out of range it leads through the same intercept
+    point, at most 3 s ahead (was 3 s or 300 elmos straight ahead).
+
 - **Raid defence is one plan: pickets spread over our sites, or a main body that screens, attacks and withdraws by the
   correlation of forces, with riots, the commander and a factory turret as strongpoints (`quota.raid_defence`:
-  `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `tripwire_scouts`,
-  `horizon_sec`, `strongpoint_build_sec`, `max_sites`, `disperse_sec`, new; `post_min`, `react_sec`, `siege_comm_dist`,
-  `siege_offset`, `siege_build_sec`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
+  `cof_attack`, `cof_fight`, `cof_withdraw`, `posture_hold_sec`, `screen_margin_sec`, `anchor_leash`, `watch_dist`,
+  `riot_cut`, `horizon_sec`, `strongpoint_build_sec`, `max_sites`, `disperse_sec`, new; `post_min`, `react_sec`,
+  `siege_comm_dist`, `siege_offset`, `siege_build_sec`, `tripwire_scouts`, retired; `quota.solo_hunt.choke_dist`, `choke_spread`, retired).**
   - One number decides: COF at a spot, our strength that can be there plus the turrets and strongpoints there, over
     the force balance's enemy force there. `cof_attack` (1.1) attacks, `cof_fight` (0.85) holds, under `cof_withdraw`
     (0.67) withdraws. A move toward the enemy waits `posture_hold_sec` (3), but an attack from the screen and a move
@@ -37,48 +88,79 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     cost plus its job, so one building a mex is defended like one; at most `max_sites` (6), past that the two nearest
     merge, so the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware
     travel map, read both ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has
-    been out of sight). Each map is a path search over the whole map, redone every 5 s, so more sites cost more. A raid
+    been out of sight). Each map is a path search over the whole map, redone every 3 s (was 5), so more sites cost
+    more. The sites are made again every 2 s (was 10), so a new mex or a constructor's new job is defended within 2 s,
+    and the turret cover every second (was 5). A raid
     that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
     hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
     `horizon_sec` is forgotten.
+  - Our strength counts at a site only when it interposes in time: at the site's post spot, between the site and its
+    earliest raid (`anchor_leash` out or half the way), before that raid gets there. Ours: to the site by its map,
+    then out to the spot (0 when already at the spot). The raid's: its time to the site less the spot's hop at its
+    speed. A unit behind the site, which used to count once within 1.5x `anchor_leash` of it, now counts only if it
+    can step in front of the raid. This holds for the riots (also at their own spot), the called commander, the
+    pickets and the main body;
+    constructors for a factory turret still count by the site.
   - While no raid needs more, the defence units are pickets: spread a unit at a time over the attractive sites, the
-    fewest first, the soonest raided next, each waiting between its site and the raid or choke that reaches it soonest
-    (where an anchored riot waits), free to attack that raid once it is tracked and keeping its own escape. A tracked
-    raid (a rush aside) needs the main body when, at the site it reaches soonest, an even share of the reserve plus that
-    site's turrets, riots and commander falls under `cof_fight` against it. Then every unit joins one main body at once,
+    fewest first, the soonest raided next, each its site's tripwire while no raid in sight (or radar, or lost under 5 s) reaches
+    the site within `horizon_sec`: it watches `watch_dist` (460; 0: off) out from the site toward its soonest approach, a choke
+    of our current line (at most at it), and backs into position once one does (till none is within 1.5x `horizon_sec`):
+    the site's post spot, between the site and the raid or choke that reaches it soonest. It may attack that raid once
+    it is tracked and keeps its own escape. This does the job the tripwire scouts did, so they are gone
+    (`tripwire_scouts` retired): new scouts go on scouting. A tracked raid (a rush aside) needs the main body when, at the site it reaches soonest, its pickets
+    (those interposed in time, below; while one main body, the whole units it would get if they spread now, but no
+    more than the main body has there in time, so it doesn't spread out only to gather again at once) plus that
+    site's turrets, riots and commander fall under `cof_fight` against it. Then every unit joins one main body at once,
     and they spread out again once no raid has needed it for `disperse_sec` (15; below 0: one main body always) and the
     main body is screening with no detachment out. With no raid on, the reserve is held near its floor, `min_share` of
-    our raiders, so `min_share` sets how many stand picket. The anchored riots' plain power (not x their
-    `raid_thr_mod`) comes off the reserve's target, wherever they stand, so a few riots free raiders to attack, never
-    below that floor.
+    our raiders, so `min_share` sets how many stand picket, rounded up to whole raiders (one while we have any).
+    `riot_cut` (0.5) of the plain power (not x their `raid_thr_mod`) of the anchored riots comes off the reserve's
+    target, never below that floor, so riots free some raiders for raiding but not all they could.
   - Otherwise the defence groups are one main body. It withdraws to the best fire sack it reaches first and holds it
     till overrun. It attacks a raid in reach that it beats: one engaged at a strongpoint or hitting our assets first
     (both at `cof_fight`: a raid shooting a mex is fixed on it), else the one in the open that reaches an attractive
-    site soonest. It keeps after its raid out of sight too, till the raid is forgotten or another one in sight hits our
-    assets, and heads for our static nearest the raid, the one it hits next, to meet it there: a raid that kills a mex
-    and moves on is met at the next one, not chased from mex to mex. A raid the strongpoints there beat on their own
-    (turrets, riots, the called commander) is left to them, so nobody crowds the commander. Else it screens from the
-    spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its travel. With
+    site soonest. It keeps after its raid out to 1.5x `horizon_sec` (an attack isn't dropped at the edge) and out of
+    sight too, till the raid is forgotten or another one in sight hits our assets. It heads for the post spot of the
+    site the raid reaches soonest when it gets there first, between the raid and our statics; else for our static
+    nearest the raid, the one it hits next, to meet it there: a raid that kills a mex and moves on is met at the next
+    one, not chased from mex to mex. A raid the strongpoints there beat on their own (turrets, riots, the called
+    commander) is left to them while it isn't hitting our assets, so nobody crowds the commander. Else it screens from
+    the spot that leaves the least value late, out of every raid's range plus `screen_margin_sec` (2) of its travel, or
+    where it holds `cof_fight` with the strongpoints there. With
     no raid tracked it screens against phantoms at our current line's chokes. Other raids in sight and in reach get
     detachments, which meet and keep after their raids the same way.
     Groups keep their own routes, target picks, firing spots and flee; the plan sets the goal, the raid they may attack
     and whether the fight is the plan's, and judges them with the strength it counts there.
-  - Solo hunters spread over the sites: each goes to a site with no riot where a constructor of ours works out of
-    turret cover, then to one its turrets, riots and the called commander don't hold against the biggest raid, then to
-    one with no turret cover, then the one with the fewest riots, then the one nearest the front (the soonest a raid,
-    or a phantom at our line's chokes, gets there). One moves when another site is a better tier than its own (a
-    constructor moved out of turret cover elsewhere, or a turret went up there) or, both short, its own has 2 riots
-    more, and otherwise holds its site whatever the odds. The constructor and no-cover tiers count only for a site with
-    no riot yet, so one riot answers each and the rest spread by need and count. Each waits within `anchor_leash` (400)
-    of its site with no target: raid defence decides where they stand, and they no longer park at chokes (with raid
-    defence off they walk round our held ground). Guard slots win over the plan except while a raid is on (T > 0 or
-    outnumbered): they may pull its pickets, main body and anchored riots, and a new riot takes a free slot first;
-    while a raid is on, the plan keeps its units and tier 2 takes calm raider guards. The commander is called to a site at least one raider short without it whose spot (or,
-    when that is over a cliff or water, the site itself) it can reach, and builds the factory's turret there, else
-    stands where an anchored riot waits, between the site and the raid, on a patrol of that spot (no guard order). A raided factory short of cover gets a turret facing the raid when the constructors can finish it in time
-    (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
-  - New ground scouts stand as tripwires, `tripwire_scouts` (1; 0: none) per approach; one shadows a raid stronger
-    than the main body; any more go back to scouting.
+  - Solo hunters spread over the sites: each goes first to a site with no riot where a constructor of ours works out
+    of turret cover, then to one its turrets, riots and the called commander don't hold against the biggest raid, then to one with no
+    turret cover, then the one with the fewest riots, then the one nearest the front (the soonest a raid, or a phantom
+    at our line's chokes, gets there). One moves when another site is a better tier than its own (a constructor moved
+    out of turret cover elsewhere, or a turret went up there) or, both short, its own has 2 riots more, and otherwise
+    holds its site whatever the odds: it doesn't follow the raids from site to site. The constructor and no-cover tiers count only for
+    a site with no riot yet, so one riot answers each and the rest spread by need and count. Each interposes rather
+    than chases: it stands half its range in front of its site's static nearest the raid, between the two, shifting as
+    the raid moves, waits there with no target and hunts only within its range of that spot: raid defence decides where
+    they stand, and they no longer park at chokes (with raid defence off they walk round our held ground). An anchored
+    riot decides each second, as a raid group does, and at once when its spot moves; it used to decide every 16th
+    update of its task, 5 to 16 s, so it stood in the wrong place for that long. Guard slots win over the plan except while a raid is
+    on (T > 0 or outnumbered): they may pull its pickets, main body and anchored riots, and a new riot takes a free slot
+    first; while a raid is on, the plan keeps its units and tier 2 takes calm raider guards. The solo hunt doesn't end
+    by `quota.solo_hunt` `mex` while raid defence is on, so the riots stay anchored as long as the plan runs; its
+    `max_sec` still ends it. The commander is called to a site at least one raider short without it that it interposes at in time,
+    or else reaches before the raid (the ones it interposes at first), whose spot (or, when that is over a cliff or water, the site itself) it can reach, and builds the factory's
+    turret there, else stands as an anchored riot does (by its own range), between the raid and our static nearest it,
+    on a short patrol from that spot (no guard order; a patrol of the spot itself looped in the engine, thousands of
+    events a frame, once the commander stood there). It is released once covered without it (or no raid within 1.5x
+    `horizon_sec`) for 10 s, so it stays through a raid's feints; another site that needs it takes it at once. A raided factory short of cover gets a turret facing the raid when the constructors can finish it in
+    time (each for the time it has there), with constructors pulled till it builds in `strongpoint_build_sec` (10).
+  - Review fixes (build 47): a detachment with no group left (dead, or committed elsewhere) rejoins instead of
+    holding its raid for the strongpoints, and a rejoining detachment's groups walk to the main body's core with
+    their escape on instead of taking its attack order. From one attack the main body switches to another raid at
+    once (only a withdraw waits `posture_hold_sec`), not via a second of screening. With no defence group yet, the
+    standing pickets' floor counts our raiders of the roles at their own strength, so D no longer drops to 0 while
+    our raiders all guard. A factory turret is queued only if the constructors that will come (free ones; the
+    commander only when called there) can build it before the raid. A site's `poor` test counts the called
+    commander, as the code always did (the docs said otherwise).
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
     called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
     that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
@@ -86,8 +168,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
     frame cancelled or decayed; "no known attacker"): the killer's raid, when it was first tracked, its time then to the
     site it reached soonest against our nearest group's, how long till the main body, a detachment or its pickets
-    attacked it, and the plan, its goal and our nearest group against the loss. It shows which part of the race to the
-    mex we lose: warning, positions, decision or aim.
+    attacked it, the plan, its goal and our nearest group against the loss, the killer's unit type and its raid's
+    force, and how far the commander (and whether it was called) and the nearest anchored riot were, with the turret
+    cover there. It shows which
+    part of the race to the mex we lose: warning, positions, decision or aim. `RAIDDEF minute` also gives the enemy
+    raider metal killed on our ground by anything of ours (turrets, riots and the commander too), beside what the
+    defence groups killed, for the whole trade against the metal lost to raiders.
   - Removed: the posts and their split, the gathering posts, concede and ambush, and raid incidents as protect wards.
     Protect keeps the commander, anti-heavy and artillery wards. The siege keeps E and the free targets by the
     factory; it no longer changes what factories build (no raider-only orders, dropped orders or metal-shortage

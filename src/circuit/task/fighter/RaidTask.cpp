@@ -14,6 +14,7 @@
 #include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "module/RaidDefence.h"
 #include "module/SetPiece.h"
 #include "setup/SetupManager.h"
 #include "terrain/ChokeMap.h"
@@ -684,12 +685,13 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 
+		const AIFloat3 goal = enemy->GetInterceptPos(pos, lowestSpeed, GetLeadSec());  // where we meet it
 		if (isEnemyUrgent) {
-			urgentPositions.push_back(ePos);
+			urgentPositions.push_back(goal);
 		} else {
-			enemyPositions.push_back(ePos);
+			enemyPositions.push_back(goal);
 			if (CMilitaryManager::IsInContested(contested, ePos)) {
-				contestedPositions.push_back(ePos);
+				contestedPositions.push_back(goal);
 				sqContestedDist = std::min(sqContestedDist, sqDist);
 			} else {
 				sqOtherDist = std::min(sqOtherDist, sqDist);
@@ -727,8 +729,16 @@ bool CRaidTask::FindTarget()
 
 bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const
 {
+	if (isZone) {
+		return true;
+	}
+	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact, and
+	// goes on its own way out
+	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)) {
+		return false;
+	}
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	if ((raiderRule == RaiderRule::OFF) || isZone || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
+	if ((raiderRule == RaiderRule::OFF) || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
 		return true;
 	}
 	const int frame = manager->GetCircuit()->GetLastFrame();
@@ -1142,18 +1152,26 @@ void CRaidTask::ApplyChasePath(const CQueryPathSingle* query)
 
 void CRaidTask::AttackDirect(int frame)
 {
-	// Same re-order rule as IFighterTask::Attack, without firing spots
+	// Same re-order rule as IFighterTask::Attack, without firing spots. A unit out of range of the target, while the
+	// group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each time (no tile: the
+	// plain attack follows once in range)
 	const int targetTile = manager->GetCircuit()->GetInflMap()->Pos2Index(target->GetFightPos());
 	const bool isRepeatAttack = (frame >= attackFrame + attackRepeat);
 	attackFrame = isRepeatAttack ? frame : attackFrame;
+	const float leadSec = GetLeadSec();
+	const int timeout = frame + FRAMES_PER_SEC * 60;
 	for (CCircuitUnit* unit : units) {
 		if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
 			continue;
 		}
 		unit->GetTravelAct()->StateWait();
 		fireSpots.erase(unit);
-		if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
-			unit->Attack(target, targetTile, frame + FRAMES_PER_SEC * 60, IsShieldDive(unit, target));
+		const AIFloat3& uPos = unit->GetPos(frame);
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if ((leadSec > 0.f) && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
+			unit->Attack(target->GetInterceptPos(uPos, cdef->GetSpeed(), leadSec), target, -1, timeout);
+		} else if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
+			unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
 		}
 	}
 }
@@ -1196,6 +1214,13 @@ bool CRaidTask::IsFightOn(int frame) const
 	const AIFloat3& tPos = target->GetPos();
 	const float power = GetSafeThreat() * (IsCautious(frame) ? 0.75f : 1.f);
 	return GetTaskThreatAt(leader, tPos) < GetSafeThreatAt(tPos, power);
+}
+
+bool CRaidTask::IsInContact(const CEnemyInfo* enemy, bool isCurrent) const
+{
+	// The current target a little farther, so it isn't dropped at the edge
+	const float contact = (leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK) * (isCurrent ? TARGET_KEEP : 1.f);
+	return leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos()) <= SQUARE(contact);
 }
 
 bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const

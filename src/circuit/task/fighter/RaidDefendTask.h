@@ -54,12 +54,12 @@ protected:
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
 	virtual bool IsContestedAllowed() const override { return false; }
+	virtual float GetLeadSec() const override;  // quota.raid_defence.lead_sec
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
 
 private:
-	static constexpr float TARGET_KEEP = 1.25f;  // the current target in contact is kept out to this x that reach
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
 
 	CRaidDefence::SOrder order;

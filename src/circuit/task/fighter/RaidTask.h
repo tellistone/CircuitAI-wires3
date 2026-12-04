@@ -53,13 +53,20 @@ protected:
 	virtual bool IsChaseAllowed() const { return true; }
 	// May FindTarget pick this enemy, or route to it? isZone: in our protect ward's zone (CProtect::IsZoneEnemy) or a
 	// released set piece's target member; isCurrent: our target until this pick. Default: any (the pick's own checks
-	// still apply), but quota.raid_home_raiders for enemy raiders and scouts (see raiderRule)
+	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact,
+	// and quota.raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
-	static constexpr float CONTACT_SLACK = 100.f;  // in contact: within the leader's range + this
+	// In contact: within the leader's range + CONTACT_SLACK (our current target out to TARGET_KEEP x that)
+	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
+	static constexpr float CONTACT_SLACK = 100.f;
+	static constexpr float TARGET_KEEP = 1.25f;
 	// A preferred target: the nearest one wins over the most threatening. Default: CMilitaryManager::IsRaidPreferred
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
 	// May it route to enemies in contested clusters (quota.contested)? Default: yes
 	virtual bool IsContestedAllowed() const { return true; }
+	// How far ahead of a moving enemy it heads, to meet it where it will be (CEnemyInfo::GetInterceptPos): its routes,
+	// and a moving target out of a unit's range. Default: 0, where it is
+	virtual float GetLeadSec() const { return 0.f; }
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
 	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within
