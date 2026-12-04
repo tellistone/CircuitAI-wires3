@@ -250,7 +250,22 @@ public:
 	// No threat at pos (the unit's own layer, or surface threat for nullptr), or our armed units and static defences
 	// within restore.coverRadius have at least restore.cover x that threat (half that to keep a started job: isKeep)
 	bool IsRestoreSafe(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isKeep = false);
+
+	// Mex rebuild (economy.json "mex_rebuild"), every second: a finished mex we lost gets its job again once its spot
+	// has had no threat for <safe_sec>, and the nearest constructor that walks there within <pull_sec> (the commander
+	// aside; idle or on a job below HIGH; not the last one pulled there) is taken off its job for it. The mex board
+	// leaves these spots to it
+	bool IsRebuildSpot(int spot) const;
 private:
+	void UpdateRebuilds();
+	struct SRebuild {
+		int spot;
+		int safeFrame;  // no threat on it since this frame; -1: threat now
+		ICoreUnit::Id pulledId = -1;  // the last one pulled: back off it already, it isn't pulled again
+	};
+	std::vector<SRebuild> rebuilds;
+	int rebuildSafeFrames = FRAMES_PER_SEC * 3;
+	float rebuildPullSec = 0.f;  // 0 = off
 	void UpdateRestore();
 	void ScanRestore();
 	SRestore restore;

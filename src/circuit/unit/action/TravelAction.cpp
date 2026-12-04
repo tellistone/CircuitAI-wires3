@@ -21,7 +21,6 @@ using namespace springai;
 
 namespace {
 constexpr float FORMATION_SLACK = 48.f;  // a formation target this far from the last one is worth a new move
-constexpr float JOIN_SLACK = 32.f;  // JoinPath: ways to the end within this of the shortest tie
 }  // namespace
 
 ITravelAction::ITravelAction(CCircuitUnit* owner, Type type, int squareSize, float speed)
@@ -74,33 +73,6 @@ void ITravelAction::SetPath(const std::shared_ptr<PathInfo>& pPath, float speed)
 	this->speed = speed;
 	isForce = true;
 	formPos = -RgtVector;
-}
-
-void ITravelAction::JoinPath(const AIFloat3& pos)
-{
-	// The way to the end through each point: there, then along the route. Of the points within JOIN_SLACK of the
-	// shortest way, the nearest: on a straight route every point ties, and the nearest keeps the unit on it
-	const F3Vec& route = pPath->posPath;
-	const int count = route.size();
-	if (count < 2) {
-		return;
-	}
-	std::vector<float> way(count);
-	float rest = 0.f;
-	float minWay = std::numeric_limits<float>::max();
-	for (int i = count - 1; i >= 0; --i) {
-		rest += (i + 1 < count) ? route[i].distance2D(route[i + 1]) : 0.f;
-		way[i] = pos.distance2D(route[i]) + rest;
-		minWay = std::min(minWay, way[i]);
-	}
-	float minSqDist = std::numeric_limits<float>::max();
-	for (int i = 0; i < count; ++i) {
-		const float sqDist = pos.SqDistance2D(route[i]);
-		if ((way[i] <= minWay + JOIN_SLACK) && (sqDist < minSqDist)) {
-			minSqDist = sqDist;
-			pathIterator = i;
-		}
-	}
 }
 
 float ITravelAction::AdvancePathIterator(const AIFloat3& pos)

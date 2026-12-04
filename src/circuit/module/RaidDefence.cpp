@@ -131,6 +131,7 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, stateLogFrame(-STATE_LOG_FRAMES)
 		, shortFrame(-1)
 		, surplusFrame(-1)
+		, calmFrame(-1)
 		, lostMetal(0.f)
 		, defendKills(0.f)
 		, raidKills(0.f)
@@ -211,6 +212,7 @@ void CRaidDefence::Update()
 	CollectGroups(frame);
 	if (circuit->IsDebugLog()) {
 		NoteTracked(frame);
+		TrackRebuilds(frame);
 	}
 	MeasureSites();
 	UpdateNeed();
@@ -1657,11 +1659,44 @@ void CRaidDefence::UpdateAnchors()
 		need[to] -= powerOf(id);
 		++count[to];
 	}
+	ReleaseRiots(hunters);
 	for (auto& kv : anchors) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
 		if ((unit != nullptr) && UpdateAnchor(kv.second, unit->GetCircuitDef()->GetMaxRange())) {
 			unit->ForceUpdate(circuit->GetLastFrame());  // it heads for the new spot at its task's next update
 		}
+	}
+}
+
+void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
+{
+	// Calm: T under riot_release_raiders raiders for riot_release_sec. Then the riots past riot_keep join the army as
+	// attack-bound units, the unanchored and those at the sites a raid reaches latest first
+	const int frame = circuit->GetLastFrame();
+	calmFrame = GetSince((threatT <= 0.f) || (threatT < cfg.riotCalmRaiders * oneRaider), calmFrame, frame);
+	if ((cfg.riotCalmFrames <= 0) || (calmFrame < 0) || (frame - calmFrame < cfg.riotCalmFrames)
+		|| ((int)hunters.size() <= cfg.riotKeep))
+	{
+		return;
+	}
+	auto soonest = [this](ICoreUnit::Id id) {
+		auto it = anchors.find(id);
+		const int i = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
+		return (i >= 0) ? sites[i].earlyAny : std::numeric_limits<float>::max();
+	};
+	std::vector<ICoreUnit::Id> order(hunters.begin(), hunters.end());
+	std::sort(order.begin(), order.end(), [&soonest](ICoreUnit::Id a, ICoreUnit::Id b) { return soonest(a) < soonest(b); });
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	for (size_t i = cfg.riotKeep; i < order.size(); ++i) {
+		CCircuitUnit* unit = circuit->GetTeamUnit(order[i]);
+		anchors.erase(order[i]);
+		if (unit == nullptr) {
+			continue;
+		}
+		circuit->DLOG("RAIDDEF riot release: %s %i, calm %i s (T %.1f, one raider %.1f), %i riots kept",
+				unit->GetCircuitDef()->GetDef()->GetName(), order[i], (frame - calmFrame) / FRAMES_PER_SEC, threatT,
+				oneRaider, cfg.riotKeep);
+		militaryMgr->AssignTask(unit, militaryMgr->EnqueueAttackBound(unit));
 	}
 }
 
@@ -2069,6 +2104,13 @@ bool CRaidDefence::IsRaidMember(int raidId, ICoreUnit::Id enemyId) const
 	return (r != nullptr) && std::binary_search(r->members.begin(), r->members.end(), enemyId);
 }
 
+bool CRaidDefence::IsTrackedMember(ICoreUnit::Id enemyId) const
+{
+	return IsOn() && std::any_of(raids.begin(), raids.end(), [enemyId](const SRaid& r) {
+		return r.isTracked && !r.isRush && std::binary_search(r.members.begin(), r.members.end(), enemyId);
+	});
+}
+
 void CRaidDefence::FillFleeSpots(F3Vec& out) const
 {
 	if (!IsOn()) {
@@ -2117,7 +2159,44 @@ void CRaidDefence::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 	}
 	if ((attacker != nullptr) || !unit->GetUnit()->IsBeingBuilt()) {  // not a frame cancelled, reclaimed or decayed
 		LogLoss(unit, attacker);
+		const int frame = circuit->GetLastFrame();
+		if (circuit->IsDebugLog() && cdef->IsMex() && !unit->GetUnit()->IsBeingBuilt()) {
+			const int spot = circuit->GetMetalManager()->FindNearestSpot(unit->GetPos(frame));
+			if (spot >= 0) {
+				lostMexes.push_back({spot, frame});
+			}
+		}
 	}
+}
+
+void CRaidDefence::TrackRebuilds(int frame)
+{
+	// Each second: a lost spot's mex job and builder, its threat, and a mex of ours finished there again (logged)
+	const CMetalData::Metals& spots = circuit->GetMetalManager()->GetSpots();
+	const std::set<IBuilderTask*>& jobs = circuit->GetBuilderManager()->GetTasks(IBuilderTask::BuildType::MEX);
+	std::erase_if(lostMexes, [&](SLostMex& m) {
+		const AIFloat3& pos = spots[m.spot].position;
+		for (IBuilderTask* job : jobs) {
+			if (utils::is_valid(job->GetBuildPos()) && (job->GetBuildPos().SqDistance2D(pos) < SQUARE(64.f))) {
+				m.jobFrame = (m.jobFrame < 0) ? frame : m.jobFrame;
+				m.builderFrame = ((m.builderFrame < 0) && !job->GetAssignees().empty()) ? frame : m.builderFrame;
+			}
+		}
+		m.unsafeSec += (circuit->GetThreatMap()->GetThreatAt(pos) > 0.f) ? 1 : 0;
+		for (const auto& kv : circuit->GetTeamUnits()) {
+			CCircuitUnit* u = kv.second;
+			if (u->GetCircuitDef()->IsMex() && (u->GetPos(frame).SqDistance2D(pos) < SQUARE(64.f))
+				&& !u->GetUnit()->IsBeingBuilt())
+			{
+				auto sec = [&m](int f) { return (f >= 0) ? float(f - m.lostFrame) / FRAMES_PER_SEC : -1.f; };
+				circuit->DLOG("RAIDDEF rebuild: spot %i (%.0f, %.0f) back after %.0f s: job after %.0f s, builder after "
+						"%.0f s, enemy threat on it %i s", m.spot, pos.x, pos.z, sec(frame), sec(m.jobFrame),
+						sec(m.builderFrame), m.unsafeSec);
+				return true;
+			}
+		}
+		return false;
+	});
 }
 
 void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
@@ -2272,6 +2351,47 @@ void CRaidDefence::AddGroupTime(const SGroupSample& s)
 	}
 }
 
+void CRaidDefence::LogRebuilds()
+{
+	// RAIDDEF rebuild: the lost mex spots still empty, and what they have now
+	if (lostMexes.empty()) {
+		return;
+	}
+	const int frame = circuit->GetLastFrame();
+	const CMetalData::Metals& spots = circuit->GetMetalManager()->GetSpots();
+	const std::set<IBuilderTask*>& jobs = circuit->GetBuilderManager()->GetTasks(IBuilderTask::BuildType::MEX);
+	int withJob = 0, withBuilder = 0, unsafe = 0, open = 0;
+	std::vector<float> ages, nearest;
+	for (const SLostMex& m : lostMexes) {
+		const AIFloat3& pos = spots[m.spot].position;
+		bool isJob = false, isBuilder = false;
+		for (IBuilderTask* job : jobs) {
+			if (utils::is_valid(job->GetBuildPos()) && (job->GetBuildPos().SqDistance2D(pos) < SQUARE(64.f))) {
+				isJob = true;
+				isBuilder |= !job->GetAssignees().empty();
+			}
+		}
+		withJob += isJob;
+		withBuilder += isBuilder;
+		unsafe += (circuit->GetThreatMap()->GetThreatAt(pos) > 0.f);
+		open += circuit->GetEconomyManager()->IsAllyOpenSpot(m.spot);
+		ages.push_back(float(frame - m.lostFrame) / FRAMES_PER_SEC);
+		float best = -1.f;
+		for (CCircuitUnit* w : circuit->GetBuilderManager()->GetWorkers()) {
+			const float d = w->GetPos(frame).distance2D(pos);
+			best = ((best < 0.f) || (d < best)) ? d : best;
+		}
+		nearest.push_back(best);
+	}
+	auto median = [](std::vector<float>& v) {
+		std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+		return v[v.size() / 2];
+	};
+	circuit->DLOG("RAIDDEF rebuild pending: %i spots empty a median %.0f s: a mex job on %i (a builder on it %i), enemy "
+			"threat on %i, open for jobs %i; nearest builder a median %.0f elmos off", (int)lostMexes.size(),
+			median(ages), withJob, withBuilder, unsafe, open, median(nearest));
+}
+
 void CRaidDefence::LogGroups()
 {
 	static const char* names[] = {"move", "stand", "park", "regroup", "engage", "flee"};
@@ -2310,6 +2430,7 @@ void CRaidDefence::Log()
 {
 	if (circuit->IsDebugLog()) {
 		LogGroups();
+		LogRebuilds();
 	}
 	if (!IsEnabled() || ((lostMetal <= 0.f) && (defendKills <= 0.f) && (raidKills <= 0.f) && (groundKills <= 0.f)
 		&& (shareSamples == 0)))

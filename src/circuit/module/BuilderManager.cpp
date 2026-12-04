@@ -347,6 +347,12 @@ CBuilderManager::CBuilderManager(CCircuitAI* circuit)
 			return;
 		}
 		++mexesLost;
+		if (rebuildPullSec > 0.f) {  // economy.mex_rebuild
+			if (!IsRebuildSpot(index)) {
+				rebuilds.push_back({index, -1});
+			}
+			return;
+		}
 		// Check mex position in 20 seconds. While the mex board is on the spot is just open again: it places it
 		this->circuit->GetScheduler()->RunTaskAfter(std::make_shared<CGameTask>([this, mexDef, pos, index]() {
 			if (!mexBoard->IsActive() && this->circuit->GetEconomyManager()->IsAllyOpenSpot(index) &&
@@ -413,6 +419,10 @@ void CBuilderManager::ReadConfig()
 	isJobChain = jobs.get("chain", true).asBool();
 	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	bigAllyRange = std::max(jobs.get("big_assist_ally", 1500.f).asFloat(), 0.f);
+	// mex_rebuild: {"safe_sec": 3, "pull_sec": 20}; missing = those; pull_sec 0 = off
+	const Json::Value& rebuild = root["economy"]["mex_rebuild"];
+	rebuildSafeFrames = std::max(rebuild.get("safe_sec", 3.f).asFloat(), 0.f) * FRAMES_PER_SEC;
+	rebuildPullSec = std::max(rebuild.get("pull_sec", 20.f).asFloat(), 0.f);
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
@@ -601,6 +611,10 @@ void CBuilderManager::Init()
 								FRAMES_PER_SEC, offset + 7);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CBuilderManager::UpdateOpeningLog, this),
 								FRAMES_PER_SEC, offset + 2);
+		if (rebuildPullSec > 0.f) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CBuilderManager::UpdateRebuilds, this),
+									FRAMES_PER_SEC, offset + 3);
+		}
 	};
 
 	circuit->GetSetupManager()->ExecOnFindStart(subinit);
@@ -1669,6 +1683,67 @@ void CBuilderManager::PullSiegeBuilders(IBuilderTask* task, const std::function<
 			AssignTask(worker, task);
 		}
 	}
+}
+
+bool CBuilderManager::IsRebuildSpot(int spot) const
+{
+	return std::any_of(rebuilds.begin(), rebuilds.end(), [spot](const SRebuild& r) { return r.spot == spot; });
+}
+
+void CBuilderManager::UpdateRebuilds()
+{
+	// A lost mex's spot: done once it is closed with no mex job on it (rebuilt, or someone else's); safe for safe_sec:
+	// its job, and the nearest free constructor within pull_sec for a job with nobody on it
+	const int frame = circuit->GetLastFrame();
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	CCircuitDef* mexDef = economyMgr->GetMexDef();
+	const CMetalData::Metals& spots = circuit->GetMetalManager()->GetSpots();
+	auto isFree = [](const IUnitTask* task) {
+		return (task->GetType() == IUnitTask::Type::IDLE) || (task->GetType() == IUnitTask::Type::WAIT)
+			|| ((task->GetType() == IUnitTask::Type::BUILDER) && (task->GetPriority() < IUnitTask::Priority::HIGH));
+	};
+	std::erase_if(rebuilds, [&](SRebuild& r) {
+		const AIFloat3& pos = spots[r.spot].position;
+		const std::set<IBuilderTask*>& mexJobs = GetTasks(IBuilderTask::BuildType::MEX);
+		auto it = std::find_if(mexJobs.begin(), mexJobs.end(), [&pos](const IBuilderTask* t) {
+			return t->GetPosition().SqDistance2D(pos) < SQUARE(SQUARE_SIZE * 8);
+		});
+		IBuilderTask* job = (it != mexJobs.end()) ? *it : nullptr;
+		if ((job == nullptr) && !economyMgr->IsAllyOpenSpot(r.spot)) {
+			return true;
+		}
+		r.safeFrame = (threatMap->GetThreatAt(pos) > 0.f) ? -1 : (r.safeFrame < 0) ? frame : r.safeFrame;
+		if ((r.safeFrame < 0) || (frame - r.safeFrame < rebuildSafeFrames) || !mexDef->IsAvailable(frame)
+			|| ((job != nullptr) && !job->GetAssignees().empty()))
+		{
+			return false;
+		}
+		CCircuitUnit* best = nullptr;
+		float bestSec = rebuildPullSec;
+		for (CCircuitUnit* worker : workers) {
+			const CCircuitDef* cdef = worker->GetCircuitDef();
+			const float sec = worker->GetPos(frame).distance2D(pos) / std::max(cdef->GetSpeed(), 1.f);
+			if ((worker->GetId() != r.pulledId) && !cdef->IsRoleComm() && isFree(worker->GetTask()) && cdef->CanBuild(mexDef)
+				&& (sec < bestSec)
+				&& terrainMgr->CanReachAtSafe(worker, pos, cdef->GetBuildDistance()))
+			{
+				best = worker;
+				bestSec = sec;
+			}
+		}
+		job = (job != nullptr) ? job : economyMgr->EnqueueMex(r.spot);
+		if (best != nullptr) {
+			const IUnitTask* from = best->GetTask();
+			circuit->DLOG("MEX_REBUILD: %s %i to spot %i, %.0f s away, off task type %i (build type %i)",
+					best->GetCircuitDef()->GetDef()->GetName(), best->GetId(), r.spot, bestSec, (int)from->GetType(),
+					(from->GetType() == IUnitTask::Type::BUILDER) ? (int)static_cast<const IBuilderTask*>(from)->GetBuildType() : -1);
+			r.pulledId = best->GetId();
+			AssignTask(best, job);
+		}
+		return false;
+	});
 }
 
 IUnitTask* CBuilderManager::MakeUrgentTask(CCircuitUnit* unit, const IBuilderTask* current)

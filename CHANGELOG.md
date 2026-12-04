@@ -24,6 +24,27 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
+- **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
+  - A finished mex we lose gets its job back once its spot has had no threat for `safe_sec` (3). The nearest
+    constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job below
+    HIGH priority. The commander is never pulled, and a builder that drops the job isn't pulled to that spot again.
+  - The opening's mex planner leaves these spots alone. `pull_sec` 0 turns it off, and the old 20 s check comes back.
+  - `MEX_REBUILD` log lines.
+
+- **Raid groups leave the enemies raid defence is dealing with to it.**
+  - A plain raid group no longer picks or routes to a member of a raid that raid defence tracks, unless the enemy is
+    in contact (within its range + 100 elmos), so it still fights back. Freed raiders head out instead of chasing
+    raiders round our base.
+
+- **Raid defence frees its riots when raids stop coming, all but one.**
+  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 60 s. Then
+    every riot past the first joins the army. The ones at the sites a raid reaches last leave first; the one kept
+    stands where raids come soonest.
+  - A new riot still anchors at a site, and leaves too while it stays calm. A riot that has left doesn't come back
+    when raids return.
+  - New `quota.raid_defence` keys: `riot_release_sec` (60; 0 = never), `riot_release_raiders` (1),
+    `riot_keep` (1). `RAIDDEF riot release` log lines.
+
 - **Raid defence waits outside our mexes and constructors, between them and the front.**
   - The pickets' watch spot, the post spot, an anchored riot's spot and (with no raid tracked) the main body's screen
     spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
@@ -31,12 +52,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - Debug log: `RAIDDEF groups` lines each minute, what raid defence groups with a goal do (walk, park, regroup,
     engage, flee), how fast they walk and close on their goal and on their route, how much longer their routes are
     than straight, and where their leaders' engine orders point (ahead, aside, behind).
-
-- **Squads join a new route where they are, not at its start (`ITravelAction::JoinPath`).** A route arrives a while
-  after it was asked for, from where the leader stood then, and a unit that goes idle took up its group's route from
-  the start again: in raid defence 3 in 4 orders that sent a leader aside or back pointed at such a start, a median
-  260 elmos away. Now a squad's units (`ISquadTask::ActivePath`) and a raid group's idle unit (`CRaidTask::Start`)
-  join the route at its point with the shortest way to the end (the nearest of those within 32 elmos of it).
 
 - **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
   (`quota.raid_defence.lead_sec`, new, 4).**

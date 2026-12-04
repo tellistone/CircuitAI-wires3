@@ -61,8 +61,6 @@ protected:
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
 
 private:
-	static constexpr float CONTACT_SLACK = 100.f;  // in contact: within the leader's range + this
-	static constexpr float TARGET_KEEP = 1.25f;  // the current target in contact is kept out to this x that reach
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
 
 	CRaidDefence::SOrder order;

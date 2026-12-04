@@ -14,6 +14,7 @@
 #include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
+#include "module/RaidDefence.h"
 #include "module/SetPiece.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
@@ -245,7 +246,6 @@ void CRaidTask::Start(CCircuitUnit* unit)
 	}
 	if (!pPath->posPath.empty()) {
 		unit->GetTravelAct()->SetPath(pPath);
-		unit->GetTravelAct()->JoinPath(unit->GetPos(manager->GetCircuit()->GetLastFrame()));  // on from where it is
 		unit->GetTravelAct()->StateActivate();
 	}
 }
@@ -1139,6 +1139,20 @@ bool CRaidTask::IsFightOn(int frame) const
 	const AIFloat3& tPos = target->GetPos();
 	const float power = GetSafeThreat() * (IsCautious(frame) ? 0.75f : 1.f);
 	return GetTaskThreatAt(leader, tPos) < GetSafeThreatAt(tPos, power);
+}
+
+bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const
+{
+	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact, and
+	// goes on its own way out
+	return isZone || !GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) || IsInContact(enemy, isCurrent);
+}
+
+bool CRaidTask::IsInContact(const CEnemyInfo* enemy, bool isCurrent) const
+{
+	// The current target a little farther, so it isn't dropped at the edge
+	const float contact = (leader->GetCircuitDef()->GetMaxRange() + CONTACT_SLACK) * (isCurrent ? TARGET_KEEP : 1.f);
+	return leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos()) <= SQUARE(contact);
 }
 
 bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const

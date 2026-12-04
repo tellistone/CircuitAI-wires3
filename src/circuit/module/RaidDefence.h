@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -126,7 +127,9 @@ class ISquadTask;
  *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
  *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
  * Strongpoints:
- * - Anchors: the solo hunters spread over the sites (the solo hunt ends only at its max_sec while raid defence is on). Short: a site
+ * - Anchors: the solo hunters spread over the sites (the solo hunt ends only at its max_sec while raid defence is on).
+ *   Calm (riot_release_sec of T under riot_release_raiders raiders): the riots past riot_keep join the army, those at the
+ *   sites a raid reaches latest first; a new riot anchors as before, and leaves too while it stays calm. Short: a site
  *   its turrets, riots and the called commander don't hold against the biggest raid that reaches it (Bmax when none). A
  *   new hunter goes to the best site: one with no riot where a constructor works out of turret cover first, then a
  *   short one, then one with no riot and no turret cover, then the fewest riots, then the nearest the front (the
@@ -176,6 +179,9 @@ public:
 		float maxShare = 0.6f;
 		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
 		float riotCut = 0.5f;  // riot_cut: this share of the anchored riots' plain power comes off D
+		int riotCalmFrames = 0;  // riot_release_sec: T this long under riot_release_raiders raiders frees riots; 0 = never
+		float riotCalmRaiders = 1.f;  // riot_release_raiders
+		int riotKeep = 1;  // riot_keep: riots never freed
 		float cofAttack = 1.1f;
 		float cofFight = 0.85f;
 		float cofWithdraw = 0.67f;
@@ -304,6 +310,7 @@ public:
 	bool IsRushOn() const;
 	bool IsShort() const { return IsOn() && (shortFrame >= 0); }
 	bool IsRaidMember(int raidId, ICoreUnit::Id enemyId) const;
+	bool IsTrackedMember(ICoreUnit::Id enemyId) const;  // a member of a tracked raid (not a rush)
 
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
 	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
@@ -512,6 +519,7 @@ private:
 
 	// Strongpoints
 	void UpdateAnchors();
+	void ReleaseRiots(const std::set<ICoreUnit::Id>& hunters);
 	bool UpdateAnchor(SAnchor& a, float range) const;  // true: the spot moved
 	void UpdateCall(int frame);
 	CCircuitUnit* GetCommander() const;  // our first commander with a flee state (GetComms holds constructors too)
@@ -580,6 +588,7 @@ private:
 	int stateLogFrame;
 	int shortFrame;  // R < RECRUIT_SHORT x D since this frame; -1: not short
 	int surplusFrame;  // R > D / RELEASE_RATIO since this frame; -1: no surplus
+	int calmFrame;  // T under riot_release_raiders raiders since this frame; -1: not calm
 	std::unordered_map<ICoreUnit::Id, int> releasedFrames;  // unit id -> the frame it was released
 
 	// RAIDDEF minute
@@ -600,6 +609,14 @@ private:
 	};
 	STally tallies[4];  // [isEnRoute * 2 + isRaid]
 	void LogGroups();
+	// RAIDDEF rebuild (debug log): a mex spot of ours lost, till a mex of ours stands there again: when a mex job
+	// took it, when a builder was on that job, and the seconds with enemy threat on it
+	struct SLostMex {
+		int spot, lostFrame, jobFrame = -1, builderFrame = -1, unsafeSec = 0;
+	};
+	std::vector<SLostMex> lostMexes;
+	void TrackRebuilds(int frame);
+	void LogRebuilds();
 };
 
 } // namespace circuit
