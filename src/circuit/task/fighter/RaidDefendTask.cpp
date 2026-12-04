@@ -30,11 +30,11 @@ static AIFloat3 GetCarrot(const F3Vec& route, const AIFloat3& pos, float dist)
 	if (route.size() < 2) {
 		return -RgtVector;
 	}
-	size_t near = 0;
+	size_t closest = 0;
 	for (size_t i = 1; i < route.size(); ++i) {
-		near = (route[i].SqDistance2D(pos) < route[near].SqDistance2D(pos)) ? i : near;
+		closest = (route[i].SqDistance2D(pos) < route[closest].SqDistance2D(pos)) ? i : closest;
 	}
-	for (size_t i = near; i + 1 < route.size(); ++i) {
+	for (size_t i = closest; i + 1 < route.size(); ++i) {
 		const float seg = route[i].distance2D(route[i + 1]);
 		if (seg >= dist) {
 			return route[i] + (route[i + 1] - route[i]) * (dist / seg);

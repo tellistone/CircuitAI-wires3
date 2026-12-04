@@ -24,6 +24,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - If the spot is unsafe when a constructor takes the job, the factory goes where it would have gone anyway (the
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
+- **New `quota.raid_defence` defaults (config and code fallbacks):** `margin` 0.66, `max_share` 0.66, `min_share` 0.2,
+  `cof_attack` 0.66, `cof_fight` 0.5, `cof_withdraw` 0.33, `posture_hold_sec` 2, `anchor_leash` 460, `max_sites` 12,
+  `disperse_sec` 5, `siege_prevent_sec` 30, `siege_lost_sec` 30, `riot_release_sec` 45.
+
 - **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
   - A finished mex we lose gets its job back once its spot has had no threat for `safe_sec` (3). The nearest
     constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job below
@@ -37,12 +41,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     raiders round our base.
 
 - **Raid defence frees its riots when raids stop coming, all but one.**
-  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 60 s. Then
+  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 45 s. Then
     every riot past the first joins the army. The ones at the sites a raid reaches last leave first; the one kept
     stands where raids come soonest.
   - A new riot still anchors at a site, and leaves too while it stays calm. A riot that has left doesn't come back
     when raids return.
-  - New `quota.raid_defence` keys: `riot_release_sec` (60; 0 = never), `riot_release_raiders` (1),
+  - New `quota.raid_defence` keys: `riot_release_sec` (45; 0 = never), `riot_release_raiders` (1),
     `riot_keep` (1). `RAIDDEF riot release` log lines.
 
 - **Raid defence waits outside our mexes and constructors, between them and the front.**

@@ -175,34 +175,34 @@ public:
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		float mexShare = 0.33f;  // off for good once the ally team's finished mexes reach this share of the spots
-		float margin = 1.3f;
-		float maxShare = 0.6f;
-		float minShare = 0.f;  // standing pickets: the reserve never below this share of our raiders
+		float margin = 0.66f;
+		float maxShare = 0.66f;
+		float minShare = 0.2f;  // standing pickets: the reserve never below this share of our raiders
 		float riotCut = 0.5f;  // riot_cut: this share of the anchored riots' plain power comes off D
-		int riotCalmFrames = 0;  // riot_release_sec: T this long under riot_release_raiders raiders frees riots; 0 = never
+		int riotCalmFrames = FRAMES_PER_SEC * 45;  // riot_release_sec: T this long under riot_release_raiders raiders frees riots; 0 = never
 		float riotCalmRaiders = 1.f;  // riot_release_raiders
 		int riotKeep = 1;  // riot_keep: riots never freed
-		float cofAttack = 1.1f;
-		float cofFight = 0.85f;
-		float cofWithdraw = 0.67f;
-		int holdFrames = FRAMES_PER_SEC * 3;  // posture_hold_sec
+		float cofAttack = 0.66f;
+		float cofFight = 0.5f;
+		float cofWithdraw = 0.33f;
+		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
-		float anchorLeash = 400.f;
+		float anchorLeash = 460.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float leadSec = 4.f;  // lead_sec: our raiders and anchored riots head where a moving raider will be, this far ahead at most
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
-		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
-		int disperseFrames = FRAMES_PER_SEC * 15;  // disperse_sec: pickets again once no raid has needed the main body
+		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
+		int disperseFrames = FRAMES_PER_SEC * 5;  // disperse_sec: pickets again once no raid has needed the main body
 		// this long; < 0: never, one main body always
 		// Siege
 		float siegeMin = 2.f;  // E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
 		float siegePrevent = 1.f;  // porcupine.prevent while outnumbered ...
-		int siegePreventFrames = FRAMES_PER_SEC * 60;  // siege_prevent_sec: ... and this long after
+		int siegePreventFrames = FRAMES_PER_SEC * 30;  // siege_prevent_sec: ... and this long after
 		float siegeZeroDist = 460.f;  // an enemy mobile this near our factory has thr_mod 0 for target picks; a
 		// constructor on the factory's turret doesn't flee within it of the job
-		int siegeLostFrames = FRAMES_PER_SEC * 60;  // siege_lost_sec: E forgets a raider out of sight this long
+		int siegeLostFrames = FRAMES_PER_SEC * 30;  // siege_lost_sec: E forgets a raider out of sight this long
 	};
 	enum class Posture: char {SCREEN, WITHDRAW, ATTACK};
 	// The plan's order to one defence group, each second (CRaidDefendTask::SetOrder)
