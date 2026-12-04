@@ -310,12 +310,12 @@ private:
 	static constexpr float INCOME_SEC = 60.f;
 	static constexpr float COST_SHARE = 0.5f;
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
-	static constexpr int COVER_FRAMES = FRAMES_PER_SEC * 5;  // the turret list's interval
+	static constexpr int COVER_FRAMES = FRAMES_PER_SEC;  // the turret list's interval
 	static constexpr int STATE_LOG_FRAMES = FRAMES_PER_SEC * 10;
-	static constexpr int SITE_FRAMES = FRAMES_PER_SEC * 10;
+	static constexpr int SITE_FRAMES = FRAMES_PER_SEC * 2;  // a new mex or a constructor's new job counts this soon
 	static constexpr float SITE_JOIN_DIST = 600.f;  // energy this near a site joins it
 	static constexpr float SITE_KEEP_DIST = 400.f;  // a new site this near an old one is that one (id, map, poor mark)
-	static constexpr int MAP_FRAMES = FRAMES_PER_SEC * 5;  // a site's travel map is made again this often
+	static constexpr int MAP_FRAMES = FRAMES_PER_SEC * 3;  // a site's travel map is made again this often
 	static constexpr float MAP_MOVE_DIST = 100.f;  // ... or once its site moved this far
 	static constexpr size_t MAX_APPROACHES = 6;
 	static constexpr float CORE_DIST = 600.f;  // a group this near the core's seed group is in the core

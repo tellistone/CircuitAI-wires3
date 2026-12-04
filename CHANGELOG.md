@@ -37,7 +37,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     cost plus its job, so one building a mex is defended like one; at most `max_sites` (6), past that the two nearest
     merge, so the sites stay spread over our ground and an outlying expansion keeps its own) each keep a threat-aware
     travel map, read both ways: our time to a site, and a raid's (at its fastest member's speed, less the time it has
-    been out of sight). Each map is a path search over the whole map, redone every 5 s, so more sites cost more. A raid
+    been out of sight). Each map is a path search over the whole map, redone every 3 s (was 5), so more sites cost
+    more. The sites are made again every 2 s (was 10), so a new mex or a constructor's new job is defended within 2 s,
+    and the turret cover every second (was 5). A raid
     that reaches a site within `horizon_sec` (15) is tracked (kept till 1.5x that) and counts in T, and so is one
     hitting our mexes, constructors or factories, a far mex merged into another site too; one out of sight longer than
     `horizon_sec` is forgotten.

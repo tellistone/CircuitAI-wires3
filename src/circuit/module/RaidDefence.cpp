@@ -314,7 +314,7 @@ void CRaidDefence::UpdateSites(int frame)
 	// Our finished statics: each factory its own site, mexes by metal cluster; energy and our ground constructors (the
 	// commander aside: a strongpoint of its own; each at its job, else where it stands) join the nearest site within
 	// SITE_JOIN_DIST (else their own); then the two nearest sites merge till max_sites are left. A site keeps the id,
-	// map and poor mark of an old one within SITE_KEEP_DIST
+	// map, poor mark and watch of an old one within SITE_KEEP_DIST
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
@@ -425,6 +425,7 @@ void CRaidDefence::UpdateSites(int frame)
 		s.id = std::exchange(sites[old].id, -1);  // taken: no other new site gets it
 		s.map = sites[old].map;
 		s.isPoor = sites[old].isPoor;
+		s.isWatch = sites[old].isWatch;
 	}
 	sites.swap(next);
 }
