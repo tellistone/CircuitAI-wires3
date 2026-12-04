@@ -167,8 +167,8 @@
 	// Unused while behaviour.json guard.summon is on: constructors never wait for a guard then
 	"mex_escort": [[8, 300], [16, 0]],
 
-	// A finished mex we lost gets its job back once its spot has had no surface threat for <safe_sec> (doubled for
-	// each earlier loss at that spot, at most x32: a contested spot isn't fed constructors), and the nearest
+	// A finished mex we lost gets its job back once its spot has had no surface threat for <safe_sec> (x1, x2, x4 for
+	// the 1st to 3rd loss at that spot, then x1 again: a contested spot isn't fed constructors), and the nearest
 	// constructor that walks there within <pull_sec> (idle or on a job below HIGH; never the commander; each pulled
 	// to a spot once) is taken off its job for it. The opening's mex board leaves these spots to it.
 	// pull_sec 0 = off: a lost mex's job is queued once, 20 s after, if safe then

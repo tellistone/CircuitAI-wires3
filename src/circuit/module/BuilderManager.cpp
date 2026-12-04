@@ -348,10 +348,11 @@ CBuilderManager::CBuilderManager(CCircuitAI* circuit)
 		}
 		++mexesLost;
 		if (rebuildPullSec > 0.f) {  // economy.mex_rebuild
-			// Each loss there doubles the safe time it waits for: a contested spot isn't fed constructor after constructor
+			// Each loss there doubles the safe time it waits for, so a contested spot isn't fed constructor after
+			// constructor; after REBUILD_DOUBLINGS doublings the count starts again (old losses forgotten)
 			const int losses = ++rebuildLosses[index];
 			if (!IsRebuildSpot(index)) {
-				rebuilds.push_back({index, -1, rebuildSafeFrames << std::min(losses - 1, REBUILD_MAX_DOUBLINGS), {}});
+				rebuilds.push_back({index, -1, rebuildSafeFrames << ((losses - 1) % (REBUILD_DOUBLINGS + 1)), {}});
 			}
 			return;
 		}
