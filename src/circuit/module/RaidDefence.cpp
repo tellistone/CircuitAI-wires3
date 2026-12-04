@@ -1701,7 +1701,10 @@ void CRaidDefence::UpdateAnchors()
 		++count[to];
 	}
 	for (auto& kv : anchors) {
-		UpdateAnchor(kv.second, circuit->GetTeamUnit(kv.first)->GetCircuitDef()->GetMaxRange());
+		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
+		if (UpdateAnchor(kv.second, unit->GetCircuitDef()->GetMaxRange())) {
+			unit->ForceUpdate(circuit->GetLastFrame());  // it heads for the new spot at its task's next update
+		}
 	}
 }
 
@@ -1716,11 +1719,11 @@ AIFloat3 CRaidDefence::GetPostSpot(const SSite& s) const
 	return spot;
 }
 
-void CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
+bool CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
 {
 	// Interposed, not chasing: half its range in front of its site's static nearest the site's earliest raid (a phantom
 	// in standby), between the two (at most half the way), shifting as the raid moves; no raid or no static: the post
-	// spot. Moved past ANCHOR_MOVE_DIST only
+	// spot. Moved past ANCHOR_MOVE_DIST only; true when it moved
 	const SSite& s = sites[FindSite(a.siteId)];
 	const AIFloat3& raid = s.earlyAnyPos;
 	const AIFloat3 asset = utils::is_valid(raid) ? GetNearestStatic(s, raid) : AIFloat3(-RgtVector);
@@ -1729,9 +1732,11 @@ void CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
 		spot = utils::get_step_2d(asset, raid, std::min(0.5f * range, asset.distance2D(raid) / 2.f));
 		CTerrainManager::CorrectPosition(spot);
 	}
-	if (!utils::is_valid(a.spot) || (a.spot.SqDistance2D(spot) > SQUARE(ANCHOR_MOVE_DIST))) {
-		a.spot = spot;  // a site that moved a little (a constructor's next job) keeps it too
+	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(ANCHOR_MOVE_DIST))) {
+		return false;  // a site that moved a little (a constructor's next job) keeps it too
 	}
+	a.spot = spot;
+	return true;
 }
 
 const CRaidDefence::SAnchor* CRaidDefence::FindAnchor(const CCircuitUnit* hunter) const

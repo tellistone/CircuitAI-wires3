@@ -169,7 +169,10 @@ void CDefendTask::Update()
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	UpdateScoots(frame);  // reload_scoot: step out of reach right after a shot
-	bool isExecute = (updCount % 16 == 2);
+	// A solo hunter quota.raid_defence anchors decides each second, as a raid group does (and at once when the plan
+	// moves its spot); others every 16 updates
+	const bool isAnchored = isSolo && (militaryMgr->GetRaidDefence()->FindAnchor(leader) != nullptr);
+	bool isExecute = isAnchored ? (frame >= lastTouched + FRAMES_PER_SEC) : (updCount % 16 == 2);
 	if (!isExecute) {
 		for (CCircuitUnit* unit : units) {
 			isExecute |= unit->IsForceUpdate(frame);
@@ -178,6 +181,7 @@ void CDefendTask::Update()
 			return;
 		}
 	}
+	lastTouched = frame;
 
 	/*
 	 * Update target

@@ -86,8 +86,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     a site with no riot yet, so one riot answers each and the rest spread by need and count. Each interposes rather
     than chases: it stands half its range in front of its site's static nearest the raid, between the two, shifting as
     the raid moves, waits there with no target and hunts only within its range of that spot: raid defence decides where
-    they stand, and they no longer park at
-    chokes (with raid defence off they walk round our held ground). Guard slots win over the plan except while a raid is
+    they stand, and they no longer park at chokes (with raid defence off they walk round our held ground). An anchored
+    riot decides each second, as a raid group does, and at once when its spot moves; it used to decide every 16th
+    update of its task, 5 to 16 s, so it stood in the wrong place for that long. Guard slots win over the plan except while a raid is
     on (T > 0 or outnumbered): they may pull its pickets, main body and anchored riots, and a new riot takes a free slot
     first; while a raid is on, the plan keeps its units and tier 2 takes calm raider guards. The solo hunt doesn't end
     while raid defence is on (`quota.solo_hunt` `mex` and `max_sec` wait for it), so the riots stay anchored as long as

@@ -130,8 +130,9 @@ class ISquadTask;
  *   site to site. One riot answers a tier: the rest spread by need and count. It interposes rather than chases: half
  *   its range in front of its site's static nearest the site's earliest raid (a phantom in standby), between the two
  *   (at most half the way), shifting as the raid moves (past ANCHOR_MOVE_DIST; no raid: the post spot); it waits there
- *   with no target (quota.solo_hunt's parking) and hunts only within its range of that spot. Guard slots win (they pull an anchored hunter, and a new one takes a free slot first) except
- *   while a raid is on (IsRaidOn).
+ *   with no target (quota.solo_hunt's parking) and hunts only within its range of that spot. It decides each second,
+ *   as a raid group does, and at once when its spot moves (others of its kind every 16 updates). Guard slots win (they
+ *   pull an anchored hunter, and a new one takes a free slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
  *   factory's), and can reach the site's spot or else the site;
@@ -488,7 +489,7 @@ private:
 
 	// Strongpoints
 	void UpdateAnchors();
-	void UpdateAnchor(SAnchor& a, float range) const;
+	bool UpdateAnchor(SAnchor& a, float range) const;  // true: the spot moved
 	void UpdateCall(int frame);
 	CCircuitUnit* GetCommander() const;  // our first commander with a flee state (GetComms holds constructors too)
 	void UpdateFortify();
