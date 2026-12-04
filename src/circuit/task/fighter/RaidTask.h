@@ -51,9 +51,10 @@ protected:
 	virtual ISquadTask* GetRaidMergeTask();
 	// May it chase a bigger raid group to join it (quota.raid_rally)? Default: yes
 	virtual bool IsChaseAllowed() const { return true; }
-	// May FindTarget pick this enemy, or route to it? isZone: in our protect ward's zone (CProtect::IsZoneEnemy);
-	// isCurrent: our target until this pick. Default: any but a member of a raid that raid defence tracks (its groups
-	// deal with those), unless in contact (the pick's own checks still apply)
+	// May FindTarget pick this enemy, or route to it? isZone: in our protect ward's zone (CProtect::IsZoneEnemy) or a
+	// released set piece's target member; isCurrent: our target until this pick. Default: any (the pick's own checks
+	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact,
+	// and quota.raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
 	// In contact: within the leader's range + CONTACT_SLACK (our current target out to TARGET_KEEP x that)
 	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
@@ -106,6 +107,19 @@ protected:
 	springai::AIFloat3 nearFightPos;  // -RgtVector: none since other orders
 
 	bool FindTarget();
+	// quota.raid_home_raiders: pos is within the base defence radius, or in a choke-map region held by our ally team,
+	// or contested with our buildings in it (CChokeMap::IsOursOrContested); off the region graph (deep water, a cliff),
+	// our influence territory. True while the choke map isn't built yet (the rule waits for it)
+	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
+	// quota.raid_home_raiders, for enemy raiders and scouts this pick (FindTarget sets it; committed fights and our
+	// current target always pass). AWAY, our leader off our ground: only one in contact with any of our units. HOME:
+	// any in pick range, and as a route goal only one on our ground (no walk to the border after a raider it would drop
+	// there), or there within HOME_RAIDER_KEEP
+	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
+	float sqRaiderPickRange = 0.f;  // HOME: FindTarget's pick range
+	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
+	mutable std::map<ICoreUnit::Id, int> homeRaiderFrames;  // HOME: raiders and scouts last seen on our ground, and when
+	static constexpr int HOME_RAIDER_KEEP = FRAMES_PER_SEC * 5;
 	void ApplyTargetPath(const CQueryPathMulti* query);
 	// isContestedAllowed: may head for a contested cluster (not after a failed route to targets: its path is uncapped)
 	void FallbackRaid(bool isContestedAllowed = true);

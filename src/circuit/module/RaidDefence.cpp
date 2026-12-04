@@ -641,7 +641,7 @@ void CRaidDefence::UpdateSiege(int frame)
 		const CCircuitDef* edef = GetGuessDef(e);  // a fast unknown blip as blip_as
 		if ((edef == nullptr) || edef->IsAbleToFly() || e->IsDead() || e->IsIgnore() || e->IsBeingBuilt()
 			|| (GetGuessThreat(e) <= 0.f)
-			|| !edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
+			|| !edef->IsRaiderOrScout()
 			|| !(e->IsInRadarOrLOS() || (frame - std::max(e->GetLastSeen(), e->GetLastLos()) < cfg.siegeLostFrames)))
 		{
 			continue;
