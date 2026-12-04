@@ -38,7 +38,6 @@ public:
 	// Merges only (CheckMergeTask asks with the other group's leader): it leads a defence group of the same body that
 	// moves like ours
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override;
-	virtual void Update() override;
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 	virtual bool IsRallyCompatible(CCircuitUnit* unit) const override { return false; }  // never in a raid rally
 
@@ -64,15 +63,6 @@ private:
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
 
 	CRaidDefence::SOrder order;
-	// RAIDDEF groups (debug log): the last sample of what it does (TallyTime)
-	void TallyTime(int frame);
-	int tallyFrame = -1;
-	CCircuitUnit* tallyLeader = nullptr;
-	springai::AIFloat3 tallyPos;
-	springai::AIFloat3 tallyEnd = -RgtVector;  // the end and the carrot of the route its leader walked
-	springai::AIFloat3 tallyCarrot = -RgtVector;
-	bool tallyFight = false;
-	const PathInfo* tallyPath = nullptr;
 };
 
 } // namespace circuit

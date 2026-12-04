@@ -35,10 +35,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `disperse_sec` 5, `siege_prevent_sec` 30, `siege_lost_sec` 30, `riot_release_sec` 45.
 
 - **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
-  - A finished mex we lose gets its job back once its spot has had no threat for `safe_sec` (3). The nearest
-    constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job below
-    HIGH priority. The commander is never pulled, and a builder is pulled to a spot only once. A wider pull (any task
-    but a mex, the commander too) lost more to raiders in tests: median 590 m over 58 games against 462 m over 40.
+  - A finished mex we lose gets its job back once its spot has had no surface threat for `safe_sec` (3), doubled for
+    each earlier loss at that spot (at most x32), so a contested spot isn't fed constructor after constructor. The
+    nearest constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job
+    below HIGH priority. The commander is never pulled, and a builder is pulled to a spot only once. A wider pull (any
+    task but a mex, the commander too) lost more to raiders in tests: median 590 m over 58 games against 462 m over 40.
   - The opening's mex planner leaves these spots alone. `pull_sec` 0 turns it off, and the old 20 s check comes back.
   - `MEX_REBUILD` log lines.
 
@@ -48,21 +49,19 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     raiders round our base.
 
 - **Raid defence frees its riots when raids stop coming, all but one.**
-  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 45 s. Then
-    every riot past the first joins the army. The ones at the sites a raid reaches last leave first; the one kept
-    stands where raids come soonest.
+  - Calm means the threat of enemy raids heading for our sites (T) has stayed under one raider's worth for 45 s, with
+    no rush (a commander or riot push) on our ground and not outnumbered. Then every riot past the first joins the
+    army. The ones at the sites a raid reaches last leave first; the one kept stands where raids come soonest. A riot
+    with a target leaves once its fight is over.
   - A new riot still anchors at a site, and leaves too while it stays calm. A riot that has left doesn't come back
     when raids return.
   - New `quota.raid_defence` keys: `riot_release_sec` (45; 0 = never), `riot_release_raiders` (1),
     `riot_keep` (1). `RAIDDEF riot release` log lines.
 
 - **Raid defence waits outside our mexes and constructors, between them and the front.**
-  - The pickets' watch spot, the post spot, an anchored riot's spot and (with no raid tracked) the main body's screen
+  - The post spot (the pickets' too, watching the approach while the site is quiet), an anchored riot's spot and (with no raid tracked) the main body's screen
     spots are measured past the site's static farthest out toward the approach or raid (`GetOuterSpot`), not from the
     site's centre: a merged site or a spread mex cluster no longer leaves them standing behind its outer mexes.
-  - Debug log: `RAIDDEF groups` lines each minute, what raid defence groups with a goal do (walk, park, regroup,
-    engage, flee), how fast they walk and close on their goal and on their route, how much longer their routes are
-    than straight, and where their leaders' engine orders point (ahead, aside, behind).
 
 - **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
   (`quota.raid_defence.lead_sec`, new, 4).**

@@ -348,8 +348,10 @@ CBuilderManager::CBuilderManager(CCircuitAI* circuit)
 		}
 		++mexesLost;
 		if (rebuildPullSec > 0.f) {  // economy.mex_rebuild
+			// Each loss there doubles the safe time it waits for: a contested spot isn't fed constructor after constructor
+			const int losses = ++rebuildLosses[index];
 			if (!IsRebuildSpot(index)) {
-				rebuilds.push_back({index, -1});
+				rebuilds.push_back({index, -1, rebuildSafeFrames << std::min(losses - 1, REBUILD_MAX_DOUBLINGS), {}});
 			}
 			return;
 		}
@@ -1692,8 +1694,8 @@ bool CBuilderManager::IsRebuildSpot(int spot) const
 
 void CBuilderManager::UpdateRebuilds()
 {
-	// A lost mex's spot: done once it is closed with no mex job on it (rebuilt, or someone else's); safe for safe_sec:
-	// its job, and the nearest free constructor within pull_sec for a job with nobody on it
+	// A lost mex's spot: done once it is closed with no mex job on it (rebuilt, or someone else's); safe (no surface
+	// threat) for its safe time: its job, and the nearest free constructor within pull_sec for a job with nobody on it
 	const int frame = circuit->GetLastFrame();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	CThreatMap* threatMap = circuit->GetThreatMap();
@@ -1716,8 +1718,9 @@ void CBuilderManager::UpdateRebuilds()
 		if ((job == nullptr) && !economyMgr->IsAllyOpenSpot(r.spot)) {
 			return true;
 		}
-		r.safeFrame = (threatMap->GetThreatAt(pos) > 0.f) ? -1 : (r.safeFrame < 0) ? frame : r.safeFrame;
-		if ((r.safeFrame < 0) || (frame - r.safeFrame < rebuildSafeFrames) || !mexDef->IsAvailable(frame)
+		// Surface threat: GetThreatAt reads whichever layer was set last (GetMexJobTest below sets it per worker)
+		r.safeFrame = (threatMap->GetAllThreatAt(pos) > 0.f) ? -1 : (r.safeFrame < 0) ? frame : r.safeFrame;
+		if ((r.safeFrame < 0) || (frame - r.safeFrame < r.safeFrames) || !mexDef->IsAvailable(frame)
 			|| ((job != nullptr) && !job->GetAssignees().empty()))
 		{
 			return false;

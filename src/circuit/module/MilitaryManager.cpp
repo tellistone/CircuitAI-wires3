@@ -846,6 +846,9 @@ void CMilitaryManager::ReadConfig()
 				}
 				return v.isBool() && v.asBool();
 			};
+			auto frames = [&](const char* key, int def, float lo, float hi) {  // seconds in the config
+				return int(num(key, float(def) / FRAMES_PER_SEC, lo, hi) * FRAMES_PER_SEC);
+			};
 			cfg.isEnabled = flag("enable");
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
@@ -856,33 +859,33 @@ void CMilitaryManager::ReadConfig()
 				circuit->LOG("CONFIG %s: quota.raid_defence.blip_as has unknown unit '%s', it is off", cfgName.c_str(),
 						blipAs.c_str());
 			}
-			cfg.blipSpeed = num("blip_speed", 88.f, 0.f, 1000.f);
-			cfg.mexShare = num("mex_share", 0.33f, 0.f, 1.f);
-			cfg.margin = num("margin", 0.66f, 0.5f, 5.f);
-			cfg.maxShare = num("max_share", 0.66f, 0.f, 1.f);
-			cfg.minShare = num("min_share", 0.2f, 0.f, 1.f);
-			cfg.riotCut = num("riot_cut", 0.5f, 0.f, 1.f);
-			cfg.riotCalmFrames = int(num("riot_release_sec", 45.f, 0.f, 600.f) * FRAMES_PER_SEC);
-			cfg.riotCalmRaiders = num("riot_release_raiders", 1.f, 0.f, 50.f);
-			cfg.riotKeep = int(num("riot_keep", 1.f, 0.f, 20.f));
-			cfg.cofAttack = num("cof_attack", 0.66f, 0.1f, 10.f);
-			cfg.cofFight = std::min(num("cof_fight", 0.5f, 0.1f, 10.f), cfg.cofAttack);
-			cfg.cofWithdraw = std::min(num("cof_withdraw", 0.33f, 0.f, 10.f), cfg.cofFight);
-			cfg.holdFrames = int(num("posture_hold_sec", 2.f, 0.f, 60.f) * FRAMES_PER_SEC);
-			cfg.screenMarginSec = num("screen_margin_sec", 2.f, 0.f, 30.f);
-			cfg.anchorLeash = num("anchor_leash", 460.f, 0.f, 3000.f);
-			cfg.watchDist = num("watch_dist", 460.f, 0.f, 5000.f);
-			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
-			cfg.leadSec = num("lead_sec", 4.f, 0.f, 30.f);
-			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);
-			cfg.maxSites = size_t(num("max_sites", 12.f, 1.f, 20.f));
-			cfg.disperseFrames = int(num("disperse_sec", 5.f, -1.f, 600.f) * FRAMES_PER_SEC);
-			cfg.siegeMin = num("siege_min", 2.f, 0.f, 50.f);
-			cfg.siegeHoldFrames = int(num("siege_hold_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
-			cfg.siegePrevent = num("siege_prevent", 1.f, 0.f, 10.f);
-			cfg.siegePreventFrames = int(num("siege_prevent_sec", 30.f, 0.f, 600.f) * FRAMES_PER_SEC);
-			cfg.siegeZeroDist = num("siege_zero_dist", 460.f, 0.f, 5000.f);
-			cfg.siegeLostFrames = int(num("siege_lost_sec", 30.f, 0.f, 600.f) * FRAMES_PER_SEC);
+			cfg.blipSpeed = num("blip_speed", cfg.blipSpeed, 0.f, 1000.f);
+			cfg.mexShare = num("mex_share", cfg.mexShare, 0.f, 1.f);
+			cfg.margin = num("margin", cfg.margin, 0.5f, 5.f);
+			cfg.maxShare = num("max_share", cfg.maxShare, 0.f, 1.f);
+			cfg.minShare = num("min_share", cfg.minShare, 0.f, 1.f);
+			cfg.riotCut = num("riot_cut", cfg.riotCut, 0.f, 1.f);
+			cfg.riotCalmFrames = frames("riot_release_sec", cfg.riotCalmFrames, 0.f, 600.f);
+			cfg.riotCalmRaiders = num("riot_release_raiders", cfg.riotCalmRaiders, 0.f, 50.f);
+			cfg.riotKeep = int(num("riot_keep", float(cfg.riotKeep), 0.f, 20.f));
+			cfg.cofAttack = num("cof_attack", cfg.cofAttack, 0.1f, 10.f);
+			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
+			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
+			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
+			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
+			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
+			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
+			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
+			cfg.leadSec = num("lead_sec", cfg.leadSec, 0.f, 30.f);
+			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
+			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
+			cfg.disperseFrames = frames("disperse_sec", cfg.disperseFrames, -1.f, 600.f);
+			cfg.siegeMin = num("siege_min", cfg.siegeMin, 0.f, 50.f);
+			cfg.siegeHoldFrames = frames("siege_hold_sec", cfg.siegeHoldFrames, 0.f, 120.f);
+			cfg.siegePrevent = num("siege_prevent", cfg.siegePrevent, 0.f, 10.f);
+			cfg.siegePreventFrames = frames("siege_prevent_sec", cfg.siegePreventFrames, 0.f, 600.f);
+			cfg.siegeZeroDist = num("siege_zero_dist", cfg.siegeZeroDist, 0.f, 5000.f);
+			cfg.siegeLostFrames = frames("siege_lost_sec", cfg.siegeLostFrames, 0.f, 600.f);
 		}
 		raidDefence = std::make_unique<CRaidDefence>(circuit, cfg);
 	}
