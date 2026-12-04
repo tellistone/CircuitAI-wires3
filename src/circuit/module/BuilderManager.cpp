@@ -1727,7 +1727,7 @@ void CBuilderManager::UpdateRebuilds()
 		for (CCircuitUnit* worker : workers) {
 			const CCircuitDef* cdef = worker->GetCircuitDef();
 			const float sec = worker->GetPos(frame).distance2D(pos) / std::max(cdef->GetSpeed(), 1.f);
-			if ((worker->GetId() == r.pulledId) || !isFree(worker->GetTask()) || !cdef->CanBuild(mexDef) || (sec >= bestSec)
+			if ((std::find(r.pulledIds.begin(), r.pulledIds.end(), worker->GetId()) != r.pulledIds.end()) || !isFree(worker->GetTask()) || !cdef->CanBuild(mexDef) || (sec >= bestSec)
 				|| !terrainMgr->CanReachAtSafe(worker, pos, cdef->GetBuildDistance()))
 			{
 				continue;
@@ -1744,7 +1744,7 @@ void CBuilderManager::UpdateRebuilds()
 			circuit->DLOG("MEX_REBUILD: %s %i to spot %i, %.0f s away, off task type %i (build type %i)",
 					best->GetCircuitDef()->GetDef()->GetName(), best->GetId(), r.spot, bestSec, (int)from->GetType(),
 					(from->GetType() == IUnitTask::Type::BUILDER) ? (int)static_cast<const IBuilderTask*>(from)->GetBuildType() : -1);
-			r.pulledId = best->GetId();
+			r.pulledIds.push_back(best->GetId());
 			AssignTask(best, job);
 		}
 		return false;

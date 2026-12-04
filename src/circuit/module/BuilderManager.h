@@ -253,15 +253,15 @@ public:
 
 	// Mex rebuild (economy.json "mex_rebuild"), every second: a finished mex we lost gets its job again once its spot
 	// has had no threat for <safe_sec>, and the nearest constructor or commander that walks there within <pull_sec>
-	// (on anything but a mex, a health retreat or player control; within its own mex job rules; not the last one pulled
-	// there) is taken off its task for it. The mex board leaves these spots to it
+	// (on anything but a mex, a health retreat or player control; within its own mex job rules; not one pulled there
+	// before) is taken off its task for it. The mex board leaves these spots to it
 	bool IsRebuildSpot(int spot) const;
 private:
 	void UpdateRebuilds();
 	struct SRebuild {
 		int spot;
 		int safeFrame;  // no threat on it since this frame; -1: threat now
-		ICoreUnit::Id pulledId = -1;  // the last one pulled: back off it already, it isn't pulled again
+		std::vector<ICoreUnit::Id> pulledIds;  // each is pulled to it once: another job may take it back
 	};
 	std::vector<SRebuild> rebuilds;
 	int rebuildSafeFrames = FRAMES_PER_SEC * 3;
