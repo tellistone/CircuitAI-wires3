@@ -863,7 +863,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.anchorLeash = num("anchor_leash", 400.f, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", 460.f, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", 15.f, 1.f, 120.f);
-			cfg.leadSec = num("lead_sec", 5.f, 0.f, 30.f);
+			cfg.leadSec = num("lead_sec", 4.f, 0.f, 30.f);
 			cfg.buildSec = num("strongpoint_build_sec", 10.f, 0.f, 600.f);
 			cfg.maxSites = size_t(num("max_sites", 6.f, 1.f, 20.f));
 			cfg.disperseFrames = int(num("disperse_sec", 15.f, -1.f, 600.f) * FRAMES_PER_SEC);

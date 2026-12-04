@@ -25,7 +25,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     economy's pick, the base, or next to the constructor), not to the nearest safe cell next to the enemy.
 
 - **Raid defence leads the raid: our raiders and anchored riots head where a moving raider will be, not where it is
-  (`quota.raid_defence.lead_sec`, new, 5).**
+  (`quota.raid_defence.lead_sec`, new, 4).**
   - The intercept point is the raider's spot ahead on its heading, by the time we take to get there, at most `lead_sec`
     ahead of it (`CEnemyInfo::GetInterceptPos`). Out of sight and radar: its last spot.
   - A defence group's route to a raid beyond its sight goes there (it went to the raid's spot, a chase), and a unit out

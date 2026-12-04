@@ -184,7 +184,7 @@ public:
 		float anchorLeash = 400.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
-		float leadSec = 5.f;  // lead_sec: our raiders and anchored riots head where a moving raider will be, this far ahead at most
+		float leadSec = 4.f;  // lead_sec: our raiders and anchored riots head where a moving raider will be, this far ahead at most
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 6;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		int disperseFrames = FRAMES_PER_SEC * 15;  // disperse_sec: pickets again once no raid has needed the main body
