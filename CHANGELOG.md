@@ -115,7 +115,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
     frame cancelled or decayed; "no known attacker"): the killer's raid, when it was first tracked, its time then to the
     site it reached soonest against our nearest group's, how long till the main body, a detachment or its pickets
-    attacked it, the plan, its goal and our nearest group against the loss, and the killer's unit type. It shows which
+    attacked it, the plan, its goal and our nearest group against the loss, the killer's unit type and its raid's
+    force, and how far the commander (and whether it was called) and the nearest anchored riot were, with the turret
+    cover there. It shows which
     part of the race to the mex we lose: warning, positions, decision or aim. `RAIDDEF minute` also gives the enemy
     raider metal killed on our ground by anything of ours (turrets, riots and the commander too), beside what the
     defence groups killed, for the whole trade against the metal lost to raiders.

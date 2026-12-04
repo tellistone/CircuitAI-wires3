@@ -2170,10 +2170,20 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 		snprintf(plan, sizeof(plan), "%s, goal %.0f elmos off", POSTURE_NAMES[static_cast<int>(main.posture)],
 				utils::is_valid(main.goal) ? main.goal.distance2D(pos) : -1.f);
 	}
+	// Our other strength: the commander, the anchored riots and the turret cover there
+	auto distOf = [frame, &pos](CCircuitUnit* u) { return (u != nullptr) ? u->GetPos(frame).distance2D(pos) : -1.f; };
+	CCircuitUnit* comm = GetCommander();
+	float riot = -1.f;  // none
+	for (const auto& kv : anchors) {
+		const float dist = distOf(circuit->GetTeamUnit(kv.first));
+		riot = ((dist >= 0.f) && ((riot < 0.f) || (dist < riot))) ? dist : riot;
+	}
 	const CCircuitDef* edef = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
-	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off; killer %s",
+	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off; killer %s; raid force %.1f; "
+			"commander %.0f elmos off%s, nearest riot %.0f elmos off (%i anchored), turret cover %.1f",
 			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, plan, nearest,
-			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown");
+			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown", (it != raids.end()) ? it->force : -1.f,
+			distOf(comm), ((comm != nullptr) && IsCalled(comm)) ? " (called)" : "", riot, (int)anchors.size(), GetCoverAt(pos));
 }
 
 void CRaidDefence::LogState(int frame)
