@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence keeps a bigger reserve: `margin` 1.0 (was 0.66).** The reserve's target is now 1.0 x the tracked raid
+  threat (less the anchored riots' share), still capped at `max_share` of our raid groups. Over 80 six-minute games
+  against ZKGBAI's raid rush (against 79 at 0.66): metal lost to raiders 557 (627), mexes lost 4.5 (4.7), mexes at 6 min
+  6.3 (5.7), enemy mexes destroyed 1.1 (0.8), and the counterattack's kills off our ground 140 m (129 m). No row got
+  worse; a second 80-game pair on another screen rule gave the same direction, larger (mexes lost 4.1 against 4.9).
+
 - **Raid defence logs how well the main body is placed.**
   - Debug logs: `RAIDDEF late` (a raid's first hit on our assets, and how far off the main body and our nearest group
     were), `hold` (why the screening main body doesn't attack a raid hitting us), and `pair` with the state line
