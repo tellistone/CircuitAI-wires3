@@ -119,7 +119,11 @@ float CRaidDefendTask::GetRepathDist() const
 
 AIFloat3 CRaidDefendTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
 {
-	return GetMilitaryMgr()->GetRaidDefence()->GetLeadPos(enemy, from, speed);
+	// The plan's raid, far off: toward the plan's goal for it (between it and our statics) instead
+	const CRaidDefence* raidDefence = GetMilitaryMgr()->GetRaidDefence();
+	return raidDefence->IsRaidMember(order.raidId, enemy->GetId())
+			? raidDefence->GetLeadPos(enemy, from, speed, order.goal)
+			: raidDefence->GetLeadPos(enemy, from, speed);
 }
 
 float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const

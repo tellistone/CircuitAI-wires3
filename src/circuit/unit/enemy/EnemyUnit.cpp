@@ -319,10 +319,9 @@ AIFloat3 CEnemyInfo::GetInterceptPos(const AIFloat3& from, float speed, float ma
 	for (int i = 0; i < 3; ++i) {
 		spot = pos + vel * std::min(from.distance2D(spot) / std::max(speed, 1.f), maxSec);
 	}
-	if (fullSec < noneSec) {  // smoothstep from all the lead (fullSec) to none (noneSec) of our travel time to it now
+	if (fullSec < noneSec) {  // all the lead within fullSec of our travel time to it now, none from noneSec on
 		const float sec = from.distance2D(pos) / std::max(speed, 1.f);
-		const float x = std::min(std::max((noneSec - sec) / (noneSec - fullSec), 0.f), 1.f);
-		spot = pos + (spot - pos) * (x * x * (3.f - 2.f * x));
+		spot = pos + (spot - pos) * utils::smooth_fade(sec, fullSec, noneSec);
 	}
 	CTerrainManager::CorrectPosition(spot);
 	return spot;

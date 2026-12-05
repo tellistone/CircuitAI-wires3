@@ -7,6 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
+  - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
+    `interpose_near_sec` (6 s). Farther out it heads more and more for the plan's goal instead (the interpose spot, or
+    our static nearest the raid), all of the way from `interpose_far_sec` (12 s) on, smoothly between.
+  - Other enemies (those in contact, a protect ward's) keep the plain lead; anchored riots are unchanged (already held
+    within `riot_leash` of their spot). `interpose_far_sec` <= `interpose_near_sec`: off.
+  - New keys: `interpose_near_sec`, `interpose_far_sec`.
+
 - **Raid defence keeps a bigger reserve: `margin` 1.0 (was 0.66).** The reserve's target is now 1.0 x the tracked raid
   threat (less the anchored riots' share), still capped at `max_share` of our raid groups. Over 80 six-minute games
   against ZKGBAI's raid rush (against 79 at 0.66): metal lost to raiders 557 (627), mexes lost 4.5 (4.7), mexes at 6 min

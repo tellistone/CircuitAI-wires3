@@ -130,6 +130,9 @@ class ISquadTask;
  * - Lead (lead_sec): our raiders and the anchored riots head where a moving raider will be by the time they get there,
  *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
  *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
+ *   A defence group heads that way for its plan's raid only while near it (interpose_near_sec of travel), and more
+ *   and more for its goal instead as the raid is farther, all of the way from interpose_far_sec on: a far raid is
+ *   waited for between it and our statics, not chased.
  * Strongpoints:
  * - Anchors: the solo hunters spread over the sites (the solo hunt ends only at its max_sec while raid defence is on).
  *   Calm (riot_release_sec of T under riot_release_raiders raiders, no rush on our ground, not outnumbered): the riots
@@ -215,6 +218,11 @@ public:
 		float leadSec = 4.f;  // lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
 		float leadFullSec = 2.f;  // lead_full_sec: ... all of that lead while our travel time to it is at most this
 		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
+		// interpose_near_sec: a defence group heads for where it meets its plan's raid while our travel time to it
+		// is at most this; interpose_far_sec: ... for its goal (the interpose spot) from this on, smoothly between;
+		// <= near: off
+		float interposeNearSec = 6.f;
+		float interposeFarSec = 12.f;
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
@@ -323,8 +331,11 @@ public:
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
 	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
 	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
-	// Where a unit of ours at from, at speed, heads for a moving enemy (lead_sec, faded by lead_full_sec .. lead_none_sec)
-	springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed) const;
+	// Where a unit of ours at from, at speed, heads for a moving enemy (lead_sec, faded by lead_full_sec ..
+	// lead_none_sec); with a goal (the plan's for the raid it belongs to), toward that instead while it is far
+	// (interpose_near_sec .. interpose_far_sec)
+	springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed,
+			const springai::AIFloat3& goal = -RgtVector) const;
 	// The fire sacks: the builder flee's extra spots, a defence group's escape
 	void FillFleeSpots(F3Vec& out) const;
 	// A solo hunter's (quota.solo_hunt)

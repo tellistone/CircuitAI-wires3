@@ -894,6 +894,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.leadSec = num("lead_sec", cfg.leadSec, 0.f, 30.f);
 			cfg.leadFullSec = num("lead_full_sec", cfg.leadFullSec, 0.f, 60.f);
 			cfg.leadNoneSec = num("lead_none_sec", cfg.leadNoneSec, 0.f, 60.f);
+			cfg.interposeNearSec = num("interpose_near_sec", cfg.interposeNearSec, 0.f, 60.f);
+			cfg.interposeFarSec = num("interpose_far_sec", cfg.interposeFarSec, 0.f, 60.f);
 			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
 			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);

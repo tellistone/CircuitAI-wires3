@@ -1260,9 +1260,17 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	return goal;
 }
 
-AIFloat3 CRaidDefence::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
+AIFloat3 CRaidDefence::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed,
+		const AIFloat3& goal) const
 {
-	return enemy->GetInterceptPos(from, speed, cfg.leadSec, cfg.leadFullSec, cfg.leadNoneSec);
+	// Where it meets it; from interpose_near_sec of our travel time to it now, more and more toward goal instead, all
+	// of the way from interpose_far_sec on: a far raid isn't chased, it is waited for between it and our statics
+	const AIFloat3 lead = enemy->GetInterceptPos(from, speed, cfg.leadSec, cfg.leadFullSec, cfg.leadNoneSec);
+	if (!utils::is_valid(goal)) {
+		return lead;
+	}
+	const float sec = from.distance2D(enemy->GetPos()) / std::max(speed, 1.f);
+	return goal + (lead - goal) * utils::smooth_fade(sec, cfg.interposeNearSec, cfg.interposeFarSec);
 }
 
 AIFloat3 CRaidDefence::GetNearestStatic(const SSite& s, const AIFloat3& pos) const
