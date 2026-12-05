@@ -24,6 +24,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
   untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
 
+- **Raid defence: `relocate` (off by default, under test): pickets re-spread at once after a dispatch.** Without it
+  one unit a second moves from the post with the most pickets to the post with the fewest, only while they are 2
+  apart. With it, all the moves that takes happen together (after a converge pulls pickets, the rest re-spread at the
+  same time), and a unit also moves at a gap of 1 when a raid reaches the emptier post within `horizon_sec` and none
+  reaches the other within 1.5 x that, so threatened posts are held first. New key: `relocate`.
+
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
   already the same). Keys the production files leave out take their code defaults, as in production: the

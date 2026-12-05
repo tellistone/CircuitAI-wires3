@@ -1197,7 +1197,9 @@ void CRaidDefence::UpdatePickets()
 {
 	// The defence units spread over the posts a unit at a time: each free one (the main body's, a detachment's, a gone
 	// post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first; then one moves
-	// from the post with the most to that one, the unit nearest it, while they are 2 apart
+	// from the post with the most to that one, the unit nearest it, while they are 2 apart. Relocate: as many moves as
+	// that takes at once (after a converge pulls pickets, the rest re-spread together), and also 1 apart when a raid
+	// reaches the one within horizon_sec and none the other within TRACK_KEEP x that (threatened posts are held first)
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
@@ -1220,7 +1222,7 @@ void CRaidDefence::UpdatePickets()
 	auto pick = [this, &posts, &count](bool isFewest) {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
 			return isFewest ? std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny)
-					: std::make_pair(count[posts[k]], 0.f);
+					: std::make_pair(count[posts[k]], cfg.isRelocate ? sites[posts[k]].earlyAny : 0.f);
 		})];
 	};
 	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
@@ -1229,9 +1231,15 @@ void CRaidDefence::UpdatePickets()
 		moves[i].push_back(unit);
 		++count[i];
 	}
-	const int most = pick(false);
-	const int fewest = pick(true);
-	if (count[most] >= count[fewest] + 2) {
+	std::set<CCircuitUnit*> moved;
+	for (size_t n = 0; n < (cfg.isRelocate ? posts.size() : 1); ++n) {
+		const int most = pick(false);
+		const int fewest = pick(true);
+		const bool isThreat = cfg.isRelocate && (sites[fewest].earlyAny <= cfg.horizonSec)
+				&& (sites[most].earlyAny > TRACK_KEEP * cfg.horizonSec);
+		if ((count[most] < count[fewest] + 2) && !(isThreat && (count[most] > count[fewest]))) {
+			break;
+		}
 		CCircuitUnit* nearest = nullptr;
 		float minSqDist = std::numeric_limits<float>::max();
 		for (const SGroup& g : groups) {
@@ -1240,15 +1248,19 @@ void CRaidDefence::UpdatePickets()
 			}
 			for (CCircuitUnit* unit : g.task->GetAssignees()) {
 				const float sqDist = unit->GetPos(frame).SqDistance2D(sites[fewest].pos);
-				if (sqDist < minSqDist) {
+				if ((sqDist < minSqDist) && (moved.find(unit) == moved.end())) {
 					minSqDist = sqDist;
 					nearest = unit;
 				}
 			}
 		}
-		if (nearest != nullptr) {
-			moves[fewest].push_back(nearest);
+		if (nearest == nullptr) {
+			break;
 		}
+		moves[fewest].push_back(nearest);
+		moved.insert(nearest);
+		--count[most];
+		++count[fewest];
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
 		if (!moves[i].empty()) {

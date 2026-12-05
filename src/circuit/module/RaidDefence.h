@@ -196,6 +196,8 @@ public:
 		// converge: no main body: the defence units stay pickets, and a raid too big for its site gets the nearest
 		// pickets of other posts (UpdateConverge)
 		bool isConverge = false;
+		// relocate: the pickets re-spread at once after units leave, threatened posts held first (UpdatePickets)
+		bool isRelocate = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
