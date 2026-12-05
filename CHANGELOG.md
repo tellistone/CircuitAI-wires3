@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
+  screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
+  worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
+  2.2x; at 0, lateness alone. New key: `screen_value_power`.
+
 - **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
   - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
     `interpose_near_sec` (6 s). Farther out it heads more and more for the plan's goal instead (the interpose spot, or
