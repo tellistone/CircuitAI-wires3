@@ -305,6 +305,24 @@ CEnemyInfo::~CEnemyInfo()
 	}
 }
 
+AIFloat3 CEnemyInfo::GetInterceptPos(const AIFloat3& from, float speed, float maxSec) const
+{
+	// Its spot ahead on its heading by the time we take to get there (from the spot found last, a few rounds: it
+	// settles when we are faster), at most maxSec
+	const AIFloat3& pos = GetPos();
+	if ((maxSec <= 0.f) || !IsInRadarOrLOS()) {
+		return pos;
+	}
+	AIFloat3 vel = GetVel() * FRAMES_PER_SEC;  // elmos per second
+	vel.y = 0.f;
+	AIFloat3 spot = pos;
+	for (int i = 0; i < 3; ++i) {
+		spot = pos + vel * std::min(from.distance2D(spot) / std::max(speed, 1.f), maxSec);
+	}
+	CTerrainManager::CorrectPosition(spot);
+	return spot;
+}
+
 CEnemyFake::CEnemyFake(CCircuitDef* cdef, const AIFloat3& pos, int timeout)
 		: CEnemyUnit(cdef, pos)
 		, timeout(timeout)

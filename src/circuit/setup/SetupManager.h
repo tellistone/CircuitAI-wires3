@@ -84,6 +84,8 @@ public:
 	const std::string& GetConfigName() const { return configName; }
 
 	bool HasStartBoxes() const;
+	// A "Chicken: ..." Lua AI plays in this game (as ZK's LuaRules/Utilities/gametype.lua tells chicken games apart)
+	bool IsChickenGame() const { return isChickenGame; }
 	bool CanChooseStartPos() const;
 
 	void PickStartPos(StartPosType type);
@@ -149,6 +151,7 @@ private:
 	float fullShield;
 	int retreatWait;  // frames a retreated unit waits for repair at haven, 0 = no limit
 	bool isCommHaven;  // retreat to the commander while no factory has a nano
+	bool isChickenGame = false;  // IsChickenGame
 
 	std::string commPrefix;
 	std::string commSuffix;

@@ -51,6 +51,7 @@ private:
 	void ApplyFrontPos(const CQueryPathMulti* query);
 	void FallbackBasePos();
 	void FallbackPatrol();
+	bool LeadTarget(int frame);  // quota.raid_defence: an anchored riot heads where a moving target will be
 	void ApplyBasePos(const CQueryPathSingle* query);
 	void Fallback();
 

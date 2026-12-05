@@ -228,11 +228,12 @@ void CMexBoard::Match(CCircuitUnit* asker, const CQueryCostMap* askerQuery)
 
 void CMexBoard::MarkSpots(std::vector<bool>& outIsSpot) const
 {
-	// Open ones some builder could take (not an ally's), and held ones
+	// Open ones some builder could take (not an ally's, nor a lost mex's: economy.mex_rebuild's), and held ones
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	outIsSpot.assign(circuit->GetMetalManager()->GetSpots().size(), false);
 	for (int i : economyMgr->GetTestedSpots()) {
-		outIsSpot[i] = economyMgr->IsAllyOpenSpot(i) || IsHeld(i);
+		outIsSpot[i] = (economyMgr->IsAllyOpenSpot(i) && !builderMgr->IsRebuildSpot(i)) || IsHeld(i);
 	}
 }
 

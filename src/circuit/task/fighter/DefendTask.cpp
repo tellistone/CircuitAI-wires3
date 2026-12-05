@@ -169,7 +169,10 @@ void CDefendTask::Update()
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	UpdateScoots(frame);  // reload_scoot: step out of reach right after a shot
-	bool isExecute = (updCount % 16 == 2);
+	// A solo hunter quota.raid_defence anchors decides each second, as a raid group does (and at once when the plan
+	// moves its spot); others every 16 updates
+	const bool isAnchored = isSolo && (militaryMgr->GetRaidDefence()->FindAnchor(leader) != nullptr);
+	bool isExecute = isAnchored ? (frame >= lastTouched + FRAMES_PER_SEC) : (updCount % 16 == 2);
 	if (!isExecute) {
 		for (CCircuitUnit* unit : units) {
 			isExecute |= unit->IsForceUpdate(frame);
@@ -178,6 +181,7 @@ void CDefendTask::Update()
 			return;
 		}
 	}
+	lastTouched = frame;
 
 	/*
 	 * Update target
@@ -190,7 +194,9 @@ void CDefendTask::Update()
 		// FIXME: 300.f ~ slack. Defenders must not jiggle near base
 		if (position.SqDistance2D(startPos) < SQUARE(highestRange + 300.f)) {
 			state = State::ENGAGE;
-			Attack(frame);
+			if (!LeadTarget(frame)) {
+				Attack(frame);
+			}
 			return;
 		}
 	}
@@ -263,10 +269,10 @@ bool CDefendTask::FindTarget()
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
-	// quota.raid_defence: an anchored solo hunter hunts only within anchor_leash + its range of its site
-	CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
-	const float sqLeash = SQUARE(raidDefence->GetConfig().anchorLeash + weaponRange);
+	// quota.raid_defence: an anchored solo hunter interposes, not chases: it hunts only within its range of its spot
+	const CRaidDefence::SAnchor* anchor = isSolo ? circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader)
+			: nullptr;
+	const float sqLeash = SQUARE(weaponRange);
 
 	CEnemyInfo* bestTarget = nullptr;
 	float minSqDist = std::numeric_limits<float>::max();
@@ -284,7 +290,7 @@ bool CDefendTask::FindTarget()
 		const AIFloat3& ePos = enemy->GetPos();
 		if ((inflMap->GetAllyDefendInflAt(ePos) < INFL_EPS)
 			|| !terrainMgr->CanMoveToPos(area, ePos)
-			|| ((anchor != nullptr) && (anchor->site.SqDistance2D(ePos) > sqLeash)))
+			|| ((anchor != nullptr) && (anchor->spot.SqDistance2D(ePos) > sqLeash)))
 		{
 			continue;
 		}
@@ -412,6 +418,32 @@ void CDefendTask::FallbackBasePos()
 			this->ApplyBasePos(static_cast<const CQueryPathSingle*>(query));
 		}
 	});
+}
+
+bool CDefendTask::LeadTarget(int frame)
+{
+	// An anchored riot, out of range of a moving target: it fights its way to where it meets it (lead_sec), within its
+	// range of its spot, instead of to a firing spot by where the target is now. false: not that
+	CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
+	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
+	const AIFloat3& pos = leader->GetPos(frame);
+	if ((anchor == nullptr) || (target == nullptr) || !IsMoving(target)
+		|| (pos.SqDistance2D(target->GetPos()) <= SQUARE(lowestRange)))
+	{
+		return false;
+	}
+	AIFloat3 spot = target->GetInterceptPos(pos, lowestSpeed, raidDefence->GetConfig().leadSec);
+	const float leash = leader->GetCircuitDef()->GetMaxRange();
+	if (anchor->spot.SqDistance2D(spot) > SQUARE(leash)) {
+		spot = utils::get_step_2d(anchor->spot, spot, leash);
+	}
+	for (CCircuitUnit* unit : units) {
+		if (unit->Blocker() == nullptr) {
+			unit->GetTravelAct()->StateWait();
+			unit->Attack(spot, target, -1, frame + FRAMES_PER_SEC * 60);  // no tile: Attack's own orders once in range
+		}
+	}
+	return true;
 }
 
 void CDefendTask::FallbackPatrol()

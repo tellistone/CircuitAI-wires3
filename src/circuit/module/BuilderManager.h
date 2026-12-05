@@ -250,7 +250,25 @@ public:
 	// No threat at pos (the unit's own layer, or surface threat for nullptr), or our armed units and static defences
 	// within restore.coverRadius have at least restore.cover x that threat (half that to keep a started job: isKeep)
 	bool IsRestoreSafe(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isKeep = false);
+
+	// Mex rebuild (economy.json "mex_rebuild"), every second: a finished mex we lost gets its job again once its spot
+	// has had no surface threat for <safe_sec> (doubled for each earlier loss there, at most x32), and the nearest
+	// constructor that walks there within <pull_sec> (the commander aside; idle or on a job below HIGH; not one pulled
+	// there before) is taken off its job for it. The mex board leaves these spots to it
+	bool IsRebuildSpot(int spot) const;
 private:
+	void UpdateRebuilds();
+	struct SRebuild {
+		int spot;
+		int safeFrame;  // no threat on it since this frame; -1: threat now
+		int safeFrames;  // safe_sec, doubled for each earlier loss there
+		std::vector<ICoreUnit::Id> pulledIds;  // each is pulled to it once: another job may take it back
+	};
+	std::vector<SRebuild> rebuilds;
+	std::unordered_map<int, int> rebuildLosses;  // spot -> our finished mexes lost there
+	static constexpr int REBUILD_MAX_DOUBLINGS = 5;  // safe_sec x 32 at most
+	int rebuildSafeFrames = FRAMES_PER_SEC * 3;
+	float rebuildPullSec = 0.f;  // 0 = off
 	void UpdateRestore();
 	void ScanRestore();
 	SRestore restore;
@@ -302,10 +320,10 @@ private:
 	std::set<IBuilderTask*> escStarted;
 	bool isEscalationBusy = false;
 public:
-private:
-	void PullRepairer(IBuilderTask* task, CCircuitUnit* target);
 	// Free to pull to an urgent job: idle, or on a builder job that isn't urgent itself
 	static bool IsPullable(const IUnitTask* task);
+private:
+	void PullRepairer(IBuilderTask* task, CCircuitUnit* target);
 	bool IsPrioRepairFull(const CCircuitUnit* unit) const;
 public:
 	IBuilderTask* EnqueueReclaim(IBuilderTask::Priority priority,

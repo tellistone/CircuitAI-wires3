@@ -22,6 +22,8 @@ namespace circuit {
 
 using namespace springai;
 
+static constexpr float PATROL_DIST = 128.f;  // its patrol's far end: past a builder's 64-elmo fight finish
+
 CBStandTask::CBStandTask(ITaskManager* mgr, Priority priority, const AIFloat3& spot, int timeout)
 		: IBuilderTask(mgr, priority, nullptr, spot, Type::BUILDER, BuildType::GUARD, 0.f, 0.f, timeout)
 {
@@ -87,11 +89,15 @@ bool CBStandTask::IsReachable(CCircuitUnit* unit, const AIFloat3& endPos)
 
 void CBStandTask::Execute(CCircuitUnit* unit)
 {
-	// As CRaidTask::HoldUnit: onto the spot, then a patrol of that very spot, so it stands still and never goes idle
+	// Onto the spot, then a patrol between it and a point PATROL_DIST off: it stays by the spot, fights what comes,
+	// repairs and reclaims in reach, and never goes idle. Not a patrol of the spot itself (CRaidTask::HoldUnit's): a
+	// builder's fight ends within 64 elmos of its goal, so that one loops in the engine (thousands of events a frame)
+	AIFloat3 end = utils::get_ring_pos(position, PATROL_DIST, unit->GetId());
+	CTerrainManager::CorrectPosition(end);
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->CmdPriority(ClampPriority());
 		unit->CmdMoveTo(position, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY);
-		unit->GetUnit()->PatrolTo(position, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY);
+		unit->GetUnit()->PatrolTo(end, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY);
 	)
 }
 
