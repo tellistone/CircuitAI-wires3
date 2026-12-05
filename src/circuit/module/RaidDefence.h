@@ -110,15 +110,14 @@ class ISquadTask;
  *   is a riot of its own, and nobody crowds it, but a raid hitting our assets shows they don't hold it. A rush: only
  *   engaged, while the set piece isn't on it.
  * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
- *   into our ground at Bmax): the spot whose worst urgency over the attractive sites not conceded is least. Urgency:
- *   our time from it to a site less the earliest raid's, + interdict_sec (we must be there that much first), x the
- *   site's value when late, / it when early, so value always raises it. Spots: the sites (in standby their post spots,
- *   outside them), a quarter and half of the way from the 3 attractive sites each of the 2 soonest raids reaches first
- *   towards it, and the soonest one's post spot facing it, each stepped into a turret's range when just outside it.
- *   Safe: where the main body holds cof_fight (the force balance counts a raid from up to 10 s out, its own margin; a
- *   fire sack is left for a screen point that holds it), and a fire sack it reaches before every raid. A site no safe
- *   spot gets to first is conceded; none held: the best fire sack. Kept unless another beats it by SCREEN_SWITCH_SEC
- *   for posture_hold_sec.
+ *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the
+ *   earliest raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not
+ *   conceded is least. Spots: the sites (in standby their post spots, outside them), and a quarter and half of the way
+ *   from the 3 attractive sites each of the 2 soonest raids reaches first towards it, each stepped into a turret's
+ *   range when just outside it. Safe: out of every tracked raid's range + its travel in screen_margin_sec (or where COF
+ *   with the main body holds cof_fight: beside a strongpoint), and a fire sack it reaches before every raid. A site no
+ *   safe spot gets to first is conceded; none held: the best fire sack. Kept unless another beats it by
+ *   SCREEN_SWITCH_SEC for posture_hold_sec.
  * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
  *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
  *   cof_fight; it meets and keeps after its raid as the main body does, and rejoins once its raid is gone (or out of
@@ -204,6 +203,7 @@ public:
 		float cofFight = 0.5f;
 		float cofWithdraw = 0.33f;
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
+		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float anchorLeash = 460.f;
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
@@ -212,7 +212,6 @@ public:
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
-		float interdictSec = 1.f;  // interdict_sec: the screen counts a site covered only this much before the raid
 		float leadSec = 4.f;  // lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
 		float leadFullSec = 2.f;  // lead_full_sec: ... all of that lead while our travel time to it is at most this
 		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
@@ -514,6 +513,7 @@ private:
 	springai::AIFloat3 GetHome() const;
 	int PickSack(const SBody& b, int skip = -1) const;  // the site index (not skip); -1: none
 	springai::AIFloat3 StepIntoCover(const springai::AIFloat3& pos) const;
+	bool IsScreenSafe(const springai::AIFloat3& pos) const;
 	springai::AIFloat3 PickScreen(SBody& b, int frame);
 	void UpdateDetachments(int frame);
 	void OrderGroups();

@@ -7,19 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence's screen stands nearer the raids and must beat them to a site by a second.**
-  - The screen spot no longer has to stay out of raid range plus `screen_margin_sec`: any spot where the main body
-    holds `cof_fight` will do, the same test as for leaving a fire sack. The force balance already counts a raid from
-    10 s before it arrives, at a share that grows as it nears.
-  - A site counts as covered only `interdict_sec` (1) before the raid gets there.
-  - The soonest site of each of the 2 soonest raids adds its post spot (outside all its statics, facing the raid) to
-    the screen's candidates.
+- **Raid defence logs how well the main body is placed.**
   - Debug logs: `RAIDDEF late` (a raid's first hit on our assets, and how far off the main body and our nearest group
-    were), `hold` (why the main body doesn't attack a raid hitting us), and `pair` with the state line (what a
-    two-spot split would gain, each half holding `cof_fight`).
-  - New key: `quota.raid_defence.interdict_sec`. Retired: `screen_margin_sec`, and the test build's `goal_beta` and
-    `goal_weight` (a note in the log if set). A raid's heading foretold its target worse than its soonest site did
-    (64% against 74%, 6 s ahead, over 40 games), and weighting the screen by it didn't bring the main body nearer.
+    were), `hold` (why the screening main body doesn't attack a raid hitting us), and `pair` with the state line
+    (what a two-spot split would gain, each half holding `cof_fight`).
+  - Tried and not kept, over 80 to 160 six-minute games: a goal-aware screen (a raid's heading as its target,
+    weighting the sites it heads for) and a screen safety rule of `cof_fight` alone with `interdict_sec`. A raid's
+    heading foretold its target worse than its soonest site did (64% against 74%, 6 s ahead), and neither change
+    brought the main body nearer or cut losses. No new keys.
 
 - **Raid defence groups get between the raid and our statics first, and react faster.**
   - The lead on a moving raider fades with our travel time to it: full within `lead_full_sec` (2 s), none from

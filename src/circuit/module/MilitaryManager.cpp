@@ -883,11 +883,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
 			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
-			for (const char* retired : {"screen_margin_sec", "goal_beta", "goal_weight"}) {
-				if (!q[retired].isNull()) {
-					circuit->LOG("CONFIG %s: quota.raid_defence.%s is no longer read", cfgName.c_str(), retired);
-				}
-			}
+			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
@@ -895,7 +891,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
-			cfg.interdictSec = num("interdict_sec", cfg.interdictSec, 0.f, 10.f);
 			cfg.leadSec = num("lead_sec", cfg.leadSec, 0.f, 30.f);
 			cfg.leadFullSec = num("lead_full_sec", cfg.leadFullSec, 0.f, 60.f);
 			cfg.leadNoneSec = num("lead_none_sec", cfg.leadNoneSec, 0.f, 60.f);

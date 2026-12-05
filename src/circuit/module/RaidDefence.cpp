@@ -1400,10 +1400,18 @@ AIFloat3 CRaidDefence::StepIntoCover(const AIFloat3& pos) const
 	return (t >= 0) ? utils::get_step_2d(turrets[t].pos, pos, COVER_STEP * turrets[t].range) : pos;
 }
 
+bool CRaidDefence::IsScreenSafe(const AIFloat3& pos) const
+{
+	// Out of every tracked raid's range + its travel in screen_margin_sec
+	return std::none_of(raids.begin(), raids.end(), [this, &pos](const SRaid& r) {
+		return r.isTracked && (r.pos.SqDistance2D(pos) < SQUARE(r.range + r.speed * cfg.screenMarginSec));
+	});
+}
+
 AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 {
-	// Against the raids (not rushes; the phantoms in standby): the safe spot whose worst urgency over the attractive
-	// sites not conceded is least
+	// Against the raids (not rushes; the phantoms in standby): the safe spot whose worst value-weighted lateness (our time
+	// from it to a site less the earliest raid's) over the attractive sites not conceded is least
 	const std::vector<SRaid>& threats = isStandby ? phantoms : raids;
 	const size_t n = sites.size();
 	pairGain = 0.f;
@@ -1413,9 +1421,9 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		early[i] = GetEarliest(threats, i, false);
 		maxValue = std::max(maxValue, sites[i].value);
 	}
-	// Candidates: the current point, the sites (in standby their post spots), points a quarter and half of the way from
-	// the 3 attractive sites each of the 2 soonest raids reaches soonest towards it, and the soonest one's post spot
-	// facing it (outside all its statics); each stepped into a nearby turret's range
+	// Candidates: the current point, the sites (in standby their post spots), and points a quarter and half of the way
+	// from the 3 attractive sites each of the 2 soonest raids reaches soonest towards it; each stepped into a nearby
+	// turret's range
 	F3Vec cands;
 	const bool isScreen = (b.posture == Posture::SCREEN);
 	if (isScreen && utils::is_valid(b.goal)) {
@@ -1446,13 +1454,9 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 			cands.push_back(StepIntoCover(site + (r.pos - site) * 0.25f));
 			cands.push_back(StepIntoCover(site + (r.pos - site) * 0.5f));
 		}
-		if (!order.empty()) {
-			cands.push_back(StepIntoCover(GetOuterSpot(sites[order[0]], r.pos, cfg.anchorLeash, 0.5f)));
-		}
 	}
-	// Safe candidates: where the main body holds cof_fight (the force balance counts a raid from up to 10 s out, its
-	// own margin; as a fire sack is left for a screen point that holds it), with a fire sack it reaches before every
-	// raid
+	// Safe candidates: out of reach (IsScreenSafe) or where the main body holds cof_fight (beside a strongpoint), with a
+	// fire sack it reaches before every raid
 	std::vector<AIFloat3> safe;
 	std::vector<std::vector<float>> secs;
 	for (const AIFloat3& p : cands) {
@@ -1462,7 +1466,7 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 			sec[i] = GetSec(sites[i], p, b.pace);
 			isSackFirst |= sites[i].IsSack() && (sec[i] < sites[i].earlyAny);
 		}
-		if (isSackFirst && (GetCofAt(b.strength, p) >= cfg.cofFight)) {
+		if (isSackFirst && (IsScreenSafe(p) || (GetCofAt(b.strength, p) >= cfg.cofFight))) {
 			safe.push_back(p);
 			secs.push_back(sec);
 		}
@@ -1478,11 +1482,10 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		b.candFrame = -1;
 		return (sack >= 0) ? sites[sack].pos : GetHome();
 	}
-	// Urgency from a spot to a held site: its time there less the earliest raid's, + interdict_sec (we must be there
-	// that much first), x the site's value when late, / it when early, so value always raises it (a cheap site we're
-	// early to doesn't draw the screen). A candidate's score: its worst urgency over the held sites
+	// Each candidate's worst value-weighted lateness over the held sites: late x value, early / value, so value always
+	// raises the urgency (a cheap site we're early to doesn't draw the screen)
 	auto urgency = [&](size_t i, float sec) {
-		const float late = sec - early[i] + cfg.interdictSec;
+		const float late = sec - early[i];
 		const float value = std::max(sites[i].value / maxValue, 0.01f);
 		return (late >= 0.f) ? late * value : late / value;
 	};
