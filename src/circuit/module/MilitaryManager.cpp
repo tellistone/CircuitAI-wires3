@@ -888,6 +888,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
 			cfg.riotLeash = num("riot_leash", cfg.riotLeash, 0.f, 2.f);
+			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
 			cfg.leadSec = num("lead_sec", cfg.leadSec, 0.f, 30.f);

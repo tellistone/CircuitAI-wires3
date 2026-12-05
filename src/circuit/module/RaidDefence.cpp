@@ -1646,7 +1646,8 @@ void CRaidDefence::UpdateAnchors()
 	// gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor, short,
 	// riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
 	// stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot answers a
-	// tier: the rest spread by need and count, not all to one constructor
+	// tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the called
+	// commander, is at every site within riot_spread_dist of its own
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1670,10 +1671,19 @@ void CRaidDefence::UpdateAnchors()
 		CCircuitUnit* unit = circuit->GetTeamUnit(id);
 		return (unit != nullptr) ? GetOurPower(unit) : 0.f;
 	};
+	auto spread = [this, n, &count](int j, int add) {
+		for (size_t i = 0; i < n; ++i) {
+			count[i] += (sites[i].pos.SqDistance2D(sites[j].pos) <= SQUARE(cfg.riotSpreadDist)) ? add : 0;
+		}
+	};
 	for (const auto& kv : anchors) {
 		const int i = FindSite(kv.second.siteId);
 		need[i] -= powerOf(kv.first);
-		++count[i];
+		spread(i, 1);
+	}
+	const int called = FindSite(call.post.siteId);
+	if ((cfg.riotSpreadDist > 0.f) && (call.commId >= 0) && (called >= 0)) {
+		spread(called, 1);
 	}
 	auto isShort = [&need](int i) { return need[i] > 0.f; };
 	auto tier = [&](int i) {
@@ -1685,7 +1695,7 @@ void CRaidDefence::UpdateAnchors()
 		const int own = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
 		if (own >= 0) {  // judged without it
 			need[own] += powerOf(id);
-			--count[own];
+			spread(own, -1);
 		}
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
@@ -1697,13 +1707,13 @@ void CRaidDefence::UpdateAnchors()
 			continue;
 		}
 		if (isMove) {
-			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i)",
+			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f)",
 					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[to].id,
-					(own >= 0) ? sites[own].id : -1);
+					(own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z);
 			anchors[id] = SAnchor{sites[to].id};
 		}
 		need[to] -= powerOf(id);
-		++count[to];
+		spread(to, 1);
 	}
 	ReleaseRiots(hunters);
 	for (auto& kv : anchors) {
@@ -1869,7 +1879,8 @@ void CRaidDefence::UpdateCall(int frame)
 	call.commId = comm->GetId();
 	call.post.siteId = sites[best].id;
 	place(sites[best]);
-	circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
+	circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f, at (%.0f, %.0f)", call.post.siteId,
+			sites[best].GetShortfall(), sites[best].pos.x, sites[best].pos.z);
 }
 
 CCircuitUnit* CRaidDefence::GetCommander() const

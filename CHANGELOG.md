@@ -19,8 +19,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     toward halfway from its site to the raid. Off by default: every version with it lost about twice the factories.
   - Anchored riots re-face sooner and are harder to bait: their spot moves after `anchor_move_dist` (100, was a fixed
     150), and they hunt only within `riot_leash` (0.5, was 1) x their range of it.
+  - Riots spread out over neighbouring sites: when riots pick sites, a riot, and the called commander, counts at every
+    site within `riot_spread_dist` (480) of its own, so two riots no longer stand side by side at a factory and the mex
+    cluster beside it. 0 counts a riot only at its own site, and the commander at none, as before.
   - New keys: `quota.raid_defence.lead_full_sec`, `lead_none_sec`, `interpose_first`, `move_at_once`, `repath_dist`,
-    `anchor_move_dist`, `riot_leash`.
+    `anchor_move_dist`, `riot_leash`, `riot_spread_dist`.
 
 - **An enemy Kodachi (`tankraid`) counts as a raider.** Its config role was `scout` only, so raid defence never
   tracked a Kodachi raid: in 59 games against ZKGBAI, all 45 of our losses to Kodachis came with no raid tracked. Its
