@@ -1250,6 +1250,11 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	return goal;
 }
 
+AIFloat3 CRaidDefence::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
+{
+	return enemy->GetInterceptPos(from, speed, cfg.leadSec, cfg.leadFullSec, cfg.leadNoneSec);
+}
+
 AIFloat3 CRaidDefence::GetNearestStatic(const SSite& s, const AIFloat3& pos) const
 {
 	// The site's static (or constructor) nearest pos, still alive; -RgtVector: none
@@ -1782,13 +1787,15 @@ bool CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
 {
 	// Interposed, not chasing: half its range outside its site toward the site's earliest raid (a phantom in standby),
 	// past its outermost static (at most half the way left), shifting as the raid moves; no raid: the site. Moved past
-	// ANCHOR_MOVE_DIST only; true when it moved
+	// anchor_move_dist only; true when it moved
 	const SSite& s = sites[FindSite(a.siteId)];
 	const AIFloat3 spot = utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, 0.5f * range, 0.5f) : s.pos;
-	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(ANCHOR_MOVE_DIST))) {
+	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(cfg.anchorMoveDist))) {
 		return false;  // a site that moved a little (a constructor's next job) keeps it too
 	}
 	a.spot = spot;
+	a.dash = utils::is_valid(s.earlyAnyPos) ? AIFloat3((s.pos + s.earlyAnyPos) * 0.5f) : spot;
+	CTerrainManager::CorrectPosition(a.dash);
 	return true;
 }
 

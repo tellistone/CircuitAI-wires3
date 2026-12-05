@@ -7,6 +7,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence groups get between the raid and our statics first, and react faster.**
+  - The lead on a moving raider fades with our travel time to it: full within `lead_full_sec` (2 s), none from
+    `lead_none_sec` (6 s) on, smoothly between. A far raid's turns no longer swing our route; a near one's still do.
+  - `interpose_first` (off): a defence group may attack the raid it was sent against only once its leader has reached
+    its goal (within 300 elmos) since it was sent against that raid. On the way it fights only what it is in contact
+    with. Off by default: in 40 games it killed about 20% fewer raiders and lost no fewer mexes.
+  - `repath_dist` (100, was a fixed 200): a defence group whose goal moves this far decides and routes again at once.
+  - `move_at_once` (off): while a route is planned the units walk straight to where it goes: a defence group to its
+    new goal, or to the nearest raider's meet point when it routes at raiders; an anchored riot whose spot moved
+    toward halfway from its site to the raid. Off by default: every version with it lost about twice the factories.
+  - Anchored riots re-face sooner and are harder to bait: their spot moves after `anchor_move_dist` (100, was a fixed
+    150), and they hunt only within `riot_leash` (0.5, was 1) x their range of it.
+  - New keys: `quota.raid_defence.lead_full_sec`, `lead_none_sec`, `interpose_first`, `move_at_once`, `repath_dist`,
+    `anchor_move_dist`, `riot_leash`.
+
 - **An enemy Kodachi (`tankraid`) counts as a raider.** Its config role was `scout` only, so raid defence never
   tracked a Kodachi raid: in 59 games against ZKGBAI, all 45 of our losses to Kodachis came with no raid tracked. Its
   role is now `["scout", "raider"]`: ours is still a scout, the enemy's is a raider too (raid defence, the response).

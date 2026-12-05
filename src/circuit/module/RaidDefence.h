@@ -142,9 +142,10 @@ class ISquadTask;
  *   riots more; else it stays, whatever the odds there: it doesn't follow the raids from site to site. One riot answers
  *   a tier: the rest spread by need and count. It interposes rather than chases: half its range outside its site toward
  *   the site's earliest raid (a phantom in standby), past its static farthest out that way (at most half the way left),
- *   shifting as the raid moves (past ANCHOR_MOVE_DIST; no raid: the site); it waits there with no target
- *   (quota.solo_hunt's parking) and hunts only within its range of that spot. It decides each second, as a raid group
- *   does, and at once when its spot moves (others of its kind every 16 updates). Guard slots win (they pull an anchored
+ *   shifting as the raid moves (past anchor_move_dist; no raid: the site); it waits there with no target
+ *   (quota.solo_hunt's parking) and hunts only within riot_leash x its range of that spot. When the spot moves it
+ *   walks straight toward halfway from its site to that raid till its route there comes (move_at_once). It decides
+ *   each second, as a raid group does, and at once when its spot moves (others of its kind every 16 updates). Guard slots win (they pull an anchored
  *   hunter, and a new one takes a free slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
@@ -178,6 +179,8 @@ public:
 	struct SConfig {
 		bool isEnabled = false;
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
+		bool isInterposeFirst = false;  // interpose_first: a group attacks its raid only once at its goal (or in contact)
+		bool isMoveAtOnce = false;  // move_at_once: a group walks straight at a new goal while its route is planned
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -196,9 +199,14 @@ public:
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float anchorLeash = 460.f;
+		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
+		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
+		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		float leadSec = 4.f;  // lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
+		float leadFullSec = 2.f;  // lead_full_sec: ... all of that lead while our travel time to it is at most this
+		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		int disperseFrames = FRAMES_PER_SEC * 5;  // disperse_sec: pickets again once no raid has needed the main body
@@ -306,12 +314,15 @@ public:
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
 	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
 	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
+	// Where a unit of ours at from, at speed, heads for a moving enemy (lead_sec, faded by lead_full_sec .. lead_none_sec)
+	springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed) const;
 	// The fire sacks: the builder flee's extra spots, a defence group's escape
 	void FillFleeSpots(F3Vec& out) const;
 	// A solo hunter's (quota.solo_hunt)
 	struct SAnchor {
 		int siteId = -1;
-		springai::AIFloat3 spot = -RgtVector;  // where it waits, and the centre of its hunt (its range)
+		springai::AIFloat3 spot = -RgtVector;  // where it waits, and the centre of its hunt (riot_leash x its range)
+		springai::AIFloat3 dash = -RgtVector;  // halfway from its site to the raid the spot faces (move_at_once)
 	};
 	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
@@ -340,7 +351,7 @@ private:
 	static constexpr float COVER_STEP_DIST = 300.f;  // a spot this far outside a turret's range steps inside it ...
 	static constexpr float COVER_STEP = 0.6f;  // ... to this x its range from the turret
 	static constexpr float ENGAGED_SLACK = 100.f;  // a raid within an anchor's range + this is engaged
-	static constexpr float ANCHOR_MOVE_DIST = 150.f;
+	static constexpr float ANCHOR_MOVE_DIST = 150.f;  // within this of its spot an anchored riot counts as there
 	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;

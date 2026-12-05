@@ -269,10 +269,11 @@ bool CDefendTask::FindTarget()
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
-	// quota.raid_defence: an anchored solo hunter interposes, not chases: it hunts only within its range of its spot
-	const CRaidDefence::SAnchor* anchor = isSolo ? circuit->GetMilitaryManager()->GetRaidDefence()->FindAnchor(leader)
-			: nullptr;
-	const float sqLeash = SQUARE(weaponRange);
+	// quota.raid_defence: an anchored solo hunter interposes, not chases: it hunts only within riot_leash x its range of
+	// its spot
+	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+	const CRaidDefence::SAnchor* anchor = isSolo ? raidDefence->FindAnchor(leader) : nullptr;
+	const float sqLeash = SQUARE(weaponRange * raidDefence->GetConfig().riotLeash);
 
 	CEnemyInfo* bestTarget = nullptr;
 	float minSqDist = std::numeric_limits<float>::max();
@@ -432,8 +433,8 @@ bool CDefendTask::LeadTarget(int frame)
 	{
 		return false;
 	}
-	AIFloat3 spot = target->GetInterceptPos(pos, lowestSpeed, raidDefence->GetConfig().leadSec);
-	const float leash = leader->GetCircuitDef()->GetMaxRange();
+	AIFloat3 spot = raidDefence->GetLeadPos(target, pos, lowestSpeed);
+	const float leash = leader->GetCircuitDef()->GetMaxRange() * raidDefence->GetConfig().riotLeash;
 	if (anchor->spot.SqDistance2D(spot) > SQUARE(leash)) {
 		spot = utils::get_step_2d(anchor->spot, spot, leash);
 	}
@@ -458,6 +459,20 @@ void CDefendTask::FallbackPatrol()
 	if (anchor != nullptr) {
 		if (startPos.SqDistance2D(anchor->spot) < SQUARE(DEFAULT_SLACK)) {
 			return;  // at its spot: wait for a target
+		}
+		// A new spot: straight toward halfway from its site to the raid at once, till the route there comes
+		const bool isNewSpot = !utils::is_valid(patrolPos) || (patrolPos.SqDistance2D(anchor->spot) > 1.f);
+		if (isNewSpot && circuit->GetMilitaryManager()->GetRaidDefence()->GetConfig().isMoveAtOnce
+			&& utils::is_valid(anchor->dash))
+		{
+			for (CCircuitUnit* unit : units) {
+				if (unit->Blocker() == nullptr) {
+					unit->GetTravelAct()->StateWait();
+					TRY_UNIT(circuit, unit,
+						unit->CmdMoveTo(anchor->dash, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+					)
+				}
+			}
 		}
 		patrolPos = anchor->spot;
 	} else if (!utils::is_valid(patrolPos) || (startPos.SqDistance2D(patrolPos) < sqNear)) {
