@@ -1491,10 +1491,11 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		return (sack >= 0) ? sites[sack].pos : GetHome();
 	}
 	// Each candidate's worst value-weighted lateness over the held sites: late x value, early / value, so value always
-	// raises the urgency (a cheap site we're early to doesn't draw the screen)
+	// raises the urgency (a cheap site we're early to doesn't draw the screen); value ^ screen_value_power, so under 1
+	// soonness counts more against value
 	auto urgency = [&](size_t i, float sec) {
 		const float late = sec - early[i];
-		const float value = std::max(sites[i].value / maxValue, 0.01f);
+		const float value = std::max(std::pow(sites[i].value / maxValue, cfg.screenValuePow), 0.01f);
 		return (late >= 0.f) ? late * value : late / value;
 	};
 	std::vector<float> scores(safe.size(), -std::numeric_limits<float>::max());

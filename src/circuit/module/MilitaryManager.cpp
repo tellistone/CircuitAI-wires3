@@ -884,6 +884,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
 			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
+			cfg.screenValuePow = num("screen_value_power", cfg.screenValuePow, 0.f, 2.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
