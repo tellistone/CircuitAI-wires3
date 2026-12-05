@@ -34,9 +34,8 @@ public:
 	float GetCostAt(const springai::AIFloat3& endPos, int radius) const;
 	// Cost of the one square under pos, -1 if not reached
 	float GetCostAtSquare(const springai::AIFloat3& pos) const;
-	// isLength: the cheapest route's length in elmos to pos, between the 4 square centres round it while all are
-	// reached; else to the square under pos, or not reached (a building on it), the cheapest of GetCostAt's ring points
-	// within radius. -1: none reached
+	// isLength: the cheapest route's length in elmos to the square under pos; not reached (a building on it), the
+	// cheapest of GetCostAt's ring points within radius. -1: none reached
 	float GetLength(const springai::AIFloat3& pos, int radius) const;
 
 private:

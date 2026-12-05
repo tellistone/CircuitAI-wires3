@@ -7,8 +7,6 @@
 
 #include "terrain/path/QueryCostMap.h"
 
-#include <cmath>
-
 namespace circuit {
 
 using namespace springai;
@@ -99,29 +97,6 @@ float CQueryCostMap::GetLength(const AIFloat3& pos, int radius) const
 	if (!isLength) {
 		return -1.f;
 	}
-	// Between the centres of the 4 squares round pos while all 4 are reached: a length that changes smoothly with pos,
-	// not a square at a time
-	const float size = pathfinder.GetSquareSize();
-	const float fx = pos.x / size - 0.5f;
-	const float fy = pos.z / size - 0.5f;
-	const int x0 = (int)std::floor(fx);
-	const int y0 = (int)std::floor(fy);
-	float corner[4];
-	bool isAll = true;
-	for (int i = 0; i < 4; ++i) {
-		const int x = x0 + (i & 1);
-		const int y = y0 + (i >> 1);
-		const int index = pathfinder.IsInPathMap(x, y) ? pathfinder.PathXY2PathIndex(x, y) : -1;
-		corner[i] = ((index >= 0) && (costMap[index] >= 0.f)) ? lenMap[index] : -1.f;
-		isAll &= (corner[i] >= 0.f);
-	}
-	if (isAll) {
-		const float tx = fx - x0;
-		const float ty = fy - y0;
-		return ((corner[0] * (1.f - tx) + corner[1] * tx) * (1.f - ty) + (corner[2] * (1.f - tx) + corner[3] * tx) * ty)
-				* size;
-	}
-	// Else the square under pos, or the cheapest of the ring points
 	int xm, ym;
 	pathfinder.Pos2PathXY(pos, &xm, &ym);
 	const int r = radius / pathfinder.GetSquareSize();

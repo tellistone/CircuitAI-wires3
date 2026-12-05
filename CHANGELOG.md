@@ -7,28 +7,19 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence's screen leans toward the sites the raids are heading for.**
-  - Each tracked raid gets a belief over our sites: the sites it heads down the route to (its members' mean heading,
-    read on the site's travel map a step ahead), and of those the nearest. `goal_beta` (4) sets how sharply it
-    favours the heading; 0 leaves nearness alone, the soonest site.
-  - The screen weights each site by its value x (1 + `goal_weight` (3) x the share of the raids heading for it x how
-    surely the main body wins there against the raid force heading for it, from 0 at `cof_withdraw` to 1 at
-    `cof_fight`). Weight raises lateness and divides earliness, as value did. Each raid's likeliest goal's post spot
-    is a screen candidate too.
-  - A site counts as covered only `interdict_sec` (1) before the raid gets there.
+- **Raid defence's screen stands nearer the raids and must beat them to a site by a second.**
   - The screen spot no longer has to stay out of raid range plus `screen_margin_sec`: any spot where the main body
-    holds `cof_withdraw` will do. The force balance already counts a raid from 10 s before it arrives, and under
-    `cof_withdraw` the main body would withdraw at once.
-  - The called commander goes, after the sites it interposes at and the factory's, to the biggest shortfall x (1 +
-    `goal_weight` x the raid share heading there).
-  - Travel-map lengths are read between the four nearest path squares instead of one square's (also for
-    `quota.protect`'s maps), so a raid's time to a site changes smoothly as it moves.
-  - Debug logs: `RAIDDEF goal` (a raid's likeliest goal by its belief, its bearing and the soonest site, when one
-    changes), `late` (a raid's first hit on our assets and how far off the main body and our nearest group were),
-    `hold` (why the main body doesn't attack a raid hitting us), `pair` (with the state: what a two-spot split would
-    gain), and the loss line's goal fields.
-  - New keys: `quota.raid_defence.goal_beta`, `goal_weight`, `interdict_sec`. Retired: `screen_margin_sec` (a note
-    in the log if set).
+    holds `cof_fight` will do, the same test as for leaving a fire sack. The force balance already counts a raid from
+    10 s before it arrives, at a share that grows as it nears.
+  - A site counts as covered only `interdict_sec` (1) before the raid gets there.
+  - The soonest site of each of the 2 soonest raids adds its post spot (outside all its statics, facing the raid) to
+    the screen's candidates.
+  - Debug logs: `RAIDDEF late` (a raid's first hit on our assets, and how far off the main body and our nearest group
+    were), `hold` (why the main body doesn't attack a raid hitting us), and `pair` with the state line (what a
+    two-spot split would gain, each half holding `cof_fight`).
+  - New key: `quota.raid_defence.interdict_sec`. Retired: `screen_margin_sec`, and the test build's `goal_beta` and
+    `goal_weight` (a note in the log if set). A raid's heading foretold its target worse than its soonest site did
+    (64% against 74%, 6 s ahead, over 40 games), and weighting the screen by it didn't bring the main body nearer.
 
 - **Raid defence groups get between the raid and our statics first, and react faster.**
   - The lead on a moving raider fades with our travel time to it: full within `lead_full_sec` (2 s), none from
