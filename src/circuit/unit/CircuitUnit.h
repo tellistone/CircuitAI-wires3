@@ -109,6 +109,7 @@ public:
 		int targetId = -1;  // the enemy its set-target (IsPlantHeld) was last sent on; -1 = none
 		int idleFrame = -1;  // planted for a target only: since when its weapon has stood ready; -1 = not so
 		int muteFrame = -1;  // a target doesn't plant it before this frame (the idle watchdog fired)
+		bool isStepBack = false;  // "light_plant": released from a too-threatened spot, until under the margin line
 	};
 	SPlant& GetPlant() { return plant; }
 	bool IsPlanted() const { return plant.frame >= 0; }

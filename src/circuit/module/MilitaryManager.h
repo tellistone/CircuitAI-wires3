@@ -512,11 +512,14 @@ public:
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
 	// quota.raid_home_raiders: raid groups off our ground pick enemy raiders and scouts only in contact (CRaidTask::IsTargetAllowed)
 	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
+	// quota.raid_skip_home_raiders: while raid defence is on, as off our ground everywhere, our ground and the base
+	// defence radius too (wins over raid_home_raiders)
+	bool IsRaidSkipHomeRaiders() const { return isRaidSkipHomeRaiders; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
 	void AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attackerDefId, float damage);
 	void AddRaidEscape() { ++raidEscapes; }
-	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_home_raiders: a pick passed on a raider or scout
+	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm
@@ -726,8 +729,8 @@ private:
 	enum class PlantReason: char {NONE, TARGET, THREAT};  // (a) a target in reach, (b) a threat has it in range
 	PlantReason GetPlantReason(CCircuitUnit* unit, int frame, bool isLight);
 	// "light_plant": must the unit be free to move (its task a retreat, its group running, its spot too threatened)?
-	// isPlanted: judged at the danger line; not yet planted: under the line x quota.danger_margin
-	bool IsLightPlantReleased(CCircuitUnit* unit, int frame, bool isPlanted) const;
+	// Keeps SPlant::isStepBack
+	bool IsLightPlantReleased(CCircuitUnit* unit, int frame);
 	// Response gates and income multipliers (response.<role>.territory_max, unlock_after, income_curve), every 2 s
 	void UpdateResponseGates();
 	void UpdateAllyResponse();
@@ -939,6 +942,7 @@ private:
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
+	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log
 	int raidEscapes = 0;  // AddRaidEscape since the last log
 	int raidHomeSkips = 0;  // AddRaidHomeSkip since the last log
@@ -982,7 +986,6 @@ private:
 		int holdFrames;  // "plant".hold_sec in frames: a planted unit stays this long after the reason last held
 		int idleFrames;  // "plant".idle_sec in frames: planted for a target only, weapon ready this long: (a) muted
 		float lightDanger;  // "light_plant".danger: x the task's escape strength where the unit stands (too threatened)
-		int lightMuteFrames;  // "light_plant".mute_sec in frames: after a release, a target doesn't plant it this long
 	} plantCfg;
 	std::vector<CEnemyUnit*> plantThreats;  // UpdatePlant: the threats that count now
 	bool isPlantThreats = false;  // a "plant" type and "plant".threats exist: plantThreats is read

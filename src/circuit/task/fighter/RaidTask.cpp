@@ -546,12 +546,15 @@ bool CRaidTask::FindTarget()
 	float maxThreat = 0.f;
 	float minPower = maxPower;
 
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
-	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
+	const float baseRange = militaryMgr->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
-	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
-	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
+	// quota.raid_skip_home_raiders (while raid defence is on: it deals with raids at home), else raid_home_raiders
+	// (IsTargetAllowed; a raid defence group overrides it)
+	raiderRule = (militaryMgr->IsRaidSkipHomeRaiders() && militaryMgr->GetRaidDefence()->IsOn()) ? RaiderRule::AWAY
+			: !militaryMgr->IsRaidHomeRaiders() ? RaiderRule::OFF
 			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
 	sqRaiderPickRange = minSqDist;
 	isRaiderSkipped = false;
@@ -560,7 +563,6 @@ bool CRaidTask::FindTarget()
 	});
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	CEnemyInfo* bestTarget = nullptr;
 	CEnemyInfo* worstTarget = nullptr;
 	urgentPositions.clear();

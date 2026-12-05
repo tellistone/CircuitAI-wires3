@@ -54,7 +54,7 @@ protected:
 	// May FindTarget pick this enemy, or route to it? isZone: in our protect ward's zone (CProtect::IsZoneEnemy) or a
 	// released set piece's target member; isCurrent: our target until this pick. Default: any (the pick's own checks
 	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact,
-	// and quota.raid_home_raiders for enemy raiders and scouts (see raiderRule)
+	// and quota.raid_skip_home_raiders and raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
 	// In contact: within the leader's range + CONTACT_SLACK (our current target out to TARGET_KEEP x that)
 	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
@@ -114,9 +114,9 @@ protected:
 	// our influence territory. True while the choke map isn't built yet (the rule waits for it)
 	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
 	// quota.raid_home_raiders, for enemy raiders and scouts this pick (FindTarget sets it; committed fights and our
-	// current target always pass). AWAY, our leader off our ground: only one in contact with any of our units. HOME:
-	// any in pick range, and as a route goal only one on our ground (no walk to the border after a raider it would drop
-	// there), or there within HOME_RAIDER_KEEP
+	// current target always pass). AWAY, our leader off our ground (or anywhere, quota.raid_skip_home_raiders while raid
+	// defence is on): only one in contact with any of our units. HOME: any in pick range, and as a route goal only one on our ground (no walk to
+	// the border after a raider it would drop there), or there within HOME_RAIDER_KEEP
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
 	float sqRaiderPickRange = 0.f;  // HOME: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
