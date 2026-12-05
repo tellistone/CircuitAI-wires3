@@ -541,8 +541,9 @@ bool CRaidTask::FindTarget()
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	const float sqBaseRange = SQUARE(baseRange);
 	const bool isDefender = basePos.SqDistance2D(pos) < sqBaseRange;
-	// quota.raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
-	raiderRule = !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
+	// quota.raid_skip_home_raiders and raid_home_raiders (IsTargetAllowed; a raid defence group overrides it)
+	raiderRule = GetMilitaryMgr()->IsRaidSkipHomeRaiders() ? RaiderRule::AWAY
+			: !GetMilitaryMgr()->IsRaidHomeRaiders() ? RaiderRule::OFF
 			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
 	sqRaiderPickRange = minSqDist;
 	isRaiderSkipped = false;
