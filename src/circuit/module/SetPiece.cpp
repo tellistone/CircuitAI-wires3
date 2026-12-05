@@ -713,30 +713,33 @@ void CSetPiece::Scan(int frame)
 	PruneCaches(frame);
 	// Our joiners that add to P: the cheap bound, and away only enemies near one of them (a target farther can't start)
 	const std::vector<SJoiner> ours = GetOurs(frame);
-	// Targets: our ground's and away apart, so the enemy's base can't crowd a raid on ours out of the blobs; none away
-	// while a rush on our ground is one we'd try (it comes first)
+	// The first that passes starts (one set piece at a time; true too while it waits for its maps)
+	auto tryFirst = [this, &ours, frame](const std::vector<SPick>& picks) {
+		return std::any_of(picks.begin(), picks.end(), [this, &ours, frame](const SPick& p) {
+			return TryStart(p.list, p.shape, ours, frame);
+		});
+	};
+	// Our ground's targets first, apart from away (so the enemy's base can't crowd a raid on ours out of the blobs),
+	// the most dangerous first
 	std::vector<SPick> picks;
 	AddTargets(true, ours, frame, picks);
-	if (!IsRushOpen(picks, ours, frame)) {
-		AddTargets(false, ours, frame, picks);
-	}
-
-	// Home targets first, the most dangerous first; then away ones, the most valuable first (among equals, the most
-	// dangerous): the first that passes starts (one set piece at a time)
 	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
-		if (a.shape.isHome != b.shape.isHome) {
-			return a.shape.isHome;
-		}
-		if (!a.shape.isHome && (a.shape.value != b.shape.value)) {
-			return a.shape.value > b.shape.value;
-		}
 		return a.shape.danger > b.shape.danger;
 	});
-	for (const SPick& p : picks) {
-		if (TryStart(p.list, p.shape, ours, frame)) {
-			return;
-		}
+	if (tryFirst(picks)) {
+		return;
 	}
+	if (IsRushOpen(picks, ours, frame)) {
+		++stats.rushHolds;  // a rush on our ground we'd try comes first: none away
+		return;
+	}
+	// Then away, the most valuable first (among equals, the most dangerous)
+	picks.clear();
+	AddTargets(false, ours, frame, picks);
+	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
+		return (a.shape.value != b.shape.value) ? (a.shape.value > b.shape.value) : (a.shape.danger > b.shape.danger);
+	});
+	tryFirst(picks);
 }
 
 void CSetPiece::PruneCaches(int frame)
@@ -905,7 +908,8 @@ float CSetPiece::GetValue(const AIFloat3& centre, int frame) const
 	if (!utils::is_valid(centre)) {
 		return 0.f;
 	}
-	const CTurretPicker* turretPicker = circuit->GetMilitaryManager()->GetTurretPicker();
+	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CTurretPicker* turretPicker = militaryMgr->GetTurretPicker();
 	float value = 0.f;
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* e = kv.second;
@@ -917,8 +921,7 @@ float CSetPiece::GetValue(const AIFloat3& centre, int frame) const
 		}
 		const bool isBuilding = turretPicker->IsEnemyBuilding(e, false) && !edef->IsAttacker();
 		const bool isMobile = edef->IsMobile() && !edef->IsAbleToFly() && e->IsRecentlySeen(frame, SEEN_FRAMES)
-				&& (edef->IsAttrRaidTarget()
-					|| (edef->IsEnemyRoleAny(CCircuitDef::RoleMask::BUILDER) && !edef->IsRoleComm()));
+				&& militaryMgr->IsRaidPreferred(edef) && !edef->IsRoleComm();
 		if (isBuilding || isMobile) {
 			value += edef->GetCostM();
 		}
@@ -928,15 +931,24 @@ float CSetPiece::GetValue(const AIFloat3& centre, int frame) const
 
 bool CSetPiece::IsRushOpen(const std::vector<SPick>& homes, const std::vector<SJoiner>& ours, int frame) const
 {
+	// Not the running target come onto our ground (half its threat among the run's members): it would end its own run
 	return std::any_of(homes.begin(), homes.end(), [this, &ours, frame](const SPick& p) {
-		return p.shape.isHome && IsRush(p.shape) && IsWorthTrying(p.list, p.shape, ours, frame);
+		return IsRush(p.shape) && IsWorthTrying(p.list, p.shape, ours, frame)
+			&& !(isRunning && (GetSharedThreat(seenThreats, p.list, [](const SMember& m) { return m.threat; })
+				>= SHARE * p.shape.threat));
 	});
 }
 
 bool CSetPiece::IsRushOpen(int frame) const
 {
-	if (!circuit->GetMilitaryManager()->GetRaidDefence()->IsOn()) {
-		return false;  // no rush (IsRush): no need to count
+	// No rush (IsRush) with the raid defence off, nor with none among its raids: they keep the commanders and mobile
+	// riots seen within horizon_sec, every one a member may be from 10 s on (SEEN_FRAMES)
+	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+	const std::vector<CRaidDefence::SRaid>& raids = raidDefence->GetRaids();
+	if (!raidDefence->IsOn() || ((raidDefence->GetConfig().horizonSec * FRAMES_PER_SEC >= SEEN_FRAMES)
+		&& std::none_of(raids.begin(), raids.end(), [](const CRaidDefence::SRaid& r) { return r.isRush; })))
+	{
+		return false;
 	}
 	const std::vector<SJoiner> ours = GetOurs(frame);
 	std::vector<SPick> homes;
@@ -1347,11 +1359,14 @@ float CSetPiece::TakeNearest(const SShape& s, std::vector<SCandidate>& groups, f
 			isAnyGroup |= (c.task != nullptr);
 		}
 	}
-	for (; (n < sorted.size()) && (sorted[n].goSec <= cutSec); ++n) {
-		if (!sorted[n].isAntiHeavy) {
-			p.Add(sorted[n].base, sorted[n].count);
+	const auto cut = std::stable_partition(sorted.begin() + n, sorted.end(),
+			[cutSec](const SCandidate& c) { return c.goSec <= cutSec; });
+	for (auto it = sorted.begin() + n; it != cut; ++it) {
+		if (!it->isAntiHeavy) {
+			p.Add(it->base, it->count);
 		}
 	}
+	n = cut - sorted.begin();
 	if (n >= sorted.size()) {
 		return power;
 	}
@@ -1407,14 +1422,20 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	}
 	arriveFrame = frame + static_cast<int>(goSec * FRAMES_PER_SEC) + ARRIVE_SLACK;  // log only: the label's
 	++stats.starts;
-	circuit->DLOG("SETPIECE start%s: %s (value %.0f), P %.1f vs T %.1f%s (x%.2f; %.1f of it from %i enemies around"
-			" it), %i groups (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f,"
-			" %.0f), arrival in %.0f s",
-			cfg.isLogOnly ? " (log only)" : "", s.isHome ? "home" : "away", s.value, startPower, startDanger,
-			isRaidOnly ? " on the raid view" : "", GetStartRatio(s), startOutside, s.outsideCount,
-			static_cast<int>(groups.size()), scouts, static_cast<int>(candidates), static_cast<int>(members.size()),
-			s.range, s.coreRange, static_cast<int>(s.outliers.size()), s.isParked ? "parked" : "moving", s.centre.x,
-			s.centre.z, float(arriveFrame - frame) / FRAMES_PER_SEC);
+	if (circuit->IsDebugLog()) {
+		char where[32] = "home";
+		if (!s.isHome) {
+			snprintf(where, sizeof(where), "away (value %.0f)", s.value);
+		}
+		circuit->DLOG("SETPIECE start%s: %s, P %.1f vs T %.1f%s (x%.2f; %.1f of it from %i enemies around it), %i"
+				" groups (%i scouts; %i candidates), %i members (range %.0f, core %.0f, %i outliers, %s) at (%.0f,"
+				" %.0f), arrival in %.0f s",
+				cfg.isLogOnly ? " (log only)" : "", where, startPower, startDanger,
+				isRaidOnly ? " on the raid view" : "", GetStartRatio(s), startOutside, s.outsideCount,
+				static_cast<int>(groups.size()), scouts, static_cast<int>(candidates), static_cast<int>(members.size()),
+				s.range, s.coreRange, static_cast<int>(s.outliers.size()), s.isParked ? "parked" : "moving",
+				s.centre.x, s.centre.z, float(arriveFrame - frame) / FRAMES_PER_SEC);
+	}
 	if (IsLive()) {
 		for (const SCandidate& c : groups) {
 			Commit(c, frame);
@@ -2299,11 +2320,13 @@ CSetPiece::EndWhy CSetPiece::GetClearedWhy() const
 void CSetPiece::End(EndWhy why, int frame)
 {
 	static_assert(sizeof(END_NAMES) / sizeof(END_NAMES[0]) == static_cast<size_t>(EndWhy::COUNT), "END_NAMES");
-	// Its members on cooldown: cooldown_sec, doubled after each abandon, stall or riot end in a row on this target (up
-	// to 4x, away 8x), reset by a clear. This target's streak: the cooldown (or history) with half its threat. A riot
-	// out of sight at the start would bring raid groups back to it each cooldown
+	// Its members on cooldown: cooldown_sec, doubled after each abandon, stall, riot or rush end in a row on this target
+	// (up to 4x, away 8x), reset by a clear. This target's streak: the cooldown (or history) with half its threat. A
+	// riot out of sight at the start would bring raid groups back to it each cooldown, and a rush on and off our ground
+	// would start and call off an away one each cooldown
 	const bool isClear = (why == EndWhy::CLEARED);  // it resets the streak
-	const bool isAbandon = (why == EndWhy::ABANDON) || (why == EndWhy::STALL) || (why == EndWhy::RIOT);  // it doubles
+	const bool isAbandon = (why == EndWhy::ABANDON) || (why == EndWhy::STALL) || (why == EndWhy::RIOT);
+	const bool isDoubled = isAbandon || (why == EndWhy::RUSH);
 	float threat = 0.f;
 	for (const auto& kv : seenThreats) {
 		threat += kv.second;
@@ -2320,7 +2343,7 @@ void CSetPiece::End(EndWhy why, int frame)
 		streak = 0;
 	}
 	const int cooldown = cfg.cooldownFrames << streak;
-	if (isAbandon) {
+	if (isDoubled) {
 		streak = std::min(streak + 1, shape.isHome ? MAX_STREAK : MAX_AWAY_STREAK);
 	}
 	cooldowns.push_back({std::move(seenThreats), frame + cooldown, streak});
@@ -2529,21 +2552,22 @@ void CSetPiece::ClearLabel()
 
 void CSetPiece::LogMinute()
 {
-	if ((stats.starts == 0) && (stats.contactSkips == 0) && !isRunning) {
+	if ((stats.starts == 0) && (stats.contactSkips == 0) && (stats.rushHolds == 0) && !isRunning) {
 		return;
 	}
 	circuit->DLOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
 			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
 			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"
-			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only); min_threat %.1f%s",
+			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only); away held %i s for a"
+			" rush that didn't start; min_threat %.1f%s",
 			stats.starts,
 			stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips,
 			stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
 			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
 			stats.arties, stats.artyLeaves, stats.buildingsLost,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
-			stats.contactSkips, stats.riotSkips, GetMinThreat(circuit->GetLastFrame()),
+			stats.contactSkips, stats.riotSkips, stats.rushHolds, GetMinThreat(circuit->GetLastFrame()),
 			isRunning ? "; one running" : "");
 	stats = SStats();
 }

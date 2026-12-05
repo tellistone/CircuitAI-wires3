@@ -44,16 +44,17 @@ class IUnitTask;
  *    enemy's base can't crowd a raid on ours out: the enemies on our ground, then the rest within reach + 800 elmos
  *    of a group of ours. Each: blobs (CEnemyManager::MakeBlobs, at most 8) within 800 elmos of each other are one
  *    target. Home targets come first, the most dangerous (T) first; then away ones, the most valuable first (GetValue:
- *    the metal cost of the unarmed finished buildings, constructors and mobiles with the raid_target attribute within
- *    800 elmos of its centre), the most dangerous first among equals. Skipped: one sharing half its threat with a
- *    target on cooldown, or half its members in a raid quota.raid_defence tracks (not a rush, see 2), or one a group
- *    would take alone (its allowance, ally cover included) that is on it or has no pick yet (one busy elsewhere joins
- *    instead), or one that any group of ours is in contact with already (fighting a member, or a core member's
- *    weapons reach its front + 100): a plan would pull groups out of a fight that is on. A commander or scout in
- *    contact neither stops it nor joins. T: its threat with the count bonus, plus the armed enemies outside it
- *    (mobiles and turrets) whose weapons reach into R of its edge, where our groups judge with the wave's strength
- *    (step 4): an army parked just off our ground, the turrets covering the fight. T under min_threat (a number, or a
- *    curve by game second: GetMinThreat): no set piece. Value only orders: unarmed buildings alone make no target.
+ *    the metal cost of the unarmed finished buildings and the raid targets but commanders within 800 elmos of its
+ *    centre: constructors and mobiles with the raid_target attribute), the most dangerous first among equals.
+ *    Skipped: one sharing half its threat with a target on cooldown, or half its members in a raid
+ *    quota.raid_defence tracks (not a rush, see 2), or one a group would take alone (its allowance, ally cover
+ *    included) that is on it or has no pick yet (one busy elsewhere joins instead), or one that any group of ours is
+ *    in contact with already (fighting a member, or a core member's weapons reach its front + 100): a plan would pull
+ *    groups out of a fight that is on. A commander or scout in contact neither stops it nor joins. T: its threat with
+ *    the count bonus, plus the armed enemies outside it (mobiles and turrets) whose weapons reach into R of its edge,
+ *    where our groups judge with the wave's strength (step 4): an army parked just off our ground, the turrets
+ *    covering the fight. T under min_threat (a number, or a curve by game second: GetMinThreat): no set piece. Value
+ *    only orders: unarmed buildings alone make no target.
  *    Raid only (every group a ground raid group or a scout: IsRaid; an attack group, gunships, an anti-heavy squad or
  *    a commander make it mixed): it is judged as raid groups see enemies. T on the raid view (each member's and
  *    outside enemy's threat x its raid_thr_mod, the count bonus with its raid count weights: SShape::GetDanger), and
@@ -174,8 +175,8 @@ class IUnitTask;
  *    its time; the target 1500 elmos from its start (a home one: and off our ground); away and before the go, a rush on
  *    our ground for 3 s (IsRushOpen). Its groups go back to their own decisions (their own fire states), its
  *    commanders to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each
- *    abandon, stall or riot end in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a
- *    clear.
+ *    abandon, stall, riot or rush end in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset
+ *    by a clear.
  * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
  *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
  *    An enemy passing by counts only while it is there. The centre follows the target's own units: joiners count in
@@ -409,12 +410,13 @@ private:
 	// One blob pass: the enemies on our ground, or those away near one of ours; blobs within 800 elmos are one target,
 	// each counted round its centre (GetArea) and shaped (away: its value too)
 	void AddTargets(bool isHome, const std::vector<SJoiner>& ours, int frame, std::vector<SPick>& outPicks) const;
-	// What an away target guards, its order: the metal cost of the unarmed finished buildings, and of the constructors
-	// (the builder role, not a commander) and mobiles with the raid_target attribute (ground, seen within 10 s), within
-	// 800 elmos of centre
+	// What an away target guards, its order: the metal cost of the unarmed finished buildings, and of the raid targets
+	// that aren't commanders (CMilitaryManager::IsRaidPreferred: the raid_target attribute, or quota.raid_target_roles,
+	// builders by default; ground, seen within 10 s), within 800 elmos of centre
 	float GetValue(const springai::AIFloat3& centre, int frame) const;
-	// A rush (IsRush) among homes that the set piece would try (IsWorthTrying): away targets wait for it. frame alone:
-	// the home targets counted now
+	// A rush (IsRush) among homes that the set piece would try (IsWorthTrying), not the running target come onto our
+	// ground: away targets wait for it. frame alone: the home targets counted now (none counted with no rush among the
+	// raid defence's raids)
 	bool IsRushOpen(const std::vector<SPick>& homes, const std::vector<SJoiner>& ours, int frame) const;
 	bool IsRushOpen(int frame) const;
 	// fn(task, lead, scout) for each that may join (MakeCandidate judges it): attack, raid and anti-heavy groups and
@@ -642,6 +644,7 @@ private:
 		int buildingsLost = 0;  // our buildings the targets killed
 		int contactSkips = 0;  // target-seconds skipped: one of ours in contact with it already
 		int riotSkips = 0;  // ... raid groups and scouts only, and a mobile riot among its members
+		int rushHolds = 0;  // scan seconds with no away pass: a rush on our ground we'd try (IsRushOpen) didn't start
 		int spreads = 0;  // ends with 2+ timed arrivals
 		float spreadSum = 0.f;
 		float spreadMax = 0.f;
