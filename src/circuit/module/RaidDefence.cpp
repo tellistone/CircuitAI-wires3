@@ -1240,7 +1240,10 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	// The post spot of the site it reaches soonest, when it is that site's earliest raid and the body interposes there
 	// in time: we stand between it and our statics. Else our static nearest the raid, the one it hits next, still alive:
 	// we meet it there. A chase of its spot never catches a raid as fast as we are, and a raid that killed a mex is gone
-	// from there
+	// from there. interdict: straight for the raid (each group heads where it meets it)
+	if (cfg.isInterdict) {
+		return r.pos;
+	}
 	const int i = FindBest(sites.size(), [&r](size_t i) { return r.siteSec[i] < NONE_SEC; },
 			[&r](size_t i) { return -r.siteSec[i]; });
 	if ((i >= 0) && (r.siteSec[i] <= sites[i].early) && utils::is_valid(b.pos)
@@ -1296,8 +1299,10 @@ bool CRaidDefence::IsBeaten(const SRaid& r, float strength, bool isCurrent) cons
 
 bool CRaidDefence::IsInReach(const SBody& b, const SRaid& r, bool isCurrent) const
 {
-	// Within horizon_sec; the current raid out to TRACK_KEEP x that (an attack isn't dropped at the edge)
-	return utils::is_valid(b.pos) && (GetSecTo(b.pos, b.pace, r.pos) <= cfg.horizonSec * (isCurrent ? TRACK_KEEP : 1.f));
+	// Within horizon_sec; the current raid out to TRACK_KEEP x that (an attack isn't dropped at the edge); interdict:
+	// anywhere on our ground too
+	return utils::is_valid(b.pos) && ((cfg.isInterdict && IsOurGround(r.pos))
+			|| (GetSecTo(b.pos, b.pace, r.pos) <= cfg.horizonSec * (isCurrent ? TRACK_KEEP : 1.f)));
 }
 
 const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) const
@@ -1306,17 +1311,24 @@ const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) c
 	// assets); else a new one (from a screen or an attack at once, from a withdraw once it has held): engaged at a
 	// strongpoint or hitting our assets first, then the one that reaches an attractive site soonest. In reach, and no
 	// detachment's
+	// Committed: the current raid, while it is remembered, for attack_keep_sec after the attack began whatever else
+	// (the withdraw comes first), so the main body doesn't turn back halfway
 	auto isOk = [this, &b](const SRaid& r, bool isCurrent) { return MayAttack(b, r, isCurrent); };
 	const SRaid* current = (b.posture == Posture::ATTACK) ? FindRaid(b.raidId) : nullptr;
 	const bool isGhost = (current != nullptr) && (current->unseenSec > 0.f) && IsHitByOther(b, *current);
+	if ((current != nullptr) && !current->members.empty() && !IsHeld(b.postureFrame, frame, cfg.attackKeepFrames)) {
+		return current;
+	}
 	if ((current != nullptr) && !isGhost && isOk(*current, true)) {
 		return current;
 	}
 	if ((b.posture == Posture::WITHDRAW) && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
 		return nullptr;  // fresh from a withdraw: it waits
 	}
-	auto secOf = [this](size_t i) {
-		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f : GetSoonestAttractive(raids[i]);
+	// interdict: then the one it reaches soonest
+	auto secOf = [this, &b](size_t i) {
+		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f
+				: cfg.isInterdict ? GetSecTo(b.pos, b.pace, raids[i].pos) : GetSoonestAttractive(raids[i]);
 	};
 	const int best = FindBest(raids.size(), [&](size_t i) { return (secOf(i) < NONE_SEC) && isOk(raids[i], false); },
 			[&](size_t i) { return -secOf(i); });
@@ -1338,6 +1350,9 @@ void CRaidDefence::UpdateMainBody(int frame)
 		return;
 	}
 	const SRaid* target = PickTarget(b, frame);
+	if (circuit->IsDebugLog()) {
+		LogDrop(b, target, frame);
+	}
 	if (target != nullptr) {
 		SetPosture(b, Posture::ATTACK, target->id, GetRaidGoal(b, *target), frame);
 		return;
@@ -2378,6 +2393,26 @@ void CRaidDefence::LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 			"(%.1f), nearest group %.1f s off", r->id, r->force, s.id, pos.x, pos.z,
 			isMain ? POSTURE_NAMES[static_cast<int>(main.posture)] : "dispersed",
 			isMain ? GetSec(s, main.pos, main.pace) : -1.f, main.strength, (groupSec < NONE_SEC) ? groupSec : -1.f);
+}
+
+void CRaidDefence::LogDrop(const SBody& b, const SRaid* target, int frame) const
+{
+	// The main body's attack on its raid ends (another raid, or none): the first keep check that raid fails
+	const SRaid* r = (b.posture == Posture::ATTACK) ? FindRaid(b.raidId) : nullptr;
+	if ((b.posture != Posture::ATTACK) || (target == r)) {
+		return;
+	}
+	const char* why = (r == nullptr) ? "gone"
+			: ((r->unseenSec > 0.f) && IsHitByOther(b, *r)) ? "out of sight, another hits us"
+			: !r->isTracked ? "untracked"
+			: ((GetCofAt(0.f, r->pos) >= cfg.cofAttack) && !IsHitting(*r)) ? "left to the strongpoints"
+			: !IsTarget(*r, true) ? "not a target"
+			: (detachments.find(r->id) != detachments.end()) ? "a detachment's"
+			: !IsInReach(b, *r, true) ? "out of reach"
+			: !IsBeaten(*r, b.strength, true) ? "not beaten"
+			: "another first";
+	circuit->DLOG("RAIDDEF drop: raid #%i after %.1f s, %s; next raid #%i", b.raidId,
+			float(frame - b.postureFrame) / FRAMES_PER_SEC, why, (target != nullptr) ? target->id : -1);
 }
 
 void CRaidDefence::LogHold(const SBody& b) const

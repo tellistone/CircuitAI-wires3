@@ -190,6 +190,9 @@ public:
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
 		bool isInterposeFirst = false;  // interpose_first: a group attacks its raid only once at its goal (or in contact)
 		bool isMoveAtOnce = false;  // move_at_once: a group walks straight at a new goal while its route is planned
+		// interdict: the main body and detachments go straight for their raid, pick the one they reach soonest and
+		// reach any on our ground (else: the interpose post, the soonest raid at a site, within horizon_sec)
+		bool isInterdict = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -206,6 +209,7 @@ public:
 		float cofFight = 0.5f;
 		float cofWithdraw = 0.33f;
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
+		int attackKeepFrames = 0;  // attack_keep_sec: the main body keeps its raid this long once it attacks
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float screenValuePow = 1.f;  // screen_value_power: a site's value counts in the screen's lateness ^ this
 		float anchorLeash = 460.f;
@@ -568,6 +572,7 @@ private:
 	void LogState(int frame);
 	void LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF loss: why we didn't get there first
 	void LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF late: a raid's first hit, our lag
+	void LogDrop(const SBody& b, const SRaid* target, int frame) const;  // RAIDDEF drop: why an attack ended
 	void LogHold(const SBody& b) const;  // RAIDDEF hold: why the screening main body doesn't attack a raid hitting us
 
 	CCircuitAI* circuit;

@@ -7,6 +7,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
+  - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
+    the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,
+    not just those within `horizon_sec`. Off: the interpose post, the raid soonest at a site, within `horizon_sec`.
+  - `attack_keep_sec`: once the main body attacks a raid it keeps it this long, whatever else (only the withdraw,
+    or the raid being forgotten, ends it sooner). In 80 games the main body changed posture 16 times a game, 38%
+    of them within 5 s of the last, mostly attack to screen and back.
+  - Debug log `RAIDDEF drop`: why an attack ended (gone, untracked, left to the strongpoints, out of reach, ...).
+  - New keys: `interdict`, `attack_keep_sec`.
+
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
   already the same). Keys the production files leave out take their code defaults, as in production: the
