@@ -10,7 +10,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
   screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
   worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
-  2.2x; at 0, lateness alone. New key: `screen_value_power`.
+  2.2x; at 0, lateness alone. New key: `screen_value_power`. At 0.5 (77 games, with the distance blend, `margin`
+  0.5) it did worse than 1 on nearly every count: metal lost to raiders 699 against 600, mexes lost 4.8 against 4.4,
+  counterattack kills off our ground 169 m against 242 m; so the default stays 1.
 
 - **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
   - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
