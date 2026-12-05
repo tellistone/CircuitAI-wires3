@@ -53,7 +53,6 @@ using namespace springai;
 
 // Waiting at a spot (WaitAt)
 static constexpr float PARK_RADIUS = 300.f;  // the leader this near the spot: wait there
-static constexpr float REPATH_DIST = 200.f;  // a new route, or new wait orders, once the spot moved this far
 static constexpr int PARK_ORDER_FRAMES = FRAMES_PER_SEC * 10;  // wait orders sent again at least this often
 static constexpr int ROAM_KEEP_FRAMES = FRAMES_PER_SEC * 3;  // a roam route walked safely is kept this long
 
@@ -435,6 +434,16 @@ void CRaidTask::Update()
 
 	// Uniform cap along the path: the strictest thr_mod.distance value of start and goals
 	const F3Vec& goals = !urgentPositions.empty() ? urgentPositions : enemyPositions;
+	if (IsMoveAtOnce()) {  // straight at the nearest meet point while the route there is planned, when that one is new
+		const AIFloat3& nearest = *std::min_element(goals.begin(), goals.end(),
+				[&startPos](const AIFloat3& a, const AIFloat3& b) {
+					return startPos.SqDistance2D(a) < startPos.SqDistance2D(b);
+				});
+		if (!utils::is_valid(targetDash) || (nearest.SqDistance2D(targetDash) >= SQUARE(GetRepathDist()))) {
+			targetDash = nearest;
+			MoveAtOnce(nearest, frame);
+		}
+	}
 	float pathMod = GetThrDistModAt(startPos);
 	for (const AIFloat3& g : goals) {
 		pathMod = std::max(pathMod, GetThrDistModAt(g));
@@ -685,7 +694,7 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 
-		const AIFloat3 goal = enemy->GetInterceptPos(pos, lowestSpeed, GetLeadSec());  // where we meet it
+		const AIFloat3 goal = GetLeadPos(enemy, pos, lowestSpeed);  // where we meet it
 		if (isEnemyUrgent) {
 			urgentPositions.push_back(goal);
 		} else {
@@ -902,9 +911,14 @@ void CRaidTask::PlanRoamRoute(int frame, bool isKeep)
 		pPath = roamPath;  // a failed target route may have replaced it, and Start() and regrouping re-send pPath
 		return;
 	}
+	const bool isNewGoal = !utils::is_valid(roamGoal) || (position.SqDistance2D(roamGoal) >= SQUARE(GetRepathDist()));
 	roamGoal = position;
 	roamPathFrame = frame;
 	roamPath = nullptr;  // set again when this route arrives: an older route must not pass for it
+	targetDash = -RgtVector;  // a route at enemies after this one moves at once again
+	if (isNewGoal && IsMoveAtOnce()) {
+		MoveAtOnce(position, frame);
+	}
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
@@ -922,6 +936,18 @@ void CRaidTask::PlanRoamRoute(int frame, bool isKeep)
 	});
 }
 
+void CRaidTask::MoveAtOnce(const AIFloat3& pos, int frame)
+{
+	for (CCircuitUnit* unit : units) {
+		if ((unit->Blocker() == nullptr) && !IsScooting(unit)) {
+			unit->GetTravelAct()->StateWait();
+			TRY_UNIT(manager->GetCircuit(), unit,
+				unit->CmdMoveTo(pos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+			)
+		}
+	}
+}
+
 void CRaidTask::WaitAt(int frame, const AIFloat3& spot)
 {
 	const AIFloat3 dest = manager->GetCircuit()->GetTerrainManager()->GetMovePosition(leader->GetArea(), spot);
@@ -930,14 +956,14 @@ void CRaidTask::WaitAt(int frame, const AIFloat3& spot)
 		return;
 	}
 	isParked = false;
-	const bool isSameGoal = utils::is_valid(roamGoal) && (dest.SqDistance2D(roamGoal) < SQUARE(REPATH_DIST));
+	const bool isSameGoal = utils::is_valid(roamGoal) && (dest.SqDistance2D(roamGoal) < SQUARE(GetRepathDist()));
 	position = isSameGoal ? roamGoal : dest;
 	PlanRoamRoute(frame, true);
 }
 
 void CRaidTask::Park(int frame, const AIFloat3& dest)
 {
-	if (isParked && (dest.SqDistance2D(parkPos) < SQUARE(REPATH_DIST)) && (engageFrame < parkFrame)
+	if (isParked && (dest.SqDistance2D(parkPos) < SQUARE(GetRepathDist())) && (engageFrame < parkFrame)
 		&& (fleeFrame <= parkFrame) && (units.size() == parkCount) && !leader->GetTravelAct()->IsActive()
 		&& (frame < parkFrame + PARK_ORDER_FRAMES))
 	{
@@ -1150,6 +1176,11 @@ void CRaidTask::ApplyChasePath(const CQueryPathSingle* query)
 	}
 }
 
+AIFloat3 CRaidTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
+{
+	return enemy->GetInterceptPos(from, speed, GetLeadSec());
+}
+
 void CRaidTask::AttackDirect(int frame)
 {
 	// Same re-order rule as IFighterTask::Attack, without firing spots. A unit out of range of the target, while the
@@ -1169,7 +1200,7 @@ void CRaidTask::AttackDirect(int frame)
 		const AIFloat3& uPos = unit->GetPos(frame);
 		const CCircuitDef* cdef = unit->GetCircuitDef();
 		if ((leadSec > 0.f) && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
-			unit->Attack(target->GetInterceptPos(uPos, cdef->GetSpeed(), leadSec), target, -1, timeout);
+			unit->Attack(GetLeadPos(target, uPos, cdef->GetSpeed()), target, -1, timeout);
 		} else if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
 			unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
 		}

@@ -302,8 +302,10 @@ public:
 	const springai::AIFloat3& GetFightPos() const { return data->GetFightPos(); }
 	float GetGroundSpeed() const { return data->GetGroundSpeed(); }
 	// Where a unit at from, at speed (elmos per second), meets it on its heading, at most maxSec ahead of it; out of
-	// sight and radar (or maxSec 0): its spot
-	springai::AIFloat3 GetInterceptPos(const springai::AIFloat3& from, float speed, float maxSec) const;
+	// sight and radar (or maxSec 0): its spot. With fullSec < noneSec the lead fades with our travel time to it: all of
+	// it within fullSec, none from noneSec on (a far enemy's turns don't swing the aim, a near one's do)
+	springai::AIFloat3 GetInterceptPos(const springai::AIFloat3& from, float speed, float maxSec, float fullSec = 0.f,
+			float noneSec = 0.f) const;
 
 	float GetThreat() const { return data->GetThreat(); }
 	bool GetParkedSpot(int frame, int parkedFrames, springai::AIFloat3& outPos, int& outEpoch) const {

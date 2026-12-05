@@ -305,7 +305,7 @@ CEnemyInfo::~CEnemyInfo()
 	}
 }
 
-AIFloat3 CEnemyInfo::GetInterceptPos(const AIFloat3& from, float speed, float maxSec) const
+AIFloat3 CEnemyInfo::GetInterceptPos(const AIFloat3& from, float speed, float maxSec, float fullSec, float noneSec) const
 {
 	// Its spot ahead on its heading by the time we take to get there (from the spot found last, a few rounds: it
 	// settles when we are faster), at most maxSec
@@ -318,6 +318,11 @@ AIFloat3 CEnemyInfo::GetInterceptPos(const AIFloat3& from, float speed, float ma
 	AIFloat3 spot = pos;
 	for (int i = 0; i < 3; ++i) {
 		spot = pos + vel * std::min(from.distance2D(spot) / std::max(speed, 1.f), maxSec);
+	}
+	if (fullSec < noneSec) {  // smoothstep from all the lead (fullSec) to none (noneSec) of our travel time to it now
+		const float sec = from.distance2D(pos) / std::max(speed, 1.f);
+		const float x = std::min(std::max((noneSec - sec) / (noneSec - fullSec), 0.f), 1.f);
+		spot = pos + (spot - pos) * (x * x * (3.f - 2.f * x));
 	}
 	CTerrainManager::CorrectPosition(spot);
 	return spot;
