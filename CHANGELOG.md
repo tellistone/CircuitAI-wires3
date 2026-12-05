@@ -18,6 +18,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     our static nearest the raid), all of the way from `interpose_far_sec` (12 s) on, smoothly between.
   - Other enemies (those in contact, a protect ward's) keep the plain lead; anchored riots are unchanged (already held
     within `riot_leash` of their spot). `interpose_far_sec` <= `interpose_near_sec`: off.
+  - Over 79 six-minute games each against ZKGBAI's raid rush at `margin` 0.5 (with it | without): metal lost to
+    raiders 600 | 611, mexes lost 4.4 | 4.7, constructors lost 0.9 | 1.0, mexes at 6 min 5.6 | 5.4, enemy mexes
+    destroyed 1.4 | 1.1, counterattack kills off our ground 242 m | 213 m; army at 6 min 2522 | 2578. Each gap is
+    about one standard error or less, but all but the army row point the same way.
   - New keys: `interpose_near_sec`, `interpose_far_sec`.
 
 - **Raid defence logs how well the main body is placed.**
