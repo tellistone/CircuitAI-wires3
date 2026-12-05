@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
+  `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
+  already the same). Keys the production files leave out take their code defaults, as in production: the
+  `missileskirm`, `transport`, `cloaked_raider` and `bomber` responses, the land factories' `air` tiers and two
+  `water` tiers of factoryhover, `porcupine.superweapon.energy_first`, commander `hide.latch`, and economy
+  `link_stuck_sec`, `overflow`, `mex_rebuild` and `builder_jobs.big_assist_ally`.
+
 - **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
   screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
   worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
