@@ -13,47 +13,47 @@
 				"factory": {
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["builder", "raider", "raider", "raider", "raider", "raider", "raider", "raider", "raider"]],
-						[0.1, ["raider", "builder", "riot", "builder", "raider", "raider", "raider", "raider", "raider", "raider"]]
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish", "support", "skirmish", "skirmish"]],
-						[0.5, ["scout", "support", "builder","support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]]
+						[0.5, ["builder", "skirmish", "skirmish"]],
+						[0.5, ["scout", "builder","scout"]]
 					],
 					"factoryamph": [
-						[0.1, ["builder", "riot", "raider", "raider", "raider", "raider", "raider"]],
-						[0.9, ["raider", "raider", "raider", "raider", "raider", "builder", "builder", "riot"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "builder", "scout", "skirmish", "raider", "raider", "raider", "raider", "raider"]],
-						[0.9, ["scout", "builder", "scout", "riot", "raider", "raider", "raider", "raider"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
 					],
 					"factoryhover": [
-						[0.9, ["builder", "raider", "scout", "raider", "raider", "scout", "raider", "raider", "scout", "builder"]],
-						[0.1, ["builder", "raider", "raider", "scout",  "skirmish", "builder", "skirmish", "scout"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air", "builder", "anti_air", "anti_air"]],
-						[0.5, ["anti_air", "builder", "anti_air", "builder"]]
+						[0.5, ["anti_air"]],
+						[0.5, ["anti_air"]]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "scout", "raider"]],
-						[0.5, ["builder", "scout", "scout", "riot"]]
+						[0.5, ["builder", "scout", "builder", "raider"]],
+						[0.5, ["scout", "builder", "scout", "builder"]]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "builder", "scout", "scout", "scout", "scout", "scout", "riot", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder", "support"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "scout", "raider", "scout", "scout", "raider", "raider", "builder", "builder"]],
-						[0.5, ["builder", "scout", "scout", "raider", "raider", "builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"]],
+						[0.5, ["builder", "raider", "raider", "raider"]]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "scout", "raider", "scout","builder", "scout", "raider"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "raider", "scout", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"]],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
 					]
 				},
-				"default": ["riot", "raider", "builder"]
+				"default": ["raider", "builder", "riot"]
 			},
 
 			// Morph params
@@ -91,68 +91,34 @@
 				]
 			},
 
-			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode is on while the enemy mobile threat
-			// per ally exceeds "threat" (with "latch", for good once it has), and while the enemy has "air". In hide mode the
-			// commander only takes jobs where allied strength (its own left out) at least matches the enemy's on the influence
-			// map, on our ground (allied armed units or our buildings there; with enemy air seen, only our buildings and static
-			// defence count).
-			// Flee (always on, hide or not): run when an enemy in radar or LOS that can hit ground (gunships included, planes
-			// not) is within its weapon range + "flee_margin", unless the commander and our armed ground units and static
-			// defences within "flee_ally_radius", minus those enemies' threat, reach "flee_ally_threat". It runs to an
-			// attack/defend group, defended cluster, factory or base away from the danger (no repair job while it runs) and
-			// stops after 3 s at least, once nothing is within range + 1.25 x margin (+50 at least) or it is covered 1.25 x at
-			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
-			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
-			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
-			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
-			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
-			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
-			// for repair
-			"hide": {
-				"time": 360,  // seconds
-				"threat": 30,
-				"air": true,
-				"latch": true,  // the threat trigger stays on once tripped
-				"task_rad": 0,  // hide mode: optional cap on job distance from base, 0 = off
-				"flee_margin": 200.0,  // -1 = no flee
-				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong (an even duel is fought); -1 = flee regardless of cover
-				"flee_ally_radius": 500.0
-			},
-
-			// Attack: within "radius" of an enemy building (in radar or LOS, or seen in the last 60 s), a raid target
-			// (quota.raid_target_roles or the raid_target attribute) standing still or already in reach, or an enemy commander,
-			// the commander leaves its job and fights it as an attack group (attack-group pathing, firing spots and target
-			// ranking; idle attack groups nearby may merge in), then goes back to its jobs. Never a target it can't reach or one
-			// under another enemy's area shield. Only when safe: health at least "min_health" (and its retreat + 0.15), not
-			// hiding, not exposed at the flee's end line, its job neither NOW nor about to finish, no home fight, no anchored
-			// protect. At the firing spot and on the walk there, it and its cover must beat "ratio" x the threat of every enemy
-			// reaching it, buildings included (kept while 1.0x). An enemy commander only if its time to kill ours, with its
-			// escorts' and turrets' damage, is at least "ratio_comm" x ours to kill it (kept while 1.0x); while that holds, it
-			// alone starts neither the flee nor (counting its D-gun as ready) the health retreat. Walk + kill under max_sec / 2
-			// (/ 3 in the opening). It ends on a kill with nothing else to take, no target, a failed keep, "leash" from where the
-			// attacks began, "max_sec", a flee or a retreat; but after a kill, no new one for "cooldown_sec" (doubling on such
-			// ends in a row, up to 4x) and its last target is left alone for 20 s (60 s after leash or max_sec).
-			// "targets": static, raid_target, commander; "in_opening": false = off until the opening ends. Missing block = off
+			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode turns on for good when the enemy
+			// mobile threat per ally exceeds "threat", and while the enemy has "air". In hide mode the commander only takes jobs
+			// where allied strength (its own left out) at least matches the enemy's, on our ground.
+			// Flee (always on, hide or not): run when a visible enemy that can hit ground is within its weapon range +
+			// "flee_margin", unless the commander and our armed ground units and static defences within "flee_ally_radius",
+			// minus those enemies' threat, reach "flee_ally_threat". With nowhere better to go it builds a static defence
+			// behind itself, or fights
+			"jobs": { "time": 180, "skip": ["store", "pylon", "energy"], "stall": ["energy"] },
 			"attack": {
-				"enable": true,
-				"radius": 660,
+				"enable": true,        // the attack on or off
+				"radius": 660,         // how far from the commander it looks for targets
 				"targets": ["static", "raid_target", "commander"],
-				"ratio": 1.5,
-				"ratio_comm": 1.1,
-				"min_health": 0.6,
-				"leash": 900,
-				"max_sec": 30,
-				"cooldown_sec": 10,
-				"in_opening": true
+				"ratio": 1.5,          // its side must beat the threat by this
+				"ratio_comm": 1.1,     // a duel's edge on time to kill
+				"min_health": 0.7,     // lowest health to start an attack
+				"leash": 900,          // furthest it goes from where the attacks began
+				"max_sec": 30,         // longest one attack runs
+				"cooldown_sec": 10,    // wait after an attack that didn't kill
+				"in_opening": false     // false keeps it off until the opening ends
 			},
-
-			// Jobs: once "time" (seconds) has passed, with more than 2 builders, the commander takes no new job of these kinds
-			// ("skip"), leaving them to constructors; a stall fix (energy while energy stalls, a pylon or mex while metal
-			// stalls) and a geothermal it still takes. Kinds: factory, nano, store, pylon, energy, defence, bunker, big_gun,
-			// radar, sonar, mex, repair. Missing or "time" -1 = off
-			"jobs": {
-				"time": 180,
-				"skip": ["store", "pylon", "energy"]
+			"hide": {
+				"time": 600,  // seconds
+				"threat": 130,
+				"air": true,
+				"task_rad": 0.0,  // hide mode: optional cap on job distance from base, 0 = off
+				"flee_margin": 600.0,  // -1 = no flee
+				"flee_ally_threat": 30.0,  // 0 = it stays while it and its cover are at least as strong; -1 = flee regardless of cover
+				"flee_ally_radius": 500.0
 			}
 		},
 		"recon": {
@@ -164,47 +130,47 @@
 				"factory": {
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["builder", "raider", "raider", "raider", "raider", "raider", "raider", "raider", "raider"]],
-						[0.1, ["builder", "raider", "riot", "raider", "raider", "raider", "raider"]]
-						],
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
+					],
 					"factorygunship": [
-						[0.8, ["support", "support", "support", "support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]],
-						[0.2, ["scout", "support", "builder","support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]]
+						[0.5, ["builder", "skirmish", "skirmish"]],
+						[0.5, ["scout", "builder","scout"]]
 					],
 					"factoryamph": [
-						[0.1, ["builder", "riot", "raider", "raider", "raider", "raider", "raider"]],
-						[0.9, ["builder", "raider", "raider", "raider", "raider", "raider", "builder", "riot"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryveh": [
-						[0.2, ["scout", "scout", "builder", "raider", "raider", "raider", "raider", "scout"]],
-						[0.8, ["builder", "scout",  "raider", "scout", "raider", "raider", "raider", "scout", "raider", "raider"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
 					],
 					"factoryhover": [
-						[0.5, ["builder", "scout", "raider", "raider", "raider"]],
-						[0.5, ["builder", "raider", "raider", "scout", "skirmish", "skirmish"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air", "builder", "anti_air", "anti_air"]],
-						[0.5, ["anti_air", "builder", "anti_air", "builder"]]
+						[0.5, ["anti_air"]],
+						[0.5, ["anti_air"]]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "scout", "raider", "raider",  "raider"]],
-						[0.5, ["builder", "scout", "scout", "builder", "assault"]]
+						[0.5, ["builder", "scout", "builder", "raider"]],
+						[0.5, ["scout", "builder", "scout", "builder"]]
 					],
 					"factoryspider": [
-						[0.5, ["builder", "scout", "scout", "scout", "scout", "scout", "scout", "riot", "scout", "scout", "riot", "scout", "builder"]],
-						[0.5, ["builder", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "riot", "scout", "builder", "support"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "scout", "raider", "raider", "raider", "builder"]],
-						[0.5, ["builder", "scout", "raider", "raider", "builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"]],
+						[0.5, ["builder", "raider", "raider", "raider"]]
 					],
 					"factoryjump": [
-						[0.5, ["builder", "scout", "scout", "raider", "builder", "scout", "raider"]],
-						[0.5, ["builder", "scout", "scout", "scout", "builder", "scout", "raider", "scout", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"]],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
 					]
 				},
-				"default": ["raider", "raider", "builder"]
+				"default": ["raider", "builder", "riot"]
 			},
 
 			// Morph params
@@ -239,59 +205,37 @@
 				]
 			},
 
-			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode is on while the enemy mobile threat
-			// per ally exceeds "threat" (with "latch", for good once it has), and while the enemy has "air". In hide mode the
-			// commander only takes jobs where allied strength (its own left out) at least matches the enemy's on the influence
-			// map, on our ground (allied armed units or our buildings there; with enemy air seen, only our buildings and static
-			// defence count).
-			// Flee (always on, hide or not): run when an enemy in radar or LOS that can hit ground (gunships included, planes
-			// not) is within its weapon range + "flee_margin", unless the commander and our armed ground units and static
-			// defences within "flee_ally_radius", minus those enemies' threat, reach "flee_ally_threat". It runs to an
-			// attack/defend group, defended cluster, factory or base away from the danger (no repair job while it runs) and
-			// stops after 3 s at least, once nothing is within range + 1.25 x margin (+50 at least) or it is covered 1.25 x at
-			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
-			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
-			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
-			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
-			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
-			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
-			// for repair
+			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode turns on for good when the enemy
+			// mobile threat per ally exceeds "threat", and while the enemy has "air". In hide mode the commander only takes jobs
+			// where allied strength (its own left out) at least matches the enemy's, on our ground.
+			// Flee (always on, hide or not): run when a visible enemy that can hit ground is within its weapon range +
+			// "flee_margin", unless the commander and our armed ground units and static defences within "flee_ally_radius",
+			// minus those enemies' threat, reach "flee_ally_threat". With nowhere better to go it builds a static defence
+			// behind itself, or fights
+			// jump: it jumps along its path to a job farther than min_dist (elmos), never into enemy threat; keep_for_flee:
+			// only from and onto safe ground (behaviour.json guard.summon), so its escape jump is kept for danger
+			"jobs": { "time": 180, "skip": ["store", "pylon", "energy"], "stall": ["energy"],
+				"jump": {"min_dist": 500, "keep_for_flee": true} },
+			"attack": {
+				"enable": true,        // the attack on or off
+				"radius": 660,         // how far from the commander it looks for targets
+				"targets": ["static", "raid_target", "commander"],
+				"ratio": 1.5,          // its side must beat the threat by this
+				"ratio_comm": 1.1,     // a duel's edge on time to kill
+				"min_health": 0.7,     // lowest health to start an attack
+				"leash": 900,          // furthest it goes from where the attacks began
+				"max_sec": 30,         // longest one attack runs
+				"cooldown_sec": 10,    // wait after an attack that didn't kill
+				"in_opening": false     // false keeps it off until the opening ends
+			},
 			"hide": {
 				"time": 600,  // seconds
-				"threat": 50,
+				"threat": 150,
 				"air": true,
-				"latch": true,  // the threat trigger stays on once tripped
-				"task_rad": 0,  // hide mode: optional cap on job distance from base, 0 = off
-				"flee_margin": 200.0,  // -1 = no flee
-				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong (an even duel is fought); -1 = flee regardless of cover
-				"flee_ally_radius": 500.0
-			},
-
-			// Attack: as for support above
-			"attack": {
-				"enable": true,
-				"radius": 660,
-				"targets": ["static", "raid_target", "commander"],
-				"ratio": 1.5,
-				"ratio_comm": 1.1,
-				"min_health": 0.6,
-				"leash": 900,
-				"max_sec": 30,
-				"cooldown_sec": 10,
-				"in_opening": true
-			},
-
-			// Jobs: once "time" (seconds) has passed, with more than 2 builders, the commander takes no new job of these kinds
-			// ("skip"), leaving them to constructors; a stall fix (energy while energy stalls, a pylon or mex while metal
-			// stalls) and a geothermal it still takes. Kinds: factory, nano, store, pylon, energy, defence, bunker, big_gun,
-			// radar, sonar, mex, repair. Missing or "time" -1 = off
-			"jobs": {
-				"time": 180,
-				"skip": ["store", "pylon", "energy"],
-				// It jumps along its path to a job farther than min_dist (elmos), never into enemy threat; keep_for_flee: only
-				// from and onto safe ground (behaviour.json guard.summon), so the jump it escapes with is spent only where no
-				// raider has been seen lately. Missing = no jumps to jobs
-				"jump": {"min_dist": 500, "keep_for_flee": true}
+				"task_rad": 0.0,  // hide mode: optional cap on job distance from base, 0 = off
+				"flee_margin": 400.0,  // -1 = no flee
+				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong; -1 = flee regardless of cover
+				"flee_ally_radius": 600.0
 			}
 		},
 		"assault": {
@@ -303,49 +247,47 @@
 				"factory": {
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...]]
-						[0.8, ["raider", "raider", "builder", "raider", "raider", "builder", "raider", "raider", "raider", "raider"]],
-						[0.2, ["raider", "builder", "riot", "builder", "raider", "raider", "raider", "raider"]]
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
 					],
 					"factorygunship": [
-						[0.5, ["support", "support", "support", "support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]],
-						[0.5, ["anti_heavy"]]
+						[0.5, ["builder", "skirmish", "skirmish"]],
+						[0.5, ["scout", "builder","scout"]]
 					],
 					"factoryamph": [
-						[0.2, ["builder", "riot", "builder", "raider", "raider", "raider", "raider", "raider"]],
-						[0.8, ["raider", "raider", "raider", "raider", "raider", "builder", "builder", "riot", "raider", "builder", "raider"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryveh": [
-						[0.10, ["scout", "builder", "skirmish", "builder", "riot", "builder", "scout", "scout", "scout", "skirmish", "skirmish", "skirmish"]],
-						[0.15, ["scout", "scout", "builder", "riot", "builder", "skirmish", "builder", "skirmish", "skirmish", "skirmish", "skirmish", "builder", "riot"]],
-						[0.75, ["scout", "scout", "raider", "raider", "builder", "builder", "raider", "raider", "raider", "raider", "raider", "builder", "scout"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
 					],
 					"factoryhover": [
-						[0.5, ["builder", "raider", "raider", "raider", "raider", "builder", "raider", "raider", "raider", "raider", "raider", "builder"]],
-						[0.5, ["builder", "scout", "raider", "raider", "raider", "builder", "scout", "builder", "skirmish", "skirmish"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air", "builder", "anti_air", "anti_air"]],
-						[0.5, ["anti_air", "builder", "anti_air", "builder"]]
+						[0.5, ["anti_air"]],
+						[0.5, ["anti_air"]]
 					],
 					"factorytank": [
-						[0.5, ["riot", "builder", "assault", "builder", "assault", "builder", "builder", "heavy"]],
-						[0.25, ["raider", "builder", "raider", "builder", "raider", "raider", "raider", "builder", "assault"]],
-						[0.25, ["builder", "riot", "builder", "riot", "assault", "builder", "assault"]]
+						[0.5, ["builder", "scout", "builder", "raider"]],
+						[0.5, ["scout", "builder", "scout", "builder"]]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "scout", "scout", "riot", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "builder", "riot", "scout", "builder", "support"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
 					],
 					"factoryshield": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "raider", "raider", "raider", "builder", "builder"]],
-						[0.5, ["scout", "builder", "raider", "raider", "scout", "scout", "scout", "builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"]],
+						[0.5, ["builder", "raider", "raider", "raider"]]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "scout", "raider", "scout", "builder", "assault"]],
-						[0.5, ["scout", "scout", "builder", "raider", "scout", "raider", "builder", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"]],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
 					]
 				},
-				"default": ["raider", "raider", "builder"]
+				"default": ["raider", "builder", "riot"]
 			},
 
 			// Morph params
@@ -380,55 +322,34 @@
 				]
 			},
 
-			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode is on while the enemy mobile threat
-			// per ally exceeds "threat" (with "latch", for good once it has), and while the enemy has "air". In hide mode the
-			// commander only takes jobs where allied strength (its own left out) at least matches the enemy's on the influence
-			// map, on our ground (allied armed units or our buildings there; with enemy air seen, only our buildings and static
-			// defence count).
-			// Flee (always on, hide or not): run when an enemy in radar or LOS that can hit ground (gunships included, planes
-			// not) is within its weapon range + "flee_margin", unless the commander and our armed ground units and static
-			// defences within "flee_ally_radius", minus those enemies' threat, reach "flee_ally_threat". It runs to an
-			// attack/defend group, defended cluster, factory or base away from the danger (no repair job while it runs) and
-			// stops after 3 s at least, once nothing is within range + 1.25 x margin (+50 at least) or it is covered 1.25 x at
-			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
-			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
-			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
-			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
-			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
-			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
-			// for repair
-			"hide": {
-				"time": 140,  // seconds
-				"threat": 70,
-				"air": true,
-				"latch": true,  // the threat trigger stays on once tripped
-				"task_rad": 0,  // hide mode: optional cap on job distance from base, 0 = off
-				"flee_margin": 200.0,  // -1 = no flee
-				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong (an even duel is fought); -1 = flee regardless of cover
-				"flee_ally_radius": 500.0
-			},
-
-			// Attack: as for support above
+			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode turns on for good when the enemy
+			// mobile threat per ally exceeds "threat", and while the enemy has "air". In hide mode the commander only takes jobs
+			// where allied strength (its own left out) at least matches the enemy's, on our ground.
+			// Flee (always on, hide or not): run when a visible enemy that can hit ground is within its weapon range +
+			// "flee_margin", unless the commander and our armed ground units and static defences within "flee_ally_radius",
+			// minus those enemies' threat, reach "flee_ally_threat". With nowhere better to go it builds a static defence
+			// behind itself, or fights
+			"jobs": { "time": 180, "skip": ["store", "pylon", "energy"], "stall": ["energy"] },
 			"attack": {
-				"enable": true,
-				"radius": 660,
+				"enable": true,        // the attack on or off
+				"radius": 660,         // how far from the commander it looks for targets
 				"targets": ["static", "raid_target", "commander"],
-				"ratio": 1.5,
-				"ratio_comm": 1.1,
-				"min_health": 0.6,
-				"leash": 900,
-				"max_sec": 30,
-				"cooldown_sec": 10,
-				"in_opening": true
+				"ratio": 1.5,          // its side must beat the threat by this
+				"ratio_comm": 1.1,     // a duel's edge on time to kill
+				"min_health": 0.7,     // lowest health to start an attack
+				"leash": 900,          // furthest it goes from where the attacks began
+				"max_sec": 30,         // longest one attack runs
+				"cooldown_sec": 10,    // wait after an attack that didn't kill
+				"in_opening": false     // false keeps it off until the opening ends
 			},
-
-			// Jobs: once "time" (seconds) has passed, with more than 2 builders, the commander takes no new job of these kinds
-			// ("skip"), leaving them to constructors; a stall fix (energy while energy stalls, a pylon or mex while metal
-			// stalls) and a geothermal it still takes. Kinds: factory, nano, store, pylon, energy, defence, bunker, big_gun,
-			// radar, sonar, mex, repair. Missing or "time" -1 = off
-			"jobs": {
-				"time": 180,
-				"skip": ["store", "pylon", "energy"]
+			"hide": {
+				"time": 600,  // seconds
+				"threat": 150,
+				"air": true,
+				"task_rad": 0.0,  // hide mode: optional cap on job distance from base, 0 = off
+				"flee_margin": 600.0,  // -1 = no flee
+				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong; -1 = flee regardless of cover
+				"flee_ally_radius": 600.0
 			}
 		},
 		"strike": {
@@ -440,48 +361,47 @@
 				"factory": {
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...]]
-						[0.8, ["raider", "raider", "builder", "raider", "raider", "builder", "raider", "raider", "raider", "raider"]],
-						[0.2, ["builder", "riot", "builder", "raider", "raider", "raider", "raider"]]
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
 					],
 					"factorygunship": [
-						[0.5, ["support", "support", "support", "support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]],
-						[0.5, ["scout", "support", "builder","support", "skirmish", "skirmish", "support", "skirmish", "skirmish"]]
+						[0.5, ["builder", "skirmish", "skirmish"]],
+						[0.5, ["scout", "builder","scout"]]
 					],
 					"factoryamph": [
-						[0.2, ["builder", "riot", "builder", "raider", "raider", "raider", "raider", "raider"]],
-						[0.8, ["builder", "raider", "raider", "raider", "raider", "raider", "builder", "builder", "riot", "raider", "builder", "raider"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "scout", "scout", "builder", "skirmish", "builder", "skirmish", "skirmish", "skirmish", "scout", "builder", "riot"]],
-						[0.9, ["builder", "scout",  "scout",  "raider", "raider", "raider", "raider", "raider", "builder", "builder", "scout",  "raider", "raider", "raider", "raider", "raider", "builder"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
 					],
 					"factoryhover": [
-						[0.5, ["builder", "scout", "scout", "scout", "raider", "builder", "raider", "raider", "raider", "raider", "raider", "builder"]],
-						[0.5, ["builder", "scout", "raider", "raider", "raider", "builder", "scout", "raider", "raider", "skirmish", "builder", "skirmish", "skirmish"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air", "builder", "anti_air", "anti_air"]],
-						[0.5, ["anti_air", "builder", "anti_air", "builder"]]
+						[0.5, ["anti_air"]],
+						[0.5, ["anti_air"]]
 					],
 					"factorytank": [
-						[0.25, ["riot", "builder", "assault", "builder", "assault", "builder", "builder", "assault"]],
-						[0.5, ["raider", "builder", "raider", "builder", "raider", "raider", "raider", "builder", "assault"]],
-						[0.25, ["builder", "riot", "builder", "riot", "assault", "builder", "assault"]]
+						[0.5, ["builder", "scout", "builder", "raider"]],
+						[0.5, ["scout", "builder", "scout", "builder"]]
 					],
 					"factoryspider": [
-						[0.5, ["builder", "scout", "scout", "scout", "scout", "scout", "scout", "riot", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["builder", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "scout", "builder", "riot", "scout", "builder", "support"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "scout", "raider", "raider", "raider", "builder"]],
-						[0.5, ["scout", "builder", "raider", "raider", "builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"]],
+						[0.5, ["builder", "raider", "raider", "raider"]]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "scout", "scout", "scout", "raider", "raider"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "raider", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"]],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
 					]
 				},
-				"default": ["raider", "raider", "builder"]
+				"default": ["raider", "builder", "riot"]
 			},
 
 			// Morph params
@@ -516,55 +436,34 @@
 				]
 			},
 
-			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode is on while the enemy mobile threat
-			// per ally exceeds "threat" (with "latch", for good once it has), and while the enemy has "air". In hide mode the
-			// commander only takes jobs where allied strength (its own left out) at least matches the enemy's on the influence
-			// map, on our ground (allied armed units or our buildings there; with enemy air seen, only our buildings and static
-			// defence count).
-			// Flee (always on, hide or not): run when an enemy in radar or LOS that can hit ground (gunships included, planes
-			// not) is within its weapon range + "flee_margin", unless the commander and our armed ground units and static
-			// defences within "flee_ally_radius", minus those enemies' threat, reach "flee_ally_threat". It runs to an
-			// attack/defend group, defended cluster, factory or base away from the danger (no repair job while it runs) and
-			// stops after 3 s at least, once nothing is within range + 1.25 x margin (+50 at least) or it is covered 1.25 x at
-			// the goal. With nowhere better to go it builds a static defence behind it (not while metal stalls), else fights.
-			// Fights at home and jobs inside range + 1.25 x margin of such an enemy (one seen in the last 5 s counts for jobs and for ending a flee)
-			// need 1.25 x cover there; a morph starts only when no such enemy is uncovered, and one going on continues
-			// A mobile attacker out of radar and LOS that hit one of ours counts as such an enemy where its weapon's range
-			// along the hit puts it, for a minute or till that spot is in LOS. At its retreat health or disarmed, its cover
-			// is itself alone and it takes no job such an enemy reaches; at its retreat health a flee turns into a retreat
-			// for repair
-			"hide": {
-				"time": 480,  // seconds
-				"threat": 50,
-				"air": true,
-				"latch": true,  // the threat trigger stays on once tripped
-				"task_rad": 0,  // hide mode: optional cap on job distance from base, 0 = off
-				"flee_margin": 200.0,  // -1 = no flee
-				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong (an even duel is fought); -1 = flee regardless of cover
-				"flee_ally_radius": 500.0
-			},
-
-			// Attack: as for support above
+			// Hide: once "time" has elapsed (and there are more than 2 builders), hide mode turns on for good when the enemy
+			// mobile threat per ally exceeds "threat", and while the enemy has "air". In hide mode the commander only takes jobs
+			// where allied strength (its own left out) at least matches the enemy's, on our ground.
+			// Flee (always on, hide or not): run when a visible enemy that can hit ground is within its weapon range +
+			// "flee_margin", unless the commander and our armed ground units and static defences within "flee_ally_radius",
+			// minus those enemies' threat, reach "flee_ally_threat". With nowhere better to go it builds a static defence
+			// behind itself, or fights
+			"jobs": { "time": 180, "skip": ["store", "pylon", "energy"], "stall": ["energy"] },
 			"attack": {
-				"enable": true,
-				"radius": 660,
+				"enable": true,        // the attack on or off
+				"radius": 660,         // how far from the commander it looks for targets
 				"targets": ["static", "raid_target", "commander"],
-				"ratio": 1.5,
-				"ratio_comm": 1.1,
-				"min_health": 0.6,
-				"leash": 900,
-				"max_sec": 30,
-				"cooldown_sec": 10,
-				"in_opening": true
+				"ratio": 1.5,          // its side must beat the threat by this
+				"ratio_comm": 1.1,     // a duel's edge on time to kill
+				"min_health": 0.7,     // lowest health to start an attack
+				"leash": 900,          // furthest it goes from where the attacks began
+				"max_sec": 30,         // longest one attack runs
+				"cooldown_sec": 10,    // wait after an attack that didn't kill
+				"in_opening": false     // false keeps it off until the opening ends
 			},
-
-			// Jobs: once "time" (seconds) has passed, with more than 2 builders, the commander takes no new job of these kinds
-			// ("skip"), leaving them to constructors; a stall fix (energy while energy stalls, a pylon or mex while metal
-			// stalls) and a geothermal it still takes. Kinds: factory, nano, store, pylon, energy, defence, bunker, big_gun,
-			// radar, sonar, mex, repair. Missing or "time" -1 = off
-			"jobs": {
-				"time": 180,
-				"skip": ["store", "pylon", "energy"]
+			"hide": {
+				"time": 600,  // seconds
+				"threat": 100,
+				"air": true,
+				"task_rad": 0.0,  // hide mode: optional cap on job distance from base, 0 = off
+				"flee_margin": 600.0,  // -1 = no flee
+				"flee_ally_threat": 0.0,  // 0 = it stays while it and its cover are at least as strong; -1 = flee regardless of cover
+				"flee_ally_radius": 600.0
 			}
 		}
 	}

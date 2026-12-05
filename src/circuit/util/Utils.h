@@ -173,6 +173,16 @@ template<class T> static inline constexpr T clamp(const T v, const T vmin, const
 	return std::min(vmax, std::max(vmin, v));
 }
 
+// 1 up to x = full, 0 from x = none on, a smoothstep between; none <= full: 1 (no fade)
+static inline float smooth_fade(float x, float full, float none)
+{
+	if (none <= full) {
+		return 1.f;
+	}
+	const float t = clamp((none - x) / (none - full), 0.f, 1.f);
+	return t * t * (3.f - 2.f * t);
+}
+
 // Piecewise-linear [x, y] curve sorted by x, flat beyond its ends; empty = def
 static inline float eval_curve(const std::vector<std::pair<float, float>>& curve, float x, float def = 1.f)
 {

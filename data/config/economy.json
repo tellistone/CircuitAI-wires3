@@ -3,254 +3,155 @@
 "economy": {
 	// Plain list of energy UnitDef and its limit. AI sorts list by efficiency (inverse)
 	// which is = cost * sizeX * sizeZ / make^2
-	// With current ZK stats:
+	// With ZK v1.8.5.2:
 	//   energysingu = 15.486420
-	//   energyfusion = 65.306122
-	//   energygeo = 80.000000
+	//   energygeo = 65.306122
+	//   energyfusion = 80.000000
 	//   energywind = 874.999939
 	//   energysolar = 1750.000000
 	// When e-stalling AI will build bottom-most energy that didn't reach its limit.
-	// On normal AI will select top-most energy that it can build under 40 seconds, else the cheapest with room; a def at
-	// its limit is skipped (not a stop), so cheap energy at its limit leaves the dear ones to build.
-	// Geothermal (energygeo) is not part of that order: it is checked first and built on a free vent whenever it is
-	// under its limit and can be built in time (see "geo" below); no free vent or its limit never blocks other energy.
+	// On normal AI will select top-most energy that it can build under 40 seconds.
 	"energy": {
 		// If land area >= 40% of the map then "land" config used, "water" otherwise
 		"land": {
 			// "<energy_def>": [<lower limit>, <upper limit>]
 			// limit = random(<lower limit>..<upper limit>)
 			"energysingu": [6],
+			"energyfusion": [3, 6],
 			"energygeo": [3, 6],  // also capped by free vents; skipped (doesn't block cheaper energy) when none is free
-			"energyfusion": [6, 10],
-			"energysolar": [10, 20]
-		},
-		"water": {
-			"energysingu": [1],
-			"energygeo": [2, 4],
-			"energyfusion": [4],
+			"energysolar": [20, 40],
 			"energywind": [20]
 		},
-		// income factor for energy, time is in seconds; with ecoFactor it scales min(metal, energy) income for the energy
-		// job budget and for which energy is quick enough to build (geo, fusion, singu: cost x 16 < 40 x scaled income^2)
+		"water": {
+			"energysingu": [6],
+			"energygeo": [3, 6],
+			"energyfusion": [4],
+			"energywind": [30]
+		},
+		// income factor for energy, time is in seconds
 		// [[<start_factor>, <start_time>], [<end_factor>, <end_time>]]
-		"factor": [[0.15, 1], [7.0, 3600]],
+		"factor": [[0.15, 1], [18.0, 32000]],
 
-		// Geothermal (energygeo): built exactly on the nearest free vent our builder can reach
-		"geo": {
-			"threat": 1.0,  // skip vents (and don't morph geos) where enemy surface threat is above this
-			// Job and ZK build priority for an energygeo job while energy isn't short: "low", "normal" or "high" (default).
-			// "high" ranks it with mex jobs for builders and gives it resources before normal jobs. It drops to normal
-			// while metal stalls, so mexes come first then. Energy short: high whatever this says
-			"priority": "high",
-			"morph": [30.0, 900]  // [<min avg metal income x ecoFactor>, <earliest second>]: morph one finished energygeo at a time into energyheavygeo; income -1 = never
-		},
+		"link_inc": 16.0,  // the grid linker starts once min(metal, energy) income x ecoFactor reaches this
+		"pylon_inc": {"center": 20.0, "node": 20.0, "link": 20.0},
+		"pylon_inc_time": [[480, 1.0], [1200, 0.1]],
+		// No energypylon from the grid linker or a build chain's "pylon" before avg energy income x ecoFactor reaches
+		// this; solars and winds still link. Not the grid link watchdog. 0 = off
+		"pylon_energy_inc": 90.0,
+		"pylon": ["energypylon", "energysolar", "energywind"],
 
-		// Built behind the base, as far from the enemy as allowed, instead of at the nearest mex spot.
-		// "<energy_def>": {"min": <min distance from base>, "max": <max distance from base>,
-		//                  "link": <prefer sites touching our (or an ally's) energy grid, so the energy can overdrive mexes; default true>}
-		// "Behind" = within 90 deg of straight back from the lane (the fixed start->front direction mex_front uses).
-		// The site is the nearest open one (block_map.json's spacing: fusion and singu keep their blast radius off
-		// factories and each other) to a grid building behind the base when link is on, else to the point straight back
-		// at max distance. Reserved when queued; searched again every 10 s. No safe site: cheaper energy is built instead
-	// "relax": {"steps": 2, "grow": 0.5, "turn": 30} (the default): when no site, up to <steps> more searches, each with
-	// max distance x (1 + grow x step) and the "behind" cone widened by <turn> degrees a step (90 deg off straight back
-	// at first; with the default: 120 deg within 1.5 x max, then 150 deg within 2 x max). steps 0 = off. infolog: REAR
-	// line when a relaxed step found the site. max below min + 128 is raised to that (CONFIG line)
-	// "anywhere": true (default): if every step fails, the open site nearest the base in any direction and at any
-	// distance (block_map spacing, buildable, safe and reachable still apply); false = cheaper energy instead
-		"rear": {
-			"energyfusion": {"min": 0, "max": 1200},
-			"energysingu": {"min": 800, "max": 1800}
-		},
-
-		// Grid consumers (customParams.neededlink: Big Bertha, Cerberus, Desolator, Lucifer, strider hub, superweapons)
-		// work only on a grid with that much energy. Ours (from the first nanoframe) the game reports unpowered for 2 reads in a row
-		// (10 s apart) get energypylons, one at a time, from their own grid towards the nearest other grid with
-		// margin x neededlink, until they are powered. Superweapons are only drawn while some grid has that much, and
-		// porc consumers are only built where such a grid is in reach of max_pylons
-		"grid_link": {
-			"max_pylons": 6,  // most pylons per structure until it's powered (a producer: on a mex grid); 0 = off
-			"margin": 1.1,  // grid capacity needed = margin x neededlink
-			// Big energy of ours on a grid with no mex (its energy overdrives nothing) for 2 reads in a row, 10 s apart,
-			// gets pylons the same way towards the nearest grid with a mex, at NORMAL and at most half its cost in pylons
-			// (up to max_pylons). Missing = these three; [] = off
-			"producers": ["energyfusion", "energyheavygeo", "energysingu"]
-		},
-
-		// Cheap energy placement: energy jobs (and the mex build_chain's energy) of these defs go, within max_dist elmos
-		// of the builder (of the mex for the chain; a third of that while short of energy), in this order:
-		//   1. beside the nearest finished mex of ours on no grid with energy (the game's grids; energy of the ally
-		//      team beside it, being built too, also counts; a mex the game hasn't put on a grid yet is on the one
-		//      it overlaps)
-		//   2. into the nearest open gap of the planned grid: a planned link between two finished mex clusters
-		//      (CEnergyGrid's spanning tree), or between the mexes of one; from a gap end, one piece per gap at a time
-		//   3. beside a mex of the grid with the least energy per mex: the one with the least energy beside it (not a
-		//      base_only piece on land: after a mex's first piece, those only go into gaps)
-		// Always on a site that links (to the mex, or to the gap end and, when one piece closes it, the other end too),
-		// and a step into a gap gets closer to its other end (a gap across water or a cliff is skipped, not clumped at);
-		// never beside a mex with an energy job (or a grid link solar or wind) queued there. A spot with no site is
-		// skipped for 30 s. None of these: at the nearest metal spot as before (never a base_only piece on land).
-		// Missing unit = off
+		// Cheap energy goes beside a bare mex, then into gaps of the grid plan (missing = off: built where the builder stands)
 		"fill": {
 			"unit": ["energysolar", "energywind"],
 			"max_dist": 1500
 		},
+		// Land winds only within radius of the base (capped by the base defence radius), and only by fill steps 1 and 2
+		"base_only": {"unit": ["energywind"], "radius": 1600},
 
-		// Built on land only within radius elmos of the base position, at most the base defence radius (0.3 of the map
-		// diagonal clamped to behaviour.json defence.base_rad, so 1000 on small maps; <= 0: that radius). A rule on the site, at every placement of these defs: energy jobs, the mex chain's energy,
-		// fills and grid link pieces (not on where the builder stands: which energy is built doesn't change).
-		// On land they go only beside a mex on no grid with energy or into a gap of the grid plan (fill steps 1 and 2),
-		// never by the fallbacks that build at a mex or where the builder stands.
-		// Where the game builds wind as tidal (ground at or below -10) anywhere, as any energy
-		"base_only": {
-			"unit": ["energywind"],
-			"radius": 1500
+		// Grid consumers (Big Bertha, Cerberus, Desolator, Lucifer, strider hub, superweapons) left unpowered get
+		// energypylons from their grid towards the nearest grid with margin x neededlink
+		"grid_link": {
+			"max_pylons": 6,  // most pylons per structure until it's powered; 0 = off
+			"margin": 1.1,  // grid capacity needed = margin x neededlink
+			// Big energy on a grid with no mex for 2 reads (10 s apart) gets HIGH pylons towards the nearest grid with a
+			// mex. Missing = these three; [] = off
+			"producers": ["energyfusion", "energyheavygeo", "energysingu"]
 		},
 
-		"link_inc": 16.0,  // the grid linker (pieces that join mexes and clusters) starts once min(metal, energy) income x ecoFactor reaches this
-		// A linker piece with no nanoframe this many seconds after it was queued is stuck: the linker plans past it (a
-		// queued piece otherwise holds back every cluster behind it) and it goes HIGH until built. 0 = off
-		"link_stuck_sec": 30,
-		// Overflowing: energy the game wastes (made on grids with too few mexes to overdrive, and storage full), our share
-		// of the ally team's OD_team_energyWaste, averaged over about 10 s, above waste E/s (off again below half of it).
-		// While overflowing, linker pieces are HIGH once avg energy income x ecoFactor reaches high_inc (-1 = never), and the
-		// energy planner doesn't start hold defs (unless energy is short). Missing hold = these two; [] = off. waste 0 = off
-		"overflow": {"waste": 5.0, "high_inc": 250.0, "hold": ["energyfusion", "energysingu"]},
-		// Least metal income (avg, x ecoFactor) before the grid linker builds a piece that costs over 100 metal (energypylon); below it,
-		// it uses solars and winds. center: a pylon at a cluster's centre; node: a piece joining a cluster's mexes;
-		// link: a piece between clusters. The fill (bare mexes, gaps) never builds pylons and has no threshold.
-		"pylon_inc": {"center": 30.0, "node": 20.0, "link": 40.0},
-		// And no energypylon (any piece over 100 metal) from the grid linker or a build chain's "pylon" before avg energy
-		// income x ecoFactor reaches this; solars and winds still link. Not the grid link watchdog. 0 or missing = off
-		"pylon_energy_inc": 0.0,
-		// Multiplier on all three pylon_inc thresholds by game time: [[<seconds>, <multiplier>], ...], linear between
-		// points and clamped at the ends; [] or missing = 1. E.g. [[480, 1.0], [1200, 0.1]]: full until 8 min, a tenth
-		// from 20 min. Not on link_inc, which still decides when the linker starts at all
-		"pylon_inc_time": [],
-		"pylon": ["energypylon", "energysolar", "energywind"]
+		// relax: when no site fits, up to <steps> more searches, each with max x (1 + grow x step) and the "behind" cone
+		// widened by <turn> degrees a step; then, with anywhere, the open site nearest the base. These are the defaults.
+		// Note: singu max 100 is below min 700, so the AI uses min + 128 = 828 (and logs a CONFIG line)
+		"rear": {
+			"energyfusion": {"min": 200, "max": 900, "relax": {"steps": 3, "grow": 0.5, "turn": 30, "anywhere": true}},
+			"energysingu": {"min": 600, "max": 1100, "relax": {"steps": 3, "grow": 0.5, "turn": 30, "anywhere": true}}
+		},
+
+		// Geothermal (energygeo): built exactly on the nearest free vent our builder can reach
+		"geo": {
+			"threat": 1.0,  // skip vents (and don't morph geos) where enemy surface threat is above this
+			// Job and ZK build priority for an energygeo job while energy isn't short: "low", "normal" or "high" (default)
+			"priority": "high",
+			"morph": [30.0, 300]  // [<min avg metal income x ecoFactor>, <earliest second>]: morph one finished energygeo at a time into energyheavygeo; income -1 = never
+		}
 	},
 
-	// Scales metal income for income thresholds (factory income_tier, response unlock_after, super, link_inc, pylon_inc,
-	// factory_income, geo morph, behaviour heavy_income and creep_income, the mex chain's porc and terra, morphs)
+        "chat": false,
+	// ms_pull chat line when ms_pull has moved by this share since the last one; only with "chat": true
+	"ms_pull_chat": 0.25,
+	// Scales metal income
 	// ecoFactor = teamSize*eps_step+(1-eps_step)
-	"eps_step": 0.2,
+	"eps_step": 0.0,
 
 	// Mobile buildpower to metal income ratio
-	"buildpower": 1.25,
+	"buildpower": 1.2,
 
-	// Also build constructors while their metal value is below <ratio> of the mobile army's metal value.
-	// Off before <since> seconds of game time; ratio 0 disables. Commanders don't count as constructors.
-	"buildpower_army": {"ratio": 0.10, "since": 600},
+        "buildpower_reclaim": {"ratio": 0.3, "since": 520},
+        "buildpower_army": {"ratio": 0.225, "since": 480},
 
-	// Also build constructors while their metal value is below <ratio> of the metal left in
-	// reclaimable features we can see (wrecks, rocks) that the factory's constructor can reach with
-	// no enemy threat on them. Off before <since> seconds; ratio 0 disables.
-	"buildpower_reclaim": {"ratio": 0.10, "since": 300},
+	// build_sec: a multiplier on the 40 s cap on what is worth helping finish: a job can cost at most
+	// 40 x <multiplier> seconds of metal income (x ecoFactor). It applies to caretakers picking a unit to repair or
+	// assist (and static repair when metal is full), and to constructors finishing our abandoned buildings (else they
+	// reclaim them). Not to the energy planner's quick-to-build test, nor to reclaim. x = game seconds; before <since>
+	// seconds the multiplier is 1. "curve": [[<seconds>, <multiplier>], ...], linear between points and clamped at the
+	// ends; [] or missing = 1 (off)
+	"build_sec": {
+		"since": 600,
+		"curve": [[600, 1.00], [1800, 3.00]]
+	},
 
-	// Constructor reclaim jobs.
+	// Metal excess to income ratio, -1 to disable
+	"excess": -1.0,
+        "mex_front": {"bias": 0.5, "comm_bias": 0.9,  "clusters": 3, "started": 0.3},
+
+        // Constructor reclaim jobs.
 	// value_exp: features rank by distance / (metal left)^value_exp, lower first; 0 = nearest only, 1 = metal per distance.
 	// helper_sec: a job takes another constructor while its metal is above <helper_sec> seconds of the build power on it.
-	// untaken_sec: a wreck job nobody has taken expires after this many seconds, so stale far jobs don't hold the
-	//   untaken-job cap (max(1, constructors / 2)). A job with constructors on it never times out.
 	// store_at: while any constructor reclaims and metal is above this share of storage, queue a storage at HIGH; 0 disables.
 	// New reclaim jobs stop above 80% metal storage; running ones carry on.
 	// travel: how far a constructor looks for new reclaim, in seconds of travel at its speed, by the feature's metal left.
 	//   Linear from <sec>[0] at 1 metal to <sec>[1] at <metal> and above, never below <floor>.
 	//   <starved_sec> replaces <sec> while metal pull x 0.8 is above income. An idle constructor with no other job
 	//   still searches the whole map.
+
+	// untaken_sec: a wreck job nobody has taken expires after this many seconds.
 	"reclaim": {"value_exp": 0.5, "helper_sec": 20.0, "untaken_sec": 30, "store_at": 0.7,
 	            "travel": {"metal": 2000, "sec": [1, 30], "starved_sec": [1, 60], "floor": 5}},
-
+ 
 	// Seconds before a non-combat constructor may build a mex at an undefended cluster without an escort,
 	// by map size: [[<map size>, <seconds>], ...], linear between points and clamped at the ends.
 	// Map size is sqrt(width * height) in map units, so 8x8 = 8 and 16x16 = 16.
 	// Unused while behaviour.json guard.summon is on: constructors never wait for a guard then
 	"mex_escort": [[8, 300], [16, 0]],
-
-	// A finished mex we lost gets its job back once its spot has had no surface threat for <safe_sec> (doubled for
-	// each earlier loss at that spot, at most x32: a contested spot isn't fed constructors), and the nearest
-	// constructor that walks there within <pull_sec> (idle or on a job below HIGH; never the commander; each pulled
-	// to a spot once) is taken off its job for it. The opening's mex board leaves these spots to it.
-	// pull_sec 0 = off: a lost mex's job is queued once, 20 s after, if safe then
-	"mex_rebuild": {"safe_sec": 3, "pull_sec": 20},
-
+ 
 	// Multiplier on the open mex job cap, (build power / mex cost * 8 + 2) * <mex_jobs>
 	"mex_jobs": 1.5,
 
-	// Mex cluster choice leans towards the front (the lane point between our base and the enemy).
-	// The <clusters> nearest safe clusters with open spots are scored by
-	//   distance to their nearest open spot x (1 - <bias> x progress) x (1 - <started> if we already have a mex queued or built there),
-	// progress = how far the cluster centre is along base -> lane (0 at base, 1 at the lane, clamped to [-1, 1]).
-	// The lowest-scored cluster wins and its nearest open spot is built. <started> keeps clusters finishing one at a time.
-	// bias 0 and clusters 1 = old behaviour (nearest spot in the nearest cluster with an open spot).
-	// comm_bias: the bias when a commander's search queues the job (missing = bias). Any constructor can still take the job.
-	"mex_front": {"bias": 0.15, "comm_bias": 0.34, "clusters": 3, "started": 0.3},
+	// Mobile constructor to static constructor metal pull ratio
+	// [[<value>, <start_mex_percent>], [<value>, <end_mex_percent>]]
+	"ms_pull": [[0.9, 0.33], [0.7, 0.6]],
 
-	// How constructors choose between open jobs: travel cost / <weight> of the job's priority, lowest wins (NOW always wins).
-	// travel: seconds of travel per priority; a job beyond its cap is taken only when no job is within its cap. 0 = no cap.
-	// A constructor walking to a job switches by direction, the walk measured on its cost map. Forward (a job no nearer
-	// our base than it is now, give or take its build range): a job of the same kind nearer than <switch_forward> x the
-	// walk left, or of another kind that rates (travel / weight) under <switch_other> x the current one. Back toward
-	// our base: the same kind nearer than <switch> x the walk left, never within <commit_sec> seconds of arrival; another
-	// kind only if it is NOW or a stall fix. Danger (a flee, a fight at home, a cornered builder's defence) always wins,
-	// and so does any job when the current one is cut off. A share of 0 disables that switch. Only a builder between
-	// jobs searches for reclaim.
-	// In the opening (below), with mex_board on, a walking constructor runs no pick: it leaves its job only for danger,
-	// a NOW job or a stall fix other than a mex it could take, or when its spot fails the board's test for 3 s.
-	// opening: in the opening, a HIGH mex job weighs <mex_weight> instead of weight.high (an energy stall still ranks it
-	//   as normal), reclaim of less than <reclaim_metal> metal ranks as normal, and a constructor with nothing to do
-	//   patrols <patrol_sec> seconds (else 20) before it looks again. mex_weight = weight.high, reclaim_metal 0 and
-	//   patrol_sec 20 = as after the opening.
-	// chain: a builder whose job ends takes its next one in the same frame (not on the idle pass, 20 frames later and
-	// one unit at a time), picked from a cost map started where it built; a build starts the frame after its builder
-	// arrives
-	// big_assist: a static costing this much metal or more (fusion, singularity, moho geo, Bertha, superweapons) is
-	// never started twice at once: the energy planner and the big gun pick queue no second job while one is queued or
-	// under way, an allied AI claims a singu by escalation, or a frame of it stands, ours or an ally's within
-	// <big_assist_ally> elmos of our base (0 = allies' frames never count; any range while our builders help it).
-	// Every 3 s a frame of any static this big on safe ground that no job of ours builds, ours (its builders died, its
-	// job timed out) or an ally's in that range, gets a repair job, so builders pick it and help. With none of our
-	// builders on it, a job or frame in enemy-held ground doesn't hold a new one back. Turret jobs are not limited, but
-	// any static this big of ours left unfinished with no job is finished, not reclaimed (the watchdog). big_assist 0 = off
-	"builder_jobs": {
-		"weight": {"low": 1, "normal": 2, "high": 4},
-		"travel": {"low": 10, "normal": 20, "high": 30},
-		"switch": 0.5, "switch_forward": 0.8, "switch_other": 0.5, "commit_sec": 4,
-		"opening": {"mex_weight": 6, "reclaim_metal": 100, "patrol_sec": 2},
-		"chain": true,
-		"big_assist": 1000, "big_assist_ally": 1500
-	},
 
-	// Mex board, in the opening (false = off): builders are matched to mex spots by when each would get there, instead
-	// of mex jobs being made one at a time near whichever builder picks. Each builder holds one spot, the one it walks
-	// to, or while it builds something else its next. Its arrival is the time left on its job (and on the energy the
-	// mex chain queues after a mex) plus the walk from that job's site, scored as mex_front scores clusters (comm_bias
-	// for the commander, which never takes a spot another builder reaches sooner); lowest first. As in the mex search,
-	// only spots in the mex_front "clusters" nearest clusters count. One walking to its spot keeps it until the spot
-	// has failed its test for 3 s (the mex search's spot test with threat aside, the builder's own danger rule, and
-	// threat there within its own strength, so a raider passing doesn't turn a commander that would win); one fleeing
-	// holds none. A next spot nobody walks to yet can move to another builder on any match. A job is made only for a
-	// matched builder, and no other builder takes it. Only spots with no threat that the builder would take itself
-	// (reach, flee zones, threat, a hiding commander's range), and in team games not nearer an ally's base or factory
-	// than ours. A spot whose job failed (unreachable, the build failed, a retreat from damage) waits 30 s for that
-	// builder. Matching runs once a second, and at once when a builder needs a spot. The opening log counts the walks
-	// the board ended ("board"), and their next spots as forward or back.
-	"mex_board": true,
+	// Multipliers on ms_pull (lower ms_pull = more metal to factories): [[<x>, <multiplier>], ...], linear between
+	// points and clamped at the ends; [] = off. A missing key uses the defaults shown.
+	// ms_pull_income: x = metal income without reclaim (mex + overdrive + constructor share), from the start
 
-	// The opening, which some rules read (buildpower_spots, behaviour.json guard.summon.opening_share and
-	// choke.radar.opening_share): until "time" seconds (or a [[<map size>, <seconds>], ...] curve, as mex_escort), or 20 s
-	// after no open mex spot is left that a builder could take (in team games, not an ally's); time 0 = no opening. log:
-	// OPENING lines in infolog once a minute until "time", per builder (seconds idle, walking, building and fleeing, job
-	// switches away from our base and back toward it, walks the mex board ended, mexes, jumps, escorts and their wait) and
-	// for the team. While the mex board holds a spot the opening goes on
-	"opening": {"time": 300, "log": true},
+	"ms_pull_income": [[30, 1.0], [160, 0.9]],
 
-	// In the opening, a factory makes a constructor next (a queued one first, the opener's too) while the open mex spots
-	// on safe ground (behaviour.json guard.summon; in team games not an ally's, as mex_board) outnumber <per_builder> x
-	// our builders, the commander one of them, up to <max> builders; not before our first combat unit is finished, nor
-	// while the known enemy army per enemy team (no commanders or constructors, faded as ms_pull_army) is over 1.5x ours,
-	// nor after two constructors died within a minute. per_builder 0 = off
-	"buildpower_spots": {"per_builder": 4, "max": 4},
+	"ms_pull_mex": [[0.33, 1.0], [0.66, 1.00]],
+	// ms_pull_map: x = map area in 512-elmo squares / our allied team size, fixed at the start, as build_chain.json
+	// porcupine.budget.map. Missing or [] = x1
+	"ms_pull_map": [[6, 0.8], [24, 1.00]],
+
+	// ms_pull_army: x = known enemy mobile threat per enemy team / our army threat (commanders on neither side), from
+	// <since> seconds of game time and while any enemy army is known (else 1). Enemies out of radar and LOS fade
+	// as behaviour.json quota.enemy_half_life says
+
+        "ms_pull_army": {
+	"since": 300,
+	"curve": [[0.5, 1.3], [1.50, 0.9]]
+},
+
+
 
 	// Restore terraformed ground (enemy trenches and walls) to the map's start height, as constructor jobs at
 	// <priority> ("low", "normal" or "high"; it also sets ZK's build priority, so "high" takes metal before factories).
@@ -274,62 +175,38 @@
 	"restore": {"range": 1000, "depth": 24, "share": 0.12, "jobs": 2, "builders": 2, "tries": 3, "cooldown": 30, "priority": "high",
 		"cover": 2, "cover_radius": 500, "grace": 2, "log": 30},
 
-	// Metal excess to income ratio, -1 to disable
-	"excess": -1.0,
-
-	// Mobile constructor to static constructor (factory) metal pull ratio, read while metal stalls (the constructors'
-	// stall latch): a factory waits 3 s while factories, it included, x ms_pull pull more than the constructors
-	// (unless no constructor spends at all). Pulls are build power on jobs (mex and pylon jobs left out while
-	// mex_max >= 1). Higher = factories give way sooner. Constructors hold all new spending in a stall regardless.
-	// [[<value>, <start_mex_percent>], [<value>, <end_mex_percent>]]: mex percent = our mexes (queued jobs included)
-	// / all metal spots on the map, linear between points and flat beyond the ends
-	"ms_pull": [[2.0, 0.0], [0.45, 0.20], [0.99, 0.90]],
-
-	// Multipliers on ms_pull (lower ms_pull = more metal to factories): [[<x>, <multiplier>], ...], linear between
-	// points and clamped at the ends; [] = off. A missing key uses the defaults shown.
-	// ms_pull_income: x = metal income without reclaim (mex + overdrive + constructor share), from the start. The x
-	// points are for one player and are divided by our allied team size (alive players): in a 2-player team
-	// [[30, 1.0], [160, 0.7]] reads as [[15, 1.0], [80, 0.7]]
-	"ms_pull_income": [[30, 1.0], [160, 0.7]],
-	// ms_pull_army: x = metal value of the known enemy mobile army per enemy team / our army's metal value (no
-	// constructors or commanders on either side), from <since> seconds of game time and while any enemy army is known
-	// (else 1). Enemies out of radar and LOS fade as behaviour.json quota.enemy_half_life says
-	"ms_pull_army": {
-		"since": 300,
-		"curve": [[0.5, 1.3], [2.0, 0.7]]
-	},
-	// ms_pull_mex: x = ally-team finished mexes / all metal spots (0..1), read every 10 s, as build_chain.json
-	// porcupine.budget.mex. Missing or [] = x1
-	"ms_pull_mex": [[0.20, 0.50], [0.6, 1.34]],
-	// ms_pull_map: x = map player density, the shortest edge x half the longest in 512-elmo squares / our allied team
-	// size (16x16 1v1 = 128, 8x8 5v5 = 6.4), fixed at the start, as behaviour.json response.<role>.density_curve.
-	// Missing or [] = x1
-	"ms_pull_map": [[64, 1.00], [256, 0.66]],
-
-	// build_sec: a multiplier on the 40 s cap on what is worth helping finish: a job can cost at most
-	// 40 x <multiplier> seconds of metal income (x ecoFactor). It applies to caretakers picking a unit to repair or
-	// assist (and static repair when metal is full), and to constructors finishing our abandoned buildings (else they
-	// reclaim them). Not to the energy planner's quick-to-build test, nor to reclaim. x = game seconds; before <since>
-	// seconds the multiplier is 1. "curve": [[<seconds>, <multiplier>], ...], linear between points and clamped at the
-	// ends; [] or missing = 1 (off)
-	"build_sec": {
-		"since": 0,
-		"curve": []
-	},
-
-	// Public chat lines for testing: the ms_pull line below and the threat floor's "Defending" / "Attacking"
-	// (behaviour.json quota.attack_threat_floor). The resign line "I am defeated." is always posted
-	"chat": false,
-
-	// Public chat line "ms_pull: <value> = base <b> (mex <our mexes / all spots>%) x income <i> (<metal income> m/s) x army <a>
-	// (enemy <metal per enemy team> / ours <metal> metal = <ratio>) x mex <m> (ally <ally mexes / all spots>%) x map <p>" when ms_pull has moved by this share
-	// since the last line (0.25 = 25%), at most every 20 s; 0 = off; only with "chat": true
-	"ms_pull_chat": 0.25,
 
 	// Max percent of mexes circuit team allowed to take.
 	// If its <1.0 then expansion obeys ms_pull rule, if >=1.0 then ms_pull doesn't affect expansion (mex, pylon, energy).
 	// [<cap_percent>, <is_ally_cap>]
 	"mex_max": [2.0, false],  // 200%
+
+        // chain: a builder whose job ends takes its next one in the same frame, not on the idle pass
+        "builder_jobs": {"weight": {"low": 1, "normal": 2, "high": 5},
+        "travel": {"low": 20, "normal": 30, "high": 60}, "switch": 0.8,
+        // forward: same kind nearer than switch_forward x walk left, or another kind rating under switch_other x
+        // the current one; back toward base: never within commit_sec seconds of arrival
+        "switch_forward": 0.8, "switch_other": 0.5, "commit_sec": 4,
+        // in the opening: HIGH mex jobs weigh mex_weight, reclaim under reclaim_metal ranks normal, idle patrol_sec
+        "opening": {"mex_weight": 6, "reclaim_metal": 100, "patrol_sec": 2},
+        "chain": true, 
+	"big_assist": 1000},
+
+        // Mex board, in the opening (false = off): builders are matched to spots by arrival (job left + walk, scored as
+        // mex_front, within its nearest clusters), one spot each; a walker keeps its spot until it fails its own test
+        // (reach, its own danger rule) for 3 s, a fleeing builder keeps its spot hold_sec, and a next spot nobody walks to
+        // can move on any match. In team games, spots nearer an ally's base or factory are the ally's
+        "mex_board": {"hold_sec": 20},
+
+	// The opening, which buildpower_spots, behaviour.json guard.summon.opening_share and choke.radar.opening_share read:
+	// until "time" seconds (or a [[<map size>, <seconds>], ...] curve, as mex_escort), or 20 s after no open mex spot is
+	// left; time 0 = no opening. log: OPENING lines in infolog once a minute until "time", per builder and for the team
+	"opening": {"time": 300, "log": true},
+
+	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
+	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor
+	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder 0 = off
+	"buildpower_spots": {"per_builder": 8, "max": 12},
 
 	// Construction order delay in seconds, -1 to disable
 	// [[<start_delay>, <start_time>], [<end_delay>, <end_time>]]
@@ -337,12 +214,8 @@
 
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
-	"switch": [800, 900],
-	// Minimum factory count: at least floor(<metal income without reclaim> x ecoFactor / factory_income) factories (finished and
-	// queued); below it a new factory is due at once, as when the switch timer runs out (one at a time, the type chosen
-	// as for a switch; a due factory, by either rule, is tried at most every 30 s). Unlike a switch, which goes toward
-	// the front, it goes to the cluster nearest our base without a factory (else the base itself), as a HIGH job.
-	// infolog: a FACTORY_INCOME line per try, the factory queued or why none was. 0 = off
+	"switch": [520, 780],
+	// Minimum factory count: at least floor(<metal income without reclaim> x ecoFactor / factory_income); 0 = off
 	"factory_income": 40,
 
 	"terra": "terraunit",

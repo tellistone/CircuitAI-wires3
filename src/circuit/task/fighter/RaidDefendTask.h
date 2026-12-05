@@ -54,7 +54,11 @@ protected:
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
 	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
 	virtual bool IsContestedAllowed() const override { return false; }
+	virtual bool IsMoveAtOnce() const override;  // quota.raid_defence.move_at_once
+	virtual float GetRepathDist() const override;  // quota.raid_defence.repath_dist
 	virtual float GetLeadSec() const override;  // quota.raid_defence.lead_sec
+	virtual springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from,
+			float speed) const override;
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
@@ -63,6 +67,7 @@ private:
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
 
 	CRaidDefence::SOrder order;
+	bool isInterposed = false;  // its leader came within INTERPOSE_DIST of its goal since sent against its raid
 };
 
 } // namespace circuit

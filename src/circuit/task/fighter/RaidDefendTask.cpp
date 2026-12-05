@@ -17,7 +17,7 @@ namespace circuit {
 
 using namespace springai;
 
-static constexpr float NEW_GOAL_DIST = 200.f;  // a goal moved this far: the next update decides again
+static constexpr float INTERPOSE_DIST = 300.f;  // the leader this near its goal: it stands there (may go for its raid)
 
 CRaidDefendTask::CRaidDefendTask(ITaskManager* mgr, float powerMod)
 		: CRaidTask(mgr, FightType::RAID_DEFEND, 0.f, powerMod)
@@ -54,12 +54,19 @@ void CRaidDefendTask::OnUnitIdle(CCircuitUnit* unit)
 
 void CRaidDefendTask::SetOrder(const CRaidDefence::SOrder& value)
 {
-	const bool isNew = (value.body != order.body) || (value.raidId != order.raidId) || (value.isFight != order.isFight)
-			|| (value.goal.SqDistance2D(order.goal) > SQUARE(NEW_GOAL_DIST));
+	const bool isNewRaid = (value.body != order.body) || (value.raidId != order.raidId);
+	const bool isNew = isNewRaid || (value.isFight != order.isFight)
+			|| (value.goal.SqDistance2D(order.goal) > SQUARE(GetRepathDist()));  // the next update decides again
 	order = value;
+	const int frame = manager->GetCircuit()->GetLastFrame();
 	if (isNew) {  // decide at the next update, not a second later
-		lastTouched = std::min(lastTouched, manager->GetCircuit()->GetLastFrame() - FRAMES_PER_SEC);
+		lastTouched = std::min(lastTouched, frame - FRAMES_PER_SEC);
 	}
+	if (isNewRaid) {
+		isInterposed = false;  // a new raid: between it and our statics first (a goal moving with its raid: no)
+	}
+	isInterposed = isInterposed || ((leader != nullptr) && utils::is_valid(order.goal)
+			&& (leader->GetPos(frame).SqDistance2D(order.goal) <= SQUARE(INTERPOSE_DIST)));
 }
 
 float CRaidDefendTask::GetPlanBoost(const AIFloat3& pos) const
@@ -78,8 +85,13 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 	if (isZone) {
 		return true;  // quota.protect: committed to its ward's fight
 	}
-	if (GetMilitaryMgr()->GetRaidDefence()->IsRaidMember(order.raidId, enemy->GetId())) {
-		return true;  // the enemy group the plan sent it against
+	// The enemy group the plan sent it against: once it stood at its goal (between that raid and our statics), not on
+	// the way there (quota.raid_defence.interpose_first; else at once)
+	const CRaidDefence* raidDefence = GetMilitaryMgr()->GetRaidDefence();
+	if ((isInterposed || !raidDefence->GetConfig().isInterposeFirst)
+		&& raidDefence->IsRaidMember(order.raidId, enemy->GetId()))
+	{
+		return true;
 	}
 	return IsInContact(enemy, isCurrent);  // it fights back wherever it is
 }
@@ -93,6 +105,25 @@ bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitD
 float CRaidDefendTask::GetLeadSec() const
 {
 	return GetMilitaryMgr()->GetRaidDefence()->GetConfig().leadSec;
+}
+
+bool CRaidDefendTask::IsMoveAtOnce() const
+{
+	return GetMilitaryMgr()->GetRaidDefence()->GetConfig().isMoveAtOnce;
+}
+
+float CRaidDefendTask::GetRepathDist() const
+{
+	return GetMilitaryMgr()->GetRaidDefence()->GetConfig().repathDist;
+}
+
+AIFloat3 CRaidDefendTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
+{
+	// The plan's raid, far off: toward the plan's goal for it (between it and our statics) instead
+	const CRaidDefence* raidDefence = GetMilitaryMgr()->GetRaidDefence();
+	return raidDefence->IsRaidMember(order.raidId, enemy->GetId())
+			? raidDefence->GetLeadPos(enemy, from, speed, order.goal)
+			: raidDefence->GetLeadPos(enemy, from, speed);
 }
 
 float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const

@@ -7,6 +7,67 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
+  `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
+  already the same). Keys the production files leave out take their code defaults, as in production: the
+  `missileskirm`, `transport`, `cloaked_raider` and `bomber` responses, the land factories' `air` tiers and two
+  `water` tiers of factoryhover, `porcupine.superweapon.energy_first`, commander `hide.latch`, and economy
+  `link_stuck_sec`, `overflow`, `mex_rebuild` and `builder_jobs.big_assist_ally`.
+
+- **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
+  screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
+  worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
+  2.2x; at 0, lateness alone. New key: `screen_value_power`. At 0.5 (77 games, with the distance blend, `margin`
+  0.5) it did worse than 1 on nearly every count: metal lost to raiders 699 against 600, mexes lost 4.8 against 4.4,
+  counterattack kills off our ground 169 m against 242 m; so the default stays 1.
+
+- **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
+  - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
+    `interpose_near_sec` (6 s). Farther out it heads more and more for the plan's goal instead (the interpose spot, or
+    our static nearest the raid), all of the way from `interpose_far_sec` (12 s) on, smoothly between.
+  - Other enemies (those in contact, a protect ward's) keep the plain lead; anchored riots are unchanged (already held
+    within `riot_leash` of their spot). `interpose_far_sec` <= `interpose_near_sec`: off.
+  - Over 79 six-minute games each against ZKGBAI's raid rush at `margin` 0.5 (with it | without): metal lost to
+    raiders 600 | 611, mexes lost 4.4 | 4.7, constructors lost 0.9 | 1.0, mexes at 6 min 5.6 | 5.4, enemy mexes
+    destroyed 1.4 | 1.1, counterattack kills off our ground 242 m | 213 m; army at 6 min 2522 | 2578. Each gap is
+    about one standard error or less, but all but the army row point the same way.
+  - New keys: `interpose_near_sec`, `interpose_far_sec`.
+
+- **Raid defence logs how well the main body is placed.**
+  - Debug logs: `RAIDDEF late` (a raid's first hit on our assets, and how far off the main body and our nearest group
+    were), `hold` (why the screening main body doesn't attack a raid hitting us), and `pair` with the state line
+    (what a two-spot split would gain, each half holding `cof_fight`).
+  - Tried and not kept, over 80 to 160 six-minute games: a goal-aware screen (a raid's heading as its target,
+    weighting the sites it heads for) and a screen safety rule of `cof_fight` alone with `interdict_sec`. A raid's
+    heading foretold its target worse than its soonest site did (64% against 74%, 6 s ahead), and neither change
+    brought the main body nearer or cut losses. `margin` 1.0 cut losses a little but keeps too many raiders home
+    from raiding; the default stays 0.66. No new keys.
+
+- **Raid defence groups get between the raid and our statics first, and react faster.**
+  - The lead on a moving raider fades with our travel time to it: full within `lead_full_sec` (2 s), none from
+    `lead_none_sec` (6 s) on, smoothly between. A far raid's turns no longer swing our route; a near one's still do.
+  - `interpose_first` (off): a defence group may attack the raid it was sent against only once its leader has reached
+    its goal (within 300 elmos) since it was sent against that raid. On the way it fights only what it is in contact
+    with. Off by default: in 40 games it killed about 20% fewer raiders and lost no fewer mexes.
+  - `repath_dist` (100, was a fixed 200): a defence group whose goal moves this far decides and routes again at once.
+  - `move_at_once` (off): while a route is planned the units walk straight to where it goes: a defence group to its
+    new goal, or to the nearest raider's meet point when it routes at raiders; an anchored riot whose spot moved
+    toward halfway from its site to the raid. Off by default: every version with it lost about twice the factories.
+  - Anchored riots re-face sooner and are harder to bait: their spot moves after `anchor_move_dist` (100, was a fixed
+    150), and they hunt only within `riot_leash` (0.5, was 1) x their range of it.
+  - Riots spread out over neighbouring sites: when riots pick sites, a riot, and the called commander, counts at every
+    site within `riot_spread_dist` (480) of its own, so two riots no longer stand side by side at a factory and the mex
+    cluster beside it. 0 counts a riot only at its own site, and the commander at none, as before.
+  - Sites close together merge: two sites within `site_merge_dist` (360) merge however few there are (not two
+    factories), into the factory's or the more valuable one. Before, sites merged only past `max_sites` (12), so a
+    factory and the mex cluster beside it were two sites.
+  - New keys: `quota.raid_defence.lead_full_sec`, `lead_none_sec`, `interpose_first`, `move_at_once`, `repath_dist`,
+    `anchor_move_dist`, `riot_leash`, `riot_spread_dist`, `site_merge_dist`.
+
+- **An enemy Kodachi (`tankraid`) counts as a raider.** Its config role was `scout` only, so raid defence never
+  tracked a Kodachi raid: in 59 games against ZKGBAI, all 45 of our losses to Kodachis came with no raid tracked. Its
+  role is now `["scout", "raider"]`: ours is still a scout, the enemy's is a raider too (raid defence, the response).
+
 - **Raid defence counts fast unknown radar blips as raiders.** A ground blip never in sight that has moved at
   `blip_speed` (88 elmos/s) or faster counts as a `blip_as` (`shieldraid`) for raid tracking and the siege
   check, until it is seen. Once counted it stays counted while it stops to shoot. ZK raiders go 90 elmos/s and up,
@@ -36,10 +97,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **A lost mex is rebuilt by the nearest free constructor once its spot is safe (`economy.mex_rebuild`).**
   - A finished mex we lose gets its job back once its spot has had no surface threat for `safe_sec` (3), doubled for
-    each earlier loss at that spot (at most x32), so a contested spot isn't fed constructor after constructor. The
-    nearest constructor that walks there within `pull_sec` (20) is taken off its job for it, if it is idle or on a job
-    below HIGH priority. The commander is never pulled, and a builder is pulled to a spot only once. A wider pull (any
-    task but a mex, the commander too) lost more to raiders in tests: median 590 m over 58 games against 462 m over 40.
+    each earlier loss at that spot (x1, x2, x4; after 3 losses the count starts again), so a contested spot isn't fed
+    constructor after constructor. The nearest constructor that walks there within `pull_sec` (20) is taken off its job
+    for it, if it is idle or on a job below HIGH priority. The commander is never pulled, and a builder is pulled to a
+    spot only once. A wider pull (any task but a mex, the commander too) lost more to raiders in tests: median 590 m
+    over 58 games against 462 m over 40.
   - The opening's mex planner leaves these spots alone. `pull_sec` 0 turns it off, and the old 20 s check comes back.
   - `MEX_REBUILD` log lines.
 

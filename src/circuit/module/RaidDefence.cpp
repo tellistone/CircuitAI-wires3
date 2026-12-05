@@ -125,6 +125,7 @@ CRaidDefence::CRaidDefence(CCircuitAI* circuit, const SConfig& cfg)
 		, nextSiteId(1)
 		, isDispersed(false)
 		, concentrateFrame(-1)
+		, pairGain(0.f)
 		, oneSiege(0.f)
 		, outnumberedFrame(-1)
 		, stateLogFrame(-STATE_LOG_FRAMES)
@@ -396,9 +397,10 @@ void CRaidDefence::UpdateSites(int frame)
 		});
 		addStatic((i >= 0) ? next[i] : addSite(j.pos), j.unit, j.pos, j.value);
 	}
-	// The two nearest (not two factories) merge, into the factory's or the more valuable one: the sites stay spread over
-	// our ground, and an outlying expansion keeps a site of its own (riots anchor at sites)
-	while (next.size() > cfg.maxSites) {
+	// The two nearest (not two factories) merge, into the factory's or the more valuable one, while there are more than
+	// max_sites or they are within site_merge_dist: the sites stay spread over our ground, and an outlying expansion
+	// keeps a site of its own (riots anchor at sites)
+	while (true) {
 		size_t a = 0, b = 0;
 		float minSqDist = std::numeric_limits<float>::max();
 		for (size_t i = 0; i < next.size(); ++i) {
@@ -411,8 +413,8 @@ void CRaidDefence::UpdateSites(int frame)
 				}
 			}
 		}
-		if (a == b) {
-			break;  // only factories left
+		if ((a == b) || ((next.size() <= cfg.maxSites) && (minSqDist > SQUARE(cfg.siteMergeDist)))) {
+			break;  // only factories left, or few enough and none too near
 		}
 		if ((next[a].factoryId < 0) && ((next[b].factoryId >= 0) || (next[b].value > next[a].value))) {
 			std::swap(a, b);  // a: the one kept
@@ -1011,6 +1013,14 @@ const CRaidDefence::SRaid* CRaidDefence::FindRaid(int id) const
 	return (it != raids.end()) ? &*it : nullptr;
 }
 
+const CRaidDefence::SRaid* CRaidDefence::FindRaidOf(ICoreUnit::Id enemyId) const
+{
+	auto it = std::find_if(raids.begin(), raids.end(), [enemyId](const SRaid& r) {
+		return std::binary_search(r.members.begin(), r.members.end(), enemyId);
+	});
+	return (it != raids.end()) ? &*it : nullptr;
+}
+
 int CRaidDefence::FindSite(int id) const
 {
 	auto it = std::find_if(sites.begin(), sites.end(), [id](const SSite& s) { return s.id == id; });
@@ -1250,6 +1260,19 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	return goal;
 }
 
+AIFloat3 CRaidDefence::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed,
+		const AIFloat3& goal) const
+{
+	// Where it meets it; from interpose_near_sec of our travel time to it now, more and more toward goal instead, all
+	// of the way from interpose_far_sec on: a far raid isn't chased, it is waited for between it and our statics
+	const AIFloat3 lead = enemy->GetInterceptPos(from, speed, cfg.leadSec, cfg.leadFullSec, cfg.leadNoneSec);
+	if (!utils::is_valid(goal)) {
+		return lead;
+	}
+	const float sec = from.distance2D(enemy->GetPos()) / std::max(speed, 1.f);
+	return goal + (lead - goal) * utils::smooth_fade(sec, cfg.interposeNearSec, cfg.interposeFarSec);
+}
+
 AIFloat3 CRaidDefence::GetNearestStatic(const SSite& s, const AIFloat3& pos) const
 {
 	// The site's static (or constructor) nearest pos, still alive; -RgtVector: none
@@ -1318,6 +1341,9 @@ void CRaidDefence::UpdateMainBody(int frame)
 	if (target != nullptr) {
 		SetPosture(b, Posture::ATTACK, target->id, GetRaidGoal(b, *target), frame);
 		return;
+	}
+	if (circuit->IsDebugLog()) {
+		LogHold(b);
 	}
 	// Screen; from a fire sack only once the posture has held and the screen point holds cof_fight
 	const AIFloat3 screen = PickScreen(b, frame);
@@ -1396,6 +1422,7 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 	// from it to a site less the earliest raid's) over the attractive sites not conceded is least
 	const std::vector<SRaid>& threats = isStandby ? phantoms : raids;
 	const size_t n = sites.size();
+	pairGain = 0.f;
 	std::vector<float> early(n);
 	float maxValue = 1.f;
 	for (size_t i = 0; i < n; ++i) {
@@ -1464,16 +1491,42 @@ AIFloat3 CRaidDefence::PickScreen(SBody& b, int frame)
 		return (sack >= 0) ? sites[sack].pos : GetHome();
 	}
 	// Each candidate's worst value-weighted lateness over the held sites: late x value, early / value, so value always
-	// raises the urgency (a cheap site we're early to doesn't draw the screen)
+	// raises the urgency (a cheap site we're early to doesn't draw the screen); value ^ screen_value_power, so under 1
+	// soonness counts more against value
+	auto urgency = [&](size_t i, float sec) {
+		const float late = sec - early[i];
+		const float value = std::max(std::pow(sites[i].value / maxValue, cfg.screenValuePow), 0.01f);
+		return (late >= 0.f) ? late * value : late / value;
+	};
 	std::vector<float> scores(safe.size(), -std::numeric_limits<float>::max());
 	for (size_t k = 0; k < safe.size(); ++k) {
 		for (size_t i = 0; i < n; ++i) {
-			const float value = std::max(sites[i].value / maxValue, 0.01f);
-			const float late = secs[k][i] - early[i];
-			scores[k] = isHeld[i] ? std::max(scores[k], (late >= 0.f) ? late * value : late / value) : scores[k];
+			scores[k] = isHeld[i] ? std::max(scores[k], urgency(i, secs[k][i])) : scores[k];
 		}
 	}
 	const size_t best = std::min_element(scores.begin(), scores.end()) - scores.begin();
+	if (circuit->IsDebugLog()) {
+		// A split's worth: the best pair of spots that each hold cof_fight with half the strength, each held site from
+		// the nearer of the two
+		std::vector<bool> isHalfSafe(safe.size());
+		for (size_t k = 0; k < safe.size(); ++k) {
+			isHalfSafe[k] = (GetCofAt(0.5f * b.strength, safe[k]) >= cfg.cofFight);
+		}
+		float pairBest = scores[best];
+		for (size_t k = 0; k < safe.size(); ++k) {
+			for (size_t l = k + 1; l < safe.size(); ++l) {
+				if (!isHalfSafe[k] || !isHalfSafe[l]) {
+					continue;
+				}
+				float score = -std::numeric_limits<float>::max();
+				for (size_t i = 0; i < n; ++i) {
+					score = isHeld[i] ? std::max(score, urgency(i, std::min(secs[k][i], secs[l][i]))) : score;
+				}
+				pairBest = std::min(pairBest, score);
+			}
+		}
+		pairGain = scores[best] - pairBest;
+	}
 	// The current point is kept unless another beats it by SCREEN_SWITCH_SEC for posture_hold_sec
 	const bool isCurSafe = isScreen && utils::is_valid(b.goal) && (safe.front() == b.goal);
 	if (!isCurSafe || (best == 0)) {
@@ -1641,7 +1694,8 @@ void CRaidDefence::UpdateAnchors()
 	// gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor, short,
 	// riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
 	// stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot answers a
-	// tier: the rest spread by need and count, not all to one constructor
+	// tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the called
+	// commander, is at every site within riot_spread_dist of its own
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1665,10 +1719,19 @@ void CRaidDefence::UpdateAnchors()
 		CCircuitUnit* unit = circuit->GetTeamUnit(id);
 		return (unit != nullptr) ? GetOurPower(unit) : 0.f;
 	};
+	auto spread = [this, n, &count](int j, int add) {
+		for (size_t i = 0; i < n; ++i) {
+			count[i] += (sites[i].pos.SqDistance2D(sites[j].pos) <= SQUARE(cfg.riotSpreadDist)) ? add : 0;
+		}
+	};
 	for (const auto& kv : anchors) {
 		const int i = FindSite(kv.second.siteId);
 		need[i] -= powerOf(kv.first);
-		++count[i];
+		spread(i, 1);
+	}
+	const int called = FindSite(call.post.siteId);
+	if ((cfg.riotSpreadDist > 0.f) && (call.commId >= 0) && (called >= 0)) {
+		spread(called, 1);
 	}
 	auto isShort = [&need](int i) { return need[i] > 0.f; };
 	auto tier = [&](int i) {
@@ -1680,7 +1743,7 @@ void CRaidDefence::UpdateAnchors()
 		const int own = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
 		if (own >= 0) {  // judged without it
 			need[own] += powerOf(id);
-			--count[own];
+			spread(own, -1);
 		}
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
@@ -1692,13 +1755,13 @@ void CRaidDefence::UpdateAnchors()
 			continue;
 		}
 		if (isMove) {
-			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i)",
+			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f)",
 					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[to].id,
-					(own >= 0) ? sites[own].id : -1);
+					(own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z);
 			anchors[id] = SAnchor{sites[to].id};
 		}
 		need[to] -= powerOf(id);
-		++count[to];
+		spread(to, 1);
 	}
 	ReleaseRiots(hunters);
 	for (auto& kv : anchors) {
@@ -1782,13 +1845,15 @@ bool CRaidDefence::UpdateAnchor(SAnchor& a, float range) const
 {
 	// Interposed, not chasing: half its range outside its site toward the site's earliest raid (a phantom in standby),
 	// past its outermost static (at most half the way left), shifting as the raid moves; no raid: the site. Moved past
-	// ANCHOR_MOVE_DIST only; true when it moved
+	// anchor_move_dist only; true when it moved
 	const SSite& s = sites[FindSite(a.siteId)];
 	const AIFloat3 spot = utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, 0.5f * range, 0.5f) : s.pos;
-	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(ANCHOR_MOVE_DIST))) {
+	if (utils::is_valid(a.spot) && (a.spot.SqDistance2D(spot) <= SQUARE(cfg.anchorMoveDist))) {
 		return false;  // a site that moved a little (a constructor's next job) keeps it too
 	}
 	a.spot = spot;
+	a.dash = utils::is_valid(s.earlyAnyPos) ? AIFloat3((s.pos + s.earlyAnyPos) * 0.5f) : spot;
+	CTerrainManager::CorrectPosition(a.dash);
 	return true;
 }
 
@@ -1862,7 +1927,8 @@ void CRaidDefence::UpdateCall(int frame)
 	call.commId = comm->GetId();
 	call.post.siteId = sites[best].id;
 	place(sites[best]);
-	circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f", call.post.siteId, sites[best].GetShortfall());
+	circuit->DLOG("RAIDDEF call: commander to site #%i, shortfall %.1f, at (%.0f, %.0f)", call.post.siteId,
+			sites[best].GetShortfall(), sites[best].pos.x, sites[best].pos.z);
 }
 
 CCircuitUnit* CRaidDefence::GetCommander() const
@@ -2187,6 +2253,9 @@ bool CRaidDefence::IsAsset(const CCircuitDef* cdef)
 void CRaidDefence::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	if (IsOn() && (attacker != nullptr) && IsAsset(unit->GetCircuitDef())) {
+		if (circuit->IsDebugLog()) {
+			LogLate(unit, attacker);
+		}
 		attackers[attacker->GetId()] = circuit->GetLastFrame();
 	}
 }
@@ -2249,13 +2318,11 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 	}
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
-	auto it = std::find_if(raids.begin(), raids.end(), [attacker](const SRaid& r) {
-		return (attacker != nullptr) && std::binary_search(r.members.begin(), r.members.end(), attacker->GetId());
-	});
+	const SRaid* r = (attacker != nullptr) ? FindRaidOf(attacker->GetId()) : nullptr;
 	char raid[160];
 	snprintf(raid, sizeof(raid), "%s", (attacker != nullptr) ? "no tracked raid" : "no known attacker");
-	if ((it != raids.end()) && (it->hist.trackFrame >= 0)) {
-		const SRaid::SHistory& h = it->hist;
+	if ((r != nullptr) && (r->hist.trackFrame >= 0)) {
+		const SRaid::SHistory& h = r->hist;
 		char attack[32] = "never";
 		if (h.attackFrame >= 0) {
 			snprintf(attack, sizeof(attack), "%.0f s after", float(h.attackFrame - h.trackFrame) / FRAMES_PER_SEC);
@@ -2265,7 +2332,7 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 			snprintf(ours, sizeof(ours), "%.0f s", h.ourSec);
 		}
 		snprintf(raid, sizeof(raid), "raid #%i, tracked %.0f s before, %.0f s from site #%i then (us %s), attacked %s",
-				it->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, ours, attack);
+				r->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, ours, attack);
 	}
 	float nearest = -1.f;  // none
 	for (const SGroup& g : groups) {
@@ -2289,8 +2356,50 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; plan %s, nearest group %.0f elmos off; killer %s; raid "
 			"force %.1f; commander %.0f elmos off%s, nearest riot %.0f elmos off (%i anchored), turret cover %.1f",
 			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, plan, nearest,
-			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown", (it != raids.end()) ? it->force : -1.f,
-			distOf(comm), ((comm != nullptr) && IsCalled(comm)) ? " (called)" : "", riot, (int)anchors.size(), GetCoverAt(pos));
+			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown", (r != nullptr) ? r->force : -1.f,
+			distOf(comm), ((comm != nullptr) && IsCalled(comm)) ? " (called)" : "", riot, (int)anchors.size(),
+			GetCoverAt(pos));
+}
+
+void CRaidDefence::LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const
+{
+	// A raid's first hit on our assets (no member of it hit one within ATTACKER_FRAMES): the main body's travel time to
+	// that site (at its pace) and our nearest defence group's, the screen's measure of being in place
+	const SRaid* r = FindRaidOf(attacker->GetId());
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	const int i = FindNearestSite(sites, pos, [](const SSite&) { return true; });
+	if ((r == nullptr) || IsHitting(*r) || (i < 0)) {
+		return;
+	}
+	const SSite& s = sites[i];
+	const bool isMain = !isDispersed && utils::is_valid(main.pos);
+	const float groupSec = GetGroupSec(s);
+	circuit->DLOG("RAIDDEF late: raid #%i (force %.1f) first hits site #%i at (%.0f, %.0f); main body %s %.1f s off "
+			"(%.1f), nearest group %.1f s off", r->id, r->force, s.id, pos.x, pos.z,
+			isMain ? POSTURE_NAMES[static_cast<int>(main.posture)] : "dispersed",
+			isMain ? GetSec(s, main.pos, main.pace) : -1.f, main.strength, (groupSec < NONE_SEC) ? groupSec : -1.f);
+}
+
+void CRaidDefence::LogHold(const SBody& b) const
+{
+	// Each raid in sight hitting our assets that the main body doesn't attack: the first of MayAttack's checks it
+	// fails, the core's time there (IsInReach's) and COF there with it (IsBeaten's)
+	if (!utils::is_valid(b.pos)) {
+		return;
+	}
+	for (const SRaid& r : raids) {
+		if (!IsHitting(r) || (r.unseenSec > 0.f)) {
+			continue;
+		}
+		const char* why = !IsTarget(r) ? "not a target"
+				: (detachments.find(r.id) != detachments.end()) ? "a detachment's"
+				: !IsInReach(b, r, false) ? "out of reach"
+				: !IsBeaten(r, b.strength, false) ? "not beaten"
+				: "fresh from a withdraw";
+		circuit->DLOG("RAIDDEF hold: raid #%i (force %.1f) hitting at (%.0f, %.0f), %s: %.1f s off at pace %.0f, COF "
+				"%.2f", r.id, r.force, r.pos.x, r.pos.z, why, GetSecTo(b.pos, b.pace, r.pos), b.pace,
+				GetCofAt(b.strength, r.pos));
+	}
 }
 
 void CRaidDefence::LogState(int frame)
@@ -2336,6 +2445,9 @@ void CRaidDefence::LogState(int frame)
 			detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
 			(call.post.siteId >= 0) ? ("at site #" + utils::int_to_string(call.post.siteId)).c_str() : "free",
 			(int)phantoms.size(), siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
+	if (!isDispersed && !isStandby && (main.posture == Posture::SCREEN)) {
+		circuit->DLOG("RAIDDEF pair: a split would gain %.1f s", pairGain);
+	}
 }
 
 void CRaidDefence::Log()

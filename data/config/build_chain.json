@@ -7,112 +7,46 @@
 		"turretaalaser", "staticcon", "turretheavy", "staticshield", "turretemp",
 	//       10             11               12            13                14
 		"turretantiheavy", "staticarty", "turretaafar", "turretaaheavy", "turretgauss",
-	//       15		        16
-		"staticantinuke", "staticheavyradar"
+	//       15		        16                   17
+		"staticantinuke", "staticheavyradar", "staticradar"
 	],
 	// Actual number of defences per cluster bounded by income
-	"land":  [0, 0, 1, 3, 5, 1, 2, 14, 1, 9, 5, 6, 2, 3, 5, 0, 8, 9, 14, 1, 3, 6, 16, 12, 11, 13],
+	"land":  [0, 0, 1, 3, 5, 1, 2, 14, 1, 9, 5, 6, 2, 3, 5, 0, 8, 9, 14, 1, 3, 6],
 	"water": [4, 1, 6, 4, 4, 3, 5, 9, 16],
-	// Preventive defences: towers a cluster gets outside porc mode, the first <count> of "land"/"water", in total over
-	// all the cluster's mex points (towers already there, porc ones too, count; a geothermal vent's point is its own).
-	// chance = prevent x prevent_map x prevent_mex x the turret account's army multiplier (budget.army below, so free
-	// towers slow with the account); count = its whole part, plus 1 with the odds of its fraction
-	// (0.5 = a 50% chance of 1 tower, 1.5 = 1 tower and a 50% chance of a 2nd). Each cluster throws its dice once, the
-	// first time it is defended; it rolls again with the same dice every prevent_reroll[0] s (the new count replaces
-	// the old) and on a sighting: an enemy in LOS that can hit ground (air included) within mex LOS of our mex there,
-	// at most once per prevent_reroll[1] s since the last roll; a sighting's roll can only raise the count. So the
-	// count moves only with the chance (the mex share). A roll never cancels a queued or built tower.
-	// Missing keys: prevent 1, prevent_reroll [180, 30], curves x1 (missing or []), prevent_air off.
-	"prevent": 0.5,
-	"prevent_reroll": [180, 30],  // [seconds between rolls, min seconds since the last roll for a sighting to force one]
+	"prevent": 0.66,
+	"prevent_reroll": [360, 30],  // [seconds between rolls, min seconds since the last roll for a sighting to force one]
 	// Multiplier curves [[<x>, <multiplier>], ...], linear between points, flat beyond the ends
-	"prevent_map": [[32, 1.5], [128, 0.7]],  // x = map area in 512-elmo squares (16x16 = 256) / players on our team
-	"prevent_mex": [[0.2, 0.6], [0.5, 1.2]],  // x = ally-team finished mexes / all metal spots
+	"prevent_map": [[64, 1.00], [256, 0.66]],  // x = map area in 512-elmo squares (16x16 = 256) / players on our team
+	"prevent_mex": [[0.33, 1.0], [0.66, 2.0]],  // x = ally-team finished mexes / all metal spots
 	"prevent_air": "turretmissile",  // first tower after a sighting of a flying enemy; "" = off
-	// Team games. own_clusters: towers (preventive and porc) only on clusters we own: the ally with the most finished
-	// mexes there owns it (the lower team id on a tie) and keeps it until another has strictly more, or it has none
-	// left; a cluster with no finished mex is no one's; our geo's vent always counts. The owner answers sightings at
-	// every ally's mex in its clusters. The preventive dice are shared by the ally team, so a new owner rolls the same
-	// count. ally_cover: a cluster's preventive total counts the larger of the towers booked on its points (queued and
-	// built, by every Wires ally) and the metal of the ally team's towers, ours too, nanoframes and stunned ones
-	// included, that can hit ground (water on a water point) within range of one of its mex points (off-point and
-	// human towers; range halved past 1000, as for attack cover). Missing = true
+        "geo": true,
+
 	"own_clusters": true,
 	"ally_cover": true,
-	// Geothermal vents as clusters: a vent that no mex defence point covers gets its own point (in its nearest
-	// cluster's list, sharing that cluster's preventive roll). Our geo there is defended like a mex: when it finishes
-	// and on a sighting (prevent_reroll[1]); towers for a vent stay at the vent. Vent points never count as the
-	// cluster's defence (mex escort) or its front positions. Missing = false
-	"geo": true,
-	"amount": {  // income bound factor
-		"offset": [-0.15, 0.4],
-		// Amount factor: 4x4 ~ 1.85, 20x20 ~ 1.45
-		"factor": [1.55, 1.30],
-		"map": [4, 20]
-	},
-	// The turret account: one budget for every armed defence the AI queues that can hit ground or water (shields,
-	// storages, caretakers, radars, Claw mines, missiles, behaviour.json turret.not_defence and anti-air-only turrets
-	// aren't turrets here, and cost it nothing), but preventive ones. It fills at <share> x avg metal income x
-	// min(economy.json ms_pull, 1) x <map> x <mex> x <army> x <army_ratio>, up to <bank_sec> seconds of that (or the dearest tower a waiting
-	// spender asked for in the last 2 minutes), and starts at <start> metal. A tower is charged as it is queued and
-	// refunded if called off before it starts.
-	//   - wait for the balance to cover a tower: porc mode (a cluster's towers and its chokes'), the turret picker
-	//     (behaviour.json turret callers, which check the dearest def they might pick), the creep (turret.creep_budget
-	//     x it), a mex job's tower against an enemy mex, the base timetable below and build_chain hub towers (a hub
-	//     turret the balance doesn't cover leaves its chain and waits, while the building it guards stands; queued at
-	//     LOW). A base or hub turret waits on its own, never behind another, and for <wait_sec> at most past its time
-	//     (or since it was held): then it is queued anyway, and the balance may go below zero
-	//   - charged but never refused, the balance may go below zero: a cornered builder's tower, choke.radar.guard,
-	//     test orders, anything else
-	//   - free: preventive towers (a cluster outside porc mode, as many as the prevent roll gives)
-	// A finished armed defence of ours that dies pays <loss_refund> x what it was charged back (a free one pays
-	// nothing) if it could fight back: its killer known and mobile (an enemy turret stays, and a rebuild in its reach
-	// dies again), and its longest range no longer than the turret's against the killer's kind (a ship, hover or
-	// amphibian: the turret's longer of land and water range, so an Urchin counts against ships). Not artillery or
-	// skirmishers that outrange it, a flier over a Lotus, an unseen killer or a capture. Past the cap if need be (the
-	// account then stops filling until spending brings it below), so a lost position can be rebuilt. The per-point cap (amount x income) still bounds each defence point.
-	// <mex_loss>: metal paid in when a finished mex of ours dies, whatever killed it (an unseen killer too; a capture
-	// isn't a death), past the cap as above.
-	// <map>, <mex> and <army>: multiplier curves [[<x>, <multiplier>], ...] as prevent_map and prevent_mex (linear
-	// between points, flat beyond the ends; missing or [] = x1): map x = map area in 512-elmo squares (16x16 = 256) /
-	// players on our team, fixed for the game; mex x = ally-team finished mexes / all metal spots, every 10 s; army x =
-	// the metal of our finished turrets (those on this account) / our army's (finished combat units, not constructors
-	// or the commander; no army counts as 1 metal), every 10 s, so turret spending slows once turrets outweigh the
-	// army we'd need to hold the ground; x1 before <army_since> seconds of game time (the opening's base towers come
-	// before its army). The preventive chance (above) takes the same army multiplier.
-	// <army_ratio>: a multiplier curve as above, x = the known enemy army's metal per enemy team (hidden enemies fading)
-	// / our army's, exactly the x of economy.json ms_pull_army (1 = even, 2 = they have twice ours per team; no army
-	// of ours: the curve's last point), every 10 s; x1 before <army_ratio_since> seconds of game time and while no
-	// enemy army is known. The preventive chance doesn't take it. E.g. "army_ratio": [[0.5, 0.7], [2, 1.5]] spends
-	// more on turrets when behind, less when ahead.
-	// <start>: metal the account holds at the start, so the first base tower goes on time.
-	// <since>: seconds of game time (or a [[<map size>, <seconds>], ...] curve, as economy.json mex_escort) before
-	// planned towers may spend it: porc, the base timetable (a base tower due
-	// earlier, such as the Lotus at 10 s, waits until then, and wait_sec counts from then), hub towers, the creep,
-	// choke.radar.guard and the short choke, enemy line and artillery callers. Before it only the reactive ones: a
-	// turret near an enemy or after a flee, a cornered builder's, a tower against an enemy mex, so the opening's metal
-	// goes to mexes. Preventive towers are free and never wait. 0 = off.
-	// Missing keys: 0.1, 60 s, 2, mex_loss 0, x1 curves, start 0, wait_sec 120, since 120, army_since 0 and army_ratio_since 0. Logged once a minute as
-	// TURRET BUDGET, with the spend by spender and turrets lost
-	"budget": {"share": 0.1, "bank_sec": 60, "loss_refund": 2, "mex_loss": 50, "start": 90, "wait_sec": 120, "since": 120,
+
+
+	"budget": {"share": 0.11, "bank_sec": 300, "loss_refund": 2, "start": 90, "wait_sec": 0, "mex_loss": 0,
 		"map": [[64, 1.00], [256, 0.66]],
-		"mex": [[0.33, 1.00], [0.66, 1.00]],
-		"army": [[0.25, 1.00], [0.35, 0.34]], "army_since": 300},
+		"mex": [[0.20, 0.50], [0.6, 1.34]],
+		"army_ratio": [[0.5, 0.66], [2, 1.34]],
+		"army": [[0.25, 1.00], [0.35, 0.34]], "army_since": 400, "since": 0},
+
+	"amount": {  // income bound factor
+		"offset": [-0.3, 0.3],
+		// Amount factor: 4x4 ~ x1.85, 20x20 ~ 1.45
+		"factor": [0.75, 0.35],
+		"map": [8, 16]
+	},
 
 
-	// Base defence and time to build it, in seconds; an account turret waits up to budget.wait_sec (above) past its time for the balance
-	"base": [[0, 10], [1, 300], [0, 310], [1, 400], [6, 450], [0, 500], [16, 600], [5, 660], [1, 990], [5, 1160], [1, 1380], [2, 1680], [13, 1800], [15, 1850]],
+	// Base defence and time to build it, in seconds
+	"base": [[0, 40], [0, 300], [0, 510], [0, 700], [5, 1000], [1, 1100], [5, 1160], [1, 1380], [2, 1680]],
 
 	"superweapon": {
 		"unit":   ["raveparty", "staticnuke", "staticheavyarty", "zenith", "mahlazer", "staticantinuke"],  // FIXME: last aren't superweapon
 		"weight": [ 0.10,         0.20,        0.20,              0.10,     0.10,    0.10],
 
-		"condition": [16, 20000],  // [<Minimum income>, <maximum seconds to build>]
-		// Big energy first: no new superweapon (idle builder or escalation) before we have this many of each (nanoframes
-		// count), each capped at its economy.energy limit; a def that can't be built yet doesn't count. One under way is
-		// still finished. Missing = this; {} = off
-		"energy_first": {"energyfusion": 2, "energysingu": 1},
-
+		"condition": [32, 20000],  // [<Minimum income>, <maximum seconds to build>]
 		// Cannons (Big Bertha, Disco Rave Party) go on the best spot within radius elmos of their old site: the most
 		// metal of known enemy buildings (and free metal spots on the enemy's half at half a mex's) in reach of a clear
 		// low arc, up to 1 + height for standing 150 elmos above them, halved at radius from the old site; in our
@@ -125,7 +59,6 @@
 },
 
 // Escalation mode: superweapons and singus instead of army. Checked every <interval> s. Turns on when all hold:
-//   - at least <since> s of game time have passed (0 = from the start)
 //   - the allied team's mobile army (finished, no constructors or commanders; ours included) is at least
 //     <army_ratio>[0] x the known enemy mobile army (quota.enemy_half_life fading, as economy.ms_pull_army)
 //   - an enemy unit of <enemy> is known (seen and not seen dying)
@@ -154,13 +87,12 @@
 	"interval": 2,
 	"army_ratio": [2.0, 1.5],  // [<on>, <off>]
 	"min_on": 60,
-	"since": 480,
 	"max_build_sec": 420,
 	"builder_share": 0.7,
 	"singu_share": 0.34,
 	"stale": 60,
 	"comm": false,
-	"terraform": true,
+	"terraform": false,
 	"enemy": ["staticheavyarty", "staticarty", "turretheavy", "turretantiheavy", "raveparty", "staticnuke", "zenith", "mahlazer"],
 	"super": {
 		"unit":   ["raveparty", "staticnuke", "zenith", "mahlazer", "staticheavyarty"],
@@ -171,16 +103,14 @@
 	// <super>: [<enemy unit>, ...] known enemy units that make it useless: it isn't picked while one is known
 	"counter": {"staticnuke": ["staticantinuke"]},
 	"singu": "energysingu",
-	"delay": [1, 20]  // [<min>, <max>] seconds
+	"delay": [1, 20],  // [<min>, <max>] seconds
+	"since": 480
 },
 
 // Actions on building finished event
 "build_chain": {
 	// WARNING: Avoid recursion
 	// <category>: factory, nano, store, pylon, energy, defence, bunker, big_gun, radar, sonar, mex, repair
-	// A "radar" step goes through the radar planner while choke.radar.enable and choke.radar.chain are on: to the
-	// highest free spot within 300 elmos of its offset, or skipped where its view would add too little; with
-	// "upgrade": true it builds choke.radar.heavy there instead once that AI's heavy gates pass
 	"energy": {
 		// <UnitDef>: {<elements>}
 		"energysingu": {
@@ -245,16 +175,12 @@
 		},
 		"factorygunship": {
 			"hub": [[{"unit": "staticcon", "category": "nano", "offset": {"front": 150}}]]
-		}
-		// striderhub: linked to the grid by the economy.energy.grid_link watchdog
-	},
-	"mex": {
-		"staticmex": {
-//			"terra": true,
-			"energy": [20, "mex"],
-			"porc": true
+		},
+		"striderhub": {
+			"pylon": true
 		}
 	},
+
 	"radar": {
 		// A radar job of this type that finished (the radar planner's, a hub step's)
 		"staticheavyradar": {
@@ -264,10 +190,18 @@
 				]]
 		}
 	},
+
+	"mex": {
+		"staticmex": {
+//			"terra": true,
+			"energy": [20, "mex"],
+			"porc": true
+		}
+	},
 	"big_gun": {
 		"staticheavyarty": {
 			"hub": [[
-					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}, "upgrade": true},
+					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}},
 					{"unit": "turretaafar", "category": "defence", "offset": {"left": 120}, "condition": "air"},
 					{"unit": "turretlaser", "category": "defence", "offset": [-80, 80]},
 					{"unit": "turretemp", "category": "defence", "offset": {"front": 60}},
@@ -280,7 +214,11 @@
 		},
 		"raveparty": {
 			"hub": [[
-					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}, "upgrade": true},
+					{"unit": "energypylon", "category": "defence", "offset": [250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, 250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [250, 250]},
+					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}},
 					{"unit": "turretaafar", "category": "defence", "offset": {"left": 120}, "condition": "air"},
 					{"unit": "turretlaser", "category": "defence", "offset": [-80, 80]},
 					{"unit": "turretemp", "category": "defence", "offset": {"front": 60}},
@@ -295,7 +233,11 @@
 		},
 		"mahlazer": {
 			"hub": [[
-					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}, "upgrade": true},
+					{"unit": "energypylon", "category": "defence", "offset": [250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, 250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [250, 250]},
+					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}},
 					{"unit": "turretaafar", "category": "defence", "offset": {"left": 120}, "condition": "air"},
 					{"unit": "turretlaser", "category": "defence", "offset": [-80, 80]},
 					{"unit": "turretlaser", "category": "defence", "offset": [80, -80]},
@@ -309,7 +251,11 @@
 		},
 		"zenith": {
 			"hub": [[
-					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}, "upgrade": true},
+					{"unit": "energypylon", "category": "defence", "offset": [250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, 250]},
+					{"unit": "energypylon", "category": "defence", "offset": [-250, -250]},
+					{"unit": "energypylon", "category": "defence", "offset": [250, 250]},
+					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}},
 					{"unit": "turretaafar", "category": "defence", "offset": {"left": 120}, "condition": "air"},
 					{"unit": "turretlaser", "category": "defence", "offset": [-80, 80]},
 					{"unit": "turretlaser", "category": "defence", "offset": [80, -80]},
@@ -321,9 +267,15 @@
 					{"unit": "turretmissile", "category": "defence", "offset": [-80, -80]}
 				]]
 		},
+		"staticheavyradar": {
+			"hub": [[
+					{"unit": "turretlaser", "category": "defence", "offset": [80, -80]},
+					{"unit": "turretmissile", "category": "defence", "offset": [-80, 80]}
+				]]
+		},
 		"staticnuke": {
 			"hub": [[
-					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}, "upgrade": true},
+					{"unit": "staticradar", "category": "radar", "offset": {"back": 40}},
 					{"unit": "turretaafar", "category": "defence", "offset": {"left": 120}, "condition": "air"},
 					{"unit": "turretlaser", "category": "defence", "offset": [-80, 80]},
 					{"unit": "turretmissile", "category": "defence", "offset": [80, 80]},

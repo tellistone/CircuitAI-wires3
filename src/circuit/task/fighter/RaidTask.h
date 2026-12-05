@@ -67,6 +67,8 @@ protected:
 	// How far ahead of a moving enemy it heads, to meet it where it will be (CEnemyInfo::GetInterceptPos): its routes,
 	// and a moving target out of a unit's range. Default: 0, where it is
 	virtual float GetLeadSec() const { return 0.f; }
+	// ... the spot a unit at from, at speed, heads for (GetLeadSec ahead at most)
+	virtual springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed) const;
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
 	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within
@@ -130,9 +132,15 @@ protected:
 	// leader walks is kept instead while it goes to the same spot, was planned under ROAM_KEEP_FRAMES ago, and has no
 	// danger on the stretch ahead or to any unit
 	void PlanRoamRoute(int frame, bool isKeep);
+	// A new roam goal (GetRepathDist from the last), or a new nearest meet point of a route at enemies: the units walk
+	// straight at it till its route comes. Default: no
+	virtual bool IsMoveAtOnce() const { return false; }
+	void MoveAtOnce(const springai::AIFloat3& pos, int frame);
+	// A new route, or new wait orders, once the spot moved this far
+	virtual float GetRepathDist() const { return 200.f; }
 	void ApplyRaidPath(const CQueryPathSingle* query);
 	// Wait at a spot (CRaidDefendTask's goal, a set piece's point): within PARK_RADIUS each unit holds still at its own
-	// spot by it (Park, HoldUnit), else the roam route there, kept while the spot stays within REPATH_DIST of its goal.
+	// spot by it (Park, HoldUnit), else the roam route there, kept while the spot stays within GetRepathDist of its goal.
 	// No path queries while it waits
 	void WaitAt(int frame, const springai::AIFloat3& spot);
 	// Wait orders, sent again only when something changed: the spot, a fight or an escape since, a merge, a regroup,
@@ -183,6 +191,7 @@ protected:
 	springai::AIFloat3 raidSpotPos;
 	int raidSpotFailFrame;  // last frame no spot qualified: wait 5 s before scoring all spots again
 	int roamPathFrame;  // when FallbackRaid last asked for a roam route
+	springai::AIFloat3 targetDash = -RgtVector;  // where the last route at enemies sent the units straight (IsMoveAtOnce)
 	springai::AIFloat3 roamGoal;  // ...and to where: re-planned only every 3 s while walking it safely
 	std::shared_ptr<PathInfo> roamPath;  // the route to roamGoal once it arrived (kept only while the leader walks it)
 	// Scouts on a raid stint (CMilitaryManager::SetScoutStint; CScoutTask: no safe route to its spot), whichever group
