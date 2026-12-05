@@ -659,15 +659,21 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_attack_factor must be true or false, using true", cfgName.c_str());
 	}
 	isRaidAttackFactor = qraidFactor.isBool() ? qraidFactor.asBool() : true;
-	const Json::Value& qhomeRaiders = quotas.get("raid_home_raiders", false);
-	if (!qhomeRaiders.isBool()) {
-		circuit->LOG("CONFIG %s: quota.raid_home_raiders must be true or false, it is off", cfgName.c_str());
-	}
-	isRaidHomeRaiders = qhomeRaiders.isBool() && qhomeRaiders.asBool();
-	if (isRaidHomeRaiders && circuit->GetSetupManager()->IsChickenGame()) {
-		isRaidHomeRaiders = false;  // nearly every chicken is a raider: the rule would keep raid groups off them
-		circuit->DLOG("CONFIG %s: quota.raid_home_raiders off in a chicken game", cfgName.c_str());
-	}
+	auto readRaiderRule = [&](const char* key) {
+		const Json::Value& value = quotas.get(key, false);
+		if (!value.isBool()) {
+			circuit->LOG("CONFIG %s: quota.%s must be true or false, it is off", cfgName.c_str(), key);
+			return false;
+		}
+		if (value.asBool() && circuit->GetSetupManager()->IsChickenGame()) {
+			// nearly every chicken is a raider: the rule would keep raid groups off them
+			circuit->DLOG("CONFIG %s: quota.%s off in a chicken game", cfgName.c_str(), key);
+			return false;
+		}
+		return value.asBool();
+	};
+	isRaidHomeRaiders = readRaiderRule("raid_home_raiders");
+	isRaidSkipHomeRaiders = readRaiderRule("raid_skip_home_raiders");
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
 		// that map: the ally that built it first decides the value for all
@@ -3844,7 +3850,7 @@ void CMilitaryManager::LogRaidStats()
 	if (byDamage.size() > MAX_TYPES) {
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
-	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks off our ground passed on raiders or scouts, %i raid groups"
+	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i raid groups"
 			" now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips,
 			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
