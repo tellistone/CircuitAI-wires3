@@ -22,8 +22,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - Riots spread out over neighbouring sites: when riots pick sites, a riot, and the called commander, counts at every
     site within `riot_spread_dist` (480) of its own, so two riots no longer stand side by side at a factory and the mex
     cluster beside it. 0 counts a riot only at its own site, and the commander at none, as before.
+  - Sites close together merge: two sites within `site_merge_dist` (360) merge however few there are (not two
+    factories), into the factory's or the more valuable one. Before, sites merged only past `max_sites` (12), so a
+    factory and the mex cluster beside it were two sites.
   - New keys: `quota.raid_defence.lead_full_sec`, `lead_none_sec`, `interpose_first`, `move_at_once`, `repath_dist`,
-    `anchor_move_dist`, `riot_leash`, `riot_spread_dist`.
+    `anchor_move_dist`, `riot_leash`, `riot_spread_dist`, `site_merge_dist`.
 
 - **An enemy Kodachi (`tankraid`) counts as a raider.** Its config role was `scout` only, so raid defence never
   tracked a Kodachi raid: in 59 games against ZKGBAI, all 45 of our losses to Kodachis came with no raid tracked. Its

@@ -396,9 +396,10 @@ void CRaidDefence::UpdateSites(int frame)
 		});
 		addStatic((i >= 0) ? next[i] : addSite(j.pos), j.unit, j.pos, j.value);
 	}
-	// The two nearest (not two factories) merge, into the factory's or the more valuable one: the sites stay spread over
-	// our ground, and an outlying expansion keeps a site of its own (riots anchor at sites)
-	while (next.size() > cfg.maxSites) {
+	// The two nearest (not two factories) merge, into the factory's or the more valuable one, while there are more than
+	// max_sites or they are within site_merge_dist: the sites stay spread over our ground, and an outlying expansion
+	// keeps a site of its own (riots anchor at sites)
+	while (true) {
 		size_t a = 0, b = 0;
 		float minSqDist = std::numeric_limits<float>::max();
 		for (size_t i = 0; i < next.size(); ++i) {
@@ -411,8 +412,8 @@ void CRaidDefence::UpdateSites(int frame)
 				}
 			}
 		}
-		if (a == b) {
-			break;  // only factories left
+		if ((a == b) || ((next.size() <= cfg.maxSites) && (minSqDist > SQUARE(cfg.siteMergeDist)))) {
+			break;  // only factories left, or few enough and none too near
 		}
 		if ((next[a].factoryId < 0) && ((next[b].factoryId >= 0) || (next[b].value > next[a].value))) {
 			std::swap(a, b);  // a: the one kept

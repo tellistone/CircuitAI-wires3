@@ -58,7 +58,8 @@ class ISquadTask;
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
  *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most max_sites
  *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
- *   outlying expansion keeps its own), made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income
+ *   outlying expansion keeps its own), and two within site_merge_dist merge too (not two factories), made again every
+ *   SITE_FRAMES. Value: half the metal cost, + a mex spot's income
  *   x INCOME_SEC; a constructor its full cost + its job's (a mex it builds as much as a finished one). Each has a
  *   threat-aware travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and
  *   speed, the raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering
@@ -213,6 +214,7 @@ public:
 		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
+		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
 		int disperseFrames = FRAMES_PER_SEC * 5;  // disperse_sec: pickets again once no raid has needed the main body
 		// this long; < 0: never, one main body always
 		// Siege

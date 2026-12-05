@@ -896,6 +896,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.leadNoneSec = num("lead_none_sec", cfg.leadNoneSec, 0.f, 60.f);
 			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
+			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);
 			cfg.disperseFrames = frames("disperse_sec", cfg.disperseFrames, -1.f, 600.f);
 			cfg.siegeMin = num("siege_min", cfg.siegeMin, 0.f, 50.f);
 			cfg.siegeHoldFrames = frames("siege_hold_sec", cfg.siegeHoldFrames, 0.f, 120.f);
