@@ -17,6 +17,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - Debug log `RAIDDEF drop`: why an attack ended (gone, untracked, left to the strongpoints, out of reach, ...).
   - New keys: `interdict`, `attack_keep_sec`.
 
+- **Raid defence: `converge` (off by default, under test): pickets that converge on need, no main body.** The defence
+  units stay pickets. A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest
+  (under `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there
+  before the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`.
+  They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
+  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
+
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
   already the same). Keys the production files leave out take their code defaults, as in production: the

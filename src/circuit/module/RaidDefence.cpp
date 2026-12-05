@@ -220,6 +220,9 @@ void CRaidDefence::Update()
 	// Command
 	UpdateMode(frame);
 	if (isDispersed) {
+		if (cfg.isConverge) {
+			UpdateConverge(frame);
+		}
 		UpdatePickets();
 	} else {
 		UpdateMainBody(frame);
@@ -1068,8 +1071,7 @@ void CRaidDefence::UpdateMode(int frame)
 		return std::min((n / p + ((rank < n % p) ? 1 : 0)) * oneOurs, GetBodyAt(sites[i], 0));
 	};
 	for (const SRaid& r : raids) {
-		const int i = FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
-				[&r](size_t i) { return -r.siteSec[i]; });
+		const int i = cfg.isConverge ? -1 : FindSoonestHeld(r);  // converge: pickets always
 		const float held = (i >= 0) ? picketsAt(i) + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
 		if (!r.isTracked || r.isRush || (i < 0) || (held >= cfg.cofFight * r.force)) {
 			continue;  // a rush is the set piece's
@@ -1084,8 +1086,8 @@ void CRaidDefence::UpdateMode(int frame)
 	// Not in the middle of a fight: the main body screening, no detachment out
 	const bool wasDispersed = isDispersed;
 	const bool isCalm = (main.posture == Posture::SCREEN) && detachments.empty();
-	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty() && (wasDispersed || isCalm)
-			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames));
+	isDispersed = !posts.empty() && (cfg.isConverge || ((cfg.disperseFrames >= 0) && (wasDispersed || isCalm)
+			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames))));
 	if (isDispersed && !wasDispersed) {
 		circuit->DLOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
 		SetPosture(main, Posture::SCREEN, -1, main.goal, frame);
@@ -1096,6 +1098,98 @@ void CRaidDefence::UpdateMode(int frame)
 			g.body = IsPicketBody(g.body) ? 0 : g.body;
 		}
 		FindCore(main, 0);
+	}
+}
+
+int CRaidDefence::FindSoonestHeld(const SRaid& r) const
+{
+	// The attractive site the raid reaches soonest; -1: none
+	return FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
+			[&r](size_t i) { return -r.siteSec[i]; });
+}
+
+void CRaidDefence::UpdateConverge(int frame)
+{
+	// A tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in time
+	// with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
+	// tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not
+	// when all of them would leave it under cof_fight (the pickets keep their own escape). They head for the site's
+	// post and fight the raid as a detachment; back to the posts (UpdatePickets) once it is gone, untracked, left to
+	// the strongpoints or no longer beaten by all of them
+	for (auto it = detachments.begin(); it != detachments.end();) {
+		const int id = it->first;
+		float total = 0.f;
+		for (const SGroup& g : groups) {
+			total += ((g.body == id) && !g.isFleeing) ? g.strength : 0.f;
+		}
+		const SRaid* r = FindRaid(id);
+		if ((total > 0.f) && (r != nullptr) && IsTarget(*r, true) && IsBeaten(*r, total, true)) {
+			++it;
+			continue;
+		}
+		circuit->DLOG("RAIDDEF converge #%i ends: %.1f back to the posts", id, total);
+		for (SGroup& g : groups) {
+			g.body = (g.body == id) ? 0 : g.body;
+		}
+		it = detachments.erase(it);
+	}
+	std::vector<bool> isRaided(sites.size(), false);
+	for (const SRaid& r : raids) {
+		const int i = (r.isTracked && !r.isRush) ? FindSoonestHeld(r) : -1;
+		if (i >= 0) {
+			isRaided[i] = true;
+		}
+	}
+	for (const SRaid& r : raids) {
+		const int i = FindSoonestHeld(r);
+		if (!r.isTracked || r.isRush || (i < 0) || (detachments.find(r.id) != detachments.end()) || !IsTarget(r)) {
+			continue;
+		}
+		const SSite& s = sites[i];
+		const float held = s.main + s.cover + s.anchors + s.comm;
+		if (held >= cfg.cofFight * r.force) {
+			continue;
+		}
+		std::vector<std::pair<float, const SGroup*>> lenders;  // arrival, picket group
+		float total = 0.f;
+		for (const SGroup& g : groups) {
+			const int k = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
+			if ((k < 0) || isRaided[k] || g.isFleeing || g.task->IsDead()) {
+				continue;
+			}
+			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
+			if (sec < r.siteSec[i]) {
+				lenders.push_back({sec, &g});
+				total += g.strength;
+			}
+		}
+		if (held + total < cfg.cofFight * r.force) {
+			continue;
+		}
+		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		const float need = cfg.cofAttack * r.force - held;
+		std::vector<CCircuitUnit*> units;
+		float taken = 0.f;
+		for (size_t k = 0; (k < lenders.size()) && (taken < need); ++k) {
+			float strength;
+			const std::vector<CCircuitUnit*> some
+					= TakeUnits(lenders[k].second->task, s.pos, need - taken, 1.f, strength);
+			units.insert(units.end(), some.begin(), some.end());
+			taken += strength;
+		}
+		if (units.empty()) {
+			continue;
+		}
+		circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts, %i "
+				"units", r.id, r.force, s.id, held, taken, (int)units.size());
+		SOrder order;
+		order.goal = s.post;
+		order.body = order.raidId = r.id;
+		order.isFight = true;
+		MoveUnits(units, order);
+		SBody& d = detachments[r.id];
+		d.strength = taken;
+		SetPosture(d, Posture::ATTACK, r.id, order.goal, frame);
 	}
 }
 
@@ -1118,7 +1212,8 @@ void CRaidDefence::UpdatePickets()
 		const int i = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
 		if ((i >= 0) && (count[i] >= 0)) {
 			count[i] += g.task->GetAssignees().size();
-		} else if (IsCalm(g.task, frame)) {  // not in a fight nor fleeing: one that is goes when it is over
+		} else if ((detachments.find(g.body) == detachments.end()) && IsCalm(g.task, frame)) {
+			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
@@ -1652,7 +1747,8 @@ void CRaidDefence::OrderGroups()
 		if (g.task->IsDead()) {
 			continue;
 		}
-		if (isDispersed) {  // a picket its post's order (UpdatePickets has moved the rest)
+		auto it = detachments.find(g.body);  // in one main body a picket joins it
+		if (isDispersed && (it == detachments.end())) {  // a picket its post's order (UpdatePickets has moved the rest)
 			const int i = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
 			if (i >= 0) {
 				const SOrder order = GetPicketOrder(i);
@@ -1664,12 +1760,11 @@ void CRaidDefence::OrderGroups()
 			}
 			continue;
 		}
-		auto it = detachments.find(g.body);  // in one main body a picket joins it
 		const SBody& b = (it != detachments.end()) ? it->second : main;
 		const bool isAttack = (b.posture == Posture::ATTACK);
 		SOrder order;
 		order.body = (it != detachments.end()) ? g.body : 0;
-		if (isAttack && !g.isCore) {
+		if (isAttack && !g.isCore && !isDispersed) {  // converging pickets: each straight to the goal
 			order.goal = b.pos;
 		} else {
 			const bool isThere = g.pos.SqDistance2D(b.goal) <= SQUARE(FIGHT_RADIUS);

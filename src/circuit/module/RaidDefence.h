@@ -193,6 +193,9 @@ public:
 		// interdict: the main body and detachments go straight for their raid, pick the one they reach soonest and
 		// reach any on our ground (else: the interpose post, the soonest raid at a site, within horizon_sec)
 		bool isInterdict = false;
+		// converge: no main body: the defence units stay pickets, and a raid too big for its site gets the nearest
+		// pickets of other posts (UpdateConverge)
+		bool isConverge = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -539,6 +542,8 @@ private:
 	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
 	void UpdateMode(int frame);  // dispersed or one main body
 	void UpdatePickets();
+	void UpdateConverge(int frame);
+	int FindSoonestHeld(const SRaid& r) const;  // converge: help from other posts for a raid too big for its site
 	SOrder GetPicketOrder(size_t site) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
 	float GetBodyAt(const SSite& site, int body) const;
