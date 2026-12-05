@@ -512,8 +512,8 @@ public:
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
 	// quota.raid_home_raiders: raid groups off our ground pick enemy raiders and scouts only in contact (CRaidTask::IsTargetAllowed)
 	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
-	// quota.raid_skip_home_raiders: as off our ground everywhere, our ground and the base defence radius too (wins over
-	// raid_home_raiders)
+	// quota.raid_skip_home_raiders: while raid defence is on, as off our ground everywhere, our ground and the base
+	// defence radius too (wins over raid_home_raiders)
 	bool IsRaidSkipHomeRaiders() const { return isRaidSkipHomeRaiders; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
