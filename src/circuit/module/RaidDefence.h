@@ -195,7 +195,7 @@ public:
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
 		float blipSpeed = 88.f;  // blip_speed (elmos/s): ZK raiders go 90 and up, constructors 87 at most
 		float mexShare = 0.33f;  // off for good once the ally team's finished mexes reach this share of the spots
-		float margin = 1.f;
+		float margin = 0.66f;
 		float maxShare = 0.66f;
 		float minShare = 0.2f;  // standing pickets: the reserve never below this share of our raiders
 		float riotCut = 0.5f;  // riot_cut: this share of the anchored riots' plain power comes off D
