@@ -1185,26 +1185,51 @@ AIFloat3 CRaidTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, fl
 
 void CRaidTask::AttackDirect(int frame)
 {
-	// Same re-order rule as IFighterTask::Attack, without firing spots. A unit out of range of the target, while the
-	// group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each time (no tile: the
-	// plain attack follows once in range)
+	// Same re-order rule as IFighterTask::Attack, without firing spots on the group's target. A unit out of range of
+	// the target, while the group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each
+	// time (no tile: the plain attack follows once in range). Melee units as Attack sends them: over the target's cap
+	// (AssignMeleeTargets) to a safe close spot by another enemy; on a blast they outrange, the plain attack from
+	// weapon range, not a walk onto it
 	const int targetTile = manager->GetCircuit()->GetInflMap()->Pos2Index(target->GetFightPos());
 	const bool isRepeatAttack = (frame >= attackFrame + attackRepeat);
 	attackFrame = isRepeatAttack ? frame : attackFrame;
 	const float leadSec = GetLeadSec();
 	const int timeout = frame + FRAMES_PER_SEC * 60;
-	for (CCircuitUnit* unit : units) {
+	std::vector<SFireClaim> claims;
+	for (const SUnitStrength& s : GetUnitStrengths()) {
+		claims.push_back({s.unit, s.unit->GetPos(frame), s.power});
+	}
+	std::map<CCircuitUnit*, CEnemyInfo*> meleeTargets;
+	AssignMeleeTargets(claims, frame, meleeTargets);
+	const float safeThreat = GetEscapeSafeThreat();
+	for (size_t i = 0; i < claims.size(); ++i) {
+		CCircuitUnit* unit = claims[i].unit;
 		if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
 			continue;
 		}
 		unit->GetTravelAct()->StateWait();
+		auto mit = meleeTargets.find(unit);
+		if (mit != meleeTargets.end()) {
+			if ((unit->GetTarget() == mit->second) && !isRepeatAttack) {
+				continue;  // on its way there
+			}
+			if (AttackMeleeOther(claims, i, safeThreat, mit->second, timeout)) {
+				continue;
+			}
+		}  // else no safe spot by that enemy: the group's target after all
 		fireSpots.erase(unit);
 		const AIFloat3& uPos = unit->GetPos(frame);
 		const CCircuitDef* cdef = unit->GetCircuitDef();
-		if ((leadSec > 0.f) && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
+		const bool isBlastKeep = IsBlastOutranged(unit, target);
+		if ((leadSec > 0.f) && !isBlastKeep && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
 			unit->Attack(GetLeadPos(target, uPos, cdef->GetSpeed()), target, -1, timeout);
 		} else if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
-			unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
+			if (isBlastKeep) {
+				LogBlastKeep(unit, target);
+				unit->AttackInRange(target, targetTile, timeout);
+			} else {
+				unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
+			}
 		}
 	}
 }

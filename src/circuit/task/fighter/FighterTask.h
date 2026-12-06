@@ -163,8 +163,14 @@ protected:
 	// An armed ground assault, riot, scout or raider on an enemy type with a shield and no weapon (shield constructor)
 	// whose shield its normal spots may be outside: it closes in as a melee unit does (IsCloseSpot), inside the bubble
 	bool IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	// How far a melee unit keeps from enemy's centre to be out of its blast (its radius + the unit's body); 0: no blast
+	float GetBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	// A blast its weapon reaches past from outside (FIRE_RADIUS x its range beyond GetBlastKeep)
+	bool IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	void LogBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const;  // DLOG when it turns to that enemy
 	// Does a melee unit or a shield diver close in on this enemy (close spots, with melee spots on)? Not on a blast its
-	// weapon reaches past (a normal firing spot, as ranged units pick); on a blast it can't fire at from outside it does
+	// weapon reaches past (a normal firing spot, as ranged units pick, none inside the blast); on a blast it can't fire
+	// at from outside it does
 	bool IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// How many melee units of this kind may close in on enemy at once: bodies round its close-spot ring, at most
 	// quota.attack_melee_max

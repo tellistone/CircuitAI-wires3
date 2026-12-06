@@ -178,6 +178,9 @@ public:
 	// Direct Attack first, no fight-move on the way. isCloseIn: walk onto it first, as melee units always do
 	void Attack(CEnemyInfo* enemy, int timeout, bool isCloseIn = false);
 	void Attack(CEnemyInfo* enemy, int tile, int timeout, bool isCloseIn = false);
+	// The plain engine attack, a melee unit too: it walks only until the enemy is in its weapon range (a melee unit
+	// on a blast it outranges, IFighterTask::IsBlastOutranged)
+	void AttackInRange(CEnemyInfo* enemy, int tile, int timeout);
 	void Attack(const springai::AIFloat3& position, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int timeout);
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int tile, int timeout);
@@ -202,6 +205,7 @@ public:
 	int GetTargetTile() const { return targetTile; }
 
 private:
+	void AttackCmd(CEnemyInfo* enemy, int timeout, bool isCloseIn);  // Attack, AttackInRange
 	int GetReloadFrame(int frame);  // main weapon's reload frame, read once a frame; needs weapon != nullptr
 
 	// NOTE: taskFrame assigned on task change and OnUnitIdle to workaround idle spam.

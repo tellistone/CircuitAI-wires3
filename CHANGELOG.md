@@ -791,6 +791,17 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **Melee spread and blasts now reach raid groups on moving targets.** A raid group chasing a moving target
+  (`ISquadTask::IsMoving`) sent every unit a direct attack, so its melee units (Pyro, Scorcher, Dirtbag, Flea) all
+  walked onto that one target, a moving commander included, and `attack_melee_max` and `attack_melee_blast` never
+  applied. Now melee units over the target's cap go to a safe close spot by another enemy there too, and one on a
+  blast it outranges attacks it from weapon range (`CCircuitUnit::AttackInRange`) instead of walking onto it.
+- **Melee units on a blast no longer stand inside it.** Their normal firing spot came from the fire band, which
+  reaches down to 0.6x their range: a Pyro's own spot 150 elmos from a commander (blast 210) passed. Spots inside
+  the blast plus the unit's body are left out, and a unit only fires from range when 0.9x its range clears that.
+- Debug log (`debug_log`): `MELEE` lines when a melee unit goes to another target over the cap, or fires at a
+  blast from range.
+
 - **Raid defence's commander call: only a commander is called, and its stand ends with the call.** The call took the
   first of the builder manager's flee states, which holds every ground builder with the flee on, so a constructor could
   be called and set to guard a mex or solar. And the guard job outlived the call: a builder standing at its job keeps
