@@ -7,17 +7,25 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: `converge` (off by default, under test): pickets that converge on need, no main body.** The defence
-  units stay pickets. A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest
-  (under `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there
-  before the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`.
-  They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
-  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
+- **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
+  A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
+  `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before
+  the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`. They
+  go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
+  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. The central reserve (one main
+  body that screened, attacked, withdrew to fire sacks and split off detachments) never ran with converge on and
+  tested within noise of it, so its code, about 600 lines, is removed. Retired keys, ignored if a config still has
+  them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`; the debug logs
+  `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
+
+- **Free pickets take the post they reach soonest.** Each post still gets the same number of the free units (new
+  recruits, units back from a converge, a dropped post's), fewest first, but which unit goes where is now matched by
+  travel time, the quickest unit-and-post pair first, instead of the order they were dealt in: units no longer cross
+  the base to swap posts.
 
 - **Raid defence code tidied; the switches that tested no better are gone.** `interdict`, `attack_keep_sec` and
   `relocate` (the arrival check and chain moves) were each within noise or worse over 38 to 76 six-minute games, so
-  their code is removed; the keys are ignored if a config still has them. Converge and the main body's detachments
-  share one helper to take units against a raid. Debug log `RAIDDEF drop` (why the main body's attack ended) stays.
+  their code is removed; the keys are ignored if a config still has them.
 
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
@@ -25,13 +33,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `missileskirm`, `transport`, `cloaked_raider` and `bomber` responses, the land factories' `air` tiers and two
   `water` tiers of factoryhover, `porcupine.superweapon.energy_first`, commander `hide.latch`, and economy
   `link_stuck_sec`, `overflow`, `mex_rebuild` and `builder_jobs.big_assist_ally`.
-
-- **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
-  screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
-  worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
-  2.2x; at 0, lateness alone. New key: `screen_value_power`. At 0.5 (77 games, with the distance blend, `margin`
-  0.5) it did worse than 1 on nearly every count: metal lost to raiders 699 against 600, mexes lost 4.8 against 4.4,
-  counterattack kills off our ground 169 m against 242 m; so the default stays 1.
 
 - **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
   - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
