@@ -749,10 +749,11 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 		return true;
 	}
 	const CCircuitDef* edef = enemy->GetCircuitDef();
+	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
 	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact or in
 	// its way, and goes on its own way out
 	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)
-		&& !IsInTheWay(enemy, edef))
+		&& !IsInTheWay(enemy, eRange))
 	{
 		return false;
 	}
@@ -776,21 +777,20 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	}
 	// AWAY: only in contact, within our unit's or its own range + CONTACT_SLACK of any of our units (the group spreads
 	// well past its leader)
-	const float eRange = edef->GetMaxRange(CCircuitDef::RangeType::LAND);
 	for (CCircuitUnit* unit : units) {
 		const float reach = std::max(unit->GetCircuitDef()->GetMaxRange(), eRange) + CONTACT_SLACK;
 		if (unit->GetPos(frame).SqDistance2D(ePos) <= SQUARE(reach)) {
 			return true;
 		}
 	}
-	if (IsInTheWay(enemy, edef)) {
+	if (IsInTheWay(enemy, eRange)) {
 		return true;
 	}
 	isRaiderSkipped = true;
 	return false;
 }
 
-bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const
+bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, float eRange) const
 {
 	const float slack = GetMilitaryMgr()->GetRaidClearWay();
 	const AIFloat3& ePos = enemy->GetPos();
@@ -802,15 +802,18 @@ bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) con
 		FillWayAhead();
 	}
 	const AIFloat3& pos = wayAhead.front();
-	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
 	const float sqReach = SQUARE(std::max(leader->GetCircuitDef()->GetMaxRange(), eRange) + slack);
-	// Ahead of the leader toward that way's far end: the reach around the leader's own point would else take in those
-	// behind and beside it too (and a way with no length, none)
-	auto isAhead = [&ePos, &pos](const AIFloat3& end) {
-		return (ePos.x - pos.x) * (end.x - pos.x) + (ePos.z - pos.z) * (end.z - pos.z) > 0.f;
+	// Between the leader and that way's far end (its projection on the chord strictly inside): the reach around either
+	// end would else take in those behind and beside the leader, and those past a near destination (raiders coming to
+	// the mex we shoot); a way with no length, none
+	auto isBetween = [&ePos, &pos](const AIFloat3& end) {
+		const float dx = end.x - pos.x;
+		const float dz = end.z - pos.z;
+		const float proj = (ePos.x - pos.x) * dx + (ePos.z - pos.z) * dz;
+		return (proj > 0.f) && (proj < dx * dx + dz * dz);
 	};
-	bool isWay = isAhead(wayLineEnd) && (utils::sq_dist_to_segment_2d(ePos, pos, wayLineEnd) <= sqReach);
-	if (!isWay && isAhead(wayAhead.back())) {
+	bool isWay = isBetween(wayLineEnd) && (utils::sq_dist_to_segment_2d(ePos, pos, wayLineEnd) <= sqReach);
+	if (!isWay && isBetween(wayAhead.back())) {
 		for (size_t i = 1; (i < wayAhead.size()) && !isWay; ++i) {
 			isWay = utils::sq_dist_to_segment_2d(ePos, wayAhead[i - 1], wayAhead[i]) <= sqReach;
 		}

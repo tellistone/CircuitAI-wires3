@@ -121,11 +121,11 @@ protected:
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
 	float sqRaiderPickRange = 0.f;  // HOME and IsInTheWay: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
-	// quota.raid_clear_way: in our pick range, and within the longer of the leader's and its own range + raid_clear_way
-	// elmos of a way ahead, and ahead of the leader toward that way's far end. The ways: the leader's path from its
-	// nearest point on, and the straight line toward 'position', each as far as the pick range. The pick's threat checks
-	// still decide: a big group clears a small one in its way, a small group still goes round a big one
-	bool IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
+	// quota.raid_clear_way: in our pick range, and within the longer of the leader's and its own range (eRange) +
+	// raid_clear_way elmos of a way ahead, and between the leader and that way's far end. The ways: the leader's path
+	// from its nearest point on, and the straight line toward 'position', each as far as the pick range. The pick's
+	// threat checks still decide: a big group clears a small one in its way, a small group still goes round a big one
+	bool IsInTheWay(const CEnemyInfo* enemy, float eRange) const;
 	void FillWayAhead() const;  // IsInTheWay's first ask in a pick
 	mutable F3Vec wayAhead;  // the path ahead, the leader's position first
 	mutable springai::AIFloat3 wayLineEnd;  // the straight line's end (the leader's position: no 'position')
