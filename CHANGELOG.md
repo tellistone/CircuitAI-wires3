@@ -14,6 +14,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
   a riot on a constructor's guard slot as a riot at the site nearest it, as they count the anchored ones.
 
+- **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
+  constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:
+  the tiers ignore how big the raid is. Now it stays while a raid reaches its own site within `horizon_sec`.
+
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
   `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before
