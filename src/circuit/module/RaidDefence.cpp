@@ -797,8 +797,17 @@ void CRaidDefence::MeasureSites()
 		}
 		s.comm = (call.post.siteId == s.id) ? GetPowerInTime(s, call.commId, call.post.spot) : 0.f;
 		s.pickets = GetBodyAt(s, PicketBody(s.id));
+		s.guards = 0.f;
 		const float strong = s.cover + s.anchors + s.comm;
 		s.isPoor = (strong > 0.f) && (strong >= (s.isPoor ? POOR_KEEP : 1.f) * s.biggest);
+	}
+	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::GUARD)) {
+		for (CCircuitUnit* unit : t->GetAssignees()) {
+			const int i = FindGuardSite(unit);
+			if (i >= 0) {
+				sites[i].guards += GetOurPower(unit);
+			}
+		}
 	}
 }
 
@@ -918,6 +927,15 @@ float CRaidDefence::GetEarliest(const std::vector<SRaid>& list, size_t site, boo
 		*outRaid = best;
 	}
 	return earliest;
+}
+
+int CRaidDefence::FindGuardSite(CCircuitUnit* unit) const
+{
+	// A guard's (guard slots): the site nearest it within anchor_leash; -1: none (one out on the map with its unit)
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	return FindNearestSite(sites, pos, [this, &pos](const SSite& s) {
+		return s.pos.SqDistance2D(pos) <= SQUARE(cfg.anchorLeash);
+	});
 }
 
 bool CRaidDefence::IsRaidTarget(size_t site) const
@@ -1163,15 +1181,23 @@ void CRaidDefence::UpdatePickets()
 	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first,
 	// each time the free unit that gets there soonest; the quiet posts then trade them for the least travel; then one
 	// moves from the post with the most that no raid makes for to the post with the fewest, the unit nearest it, while
-	// they are 2 apart. No posts (no sites): they keep their orders
+	// they are 2 apart. The fewest and the most count units; with picket_shortfall, what a post holds by power: its
+	// turrets, anchored riots, called commander, guards and pickets, so a post with turrets or a riot gets fewer. No
+	// posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
 		return;
 	}
-	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
+	// What each post holds: its units; picket_shortfall: their power with its strongpoints and guards (the shortfall
+	// against the same raid at every post). A unit weighs 1, else its power
+	auto weight = [this](CCircuitUnit* unit) { return cfg.isPicketShortfall ? GetOurPower(unit) : 1.f; };
+	std::vector<float> load(sites.size(), 0.f);
+	std::vector<bool> isPost(sites.size(), false);
 	for (int i : posts) {
-		count[i] = 0;
+		const SSite& s = sites[i];
+		isPost[i] = true;
+		load[i] = cfg.isPicketShortfall ? (s.cover + s.anchors + s.comm + s.guards) : 0.f;
 	}
 	std::vector<CCircuitUnit*> free;
 	for (const SGroup& g : groups) {
@@ -1179,16 +1205,18 @@ void CRaidDefence::UpdatePickets()
 			continue;
 		}
 		const int i = PostOf(g);
-		if ((i >= 0) && (count[i] >= 0)) {
-			count[i] += g.task->GetAssignees().size();
+		if ((i >= 0) && isPost[i]) {
+			for (CCircuitUnit* unit : g.task->GetAssignees()) {
+				load[i] += weight(unit);
+			}
 		} else if (!detachments.contains(g.body) && IsCalm(g.task, frame)) {
 			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
-	auto fewest = [this, &posts, &count]() {
+	auto fewest = [this, &posts, &load]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny);
+			return std::make_pair(-load[posts[k]], -sites[posts[k]].earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
@@ -1199,8 +1227,8 @@ void CRaidDefence::UpdatePickets()
 			return sec(i, a) < sec(i, b);
 		});
 		deals.emplace_back(i, *it);
+		load[i] += weight(*it);
 		free.erase(it);
-		++count[i];
 	}
 	// The quiet posts (no raid due within horizon_sec) trade units while that cuts their total travel
 	auto isQuiet = [this](int i) { return sites[i].early > cfg.horizonSec; };
@@ -1209,6 +1237,9 @@ void CRaidDefence::UpdatePickets()
 		for (auto& [i, a] : deals) {
 			for (auto& [j, b] : deals) {
 				if ((i != j) && isQuiet(i) && isQuiet(j) && (sec(i, b) + sec(j, a) < sec(i, a) + sec(j, b))) {
+					const float diff = weight(b) - weight(a);
+					load[i] += diff;
+					load[j] -= diff;
 					std::swap(a, b);
 					isTraded = true;
 				}
@@ -1219,14 +1250,15 @@ void CRaidDefence::UpdatePickets()
 	for (const auto& [i, unit] : deals) {
 		moves[i].push_back(unit);
 	}
-	// The post with the most that no raid makes for gives one to the post with the fewest
+	// The post with the most that no raid makes for gives one to the post with the fewest, while that leaves it no
+	// worse off (2 units apart, or 2 of that unit's power)
 	const int to = fewest();
 	const int k = FindBest(posts.size(), [&](size_t k) { return !IsRaidTarget(posts[k]); }, [&](size_t k) {
-		return count[posts[k]];
+		return load[posts[k]];
 	});
 	const int from = (k >= 0) ? posts[k] : to;
-	CCircuitUnit* nearest = (count[from] >= count[to] + 2) ? GetNearestPicket(from, sites[to].pos) : nullptr;
-	if (nearest != nullptr) {
+	CCircuitUnit* nearest = (load[from] > load[to]) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (load[from] - load[to] >= 2.f * weight(nearest))) {
 		moves[to].push_back(nearest);
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
@@ -1435,14 +1467,10 @@ void CRaidDefence::UpdateAnchors()
 		need[i] -= powerOf(kv.first);
 		spread(i, 1);
 	}
-	// A riot guarding a constructor (guard slots) counts as one at the site nearest it within anchor_leash, so none
-	// parks beside it (one guarding a unit out on the map counts nowhere)
-	const int frame = circuit->GetLastFrame();
+	// A riot guarding a constructor (guard slots) counts as one at its site (FindGuardSite), so none parks beside it
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::GUARD)) {
 		for (CCircuitUnit* unit : t->GetAssignees()) {
-			const AIFloat3& pos = unit->GetPos(frame);
-			auto isNear = [this, &pos](const SSite& s) { return s.pos.SqDistance2D(pos) <= SQUARE(cfg.anchorLeash); };
-			const int i = unit->GetCircuitDef()->IsRoleRiot() ? FindNearestSite(sites, pos, isNear) : -1;
+			const int i = unit->GetCircuitDef()->IsRoleRiot() ? FindGuardSite(unit) : -1;
 			if (i >= 0) {
 				need[i] -= GetOurPower(unit);
 				spread(i, 1);

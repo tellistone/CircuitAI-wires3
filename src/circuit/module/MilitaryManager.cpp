@@ -900,6 +900,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotLeash = num("riot_leash", cfg.riotLeash, 0.f, 2.f);
 			cfg.isRiotMelee = flag("riot_melee");
 			cfg.isRiotFree = flag("riot_ignore_raiders");
+			cfg.isPicketShortfall = flag("picket_shortfall");
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
