@@ -121,11 +121,13 @@ class IUnitTask;
  *    moves no plan. They go by their clock once no group ahead of them is left on its way, or 15 s past their plan.
  *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front, nor an
  *    outlier: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
- *    their own fire rules). Waiting out of every member's range + 100 (outliers too, but not at the gate, often in
- *    one's reach, nor for gunships: in one's reach it judges its escape alone, as near an outside enemy) and of every
- *    outside armed enemy's, its escape judges with P (GetHoldMod): threat on the map runs past weapon range, and the
- *    target's fringe there would send it running from the point it waits at. It walks to a new point on a route capped
- *    for its own strength; when none gets there, on one with threat as a cost only, else straight.
+ *    their own fire rules), nor any other enemy whose weapons don't reach it: an unarmed building, a constructor or a
+ *    radar blip by the target (IsHeldFire; melee units spreading over other enemies too). Waiting out of every
+ *    member's range + 100 (outliers too, but not at the gate, often in one's reach, nor for gunships: in one's reach it
+ *    judges its escape alone, as near an outside enemy) and of every outside armed enemy's, its escape judges with P
+ *    (GetHoldMod): threat on the map runs past weapon range, and the target's fringe there would send it running from
+ *    the point it waits at. It walks to a new point on a route capped for its own strength; when none gets there, on
+ *    one with threat as a cost only, else straight.
  *    The closing ring: each timed group holds its time to contact at the plan's clock (its planned contact - now) or
  *    its hold (its walk at its timing; 8 s at least against a target on the move), the less. It keeps its distance,
  *    in time, as the target moves, till the clock comes down to it, then closes with the slowest group: waiting, it
@@ -230,7 +232,8 @@ public:
 	springai::AIFloat3 GetWait(const IFighterTask* task) const;
 	// Walking back from an early contact to its new point: it fights nothing on the way
 	bool IsSteppingBack(const IFighterTask* task) const;
-	// Waiting, it holds its fire on this member: its weapons don't reach the group's front (the fight starts together)
+	// Waiting, it holds its fire on this enemy: its weapons don't reach the group (a member: its front), or it has none
+	// (the fight starts together; its units still return fire)
 	bool IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy) const;
 	// The target's centre for a committed group; invalid otherwise
 	springai::AIFloat3 GetGoal(const IFighterTask* task) const;
