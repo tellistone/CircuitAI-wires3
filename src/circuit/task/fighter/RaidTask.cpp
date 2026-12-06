@@ -793,52 +793,57 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const
 {
 	const float slack = GetMilitaryMgr()->GetRaidClearWay();
-	if (slack <= 0.f) {
-		return false;
-	}
-	if (!isWayFilled) {
-		isWayFilled = true;
-		wayAhead.clear();
-		const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
-		wayAhead.push_back(pos);
-		const ITravelAction* travel = leader->GetTravelAct();
-		const PathInfo* path = travel->IsActive() ? travel->GetPath().get() : nullptr;
-		if ((path != nullptr) && !path->posPath.empty()) {
-			// As IsInDanger's path ahead: from the point nearest the leader on (one every 64 elmos is enough)
-			const F3Vec& pts = path->posPath;
-			auto it = std::min_element(pts.begin(), pts.end(), [&pos](const AIFloat3& a, const AIFloat3& b) {
-				return a.SqDistance2D(pos) < b.SqDistance2D(pos);
-			});
-			for (; (it != pts.end()) && (it->SqDistance2D(pos) <= sqRaiderPickRange); ++it) {
-				if (it->SqDistance2D(wayAhead.back()) >= SQUARE(64.f)) {
-					wayAhead.push_back(*it);
-				}
-			}
-		} else if (utils::is_valid(position)) {
-			const float dist = std::min(std::sqrt(sqRaiderPickRange), pos.distance2D(position));
-			wayAhead.push_back(utils::get_step_2d(pos, position, dist));
-		}
-	}
 	const AIFloat3& ePos = enemy->GetPos();
-	if ((wayAhead.size() < 2) || (wayAhead.front().SqDistance2D(ePos) > sqRaiderPickRange)) {
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	if ((slack <= 0.f) || (leader->GetPos(frame).SqDistance2D(ePos) > sqRaiderPickRange)) {
 		return false;  // beyond the pick range it would be a route goal: the route is not changed
 	}
-	// Ahead of the leader, toward the far end of the way: the reach around the leader's own point would else take in
-	// those behind and beside it too
-	const AIFloat3& pos = wayAhead.front();
-	const AIFloat3& end = wayAhead.back();
-	if ((ePos.x - pos.x) * (end.x - pos.x) + (ePos.z - pos.z) * (end.z - pos.z) <= 0.f) {
-		return false;
+	if (!isWayFilled) {
+		FillWayAhead();
 	}
+	const AIFloat3& pos = wayAhead.front();
 	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
 	const float sqReach = SQUARE(std::max(leader->GetCircuitDef()->GetMaxRange(), eRange) + slack);
-	for (size_t i = 1; i < wayAhead.size(); ++i) {
-		if (utils::sq_dist_to_segment_2d(ePos, wayAhead[i - 1], wayAhead[i]) <= sqReach) {
-			isWayPassed = true;
-			return true;
+	// Ahead of the leader toward that way's far end: the reach around the leader's own point would else take in those
+	// behind and beside it too (and a way with no length, none)
+	auto isAhead = [&ePos, &pos](const AIFloat3& end) {
+		return (ePos.x - pos.x) * (end.x - pos.x) + (ePos.z - pos.z) * (end.z - pos.z) > 0.f;
+	};
+	bool isWay = isAhead(wayLineEnd) && (utils::sq_dist_to_segment_2d(ePos, pos, wayLineEnd) <= sqReach);
+	if (!isWay && isAhead(wayAhead.back())) {
+		for (size_t i = 1; (i < wayAhead.size()) && !isWay; ++i) {
+			isWay = utils::sq_dist_to_segment_2d(ePos, wayAhead[i - 1], wayAhead[i]) <= sqReach;
 		}
 	}
-	return false;
+	isWayPassed |= isWay;
+	return isWay;
+}
+
+void CRaidTask::FillWayAhead() const
+{
+	isWayFilled = true;
+	wayAhead.clear();
+	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	wayAhead.push_back(pos);
+	const ITravelAction* travel = leader->GetTravelAct();
+	const PathInfo* path = travel->IsActive() ? travel->GetPath().get() : nullptr;
+	if ((path != nullptr) && !path->posPath.empty()) {
+		// As IsInDanger's path ahead: from the point nearest the leader on (one every 64 elmos is enough)
+		const F3Vec& pts = path->posPath;
+		auto it = std::min_element(pts.begin(), pts.end(), [&pos](const AIFloat3& a, const AIFloat3& b) {
+			return a.SqDistance2D(pos) < b.SqDistance2D(pos);
+		});
+		for (; (it != pts.end()) && (it->SqDistance2D(pos) <= sqRaiderPickRange); ++it) {
+			if (it->SqDistance2D(wayAhead.back()) >= SQUARE(64.f)) {
+				wayAhead.push_back(*it);
+			}
+		}
+	}
+	// The straight line toward 'position' as well: a route bends round an enemy group near our strength
+	// (quota.danger_margin) that the pick still takes
+	wayLineEnd = utils::is_valid(position)
+			? utils::get_step_2d(pos, position, std::min(std::sqrt(sqRaiderPickRange), pos.distance2D(position)))
+			: pos;
 }
 
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const

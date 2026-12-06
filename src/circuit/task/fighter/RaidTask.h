@@ -121,14 +121,16 @@ protected:
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
 	float sqRaiderPickRange = 0.f;  // HOME and IsInTheWay: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
-	// quota.raid_clear_way: in our pick range, ahead of the leader (toward the far end of the way), and within the longer
-	// of the leader's and its own range + raid_clear_way elmos of the route ahead: the leader's path from its nearest
-	// point on, as far as the pick range (no path: the straight line to 'position'). The pick's threat checks still
-	// decide: a big group clears a small one in its way, a small group still goes round a big one
+	// quota.raid_clear_way: in our pick range, and within the longer of the leader's and its own range + raid_clear_way
+	// elmos of a way ahead, and ahead of the leader toward that way's far end. The ways: the leader's path from its
+	// nearest point on, and the straight line toward 'position', each as far as the pick range. The pick's threat checks
+	// still decide: a big group clears a small one in its way, a small group still goes round a big one
 	bool IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
-	mutable F3Vec wayAhead;  // IsInTheWay: the route ahead (leader position first), built on the pick's first ask
-	mutable bool isWayFilled = false;  // ...wayAhead is built for this pick
-	mutable bool isWayPassed = false;  // ...it let one through this pick (RAID log)
+	void FillWayAhead() const;  // IsInTheWay's first ask in a pick
+	mutable F3Vec wayAhead;  // the path ahead, the leader's position first
+	mutable springai::AIFloat3 wayLineEnd;  // the straight line's end (the leader's position: no 'position')
+	mutable bool isWayFilled = false;  // the ways are built for this pick
+	mutable bool isWayPassed = false;  // IsInTheWay let one through this pick (RAID log)
 	mutable std::map<ICoreUnit::Id, int> homeRaiderFrames;  // HOME: raiders and scouts last seen on our ground, and when
 	static constexpr int HOME_RAIDER_KEEP = FRAMES_PER_SEC * 5;
 	void ApplyTargetPath(const CQueryPathMulti* query);
