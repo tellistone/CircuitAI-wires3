@@ -93,6 +93,12 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 	{
 		return true;
 	}
+	// quota.raid_defence.engage_on_move: a picket on its way to its post takes a raider it can catch on the way
+	if (CRaidDefence::IsPicketBody(order.body)
+		&& raidDefence->MayEngageOnMove(this, order.goal, INTERPOSE_DIST, enemy))
+	{
+		return true;
+	}
 	return IsInContact(enemy, isCurrent);  // it fights back wherever it is
 }
 

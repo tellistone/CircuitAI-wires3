@@ -7,6 +7,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: `engage_on_move` (off by default, under test): relocating units fight what they meet.** Before,
+  a picket on its way to a post took only its post's raid or an enemy within its weapon range + 100 elmos of its
+  leader, and an anchored riot hunted only within `riot_leash` x its range of its new spot.
+  - A picket on its way to its post (over 300 elmos from it) attacks a raider of any raid within `engage_dist`
+    (460) when it is the defence group nearest that raider, can catch it on its heading (faster than it, or it is
+    coming toward us) and beats its raid there (COF over `cof_fight`).
+  - An anchored riot on its way to its spot also hunts within `anchor_leash` / 2 of itself. Its interpose (where it
+    goes to meet a moving target) still keeps to its spot.
+  - New keys: `engage_on_move`, `engage_dist`.
+
 - **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
   - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
     the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,

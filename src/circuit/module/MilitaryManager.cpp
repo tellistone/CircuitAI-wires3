@@ -871,6 +871,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.isInterdict = flag("interdict");
 			cfg.isConverge = flag("converge");
 			cfg.isRelocate = flag("relocate");
+			cfg.isEngageOnMove = flag("engage_on_move");
+			cfg.engageDist = num("engage_dist", cfg.engageDist, 0.f, 3000.f);
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			const std::string blipAs = q.get("blip_as", "shieldraid").asString();

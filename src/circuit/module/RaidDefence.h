@@ -198,6 +198,10 @@ public:
 		bool isConverge = false;
 		// relocate: the pickets re-spread at once after units leave, threatened posts held first (UpdatePickets)
 		bool isRelocate = false;
+		// engage_on_move: on its way to a post a picket attacks a raider it can catch within engage_dist (it is the
+		// nearest group to it and beats its raid), and an anchored riot hunts within anchor_leash / 2 of itself
+		bool isEngageOnMove = false;
+		float engageDist = 460.f;  // engage_dist
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -337,6 +341,9 @@ public:
 	bool IsShort() const { return IsOn() && (shortFrame >= 0); }
 	bool IsRaidMember(int raidId, ICoreUnit::Id enemyId) const;
 	bool IsTrackedMember(ICoreUnit::Id enemyId) const;  // a member of a tracked raid (not a rush)
+	// engage_on_move: the picket group on its way to its post (beyond interposeDist of it) may attack enemy
+	bool MayEngageOnMove(const CRaidDefendTask* task, const springai::AIFloat3& goal, float interposeDist,
+			const CEnemyInfo* enemy) const;
 
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
 	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted

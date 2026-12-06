@@ -2400,6 +2400,33 @@ bool CRaidDefence::IsRushOn() const
 	});
 }
 
+bool CRaidDefence::MayEngageOnMove(const CRaidDefendTask* task, const AIFloat3& goal, float interposeDist,
+		const CEnemyInfo* enemy) const
+{
+	// A raider of a raid within engage_dist that it catches on its heading (we are faster, or it closes on us), when
+	// this is the defence group nearest it and it beats the raid there (cof_fight)
+	const SRaid* r = cfg.isEngageOnMove ? FindRaidOf(enemy->GetId()) : nullptr;
+	const SGroup* nearest = nullptr;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const SGroup& g : groups) {
+		const float sqDist = g.pos.SqDistance2D(enemy->GetPos());
+		if (!g.isFleeing && !g.task->IsDead() && (sqDist < minSqDist)) {
+			minSqDist = sqDist;
+			nearest = &g;
+		}
+	}
+	if ((r == nullptr) || (nearest == nullptr) || (nearest->task != task) || (minSqDist > SQUARE(cfg.engageDist))
+		|| (nearest->pos.SqDistance2D(goal) <= SQUARE(interposeDist)))
+	{
+		return false;
+	}
+	AIFloat3 vel = enemy->GetVel();
+	vel.y = 0.f;
+	const bool isCaught = (task->GetLowestSpeed() > enemy->GetGroundSpeed() * FRAMES_PER_SEC)
+			|| (vel.dot(nearest->pos - enemy->GetPos()) > 0.f);
+	return isCaught && IsBeaten(*r, nearest->strength, false);
+}
+
 bool CRaidDefence::IsRaidMember(int raidId, ICoreUnit::Id enemyId) const
 {
 	const SRaid* r = FindRaid(raidId);
