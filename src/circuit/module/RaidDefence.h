@@ -161,8 +161,8 @@ class ISquadTask;
  *   are out of its reach), and not called again for posture_hold_sec after (unless another site took it). There it
  *   builds the factory's turret, fights at home, or stands at its spot between the raid and our static nearest it (as
  *   an anchored riot, by its own range; else the site; CBuilderManager).
- * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
- *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
+ * - Fortification: a factory with a shortfall of at least one raider (the enemy force there x fortify_share) that a
+ *   raid reaches within horizon_sec gets a turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
  *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
  *   builds in strongpoint_build_sec.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
@@ -234,6 +234,7 @@ public:
 		float interposeNearSec = 6.f;
 		float interposeFarSec = 12.f;
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
+		float fortifyShare = 0.67f;  // fortify_share: the factory's turret counts this share of the enemy force there
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
 		int disperseFrames = FRAMES_PER_SEC * 5;  // disperse_sec: pickets again once no raid has needed the main body
@@ -418,7 +419,7 @@ private:
 		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
-		float GetShortfall() const { return force - cover - anchors - comm - main; }
+		float GetShortfall(float share = 1.f) const { return force * share - cover - anchors - comm - main; }
 		float GetCof(float strength) const { return (strength + cover + anchors + comm) / std::max(force, THREAT_MIN); }
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type
 	};

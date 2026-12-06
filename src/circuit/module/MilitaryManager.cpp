@@ -908,6 +908,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.interposeNearSec = num("interpose_near_sec", cfg.interposeNearSec, 0.f, 60.f);
 			cfg.interposeFarSec = num("interpose_far_sec", cfg.interposeFarSec, 0.f, 60.f);
 			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
+			cfg.fortifyShare = num("fortify_share", cfg.fortifyShare, 0.f, 2.f);
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
 			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);
 			cfg.disperseFrames = frames("disperse_sec", cfg.disperseFrames, -1.f, 600.f);
