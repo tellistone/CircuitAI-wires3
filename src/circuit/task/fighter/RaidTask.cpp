@@ -558,6 +558,8 @@ bool CRaidTask::FindTarget()
 			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
 	sqRaiderPickRange = minSqDist;
 	isRaiderSkipped = false;
+	isWayFilled = false;  // IsInTheWay builds wayAhead on its first ask
+	isWayPassed = false;
 	std::erase_if(homeRaiderFrames, [frame = circuit->GetLastFrame()](const auto& kv) {
 		return frame >= kv.second + HOME_RAIDER_KEEP;
 	});
@@ -715,6 +717,9 @@ bool CRaidTask::FindTarget()
 	if (isRaiderSkipped) {
 		militaryMgr->AddRaidHomeSkip();  // RAID log
 	}
+	if (isWayPassed) {
+		militaryMgr->AddRaidWayPass();
+	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
 	// counted quota.contested.bonus times closer, is at least as near as the nearest other enemy.
 	// Not for 10 s after such a route came back empty: then all goals again
@@ -743,12 +748,14 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	if (isZone) {
 		return true;
 	}
-	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact, and
-	// goes on its own way out
-	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)) {
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact or in
+	// its way, and goes on its own way out
+	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)
+		&& !IsInTheWay(enemy, edef))
+	{
 		return false;
 	}
-	const CCircuitDef* edef = enemy->GetCircuitDef();
 	if ((raiderRule == RaiderRule::OFF) || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
 		return true;
 	}
@@ -776,7 +783,61 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 			return true;
 		}
 	}
+	if (IsInTheWay(enemy, edef)) {
+		return true;
+	}
 	isRaiderSkipped = true;
+	return false;
+}
+
+bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const
+{
+	const float slack = GetMilitaryMgr()->GetRaidClearWay();
+	if (slack <= 0.f) {
+		return false;
+	}
+	if (!isWayFilled) {
+		isWayFilled = true;
+		wayAhead.clear();
+		const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+		wayAhead.push_back(pos);
+		const ITravelAction* travel = leader->GetTravelAct();
+		const PathInfo* path = travel->IsActive() ? travel->GetPath().get() : nullptr;
+		if ((path != nullptr) && !path->posPath.empty()) {
+			// As IsInDanger's path ahead: from the point nearest the leader on (one every 64 elmos is enough)
+			const F3Vec& pts = path->posPath;
+			auto it = std::min_element(pts.begin(), pts.end(), [&pos](const AIFloat3& a, const AIFloat3& b) {
+				return a.SqDistance2D(pos) < b.SqDistance2D(pos);
+			});
+			for (; (it != pts.end()) && (it->SqDistance2D(pos) <= sqRaiderPickRange); ++it) {
+				if (it->SqDistance2D(wayAhead.back()) >= SQUARE(64.f)) {
+					wayAhead.push_back(*it);
+				}
+			}
+		} else if (utils::is_valid(position)) {
+			const float dist = std::min(std::sqrt(sqRaiderPickRange), pos.distance2D(position));
+			wayAhead.push_back(utils::get_step_2d(pos, position, dist));
+		}
+	}
+	const AIFloat3& ePos = enemy->GetPos();
+	if ((wayAhead.size() < 2) || (wayAhead.front().SqDistance2D(ePos) > sqRaiderPickRange)) {
+		return false;  // beyond the pick range it would be a route goal: the route is not changed
+	}
+	// Ahead of the leader, toward the far end of the way: the reach around the leader's own point would else take in
+	// those behind and beside it too
+	const AIFloat3& pos = wayAhead.front();
+	const AIFloat3& end = wayAhead.back();
+	if ((ePos.x - pos.x) * (end.x - pos.x) + (ePos.z - pos.z) * (end.z - pos.z) <= 0.f) {
+		return false;
+	}
+	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
+	const float sqReach = SQUARE(std::max(leader->GetCircuitDef()->GetMaxRange(), eRange) + slack);
+	for (size_t i = 1; i < wayAhead.size(); ++i) {
+		if (utils::sq_dist_to_segment_2d(ePos, wayAhead[i - 1], wayAhead[i]) <= sqReach) {
+			isWayPassed = true;
+			return true;
+		}
+	}
 	return false;
 }
 

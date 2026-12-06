@@ -53,8 +53,8 @@ protected:
 	virtual bool IsChaseAllowed() const { return true; }
 	// May FindTarget pick this enemy, or route to it? isZone: in our protect ward's zone (CProtect::IsZoneEnemy) or a
 	// released set piece's target member; isCurrent: our target until this pick. Default: any (the pick's own checks
-	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact,
-	// and quota.raid_skip_home_raiders and raid_home_raiders for enemy raiders and scouts (see raiderRule)
+	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact
+	// or in our way, and quota.raid_skip_home_raiders and raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
 	// In contact: within the leader's range + CONTACT_SLACK (our current target out to TARGET_KEEP x that)
 	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
@@ -115,11 +115,20 @@ protected:
 	bool IsOnHomeGround(const springai::AIFloat3& pos) const;
 	// quota.raid_home_raiders, for enemy raiders and scouts this pick (FindTarget sets it; committed fights and our
 	// current target always pass). AWAY, our leader off our ground (or anywhere, quota.raid_skip_home_raiders while raid
-	// defence is on): only one in contact with any of our units. HOME: any in pick range, and as a route goal only one on our ground (no walk to
-	// the border after a raider it would drop there), or there within HOME_RAIDER_KEEP
+	// defence is on): only one in contact with any of our units, or in our way (IsInTheWay). HOME: any in pick range, and
+	// as a route goal only one on our ground (no walk to the border after a raider it would drop there), or there within
+	// HOME_RAIDER_KEEP
 	enum class RaiderRule: char {OFF, HOME, AWAY} raiderRule = RaiderRule::OFF;
-	float sqRaiderPickRange = 0.f;  // HOME: FindTarget's pick range
+	float sqRaiderPickRange = 0.f;  // HOME and IsInTheWay: FindTarget's pick range
 	mutable bool isRaiderSkipped = false;  // AWAY: a raider or scout was passed on this pick (RAID log)
+	// quota.raid_clear_way: in our pick range, ahead of the leader (toward the far end of the way), and within the longer
+	// of the leader's and its own range + raid_clear_way elmos of the route ahead: the leader's path from its nearest
+	// point on, as far as the pick range (no path: the straight line to 'position'). The pick's threat checks still
+	// decide: a big group clears a small one in its way, a small group still goes round a big one
+	bool IsInTheWay(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
+	mutable F3Vec wayAhead;  // IsInTheWay: the route ahead (leader position first), built on the pick's first ask
+	mutable bool isWayFilled = false;  // ...wayAhead is built for this pick
+	mutable bool isWayPassed = false;  // ...it let one through this pick (RAID log)
 	mutable std::map<ICoreUnit::Id, int> homeRaiderFrames;  // HOME: raiders and scouts last seen on our ground, and when
 	static constexpr int HOME_RAIDER_KEEP = FRAMES_PER_SEC * 5;
 	void ApplyTargetPath(const CQueryPathMulti* query);
