@@ -12,7 +12,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.
 
 - **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
-  a riot on a constructor's guard slot as a riot at the site nearest it, as they count the anchored ones.
+  a riot on a constructor's guard slot as a riot at the site nearest it (within `anchor_leash`), as they count the
+  anchored ones.
 
 - **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
   constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:

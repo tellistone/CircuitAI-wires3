@@ -697,9 +697,11 @@ void CRaidDefence::UpdateFreeRaiders(const std::vector<SCounted>& counted)
 {
 	// riot_ignore_raiders: the counted raiders (not a rush), less those by our factories (GetFreeThreatAt has them)
 	freeRaiders.clear();
+	if (!cfg.isRiotFree) {
+		return;
+	}
 	for (const SCounted& c : counted) {
-		const bool isFree = std::find(freeEnemies.begin(), freeEnemies.end(), c.m.id) != freeEnemies.end();
-		if (cfg.isRiotFree && !c.isRush && !isFree) {
+		if (!c.isRush && (std::find(freeEnemies.begin(), freeEnemies.end(), c.m.id) == freeEnemies.end())) {
 			freeRaiders.push_back(c.m.id);
 		}
 	}
@@ -1387,7 +1389,7 @@ void CRaidDefence::UpdateAnchors()
 	// unless a raid makes for its own (within horizon_sec); else it stays: it doesn't follow the raids from site to
 	// site, it interposes at its own (UpdateAnchor). One riot answers a tier: the rest spread by need and count, not
 	// all to one constructor. In the counts a riot, and the called commander, is at every site within riot_spread_dist
-	// of its own; a riot guarding a constructor is at the site nearest it
+	// of its own; a riot guarding a constructor is at the site nearest it (within anchor_leash)
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1421,12 +1423,14 @@ void CRaidDefence::UpdateAnchors()
 		need[i] -= powerOf(kv.first);
 		spread(i, 1);
 	}
-	// A riot guarding a constructor (guard slots) counts as one at the site nearest it, so none parks beside it
+	// A riot guarding a constructor (guard slots) counts as one at the site nearest it within anchor_leash, so none
+	// parks beside it (one guarding a unit out on the map counts nowhere)
 	const int frame = circuit->GetLastFrame();
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::GUARD)) {
 		for (CCircuitUnit* unit : t->GetAssignees()) {
-			const bool isRiot = unit->GetCircuitDef()->IsRoleRiot();
-			const int i = isRiot ? FindNearestSite(sites, unit->GetPos(frame), [](const SSite&) { return true; }) : -1;
+			const AIFloat3& pos = unit->GetPos(frame);
+			auto isNear = [this, &pos](const SSite& s) { return s.pos.SqDistance2D(pos) <= SQUARE(cfg.anchorLeash); };
+			const int i = unit->GetCircuitDef()->IsRoleRiot() ? FindNearestSite(sites, pos, isNear) : -1;
 			if (i >= 0) {
 				need[i] -= GetOurPower(unit);
 				spread(i, 1);
