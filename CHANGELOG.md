@@ -11,6 +11,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
   threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.
 
+- **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
+  a riot on a constructor's guard slot as a riot at the site nearest it, as they count the anchored ones.
+
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
   `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before

@@ -110,19 +110,20 @@ class ISquadTask;
  *   best site: one with no riot where a constructor works out of turret cover first, then a short one, then one with no
  *   riot and no turret cover, then the fewest riots, then the nearest the front (the soonest its earliest raid, or a
  *   phantom at our line's chokes, gets there). In those counts a riot, and the called commander, is at every site
- *   within riot_spread_dist of its own, so riots don't stand side by side at neighbouring sites. An anchored one goes
- *   there too when that is a better tier (riotless bare constructor, short, riotless and uncovered) than its own judged
- *   without it, or as good, short, and its own has 2 riots more; else it stays, whatever the odds there: it doesn't
- *   follow the raids from site to site. One riot answers a tier: the rest spread by need and count. It interposes
- *   rather than chases: half its range outside its site toward the site's earliest raid (a phantom in standby), past
- *   its static farthest out that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no
- *   raid: the site); it waits there with no target (quota.solo_hunt's parking) and hunts only within riot_leash x its
- *   range of that spot. An anchored riot (role riot), with riot_melee, closes in on its target as a melee unit does
- *   (close spots, no kiting); with riot_ignore_raiders it reads the enemy raiders (counted, not a rush) as no threat
- *   where it picks targets and firing spots. When the spot moves it walks straight toward halfway from its site to that
- *   raid till its route there comes (move_at_once). It decides each second, as a raid group does, and at once when its
- *   spot moves (others of its kind every 16 updates). Guard slots win (they pull an anchored hunter, and a new one
- *   takes a free slot first) except while a raid is on (IsRaidOn).
+ *   within riot_spread_dist of its own (a riot guarding a constructor: of the site nearest it), so riots don't stand
+ *   side by side at neighbouring sites. An anchored one goes there too when that is a better tier (riotless bare
+ *   constructor, short, riotless and uncovered) than its own judged without it, or as good, short, and its own has 2
+ *   riots more; else it stays, whatever the odds there: it doesn't follow the raids from site to site. One riot answers
+ *   a tier: the rest spread by need and count. It interposes rather than chases: half its range outside its site toward
+ *   the site's earliest raid (a phantom in standby), past its static farthest out that way (at most half the way left),
+ *   shifting as the raid moves (past anchor_move_dist; no raid: the site); it waits there with no target
+ *   (quota.solo_hunt's parking) and hunts only within riot_leash x its range of that spot. An anchored riot (role
+ *   riot), with riot_melee, closes in on its target as a melee unit does (close spots, no kiting); with
+ *   riot_ignore_raiders it reads the enemy raiders (counted, not a rush) as no threat where it picks targets and firing
+ *   spots. When the spot moves it walks straight toward halfway from its site to that raid till its route there comes
+ *   (move_at_once). It decides each second, as a raid group does, and at once when its spot moves (others of its kind
+ *   every 16 updates). Guard slots win (they pull an anchored hunter, and a new one takes a free slot first) except
+ *   while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
  *   factory's), and can reach the site's spot or else the site;

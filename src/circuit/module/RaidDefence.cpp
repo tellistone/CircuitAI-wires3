@@ -1386,7 +1386,8 @@ void CRaidDefence::UpdateAnchors()
 	// short, riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more;
 	// else it stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot
 	// answers a tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the
-	// called commander, is at every site within riot_spread_dist of its own
+	// called commander, is at every site within riot_spread_dist of its own; a riot guarding a constructor is at the
+	// site nearest it
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1419,6 +1420,18 @@ void CRaidDefence::UpdateAnchors()
 		const int i = FindSite(kv.second.siteId);
 		need[i] -= powerOf(kv.first);
 		spread(i, 1);
+	}
+	// A riot guarding a constructor (guard slots) counts as one at the site nearest it, so none parks beside it
+	const int frame = circuit->GetLastFrame();
+	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::GUARD)) {
+		for (CCircuitUnit* unit : t->GetAssignees()) {
+			const bool isRiot = unit->GetCircuitDef()->IsRoleRiot();
+			const int i = isRiot ? FindNearestSite(sites, unit->GetPos(frame), [](const SSite&) { return true; }) : -1;
+			if (i >= 0) {
+				need[i] -= GetOurPower(unit);
+				spread(i, 1);
+			}
+		}
 	}
 	const int called = FindSite(call.post.siteId);
 	if ((cfg.riotSpreadDist > 0.f) && (call.commId >= 0) && (called >= 0)) {
