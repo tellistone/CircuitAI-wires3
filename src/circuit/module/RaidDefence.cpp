@@ -251,6 +251,7 @@ void CRaidDefence::CheckWindow(int frame)
 	phantoms.clear();
 	sites.clear();
 	detachments.clear();
+	convergeEnds.clear();
 	anchors.clear();
 	call = SCall();
 	siege = SSiege();
@@ -1023,7 +1024,7 @@ void CRaidDefence::UpdateConverge(int frame)
 	// tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not
 	// when all of them would leave it under cof_fight (the pickets keep their own escape). They head for the site's
 	// post and fight the raid as a detachment; back to the posts (UpdatePickets) once it is gone, untracked, left to
-	// the strongpoints or no longer beaten by all of them
+	// the strongpoints or no longer beaten by all of them. That raid gets no new converge for converge_cooldown_sec
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const int id = it->first;
 		float total = 0.f;
@@ -1039,8 +1040,10 @@ void CRaidDefence::UpdateConverge(int frame)
 		for (SGroup& g : groups) {
 			g.body = (g.body == id) ? 0 : g.body;
 		}
+		convergeEnds[id] = frame;
 		it = detachments.erase(it);
 	}
+	std::erase_if(convergeEnds, [this, frame](const auto& kv) { return frame - kv.second >= cfg.convergeCoolFrames; });
 	std::vector<bool> isRaided(sites.size(), false);
 	for (const SRaid& r : raids) {
 		const int i = (r.isTracked && !r.isRush) ? FindSoonestHeld(r) : -1;
@@ -1050,7 +1053,9 @@ void CRaidDefence::UpdateConverge(int frame)
 	}
 	for (const SRaid& r : raids) {
 		const int i = FindSoonestHeld(r);
-		if (!r.isTracked || r.isRush || (i < 0) || (detachments.find(r.id) != detachments.end()) || !IsTarget(r)) {
+		if (!r.isTracked || r.isRush || (i < 0) || detachments.contains(r.id) || convergeEnds.contains(r.id)
+			|| !IsTarget(r))
+		{
 			continue;
 		}
 		const SSite& s = sites[i];
@@ -1138,7 +1143,7 @@ void CRaidDefence::UpdatePickets()
 		const int i = PostOf(g);
 		if ((i >= 0) && (count[i] >= 0)) {
 			count[i] += g.task->GetAssignees().size();
-		} else if ((detachments.find(g.body) == detachments.end()) && IsCalm(g.task, frame)) {
+		} else if (!detachments.contains(g.body) && IsCalm(g.task, frame)) {
 			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}

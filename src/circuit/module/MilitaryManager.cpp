@@ -887,8 +887,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotKeep = int(num("riot_keep", float(cfg.riotKeep), 0.f, 20.f));
 			cfg.cofAttack = num("cof_attack", cfg.cofAttack, 0.1f, 10.f);
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
-			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
+			cfg.convergeCoolFrames = frames("converge_cooldown_sec", cfg.convergeCoolFrames, 0.f, 60.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);

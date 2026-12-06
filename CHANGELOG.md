@@ -15,8 +15,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. The central reserve (one main
   body that screened, attacked, withdrew to fire sacks and split off detachments) never ran with converge on and
   tested within noise of it, so its code, about 600 lines, is removed. Retired keys, ignored if a config still has
-  them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`; the debug logs
-  `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
+  them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`, `cof_withdraw`; the
+  debug logs `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
+
+- **Converge doesn't flip-flop: `converge_cooldown_sec` (5).** A raid whose converge ended gets no new one for this
+  long. A converge's keep test counts only its own units, so a top-up sized to what the site lacked often ended in a
+  second or two and started again: about a quarter of converges restarted within 5 s of ending. With the cooldown none
+  do. Making converges last longer instead (keeping them on the site's whole strength, or sending only full-strength
+  ones) lost about a mex a game in each of four versions tested. New key: `converge_cooldown_sec` (0: off).
 
 - **Each post gets the free picket nearest it.** The free units (new recruits, units back from a converge, a dropped
   post's) still go a unit at a time to the post with the fewest, the soonest raided first, but each time it is the

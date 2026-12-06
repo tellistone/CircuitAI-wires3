@@ -89,7 +89,8 @@ class ISquadTask;
  * all of them would leave it under cof_fight. They are a detachment: they head for the site's post and may attack the
  * raid, a fight the plan ordered (their escape off), till it is gone, untracked or left to the strongpoints (COF
  * without us of cof_attack while it isn't hitting our assets), or they no longer hold cof_fight against it where it
- * is; then back to the posts. A rush: only engaged at a strongpoint, while the set piece isn't on it.
+ * is; then back to the posts, and that raid gets no new converge for converge_cooldown_sec. A rush: only engaged at
+ * a strongpoint, while the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
  *   in CMilitaryManager::GetCommitBoost.
@@ -168,8 +169,8 @@ public:
 		int riotKeep = 1;  // riot_keep: riots never freed
 		float cofAttack = 0.66f;
 		float cofFight = 0.5f;
-		float cofWithdraw = 0.33f;
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec: a released commander isn't called again this soon
+		int convergeCoolFrames = FRAMES_PER_SEC * 5;  // converge_cooldown_sec: no new converge for a raid this soon
 		float anchorLeash = 460.f;
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
@@ -535,6 +536,7 @@ private:
 
 	std::vector<SGroup> groups;  // this second's
 	std::map<int, SDetachment> detachments;  // raid id -> its converge
+	std::map<int, int> convergeEnds;  // raid id -> the frame its last converge ended (within converge_cooldown_sec)
 	std::map<ICoreUnit::Id, SAnchor> anchors;  // solo hunter unit id -> its anchor
 	SCall call;
 
