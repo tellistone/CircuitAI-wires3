@@ -3847,7 +3847,11 @@ void CMilitaryManager::LogRaidStats()
 {
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
-	if (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)) {
+	if (!circuit->IsDebugLog()
+		|| (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)))
+	{
+		raidDamage.clear();  // debug off (no line to build, CLAUDE.md) or nothing to report: start the next minute clean
+		raidEscapes = raidHomeSkips = raidWayPasses = 0;
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
