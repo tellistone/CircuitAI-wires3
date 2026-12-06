@@ -458,7 +458,7 @@ public:
 	bool HasScoutStints() const { return !scoutStints.empty(); }
 	bool IsScouting(const CCircuitUnit* unit) const;  // on a scout task or a raid stint
 	bool IsQuotaScout(const CCircuitDef* cdef) const;  // scouts through the scout attribute, not its own role
-	// quota.scout_to_raid: a quota scout that sees an undefended enemy building joins the raiders for good
+	// quota.scout_to_raid: an armed ground scout that sees an undefended enemy building joins the raiders for good
 	bool IsScoutToRaid() const { return isScoutToRaid; }
 	// quota.raider (+ bonus): factories build a raider while we have fewer raider units (main role raider or bound
 	// to it, not scouting; alive plus queued) than this. 0 = no floor

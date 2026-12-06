@@ -93,12 +93,15 @@ void CScoutTask::Update()
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 
-	if (isRaidPending || isRaidForGood) {
-		const bool isForGood = isRaidForGood;
-		isRaidPending = isRaidForGood = false;
+	if (isRaidPending || (preyDef != nullptr)) {
+		const CCircuitDef* prey = preyDef;
+		isRaidPending = false;
+		preyDef = nullptr;
 		if (!units.empty() && !IsFleeing(frame)) {
 			CCircuitUnit* unit = *units.begin();
-			if (isForGood) {
+			if (prey != nullptr) {
+				circuit->DLOG("SCOUT %s %i raids for good: %s %i undefended in its LOS",
+						unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), prey->GetDef()->GetName(), preyId);
 				JoinRaid(unit);  // the unit leaves: this task aborts
 			} else {
 				StartRaidStint(unit);  // likewise
@@ -267,9 +270,8 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	const int noChaseCat = cdef->GetNoChaseCategory();
 	const float range = std::max(unit->GetUnit()->GetMaxRange() + threatMap->GetSquareSize() * 2,
 								 /*unit->IsUnderWater(frame) ? cdef->GetSonarRadius() : */cdef->GetLosRadius());
-	// quota.scout_to_raid: a raider on scout duty (not a scout by trade) that can raid
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const bool isToRaid = militaryMgr->IsScoutToRaid() && militaryMgr->IsQuotaScout(cdef) && IsRaidCapable(cdef);
+	// quota.scout_to_raid: any scout that can raid (a raid stint's gate)
+	const bool isToRaid = circuit->GetMilitaryManager()->IsScoutToRaid() && IsRaidCapable(cdef);
 	const float sqLosRadius = SQUARE(cdef->GetLosRadius());
 	float minSqDist = SQUARE(range);
 	float maxThreat = 0.f;
@@ -341,7 +343,8 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		if (isToRaid && (edef != nullptr) && !edef->IsMobile() && enemy->IsInLOS() && (sqDist <= sqLosRadius)
 			&& (power <= THREAT_MIN))
 		{
-			isRaidForGood = true;
+			preyDef = edef;
+			preyId = enemy->GetId();
 		}
 		if ((minPower > power) && (minSqDist > sqDist)) {
 			if (enemy->IsInRadarOrLOS()) {

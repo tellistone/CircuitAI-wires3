@@ -10,7 +10,7 @@
 	"scout_per_mex": 1.0,
 	"scout_share": 0.2,
 	"scout_max": 12,  // cap on "scout" + bonus ("scout" itself is never cut); 0 = no cap
-	"scout_to_raid": true,  // a raider on scout duty that sees an undefended enemy building in its own LOS joins the raiders for good; its scout slot goes to the next one (default false)
+	"scout_to_raid": true,  // an armed ground scout (dedicated or a raider on scout duty) that sees an undefended enemy building in its own LOS joins the raiders for good (default false)
 	"scout_spot": {
 		"enemy": 3.0,       // weight for closeness to the enemy (default 1.0)
 		"stale": 0.5,       // weight for time since the spot was last seen (default 1.0)

@@ -103,7 +103,9 @@ private:
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
 	static constexpr int RAID_DELAY_FRAMES = FRAMES_PER_SEC * 5;  // DelayRaidStint
 	bool isRaidPending = false;  // OnNoSafeRoute: StartRaidStint on the next Update (not inside its loop over units)
-	bool isRaidForGood = false;  // FindTarget, quota.scout_to_raid: JoinRaid on the next Update
+	// FindTarget, quota.scout_to_raid: an undefended enemy building in our LOS (for the log); JoinRaid on the next Update
+	const CCircuitDef* preyDef = nullptr;
+	ICoreUnit::Id preyId = -1;
 	int raidAllowedFrame = -1;  // DelayRaidStint
 };
 

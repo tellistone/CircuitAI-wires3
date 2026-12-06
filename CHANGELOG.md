@@ -952,12 +952,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
-- **Raiders on scout duty raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false).
-  A scout through the scout attribute (shipped: Glaive, Duck, Bandit, Dagger; not Darts, Fleas, Ticks or air scouts),
-  armed and on the ground, that has an enemy building in its own LOS radius and in LOS, which it can hit and reach,
-  with a raid-view threat of at most `THREAT_MIN` (1.0) on it, joins a raid group of its own on its next update, as
-  a raid stint does but with no stint: it never goes back to scouting. Its scout slot is free, so the next such unit
-  to get a task becomes a scout. Not while fleeing.
+- **Scouts raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false). Any unit on a
+  scout task that is armed and on the ground (a raid stint's gate: dedicated scouts such as Dart, Flea and Kodachi,
+  and raiders on scout duty such as Glaive, Duck, Bandit and Dagger; not the bombs, which have no weapon, nor air
+  scouts), that has an enemy building in its own LOS radius and in LOS, which it can hit and reach, with a raid-view
+  threat of at most `THREAT_MIN` (1.0) on it, joins a raid group of its own on its next update, as a raid stint does
+  but with no stint: it never goes back to scouting (until a new task is made for it, e.g. after a retreat). A
+  raider on scout duty frees its scout slot, so the next such unit to get a task becomes a scout. Not while fleeing.
+  The `SCOUT ... raids for good` debug line names the unit and its prey.
 - **A unit can be a riot for raid defence (`"attribute": ["solo_hunt"]`, new; none by default).** A unit with it is a
   `quota.solo_hunt` hunter whatever its role, so raid defence uses it as a riot: it anchors at a site, its plain power
   comes off the reserve's target, and it is never one of the reserve's raiders (nor counted for `min_share`). It needs
