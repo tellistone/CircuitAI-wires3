@@ -1199,7 +1199,8 @@ void CRaidDefence::UpdatePickets()
 	// post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first; then one moves
 	// from the post with the most to that one, the unit nearest it, while they are 2 apart. Relocate: as many moves as
 	// that takes at once (after a converge pulls pickets, the rest re-spread together), and also 1 apart when a raid
-	// reaches the one within horizon_sec and none the other within TRACK_KEEP x that (threatened posts are held first)
+	// reaches the one within horizon_sec, none the other within TRACK_KEEP x that (it stays held for longer than the
+	// move takes), and the unit gets there before the raid (threatened posts are held first)
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
@@ -1235,9 +1236,11 @@ void CRaidDefence::UpdatePickets()
 	for (size_t n = 0; n < (cfg.isRelocate ? posts.size() : 1); ++n) {
 		const int most = pick(false);
 		const int fewest = pick(true);
-		const bool isThreat = cfg.isRelocate && (sites[fewest].earlyAny <= cfg.horizonSec)
-				&& (sites[most].earlyAny > TRACK_KEEP * cfg.horizonSec);
-		if ((count[most] < count[fewest] + 2) && !(isThreat && (count[most] > count[fewest]))) {
+		const bool isEven = (count[most] < count[fewest] + 2);
+		const bool isThreat = cfg.isRelocate && (count[most] > count[fewest])
+				&& (sites[fewest].earlyAny <= cfg.horizonSec)
+				&& (sites[most].earlyAny > TRACK_KEEP * sites[fewest].earlyAny);
+		if (isEven && !isThreat) {
 			break;
 		}
 		CCircuitUnit* nearest = nullptr;
@@ -1254,8 +1257,8 @@ void CRaidDefence::UpdatePickets()
 				}
 			}
 		}
-		if (nearest == nullptr) {
-			break;
+		if ((nearest == nullptr) || (isEven && (GetArriveSec(sites[fewest], nearest) >= sites[fewest].earlyAny))) {
+			break;  // it would leave its post open for nothing: the raid gets there first
 		}
 		moves[fewest].push_back(nearest);
 		moved.insert(nearest);
