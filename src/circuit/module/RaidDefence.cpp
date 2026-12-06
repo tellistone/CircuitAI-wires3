@@ -1155,7 +1155,7 @@ void CRaidDefence::UpdateConverge(int frame)
 		for (const auto& l : lenders) {
 			from.push_back(l.second);
 		}
-		const float taken = Detach(r, from, s.pos, cfg.cofAttack * r.force - held, s.post, frame);
+		const float taken = Detach(r, from, s, cfg.cofAttack * r.force - held, frame);
 		if (taken > 0.f) {
 			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts",
 					r.id, r.force, s.id, held, taken);
@@ -1163,16 +1163,16 @@ void CRaidDefence::UpdateConverge(int frame)
 	}
 }
 
-float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& from, const AIFloat3& pos, float need,
-		const AIFloat3& goal, int frame)
+float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need,
+		int frame)
 {
-	// A detachment against r of the groups from, in that order (each its units nearest pos), till it holds need: it
-	// heads for goal and fights r (the plan's fight: their escape off). The strength taken; 0: none
+	// A detachment against r of the groups from, in that order (each its units nearest the site), till it holds need:
+	// it heads for the site's post and fights r (the plan's fight: their escape off). The strength taken; 0: none
 	std::vector<CCircuitUnit*> units;
 	float taken = 0.f;
 	for (size_t k = 0; (k < from.size()) && (taken < need); ++k) {
 		float strength;
-		const std::vector<CCircuitUnit*> some = TakeUnits(from[k]->task, pos, need - taken, 1.f, strength);
+		const std::vector<CCircuitUnit*> some = TakeUnits(from[k]->task, site.pos, need - taken, 1.f, strength);
 		units.insert(units.end(), some.begin(), some.end());
 		taken += strength;
 	}
@@ -1180,12 +1180,13 @@ float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& fro
 		return 0.f;
 	}
 	SOrder order;
-	order.goal = goal;
+	order.goal = site.post;
 	order.body = order.raidId = r.id;
 	order.isFight = true;
 	MoveUnits(units, order);
 	SDetachment& d = detachments[r.id];
-	d.goal = goal;
+	d.goal = site.post;
+	d.siteId = site.id;
 	d.strength = taken;
 	NoteAttack(r.id, frame);
 	return taken;
@@ -1385,14 +1386,21 @@ void CRaidDefence::OrderGroups()
 {
 	// A picket its post's order (UpdatePickets has moved the rest); a converging one its detachment's: to the raided
 	// site's post, free to attack the raid, the plan's fight (its escape off), boosted by the strength the plan counts
-	// there. A new recruit keeps its own till UpdatePickets deals it out
+	// there. Each also fights with its partners near it (GetShareBoosts). A new recruit keeps its own till
+	// UpdatePickets deals it out
 	const int frame = circuit->GetLastFrame();
 	for (auto& kv : detachments) {
 		UpdateBoost(kv.second, kv.first);
 	}
-	for (const SGroup& g : groups) {
+	const std::vector<float> shares = GetShareBoosts();
+	for (size_t k = 0; k < groups.size(); ++k) {
+		const SGroup& g = groups[k];
 		if (g.task->IsDead()) {
 			continue;
+		}
+		if ((shares[k] > 1.f) && (g.task->GetOrder().shareBoost <= 1.f) && (g.task->GetLeader() != nullptr)) {
+			circuit->DLOG("RAIDDEF share: the group led by %i (body %i, strength %.1f) fights with x%.2f",
+					g.task->GetLeader()->GetId(), g.body, g.strength, shares[k]);
 		}
 		auto it = detachments.find(g.body);
 		if (it != detachments.end()) {
@@ -1404,12 +1412,14 @@ void CRaidDefence::OrderGroups()
 			order.isFight = true;
 			const float present = d.boostTotal + (isThere ? 0.f : g.strength);
 			order.boost = std::max(1.f, present / std::max(g.strength, THREAT_MIN));
+			order.shareBoost = shares[k];
 			g.task->SetOrder(order);
 			continue;
 		}
 		const int i = PostOf(g);
 		if (i >= 0) {
-			const SOrder order = GetPicketOrder(i);
+			SOrder order = GetPicketOrder(i);
+			order.shareBoost = shares[k];
 			g.task->SetOrder(order);
 			const CEnemyInfo* target = g.task->GetTarget();
 			if ((target != nullptr) && IsRaidMember(order.raidId, target->GetId())) {
@@ -1421,15 +1431,76 @@ void CRaidDefence::OrderGroups()
 
 void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 {
-	// The strength the plan counts at the detachment's goal: its groups within FIGHT_RADIUS, the cover and strongpoints
-	// there; changed by more than BOOST_CHANGE
+	// The strength the plan counts at the detachment's goal: its groups and its site's pickets (not fleeing) within
+	// FIGHT_RADIUS, the cover and strongpoints there; changed by more than BOOST_CHANGE
+	const int site = FindSite(d.siteId);
 	float total = GetCoverAt(d.goal) + GetAnchorsNear(d.goal, FIGHT_RADIUS);
 	for (const SGroup& g : groups) {
-		total += ((g.body == raidId) && (g.pos.SqDistance2D(d.goal) <= SQUARE(FIGHT_RADIUS))) ? g.strength : 0.f;
+		const bool isOurs = (g.body == raidId) || ((site >= 0) && (PostOf(g) == site) && !g.isFleeing);
+		total += (isOurs && (g.pos.SqDistance2D(d.goal) <= SQUARE(FIGHT_RADIUS))) ? g.strength : 0.f;
 	}
 	if (std::fabs(total - d.boostTotal) > BOOST_CHANGE * d.boostTotal) {
 		d.boostTotal = total;
 	}
+}
+
+std::vector<float> CRaidDefence::GetShareBoosts() const
+{
+	// Each group's strength with its partners within FIGHT_RADIUS of its leader, over its own. Partners: the groups
+	// (not fleeing) on its target's raid (or the same enemy), or defending the same post (its pickets, a converge on
+	// it); for a picket, its post's anchored riots and called commander on its target's raid too
+	const int frame = circuit->GetLastFrame();
+	using SFight = std::pair<const CEnemyInfo*, int>;  // a target, and its raid (-1: none)
+	auto fightOf = [this](const CCircuitUnit* unit) {
+		const IUnitTask* task = (unit != nullptr) ? unit->GetTask() : nullptr;
+		const CEnemyInfo* e = ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))
+				? static_cast<const IFighterTask*>(task)->GetTarget() : nullptr;
+		auto it = (e == nullptr) ? raids.end() : std::find_if(raids.begin(), raids.end(), [e](const SRaid& r) {
+			return std::binary_search(r.members.begin(), r.members.end(), e->GetId());
+		});
+		return SFight(e, (it != raids.end()) ? it->id : -1);
+	};
+	auto isSame = [](const SFight& a, const SFight& b) {
+		return (a.first != nullptr) && (b.first != nullptr)
+				&& ((a.first == b.first) || ((a.second >= 0) && (a.second == b.second)));
+	};
+	std::vector<SFight> fights;
+	std::vector<int> posts;  // the site each defends: a picket's post, a detachment's raided site; -1: none
+	for (const SGroup& g : groups) {
+		fights.push_back(fightOf(g.task->GetLeader()));
+		auto it = detachments.find(g.body);
+		posts.push_back((it != detachments.end()) ? FindSite(it->second.siteId) : PostOf(g));
+	}
+	const float sqRadius = SQUARE(FIGHT_RADIUS);
+	std::vector<float> shares(groups.size(), 1.f);
+	for (size_t i = 0; i < groups.size(); ++i) {
+		const SGroup& g = groups[i];
+		float total = g.strength;
+		for (size_t j = 0; j < groups.size(); ++j) {
+			const bool isPartner = (j != i) && !groups[j].isFleeing && (groups[j].pos.SqDistance2D(g.pos) <= sqRadius)
+					&& (isSame(fights[i], fights[j]) || ((posts[i] >= 0) && (posts[i] == posts[j])));
+			total += isPartner ? groups[j].strength : 0.f;
+		}
+		auto addStrongpoint = [&](ICoreUnit::Id id) {
+			CCircuitUnit* unit = circuit->GetTeamUnit(id);
+			const bool isPartner = (unit != nullptr) && (unit->GetPos(frame).SqDistance2D(g.pos) <= sqRadius)
+					&& isSame(fights[i], fightOf(unit));
+			total += isPartner ? GetOurPower(unit) : 0.f;
+		};
+		const int k = PostOf(g);
+		if (k >= 0) {
+			for (const auto& kv : anchors) {
+				if (kv.second.siteId == sites[k].id) {
+					addStrongpoint(kv.first);
+				}
+			}
+			if ((call.commId >= 0) && (call.post.siteId == sites[k].id)) {
+				addStrongpoint(call.commId);
+			}
+		}
+		shares[i] = total / std::max(g.strength, THREAT_MIN);
+	}
+	return shares;
 }
 
 /*

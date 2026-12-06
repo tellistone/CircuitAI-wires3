@@ -71,7 +71,12 @@ void CRaidDefendTask::SetOrder(const CRaidDefence::SOrder& value)
 
 float CRaidDefendTask::GetPlanBoost(const AIFloat3& pos) const
 {
-	return (pos.SqDistance2D(order.goal) <= SQUARE(CRaidDefence::FIGHT_RADIUS)) ? order.boost : 1.f;
+	// The plan's count at its goal, or its partners' near its leader (CRaidDefence::GetShareBoosts), the larger
+	const float sqRadius = SQUARE(CRaidDefence::FIGHT_RADIUS);
+	const float atGoal = (pos.SqDistance2D(order.goal) <= sqRadius) ? order.boost : 1.f;
+	const bool isNear = (leader != nullptr)
+			&& (pos.SqDistance2D(leader->GetPos(manager->GetCircuit()->GetLastFrame())) <= sqRadius);
+	return std::max(atGoal, isNear ? order.shareBoost : 1.f);
 }
 
 ISquadTask* CRaidDefendTask::GetRaidMergeTask()

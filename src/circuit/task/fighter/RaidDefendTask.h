@@ -26,8 +26,9 @@ namespace circuit {
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
  * - escape: off in a fight the plan ordered (an attack, the hold at a fire sack that holds), unless committed to a ward;
  *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven
- * - within FIGHT_RADIUS of its goal it judges with the strength the plan counts there (GetPlanBoost: the body there,
- *   the turret cover, the anchored riots and commander)
+ * - it judges a fight with the strength the plan counts (GetPlanBoost): a detachment, within FIGHT_RADIUS of its goal,
+ *   its body and the site's pickets there, the turret cover, the anchored riots and commander; any group, within
+ *   FIGHT_RADIUS of its leader, its partners there (CRaidDefence::GetShareBoosts)
  * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its goal (CRaidTask::WaitAt). Committed
  *   to a commander ward by quota.protect: the raid's way to the ward's goal
  */
@@ -44,7 +45,8 @@ public:
 
 	void SetOrder(const CRaidDefence::SOrder& value);  // CRaidDefence, each second
 	const CRaidDefence::SOrder& GetOrder() const { return order; }
-	// Its order's boost within FIGHT_RADIUS of the goal, else 1 (CMilitaryManager::GetCommitBoost)
+	// Its order's boost within FIGHT_RADIUS of the goal, or its share boost within FIGHT_RADIUS of its leader, the
+	// larger; else 1 (CMilitaryManager::GetCommitBoost)
 	float GetPlanBoost(const springai::AIFloat3& pos) const;
 
 protected:

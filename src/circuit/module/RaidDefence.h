@@ -98,7 +98,11 @@ class ISquadTask;
  * a strongpoint, while the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
- *   in CMilitaryManager::GetCommitBoost.
+ *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
+ *   group also judges, within FIGHT_RADIUS of its leader, with its partners there (the larger boost of the two): the
+ *   groups on its target's raid (or the same enemy) or defending the same post (its pickets, a converge on it), not
+ *   fleeing, and for a picket its post's anchored riots and called commander on its target's raid. Debug log RAIDDEF
+ *   share when a group's starts.
  * - Lead (lead_sec): our raiders and the anchored riots head where a moving raider will be by the time they get there,
  *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
  *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
@@ -223,6 +227,7 @@ public:
 		int raidId = -1;  // the raid whose members it may attack; -1: only what it is in contact with
 		bool isFight = false;  // a fight the plan ordered: its own escape is off
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
+		float shareBoost = 1.f;  // ... within FIGHT_RADIUS of its leader: its partners there (GetShareBoosts)
 	};
 	// A post's pickets (dispersed): a body of their own per site, below 0 (site ids start at 1)
 	static int PicketBody(int siteId) { return -siteId; }
@@ -400,6 +405,7 @@ private:
 	// A converge: other posts' pickets sent to a raided site
 	struct SDetachment {
 		springai::AIFloat3 goal = -RgtVector;  // the site's post spot
+		int siteId = -1;  // the raided site
 		float strength = 0.f;  // taken
 		float boostTotal = 0.f;  // the strength present at its goal, kept within BOOST_CHANGE
 	};
@@ -488,8 +494,7 @@ private:
 	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
 	int FindSoonestHeld(const SRaid& r) const;  // the attractive site it reaches soonest; -1: none
 	void UpdateConverge(int frame);
-	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const springai::AIFloat3& pos, float need,
-			const springai::AIFloat3& goal, int frame);
+	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
 	void UpdatePickets();
 	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
 	SOrder GetPicketOrder(size_t site) const;
@@ -506,6 +511,7 @@ private:
 	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)
 	void OrderGroups();
 	void UpdateBoost(SDetachment& d, int raidId);
+	std::vector<float> GetShareBoosts() const;  // per group (groups' order)
 
 	// Strongpoints
 	void UpdateAnchors();

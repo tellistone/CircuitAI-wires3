@@ -7,6 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence groups fighting together count each other.** A defence group judges a fight (its target picks and
+  its escape) within 600 elmos of its leader with its partners there: other defence groups, not fleeing, whose
+  target is in the same raid (or is the same enemy), or that defend the same post (a post's pickets and a converge
+  on that post). A picket group also counts its post's anchored riots and called commander there when their target
+  is in that raid. Before, pickets from different posts on one raid each judged it alone, and a picket ignored the
+  riot and commander beside it. A converge's count at the raided post now has that post's own pickets too. Debug log
+  `RAIDDEF share` when a group's shared fight starts.
+
 - **Raid defence groups merge only when their leaders are within 400 elmos (was 1000).** A merged group judges fights
   by the strength of all its members at once, and it skips its regroup while engaged, so units up to 1000 elmos away
   counted in a fight they hadn't reached.
