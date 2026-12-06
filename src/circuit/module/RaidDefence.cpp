@@ -211,6 +211,7 @@ void CRaidDefence::Update()
 	UpdateRaids(frame, counted);
 	UpdatePhantoms();
 	UpdateSiege(frame);
+	UpdateFreeRaiders(counted);
 	CollectGroups(frame);
 	if (circuit->IsDebugLog()) {
 		NoteTracked(frame);
@@ -689,12 +690,39 @@ void CRaidDefence::UpdateSiege(int frame)
 
 float CRaidDefence::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	if (!IsOn()) {
-		return 0.f;
+	return IsOn() ? GetThreatOf(freeEnemies, unit, pos) : 0.f;
+}
+
+void CRaidDefence::UpdateFreeRaiders(const std::vector<SCounted>& counted)
+{
+	// riot_ignore_raiders: the counted raiders (not a rush), less those by our factories (GetFreeThreatAt has them)
+	freeRaiders.clear();
+	if (!cfg.isRiotFree) {
+		return;
 	}
+	for (const SCounted& c : counted) {
+		if (!c.isRush && (std::find(freeEnemies.begin(), freeEnemies.end(), c.m.id) == freeEnemies.end())) {
+			freeRaiders.push_back(c.m.id);
+		}
+	}
+}
+
+bool CRaidDefence::IsAnchoredRiot(const CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->IsRoleRiot() && (FindAnchor(unit) != nullptr);
+}
+
+float CRaidDefence::GetRiotFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return (!freeRaiders.empty() && IsAnchoredRiot(unit)) ? GetThreatOf(freeRaiders, unit, pos) : 0.f;
+}
+
+float CRaidDefence::GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	// These enemies' threat at pos as unit sees it
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	float threat = 0.f;
-	for (ICoreUnit::Id id : freeEnemies) {
+	for (ICoreUnit::Id id : ids) {
 		CEnemyInfo* e = circuit->GetEnemyInfo(id);
 		threat += (e != nullptr) ? threatMap->GetEnemyThreatAt(unit, e, pos) : 0.f;
 	}
@@ -769,8 +797,42 @@ void CRaidDefence::MeasureSites()
 		}
 		s.comm = (call.post.siteId == s.id) ? GetPowerInTime(s, call.commId, call.post.spot) : 0.f;
 		s.pickets = GetBodyAt(s, PicketBody(s.id));
+		s.riots = s.guards = 0.f;
+		s.riotCount = 0;
+		s.isTarget = false;
 		const float strong = s.cover + s.anchors + s.comm;
 		s.isPoor = (strong > 0.f) && (strong >= (s.isPoor ? POOR_KEEP : 1.f) * s.biggest);
+	}
+	// Our riots at each site by plain power, wherever they stand: anchored, and guarding (the site nearest them,
+	// FindGuardSite); the other guards
+	auto addRiot = [this](int i, CCircuitUnit* unit) {
+		sites[i].riots += GetOurPower(unit);
+		++sites[i].riotCount;
+	};
+	for (const auto& kv : anchors) {
+		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
+		const int i = (unit != nullptr) ? FindSite(kv.second.siteId) : -1;
+		if (i >= 0) {
+			addRiot(i, unit);
+		}
+	}
+	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::GUARD)) {
+		for (CCircuitUnit* unit : t->GetAssignees()) {
+			const int i = FindGuardSite(unit);
+			if ((i >= 0) && unit->GetCircuitDef()->IsRoleRiot()) {
+				addRiot(i, unit);
+			} else if (i >= 0) {
+				sites[i].guards += GetOurPower(unit);
+			}
+		}
+	}
+	// A target: a tracked raid reaches it within horizon_sec, and no later than the attractive site it reaches soonest
+	// (converge's guess of its target)
+	for (const SRaid& r : raids) {
+		const float maxSec = r.isTracked ? std::min(cfg.horizonSec, GetSoonestAttractive(r)) : -1.f;
+		for (size_t i = 0; i < sites.size(); ++i) {
+			sites[i].isTarget |= (r.siteSec[i] <= maxSec);
+		}
 	}
 }
 
@@ -890,6 +952,15 @@ float CRaidDefence::GetEarliest(const std::vector<SRaid>& list, size_t site, boo
 		*outRaid = best;
 	}
 	return earliest;
+}
+
+int CRaidDefence::FindGuardSite(CCircuitUnit* unit) const
+{
+	// A guard's (guard slots): the site nearest it within anchor_leash; -1: none (one out on the map with its unit)
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	return FindNearestSite(sites, pos, [this, &pos](const SSite& s) {
+		return s.pos.SqDistance2D(pos) <= SQUARE(cfg.anchorLeash);
+	});
 }
 
 float CRaidDefence::GetSoonestAttractive(const SRaid& r) const
@@ -1122,19 +1193,23 @@ float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& fro
 
 void CRaidDefence::UpdatePickets()
 {
-	// The defence units spread over the posts a unit at a time: the free ones (a new recruit, back from a converge, a
-	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first,
-	// each time the free unit that gets there soonest; the quiet posts then trade them for the least travel; then one
-	// moves from the post with the most to the post with the fewest, the unit nearest it, while they are 2 apart. No
-	// posts (no sites): they keep their orders
+	// The free defence units (a new recruit, back from a converge, a gone post's; calm) go a unit at a time to the post
+	// with the fewest, the soonest raided first, each the unit that gets there soonest; the quiet posts then trade them
+	// for the least travel; then the post with the most that no raid makes for gives its unit nearest the fewest one,
+	// while 2 apart. picket_shortfall counts what a post holds steadily by power (GetSteady and its units, in our
+	// raiders' mean), the fewest in whole pickets. No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
 		return;
 	}
-	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
+	const float one = (cfg.isPicketShortfall && (raiderPower > 0.f)) ? raiderPower / raiderCount : 0.f;
+	auto weight = [this, one](CCircuitUnit* unit) { return (one > 0.f) ? GetOurPower(unit) / one : 1.f; };
+	std::vector<float> load(sites.size(), 0.f);
+	std::vector<bool> isPost(sites.size(), false);
 	for (int i : posts) {
-		count[i] = 0;
+		isPost[i] = true;
+		load[i] = (one > 0.f) ? sites[i].GetSteady() / one : 0.f;
 	}
 	std::vector<CCircuitUnit*> free;
 	for (const SGroup& g : groups) {
@@ -1142,29 +1217,30 @@ void CRaidDefence::UpdatePickets()
 			continue;
 		}
 		const int i = PostOf(g);
-		if ((i >= 0) && (count[i] >= 0)) {
-			count[i] += g.task->GetAssignees().size();
+		if ((i >= 0) && isPost[i]) {
+			for (CCircuitUnit* unit : g.task->GetAssignees()) {
+				load[i] += weight(unit);
+			}
 		} else if (!detachments.contains(g.body) && IsCalm(g.task, frame)) {
 			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
-	auto pick = [this, &posts, &count](bool isFewest) {
+	auto fewest = [this, &posts, &load]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return isFewest ? std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny)
-					: std::make_pair(count[posts[k]], 0.f);
+			return std::make_pair(-std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
 	std::vector<std::pair<int, CCircuitUnit*>> deals;
 	while (!free.empty()) {
-		const int i = pick(true);
+		const int i = fewest();
 		auto it = std::min_element(free.begin(), free.end(), [&](CCircuitUnit* a, CCircuitUnit* b) {
 			return sec(i, a) < sec(i, b);
 		});
 		deals.emplace_back(i, *it);
+		load[i] += weight(*it);
 		free.erase(it);
-		++count[i];
 	}
 	// The quiet posts (no raid due within horizon_sec) trade units while that cuts their total travel
 	auto isQuiet = [this](int i) { return sites[i].early > cfg.horizonSec; };
@@ -1173,6 +1249,9 @@ void CRaidDefence::UpdatePickets()
 		for (auto& [i, a] : deals) {
 			for (auto& [j, b] : deals) {
 				if ((i != j) && isQuiet(i) && isQuiet(j) && (sec(i, b) + sec(j, a) < sec(i, a) + sec(j, b))) {
+					const float diff = weight(b) - weight(a);
+					load[i] += diff;
+					load[j] -= diff;
 					std::swap(a, b);
 					isTraded = true;
 				}
@@ -1183,11 +1262,18 @@ void CRaidDefence::UpdatePickets()
 	for (const auto& [i, unit] : deals) {
 		moves[i].push_back(unit);
 	}
-	const int most = pick(false);
-	const int fewest = pick(true);
-	CCircuitUnit* nearest = (count[most] >= count[fewest] + 2) ? GetNearestPicket(most, sites[fewest].pos) : nullptr;
-	if (nearest != nullptr) {
-		moves[fewest].push_back(nearest);
+	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight
+	const int to = fewest();
+	const int k = FindBest(posts.size(), [&](size_t k) { return !sites[posts[k]].isTarget; }, [&](size_t k) {
+		return load[posts[k]];
+	});
+	const int from = (k >= 0) ? posts[k] : to;
+	CCircuitUnit* nearest = (load[from] > load[to]) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (load[from] - load[to] >= 2.f * weight(nearest))) {
+		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f and %.1f)",
+				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
+				load[from], load[to]);
+		moves[to].push_back(nearest);
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
 		if (!moves[i].empty()) {
@@ -1352,15 +1438,11 @@ void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 
 void CRaidDefence::UpdateAnchors()
 {
-	// The solo hunters (quota.solo_hunt) anchor at sites. Short: a site its turrets, riots and the called commander
-	// don't hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one
-	// with no riot where a constructor works out of turret cover first, then a short one, then one with no riot and no
-	// turret cover, then the fewest riots, then the nearest the front (the soonest a raid, or a phantom at our line's
-	// chokes, gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor,
-	// short, riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more;
-	// else it stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot
-	// answers a tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the
-	// called commander, is at every site within riot_spread_dist of its own
+	// The solo hunters (quota.solo_hunt) anchor at sites, a new one at the best: riotless with a constructor out of
+	// turret cover, then short (turrets, riots and the called commander don't hold the biggest raid reaching it), then
+	// riotless and uncovered, then the fewest riots, then the soonest raided. Riots, and the called commander, count at
+	// every site within riot_spread_dist. An anchored one moves only to a better tier, or as good, short and 2 riots
+	// fewer, and never while a raid makes for its own site; else it interposes there (UpdateAnchor)
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1377,9 +1459,6 @@ void CRaidDefence::UpdateAnchors()
 	const size_t n = sites.size();
 	std::vector<float> need(n);
 	std::vector<int> count(n, 0);
-	for (size_t i = 0; i < n; ++i) {
-		need[i] = sites[i].biggest - sites[i].cover - sites[i].comm;
-	}
 	auto powerOf = [this](ICoreUnit::Id id) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(id);
 		return (unit != nullptr) ? GetOurPower(unit) : 0.f;
@@ -1389,10 +1468,10 @@ void CRaidDefence::UpdateAnchors()
 			count[i] += (sites[i].pos.SqDistance2D(sites[j].pos) <= SQUARE(cfg.riotSpreadDist)) ? add : 0;
 		}
 	};
-	for (const auto& kv : anchors) {
-		const int i = FindSite(kv.second.siteId);
-		need[i] -= powerOf(kv.first);
-		spread(i, 1);
+	// The riots anchored and guarding at each site (MeasureSites), so none parks beside a guard
+	for (size_t i = 0; i < n; ++i) {
+		need[i] = sites[i].biggest - sites[i].cover - sites[i].comm - sites[i].riots;
+		spread(i, sites[i].riotCount);
 	}
 	const int called = FindSite(call.post.siteId);
 	if ((cfg.riotSpreadDist > 0.f) && (call.commId >= 0) && (called >= 0)) {
@@ -1413,7 +1492,9 @@ void CRaidDefence::UpdateAnchors()
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
 		});
-		const bool isMove = (best >= 0) && ((own < 0) || (tier(own) < tier(best))
+		// One whose own site a raid makes for stays: it doesn't walk off the fight coming to it
+		const bool isFree = (own < 0) || !sites[own].isTarget;
+		const bool isMove = isFree && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
 				|| (isShort(best) && (tier(own) == tier(best)) && (count[own] > count[best])));
 		const int to = isMove ? best : own;
 		if (to < 0) {

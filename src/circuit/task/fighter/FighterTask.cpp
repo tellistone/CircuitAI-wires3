@@ -294,7 +294,7 @@ void IFighterTask::GetKiteDiscs(CCircuitUnit* unit, std::vector<SKiteDisc>& outD
 		return;
 	}
 	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if (cdef->IsAttrMelee() || cdef->IsAbleToFly() || !IsArmedUnit(cdef)) {
+	if (IsMeleeUnit(unit) || cdef->IsAbleToFly() || !IsArmedUnit(cdef)) {
 		return;  // melee closes in; aircraft and bombs don't kite
 	}
 	const float kite = manager->GetCircuit()->GetMilitaryManager()->GetKiteRange();
@@ -569,7 +569,7 @@ float IFighterTask::GetSpotRange(CCircuitUnit* unit, const CEnemyInfo* enemy) co
 		return GetCloseRange(unit, enemy);
 	}
 	// Melee spots off: 0 for a melee unit, no usable range (direct Attack, as before)
-	const bool isOff = unit->GetCircuitDef()->IsAttrMelee() && (GetCloseRange(unit, enemy) <= 0.f);
+	const bool isOff = IsMeleeUnit(unit) && (GetCloseRange(unit, enemy) <= 0.f);
 	return isOff ? 0.f : GetFireRange(unit, enemy);
 }
 
@@ -631,7 +631,7 @@ bool IFighterTask::IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy)
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
-	return (unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
+	return (IsMeleeUnit(unit) || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
 		&& !IsBlastOutranged(unit, enemy);
 }
 
@@ -665,7 +665,7 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	for (const SFireClaim& c : claims) {
 		CCircuitUnit* unit = c.unit;
 		// Melee tag only: a shield diver (IsShieldDive) is ranged against the enemies around its target
-		if (!unit->GetCircuitDef()->IsAttrMelee() || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
+		if (!IsMeleeUnit(unit) || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
 			|| IsScooting(unit) || IsOutOfReach(unit, frame) || IsEscortUnit(unit))
 		{
 			continue;
@@ -890,7 +890,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	const float crowdR = isClose ? std::min(crowdRadius, unit->GetCircuitDef()->GetRadius() * 2.f) : crowdRadius;
 	// A melee unit on a normal spot by a blast (IsBlastOutranged): none inside the blast, its own and kept spots
 	// included (the fire band reaches down to 0.6x its range, well inside a commander's blast for a Pyro)
-	const float blastSqKeep = (isClose || !unit->GetCircuitDef()->IsAttrMelee()) ? 0.f : SQUARE(GetBlastKeep(unit, enemy));
+	const float blastSqKeep = (isClose || !IsMeleeUnit(unit)) ? 0.f : SQUARE(GetBlastKeep(unit, enemy));
 	const int arcSteps = isClose ? ARC_STEPS_CLOSE : ARC_STEPS;
 	const float arcSpan = isClose ? ARC_SPAN_CLOSE : ARC_SPAN;
 	// Other groups with a claim within spreadRadius of p, one count each (a group's claims come together); a spot the
@@ -1227,8 +1227,23 @@ bool IFighterTask::IsCloakRouteUnit(CCircuitUnit* unit)
 
 float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
+	const float ignored = GetIgnoredThreatAt(unit, pos);
+	if (ignored > 0.f) {
+		return GetTaskThreatExcl(unit, pos, ignored);
+	}
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
+}
+
+float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos);
+}
+
+bool IFighterTask::IsMeleeUnit(CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->IsAttrMelee()
+		|| manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->IsMeleeRiot(unit);
 }
 
 float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const

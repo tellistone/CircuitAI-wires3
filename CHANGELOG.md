@@ -7,6 +7,30 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Bolder riots in raid defence (off by default).** `riot_melee`: an anchored riot closes in on its target as a
+  melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
+  threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.
+
+- **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
+  a riot on a constructor's guard slot as a riot at the site nearest it (within `anchor_leash`), as they count the
+  anchored ones.
+
+- **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
+  constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:
+  the tiers ignore how big the raid is. Now it stays while a tracked raid makes for its own site: it reaches it
+  within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
+
+- **Rebalancing doesn't take a picket from a post a raid is making for.** One picket moves from the post with the
+  most to the post with the fewest while they are 2 apart; now from the post with the most that no raid makes for
+  (as for riots above).
+
+- **`picket_shortfall` (off by default): pickets go where defence is short.** The posts are filled, and rebalanced,
+  by what they hold steadily by power (turrets, riots wherever they stand, guards within `anchor_leash`, pickets)
+  instead of by head count, so a post with turrets or a riot gets fewer pickets than a bare one. The called
+  commander, and whether a riot is in time, are left out: they change from second to second and would move pickets
+  back and forth. The fewest are counted in whole pickets (our raiders' mean power), so among posts within one picket
+  of each other the soonest raided still gets the next one. Debug log `RAIDDEF rebalance` for each picket moved.
+
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
   `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before
