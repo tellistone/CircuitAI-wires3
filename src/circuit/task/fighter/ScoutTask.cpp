@@ -339,9 +339,11 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		if (isBadTarget) {
 			continue;
 		}
-		// An enemy building in our own sight that we can hit, with (next to) no threat on it: raid for good (Update)
+		// An enemy building in our own sight that we can hit and no armed enemy reaches: raid for good (Update). The
+		// plain view: the raid view hides some defenders (raid_thr_mod 0 or 0.1), and a raid group of ours must find
+		// it safe too (any threat may already be too much for one weak unit far out)
 		if (isToRaid && (edef != nullptr) && !edef->IsMobile() && enemy->IsInLOS() && (sqDist <= sqLosRadius)
-			&& (power <= THREAT_MIN))
+			&& (threatMap->GetPlainThreatAt(unit, ePos) <= 0.f))
 		{
 			preyDef = edef;
 			preyId = enemy->GetId();

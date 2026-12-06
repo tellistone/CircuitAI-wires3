@@ -955,8 +955,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Scouts raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false). Any unit on a
   scout task that is armed and on the ground (a raid stint's gate: dedicated scouts such as Dart, Flea and Kodachi,
   and raiders on scout duty such as Glaive, Duck, Bandit and Dagger; not the bombs, which have no weapon, nor air
-  scouts), that has an enemy building in its own LOS radius and in LOS, which it can hit and reach, with a raid-view
-  threat of at most `THREAT_MIN` (1.0) on it, joins a raid group of its own on its next update, as a raid stint does
+  scouts), that has an enemy building in its own LOS radius and in LOS, which it can hit and reach, and that no armed
+  enemy reaches (no plain-view threat on it), joins a raid group of its own on its next update, as a raid stint does
   but with no stint: it never goes back to scouting (until a new task is made for it, e.g. after a retreat). A
   raider on scout duty frees its scout slot, so the next such unit to get a task becomes a scout. Not while fleeing.
   The `SCOUT ... raids for good` debug line names the unit and its prey.
