@@ -395,7 +395,7 @@ void CRaidTask::Update()
 					unit->GetTravelAct()->StateWait();
 
 					TRY_UNIT(circuit, unit,
-						unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+						unit->CmdAttack(target, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 						unit->CmdSetTarget(target);
 					)
 				}
@@ -472,7 +472,8 @@ void CRaidTask::OnUnitIdle(CCircuitUnit* unit)
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	const float maxDist = std::max<float>(lowestRange, circuit->GetPathfinder()->GetSquareSize());
-	if (!isParked && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
+	// A planted unit's idle is the planting Stop ("plant"), not an arrival
+	if (!isParked && !unit->IsPlanted() && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
 		CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 		float x = rand() % terrainMgr->GetTerrainWidth();
 		float z = rand() % terrainMgr->GetTerrainHeight();
@@ -1070,7 +1071,7 @@ void CRaidTask::HoldUnit(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	unit->GetTravelAct()->StateWait();
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
-		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
+		unit->CmdPatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 	)
 }
 

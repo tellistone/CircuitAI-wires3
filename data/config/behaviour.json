@@ -456,16 +456,17 @@
 	// Enemy types that plant a unit in their range: the anti_heavy types and Phantom (cloaksnipe is not anti_heavy)
 	"threats": ["cloaksnipe", "hoverarty", "striderarty", "striderscorpion", "striderantiheavy", "spiderantiheavy", "jumpbomb",
 		"gunshipemp", "gunshipassault", "gunshipkrow", "bomberdisarm"],
-	"reach": 0.85,  // (a) counts within this x the range, so it walks into range instead of stopping at its edge (0.1-1)
+	"reach": 0.85,  // (a) counts within this x the range, so it walks into range instead of stopping at its edge (0.1-1); once planted, the full range counts
 	"keep_sec": 5.0,  // (b) a threat on radar counts this long after it left LOS (a recloaked Phantom: its 17 s reload); out of radar and LOS it doesn't
 	"hold_sec": 2.0,  // a planted unit stays this long after the reason last held
 	"idle_sec": 8.0  // planted for (a) only with its weapon ready this long (not hitting): (a) is ignored this long, so its task can move it
 },
  
 
-// "attribute": ["light_plant"] (per unit) = as "plant" (a) only, in any task (attack, raid defence, solo hunt, ...): it
+// "attribute": ["light_plant"] (per unit), or a "light_plant": {...} block in the unit's entry (its own "danger" and
+// "reach", else the values below) = as "plant" (a) only, in any task (attack, raid defence, solo hunt, ...): it
 // stops (within ~0.25 s) as soon as its target, an armed enemy or any mobile enemy (a constructor, a paralysed unit)
-// in LOS is within reach ("plant" reach, hold_sec and idle_sec apply; "plant".threats don't), UNLESS it must move:
+// in LOS is within "reach" ("plant" hold_sec and idle_sec apply; "plant".threats don't), UNLESS it must move:
 // its task is a health retreat or its group runs (attack/raid escape, low shields, anti-air/anti-heavy flee,
 // artillery flee), until that ends; or it steps back: the threat where it stands reaches its group's escape line
 // (the threat the squad pulls endangered units back from) x "danger" (not while an attack group holds ground in the
@@ -473,7 +474,8 @@
 // Groups with no escape (defend, guard, rally, support) release it only on a health retreat. A unit with both
 // attributes is a "plant" one
 "light_plant": {
-	"danger": 1.0  // its spot is too threatened at this x the threat its group's escape tolerates there (1 = the escape's own line; higher = more stubborn)
+	"danger": 1.0,  // its spot is too threatened at this x the threat its group's escape tolerates there (1 = the escape's own line; higher = more stubborn)
+	"reach": 0.95  // plants with an enemy within this x its range (0.1-1): firing spots are at 0.9, kept up to 0.95, so a unit at its spot plants; once planted, the full range counts
 },
  
 // Artillery Pathing
@@ -1058,7 +1060,7 @@
 		// threat 10.24 at full health (raw, before pwr_mod/thr_mod; estimated from unit defs)
 		"role": ["artillery"],
 		"attribute": ["support"],
-		"light_plant": { "danger": 1.0, "mute_sec": 3.0 },
+		"light_plant": { "danger": 1.0 },
 		"raid_thr_mod": 0.1
 	},
 	"amphlaunch": {
@@ -1298,7 +1300,7 @@
 		// threat 3.27 at full health (raw, before pwr_mod/thr_mod)
 		"role": ["missileskirm"],
 		"attribute": ["solo_hunt"],
-		"light_plant": { "danger": 1.0, "mute_sec": 3.0 },
+		"light_plant": { "danger": 1.0 },
 		"limit": 10,
 		"raid_thr_mod": 1.00,
 		"pwr_mod": 0.67,
@@ -1704,7 +1706,7 @@
 		// threat 10.38 at full health (raw, before pwr_mod/thr_mod)
 		"role": ["artillery", "snipe_target", "heavy"],
 		"attribute": ["prio_repair", "raid_target", "guarded", "protect"],
-		"light_plant": { "danger": 1.0, "mute_sec": 3.0 },
+		"light_plant": { "danger": 1.0 },
 		"since": 1000,
                 "artillery_flee_margin": 400.0,
 	        "target_dist_mod": 0.5,
@@ -1716,7 +1718,7 @@
 		// threat 25.58 at full health (raw, before pwr_mod/thr_mod)
 		"role": ["transport"],
 		"attribute": ["support", "prio_repair", "raid_target", "guarded", "protect"],
-		"light_plant": { "danger": 1.0, "mute_sec": 3.0 },
+		"light_plant": { "danger": 1.0 },
 		"formation_row": 8,  // walks with the artillery (its main role, transport, isn't in row_order: last)
 		"since": 1000,
                 "artillery_flee_margin": 200.0,

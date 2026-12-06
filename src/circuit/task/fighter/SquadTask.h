@@ -271,8 +271,6 @@ protected:
 	virtual void OnScootStart(CCircuitUnit* unit) {}
 	// The point a scoot steps back towards, along the line from the target. Default: the unit itself (straight away)
 	virtual springai::AIFloat3 GetScootAnchor(CCircuitUnit* unit, const springai::AIFloat3& uPos) const { return uPos; }
-	// The move state a unit has when it isn't scooting. Default: its def's (maneuver when it has none, as artillery)
-	virtual int GetMoveState(CCircuitUnit* unit) const;
 	// Every update: scoot reloading units while engaged, and end the scoot of units reloaded enough, or whose walk back
 	// into range takes as long as the reload they have left. Not engaged: every scoot ends.
 	// A unit out of the target's reach doesn't start a scoot (it reloads there). Re-checked once a second while scooting

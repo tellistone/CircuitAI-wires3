@@ -437,6 +437,17 @@ void CFactoryManager::ReadConfig()
 
 		cdef->SetCaptureHide(behaviour.get("capture_hide", cdef->GetCaptureHide()).asFloat());
 
+		// Per-unit "light_plant": {"danger", "reach"}: the attribute, with its own values (unset: the global block's)
+		const Json::Value& lightPlant = behaviour["light_plant"];
+		if (lightPlant.isObject()) {
+			cdef->AddAttribute(CCircuitDef::AttrType::LIGHT_PLANT);
+			cdef->SetLightPlant(lightPlant.get("danger", -1.f).asFloat(), lightPlant.get("reach", -1.f).asFloat());
+			for (const std::string& key : lightPlant.getMemberNames()) {
+				if ((key != "danger") && (key != "reach")) {
+					circuit->LOG("CONFIG %s: %s light_plant has unknown key '%s'", cfgName.c_str(), defName.c_str(), key.c_str());
+				}
+			}
+		}
 		const Json::Value& artyFlee = behaviour["artillery_flee_margin"];
 		if (!artyFlee.isNull()) {
 			cdef->SetArtyFleeMargin(artyFlee.asFloat());
