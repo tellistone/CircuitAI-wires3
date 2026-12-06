@@ -31,7 +31,7 @@ CRaidDefendTask::~CRaidDefendTask()
 bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(1000.f))
+	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(MERGE_DIST))
 		|| !IsOnFightTask(unit, FightType::RAID_DEFEND))
 	{
 		return false;

@@ -7,6 +7,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence groups merge only when their leaders are within 400 elmos (was 1000).** A merged group judges fights
+  by the strength of all its members at once, and it skips its regroup while engaged, so units up to 1000 elmos away
+  counted in a fight they hadn't reached.
+
 - **Bolder riots in raid defence (off by default).** `riot_melee`: an anchored riot closes in on its target as a
   melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
   threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.

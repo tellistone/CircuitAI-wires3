@@ -18,8 +18,9 @@ namespace circuit {
  * where to go, which enemy group it may attack, and whether the fight is the plan's. How it moves and fights stays the
  * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
  * firing spots. Its hooks (CRaidTask):
- * - merges only with defence groups of the same body (the main body, a detachment) or the same protect commit, checked
- *   every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never chases a bigger group
+ * - merges only with defence groups of the same body (a post's pickets, a detachment) or the same protect commit, their
+ *   leaders within MERGE_DIST, checked every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never
+ *   chases a bigger group
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands); any in its protect ward's zone. A scout's group takes none
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
@@ -65,6 +66,8 @@ protected:
 
 private:
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
+	// Merges only with a group whose leader is this near ours: a merged group's strength counts every member at once
+	static constexpr float MERGE_DIST = 400.f;
 
 	CRaidDefence::SOrder order;
 	bool isInterposed = false;  // its leader came within INTERPOSE_DIST of its goal since sent against its raid
