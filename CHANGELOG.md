@@ -18,10 +18,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`; the debug logs
   `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
 
-- **Free pickets take the post they reach soonest.** Each post still gets the same number of the free units (new
-  recruits, units back from a converge, a dropped post's), fewest first, but which unit goes where is now matched by
-  travel time, the quickest unit-and-post pair first, instead of the order they were dealt in: units no longer cross
-  the base to swap posts.
+- **Each post gets the free picket nearest it.** The free units (new recruits, units back from a converge, a dropped
+  post's) still go a unit at a time to the post with the fewest, the soonest raided first, but each time it is the
+  free unit that gets there soonest, not the next in the list: units no longer cross the base to swap posts.
 
 - **Raid defence code tidied; the switches that tested no better are gone.** `interdict`, `attack_keep_sec` and
   `relocate` (the arrival check and chain moves) were each within noise or worse over 38 to 76 six-minute games, so
