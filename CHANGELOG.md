@@ -21,8 +21,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
 
 - **Rebalancing doesn't take a picket from a post a raid is making for.** One picket moves from the post with the
-  most to the post with the fewest while they are 2 apart; now not while a raid makes for the post with the most (as
-  for riots above).
+  most to the post with the fewest while they are 2 apart; now from the post with the most that no raid makes for
+  (as for riots above).
 
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under

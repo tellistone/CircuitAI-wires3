@@ -1162,8 +1162,8 @@ void CRaidDefence::UpdatePickets()
 	// The defence units spread over the posts a unit at a time: the free ones (a new recruit, back from a converge, a
 	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first,
 	// each time the free unit that gets there soonest; the quiet posts then trade them for the least travel; then one
-	// moves from the post with the most to the post with the fewest, the unit nearest it, while they are 2 apart and no
-	// raid makes for the one with the most. No posts (no sites): they keep their orders
+	// moves from the post with the most that no raid makes for to the post with the fewest, the unit nearest it, while
+	// they are 2 apart. No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1186,16 +1186,15 @@ void CRaidDefence::UpdatePickets()
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
-	auto pick = [this, &posts, &count](bool isFewest) {
+	auto fewest = [this, &posts, &count]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return isFewest ? std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny)
-					: std::make_pair(count[posts[k]], 0.f);
+			return std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
 	std::vector<std::pair<int, CCircuitUnit*>> deals;
 	while (!free.empty()) {
-		const int i = pick(true);
+		const int i = fewest();
 		auto it = std::min_element(free.begin(), free.end(), [&](CCircuitUnit* a, CCircuitUnit* b) {
 			return sec(i, a) < sec(i, b);
 		});
@@ -1220,12 +1219,15 @@ void CRaidDefence::UpdatePickets()
 	for (const auto& [i, unit] : deals) {
 		moves[i].push_back(unit);
 	}
-	const int most = pick(false);
-	const int fewest = pick(true);
-	const bool isRebalance = (count[most] >= count[fewest] + 2) && !IsRaidTarget(most);
-	CCircuitUnit* nearest = isRebalance ? GetNearestPicket(most, sites[fewest].pos) : nullptr;
+	// The post with the most that no raid makes for gives one to the post with the fewest
+	const int to = fewest();
+	const int k = FindBest(posts.size(), [&](size_t k) { return !IsRaidTarget(posts[k]); }, [&](size_t k) {
+		return count[posts[k]];
+	});
+	const int from = (k >= 0) ? posts[k] : to;
+	CCircuitUnit* nearest = (count[from] >= count[to] + 2) ? GetNearestPicket(from, sites[to].pos) : nullptr;
 	if (nearest != nullptr) {
-		moves[fewest].push_back(nearest);
+		moves[to].push_back(nearest);
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
 		if (!moves[i].empty()) {
