@@ -1124,8 +1124,9 @@ void CRaidDefence::UpdatePickets()
 {
 	// The defence units spread over the posts a unit at a time: the free ones (a new recruit, back from a converge, a
 	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first,
-	// each time the free unit that gets there soonest; then one moves from the post with the most to the post with the
-	// fewest, the unit nearest it, while they are 2 apart. No posts (no sites): they keep their orders
+	// each time the free unit that gets there soonest; the quiet posts then trade them for the least travel; then one
+	// moves from the post with the most to the post with the fewest, the unit nearest it, while they are 2 apart. No
+	// posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1154,15 +1155,33 @@ void CRaidDefence::UpdatePickets()
 					: std::make_pair(count[posts[k]], 0.f);
 		})];
 	};
-	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
+	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
+	std::vector<std::pair<int, CCircuitUnit*>> deals;
 	while (!free.empty()) {
 		const int i = pick(true);
-		auto it = std::min_element(free.begin(), free.end(), [this, i](CCircuitUnit* a, CCircuitUnit* b) {
-			return GetArriveSec(sites[i], a) < GetArriveSec(sites[i], b);
+		auto it = std::min_element(free.begin(), free.end(), [&](CCircuitUnit* a, CCircuitUnit* b) {
+			return sec(i, a) < sec(i, b);
 		});
-		moves[i].push_back(*it);
+		deals.emplace_back(i, *it);
 		free.erase(it);
 		++count[i];
+	}
+	// The quiet posts (no raid due within horizon_sec) trade units while that cuts their total travel
+	auto isQuiet = [this](int i) { return sites[i].early > cfg.horizonSec; };
+	for (bool isTraded = true; isTraded;) {
+		isTraded = false;
+		for (auto& [i, a] : deals) {
+			for (auto& [j, b] : deals) {
+				if ((i != j) && isQuiet(i) && isQuiet(j) && (sec(i, b) + sec(j, a) < sec(i, a) + sec(j, b))) {
+					std::swap(a, b);
+					isTraded = true;
+				}
+			}
+		}
+	}
+	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
+	for (const auto& [i, unit] : deals) {
+		moves[i].push_back(unit);
 	}
 	const int most = pick(false);
 	const int fewest = pick(true);

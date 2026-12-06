@@ -75,14 +75,15 @@ class ISquadTask;
  *   less riot_cut x the plain power (GetCoverPower, no raid_thr_mod) of the anchored riots, wherever they stand, at
  *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets:
  *   min_share of our raiders of the roles, rounded up to whole units.
- * Pickets: the defence units spread a unit at a time over the posts (the attractive sites; none: every site): each
- * free one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the
- * fewest, the soonest raided (or phantom) first, and one (not fighting) from the post with the most to that one while
- * they are 2 apart. A post's pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost
- * under WATCH_LOST_SEC) reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch
- * watch_dist outside it toward its soonest approach (the phantom; at most at it). Else they wait at its post spot
- * (towards its earliest raid). They may attack that raid once it is tracked, and keep their own escape; they count at
- * the site if interposed in time.
+ * Pickets: the defence units spread a unit at a time over the posts (the attractive sites; none: every site): each free
+ * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
+ * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
+ * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most to that
+ * one while they are 2 apart. A post's pickets (a body of their own) are its tripwire while no raid in sight (or radar;
+ * or lost under WATCH_LOST_SEC) reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that):
+ * they watch watch_dist outside it toward its soonest approach (the phantom; at most at it). Else they wait at its post
+ * spot (towards its earliest raid). They may attack that raid once it is tracked, and keep their own escape; they count
+ * at the site if interposed in time.
  * Converge: a tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in
  * time with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
  * tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not when
