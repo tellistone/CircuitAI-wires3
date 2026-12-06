@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: fewer factory turrets (`fortify_share`, 0.67).** A factory gets its raid turret when its shortfall
+  is at least one raider; the shortfall now counts this share of the enemy force there (was all of it), less the
+  turret cover, anchored riots, called commander and defence units in place. The commander's call still uses the
+  whole force. New key: `fortify_share`.
+
 - **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
   - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
     the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,
