@@ -1384,10 +1384,10 @@ void CRaidDefence::UpdateAnchors()
 	// turret cover, then the fewest riots, then the nearest the front (the soonest a raid, or a phantom at our line's
 	// chokes, gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor,
 	// short, riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more,
-	// unless a raid reaches its own within horizon_sec; else it stays: it doesn't follow the raids from site to site,
-	// it interposes at its own (UpdateAnchor). One riot answers a tier: the rest spread by need and count, not all to
-	// one constructor. In the counts a riot, and the called commander, is at every site within riot_spread_dist of its
-	// own; a riot guarding a constructor is at the site nearest it
+	// unless a raid makes for its own (within horizon_sec); else it stays: it doesn't follow the raids from site to
+	// site, it interposes at its own (UpdateAnchor). One riot answers a tier: the rest spread by need and count, not
+	// all to one constructor. In the counts a riot, and the called commander, is at every site within riot_spread_dist
+	// of its own; a riot guarding a constructor is at the site nearest it
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1452,8 +1452,11 @@ void CRaidDefence::UpdateAnchors()
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
 		});
-		// One whose own site a raid reaches within horizon_sec stays: it doesn't walk off the fight coming to it
-		const bool isRaided = (own >= 0) && (sites[own].early <= cfg.horizonSec);
+		// One whose own site a tracked raid makes for (reaches within horizon_sec, and no later than the attractive
+		// site it reaches soonest: converge's guess) stays: it doesn't walk off the fight coming to it
+		const bool isRaided = (own >= 0) && std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) {
+			return r.isTracked && (r.siteSec[own] <= std::min(cfg.horizonSec, GetSoonestAttractive(r)));
+		});
 		const bool isMove = !isRaided && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
 				|| (isShort(best) && (tier(own) == tier(best)) && (count[own] > count[best])));
 		const int to = isMove ? best : own;

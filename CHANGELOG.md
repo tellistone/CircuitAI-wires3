@@ -16,7 +16,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
   constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:
-  the tiers ignore how big the raid is. Now it stays while a raid reaches its own site within `horizon_sec`.
+  the tiers ignore how big the raid is. Now it stays while a tracked raid makes for its own site: it reaches it
+  within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
 
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
