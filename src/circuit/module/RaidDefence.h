@@ -79,13 +79,15 @@ class ISquadTask;
  * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
  * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
  * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most that no
- * raid makes for (IsRaidTarget) to that one while they are 2 apart. With picket_shortfall the fewest and the most are
- * by what a post holds (turrets, anchored riots, the called commander, guards and pickets, by power; 2 apart: 2 of the
- * moving unit's power), so a post with turrets or a riot gets fewer pickets. A post's pickets (a body of their own) are
- * its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within horizon_sec
- * (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its soonest approach (the
- * phantom; at most at it). Else they wait at its post spot (towards its earliest raid). They may attack that raid once
- * it is tracked, and keep their own escape; they count at the site if interposed in time.
+ * raid makes for (SSite::isTarget) to that one while they are 2 apart. With picket_shortfall the fewest and the most
+ * are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power over our
+ * raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the soonest
+ * raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). A post's
+ * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
+ * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
+ * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
+ * raid). They may attack that raid once it is tracked, and keep their own escape; they count at the site if interposed
+ * in time.
  * Converge: a tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in
  * time with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
  * tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not when
@@ -184,8 +186,8 @@ public:
 		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
 		bool isRiotMelee = false;  // riot_melee: an anchored riot closes in on its target as a melee unit does
 		bool isRiotFree = false;  // riot_ignore_raiders: an anchored riot reads the enemy raiders as no threat
-		// picket_shortfall: the posts are filled by what they hold (turrets, anchored riots, the called commander,
-		// guards and pickets, by power), not by head count
+		// picket_shortfall: the posts are filled by what they hold steadily (turrets, riots, guards and pickets, by
+		// power), not by head count
 		bool isPicketShortfall = false;
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
@@ -373,7 +375,10 @@ private:
 		float anchors = 0.f;  // the riots anchored there, interposed in time (IsInterposed)
 		float comm = 0.f;  // the commander called there, interposed in time
 		float pickets = 0.f;  // its pickets interposed in time
-		float guards = 0.f;  // our guards there (guard slots; FindGuardSite)
+		float riots = 0.f;  // our riots' plain power there: anchored (wherever they stand), guarding (FindGuardSite)
+		int riotCount = 0;  // ... how many
+		float guards = 0.f;  // our other guards there (guard slots; FindGuardSite)
+		bool isTarget = false;  // a tracked raid makes for it (MeasureSites)
 		float force = 0.f;  // the enemy's (GetForceAt)
 		float biggest = 0.f;  // the biggest tracked raid's force that reaches it within horizon_sec; none: Bmax
 		bool isBareBuilder = false;  // a constructor of ours there is out of turret cover
@@ -389,6 +394,7 @@ private:
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetHeld() const { return pickets + cover + anchors + comm; }  // our strength there in time
 		float GetShortfall() const { return force - GetHeld(); }
+		float GetSteady() const { return cover + riots + guards; }  // what holds it in time or not (picket_shortfall)
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type
 	};
 	// A converge: other posts' pickets sent to a raided site
@@ -464,7 +470,6 @@ private:
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
 	float GetSoonestAttractive(const SRaid& r) const;  // its tE to the attractive site it reaches soonest
 	// A tracked raid makes for it: within horizon_sec, and no later than GetSoonestAttractive
-	bool IsRaidTarget(size_t site) const;
 	int FindGuardSite(CCircuitUnit* unit) const;  // a guard's site: the nearest within anchor_leash; -1: none
 	float GetCoverAt(const springai::AIFloat3& pos) const;
 	float GetForceAt(const springai::AIFloat3& pos) const;

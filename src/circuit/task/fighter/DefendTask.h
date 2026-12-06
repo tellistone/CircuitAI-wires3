@@ -32,9 +32,6 @@ public:
 //	void SetWantedTarget(CEnemyInfo* enemy) { SetTarget(enemy); }
 
 	FightType GetPromote() const { return promote; }
-	// quota.raid_defence riot_melee and riot_ignore_raiders: an anchored riot closes in, and reads raiders as no threat
-	virtual bool IsMeleeUnit(CCircuitUnit* unit) const override;
-	virtual float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const override;
 	// quota.solo_hunt: one unit that hunts on our ground, never takes others, merges or promotes; once the one-off
 	// switch is over (CMilitaryManager::IsSoloHuntOver) it hands its unit over as attack-bound
 	void SetSolo() { isSolo = true; }

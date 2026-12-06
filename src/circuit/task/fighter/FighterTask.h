@@ -259,12 +259,12 @@ protected:
 	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const { return 1.f; }
 	// Group strength the task's escape compares threat against; <= 0: no escape, firing spots aren't limited
 	virtual float GetEscapeSafeThreat() const { return -1.f; }
-	// Threat at pos the task leaves out wherever it weighs threat (GetTaskThreatAt, target picks): none, but an
-	// anchored riot's enemy raiders (quota.raid_defence.riot_ignore_raiders)
-	virtual float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const { return 0.f; }
+	// Threat at pos left out wherever the task weighs threat (GetTaskThreatAt, target picks): none, but an anchored
+	// riot's enemy raiders (quota.raid_defence.riot_ignore_raiders)
+	float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// Closes in on its target as a melee unit does (close spots, no kiting): the melee attribute, or an anchored riot
 	// (quota.raid_defence.riot_melee)
-	virtual bool IsMeleeUnit(CCircuitUnit* unit) const;
+	bool IsMeleeUnit(CCircuitUnit* unit) const;
 	int attackRepeat = FRAMES_PER_SEC * 3;  // re-send attack orders this often (frames)
 	bool isFireSpotChase = true;  // at a firing spot: true = Attack order (engine may chase), false = fight from the spot
 	// HOLD with the target in weapon range: true = an attack on it from the unit's spot (it shoots that target first,

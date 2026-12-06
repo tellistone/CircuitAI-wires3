@@ -249,18 +249,6 @@ void CDefendTask::Merge(ISquadTask* task)
 	shields.insert(sh.begin(), sh.end());
 }
 
-bool CDefendTask::IsMeleeUnit(CCircuitUnit* unit) const
-{
-	const CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
-	return IFighterTask::IsMeleeUnit(unit) || (isSolo && raidDefence->IsMeleeRiot(unit));
-}
-
-float CDefendTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
-{
-	const CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
-	return isSolo ? raidDefence->GetRiotFreeThreatAt(unit, pos) : 0.f;
-}
-
 bool CDefendTask::FindTarget()
 {
 	CCircuitAI* circuit = manager->GetCircuit();

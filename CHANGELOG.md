@@ -25,8 +25,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (as for riots above).
 
 - **`picket_shortfall` (off by default): pickets go where defence is short.** The posts are filled, and rebalanced,
-  by what they hold by power (turrets, anchored riots, the called commander, guards within `anchor_leash`, pickets)
-  instead of by head count, so a post with turrets or a riot gets fewer pickets than a bare one.
+  by what they hold steadily by power (turrets, riots wherever they stand, guards within `anchor_leash`, pickets)
+  instead of by head count, so a post with turrets or a riot gets fewer pickets than a bare one. The called
+  commander, and whether a riot is in time, are left out: they change from second to second and would move pickets
+  back and forth. The fewest are counted in whole pickets (our raiders' mean power), so among posts within one picket
+  of each other the soonest raided still gets the next one. Debug log `RAIDDEF rebalance` for each picket moved.
 
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under

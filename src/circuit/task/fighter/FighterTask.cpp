@@ -1235,9 +1235,15 @@ float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
 }
 
+float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos);
+}
+
 bool IFighterTask::IsMeleeUnit(CCircuitUnit* unit) const
 {
-	return unit->GetCircuitDef()->IsAttrMelee();
+	return unit->GetCircuitDef()->IsAttrMelee()
+		|| manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->IsMeleeRiot(unit);
 }
 
 float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
