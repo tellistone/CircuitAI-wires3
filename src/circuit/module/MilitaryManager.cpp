@@ -659,6 +659,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_attack_factor must be true or false, using true", cfgName.c_str());
 	}
 	isRaidAttackFactor = qraidFactor.isBool() ? qraidFactor.asBool() : true;
+	const Json::Value& qscoutRaid = quotas.get("scout_to_raid", false);
+	if (!qscoutRaid.isBool()) {
+		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
+	}
+	isScoutToRaid = qscoutRaid.isBool() && qscoutRaid.asBool();
 	auto readRaiderRule = [&](const char* key) {
 		const Json::Value& value = quotas.get(key, false);
 		if (!value.isBool()) {

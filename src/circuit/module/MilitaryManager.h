@@ -458,6 +458,8 @@ public:
 	bool HasScoutStints() const { return !scoutStints.empty(); }
 	bool IsScouting(const CCircuitUnit* unit) const;  // on a scout task or a raid stint
 	bool IsQuotaScout(const CCircuitDef* cdef) const;  // scouts through the scout attribute, not its own role
+	// quota.scout_to_raid: an armed ground scout that sees an undefended enemy building joins the raiders for good
+	bool IsScoutToRaid() const { return isScoutToRaid; }
 	// quota.raider (+ bonus): factories build a raider while we have fewer raider units (main role raider or bound
 	// to it, not scouting; alive plus queued) than this. 0 = no floor
 	unsigned int GetMinRaiders(const CCircuitDef* cdef) const { return raiderQuota.Get(cdef->GetMobileId()); }
@@ -941,6 +943,7 @@ private:
 	float dangerMarginMod = 1.f;  // quota.danger_margin[1]
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
+	bool isScoutToRaid = false;  // quota.scout_to_raid
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log

@@ -36,6 +36,12 @@ namespace circuit {
 
 using namespace springai;
 
+// A raid stint's gate: armed, on the ground
+static bool IsRaidCapable(const CCircuitDef* cdef)
+{
+	return !cdef->IsAbleToFly() && cdef->IsAttacker();
+}
+
 CScoutTask::CScoutTask(ITaskManager* mgr, float powerMod)
 		: IFighterTask(mgr, FightType::SCOUT, powerMod)
 {
@@ -87,10 +93,19 @@ void CScoutTask::Update()
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 
-	if (isRaidPending) {
+	if (isRaidPending || (preyDef != nullptr)) {
+		const CCircuitDef* prey = preyDef;
 		isRaidPending = false;
+		preyDef = nullptr;
 		if (!units.empty() && !IsFleeing(frame)) {
-			StartRaidStint(*units.begin());  // the unit leaves: this task aborts
+			CCircuitUnit* unit = *units.begin();
+			if (prey != nullptr) {
+				circuit->DLOG("SCOUT %s %i raids for good: %s %i undefended in its LOS",
+						unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), prey->GetDef()->GetName(), preyId);
+				JoinRaid(unit);  // the unit leaves: this task aborts
+			} else {
+				StartRaidStint(unit);  // likewise
+			}
 			return;
 		}
 	}
@@ -255,6 +270,9 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	const int noChaseCat = cdef->GetNoChaseCategory();
 	const float range = std::max(unit->GetUnit()->GetMaxRange() + threatMap->GetSquareSize() * 2,
 								 /*unit->IsUnderWater(frame) ? cdef->GetSonarRadius() : */cdef->GetLosRadius());
+	// quota.scout_to_raid: any scout that can raid (a raid stint's gate)
+	const bool isToRaid = circuit->GetMilitaryManager()->IsScoutToRaid() && IsRaidCapable(cdef);
+	const float sqLosRadius = SQUARE(cdef->GetLosRadius());
 	float minSqDist = SQUARE(range);
 	float maxThreat = 0.f;
 	float minPower = maxPower;
@@ -320,6 +338,15 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 		float sqDist = pos.SqDistance2D(ePos);
 		if (isBadTarget) {
 			continue;
+		}
+		// An enemy building in our own sight that we can hit and no armed enemy reaches: raid for good (Update). The
+		// plain view: the raid view hides some defenders (raid_thr_mod 0 or 0.1), and a raid group of ours must find
+		// it safe too (any threat may already be too much for one weak unit far out)
+		if (isToRaid && (edef != nullptr) && !edef->IsMobile() && enemy->IsInLOS() && (sqDist <= sqLosRadius)
+			&& (threatMap->GetPlainThreatAt(unit, ePos) <= 0.f))
+		{
+			preyDef = edef;
+			preyId = enemy->GetId();
 		}
 		if ((minPower > power) && (minSqDist > sqDist)) {
 			if (enemy->IsInRadarOrLOS()) {
@@ -462,12 +489,6 @@ void CScoutTask::DelayRaidStint()
 	raidAllowedFrame = manager->GetCircuit()->GetLastFrame() + RAID_DELAY_FRAMES;
 }
 
-// A raid stint's gate: armed, on the ground
-static bool IsRaidCapable(const CCircuitDef* cdef)
-{
-	return !cdef->IsAbleToFly() && cdef->IsAttacker();
-}
-
 void CScoutTask::OnNoSafeRoute(CCircuitUnit* unit)
 {
 	if (IsRaidCapable(unit->GetCircuitDef()) && (manager->GetCircuit()->GetLastFrame() >= raidAllowedFrame)) {
@@ -484,15 +505,21 @@ CCircuitUnit* CScoutTask::GetSetPieceUnit(int frame) const
 			? unit : nullptr;
 }
 
+ISquadTask* CScoutTask::JoinRaid(CCircuitUnit* unit)
+{
+	// A raid group of its own, which may merge, rally and take joiners as any
+	ISquadTask* task = static_cast<ISquadTask*>(manager->GetCircuit()->GetMilitaryManager()->EnqueueTask(FightType::RAID));
+	manager->AssignTask(unit, task);  // the unit leaves: this task aborts
+	return task;
+}
+
 ISquadTask* CScoutTask::StartRaidStint(CCircuitUnit* unit)
 {
-	// A raid group of its own (which may merge, rally and take joiners as any) until it looks again: its raid group
-	// hands the unit back to a new scout task, which picks a spot (the one we just gave up on is blocked for a while)
+	// Until it looks again: its raid group hands the unit back to a new scout task, which picks a spot (the one we
+	// just gave up on is blocked for a while)
+	ISquadTask* task = JoinRaid(unit);
 	CCircuitAI* circuit = manager->GetCircuit();
-	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	ISquadTask* task = static_cast<ISquadTask*>(militaryMgr->EnqueueTask(FightType::RAID));
-	manager->AssignTask(unit, task);  // the unit leaves: this task aborts
-	militaryMgr->SetScoutStint(unit, circuit->GetLastFrame() + RAID_STINT_FRAMES);
+	circuit->GetMilitaryManager()->SetScoutStint(unit, circuit->GetLastFrame() + RAID_STINT_FRAMES);
 	return task;
 }
 

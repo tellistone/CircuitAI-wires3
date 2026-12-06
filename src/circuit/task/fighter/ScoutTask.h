@@ -42,6 +42,9 @@ public:
 	// A raid group of its own for the unit, which still counts as a scout (CMilitaryManager::SetScoutStint) until its
 	// raid group hands it back to a new scout task. The unit leaves: this task aborts
 	ISquadTask* StartRaidStint(CCircuitUnit* unit);
+	// For good (quota.scout_to_raid): a raid group of its own, no stint, so it never comes back to scouting (until a
+	// new task is made for it, e.g. after a retreat). The unit leaves: this task aborts
+	ISquadTask* JoinRaid(CCircuitUnit* unit);
 
 private:
 	void Execute(CCircuitUnit* unit, bool isUpdating);
@@ -100,6 +103,9 @@ private:
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
 	static constexpr int RAID_DELAY_FRAMES = FRAMES_PER_SEC * 5;  // DelayRaidStint
 	bool isRaidPending = false;  // OnNoSafeRoute: StartRaidStint on the next Update (not inside its loop over units)
+	// FindTarget, quota.scout_to_raid: an undefended enemy building in our LOS (for the log); JoinRaid on the next Update
+	const CCircuitDef* preyDef = nullptr;
+	ICoreUnit::Id preyId = -1;
 	int raidAllowedFrame = -1;  // DelayRaidStint
 };
 
