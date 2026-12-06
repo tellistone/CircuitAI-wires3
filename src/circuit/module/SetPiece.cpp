@@ -174,6 +174,20 @@ static float GetGroupRadius(size_t count)
 	return GROUP_PER_UNIT * sqrtf(float(count));
 }
 
+// The group's reach (GetOutside, IsHeldFire): whether an enemy's weapons (air: for a flying group) reach its leader + a
+// group radius + CONTACT_SLACK
+struct SGroupReach {
+	float slack;
+	CCircuitDef::RangeType type;
+	SGroupReach(const ISquadTask* task, bool isAir)
+		: slack(GetGroupRadius(task->GetAssignees().size()) + CONTACT_SLACK)
+		, type(isAir ? CCircuitDef::RangeType::AIR : CCircuitDef::RangeType::LAND)
+	{}
+	bool IsIn(const CCircuitDef* edef, float sqDist) const {
+		return (edef != nullptr) && (sqDist < SQUARE(edef->GetMaxRange(type) + slack));
+	}
+};
+
 // A condition on for ABANDON_GRACE (since: when it came on, -1 while it is off)
 static bool IsLasting(bool isOn, int& since, int frame)
 {
@@ -331,28 +345,21 @@ bool CSetPiece::IsSteppingBack(const IFighterTask* task) const
 
 bool CSetPiece::IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy) const
 {
-	// Waiting, it takes only an enemy whose weapons reach it (its units return fire at the rest): a member whose
-	// weapons reach its front (+ slack: IsInContact's measure), not an outlier (it makes no contact); any other armed
-	// enemy of a known type whose weapons reach the group (GetOutside's measure). Never a building, a constructor or a
-	// radar blip by the target: a shot at one starts the fight before the wave is there. Anti-heavy squads keep their
-	// own fire rules
+	// Waiting (its walk too), only an enemy whose weapons reach it: a member's its front (IsInContact's measure; never
+	// an outlier), any other's the group (GetOutside's). Never an unarmed one or a blip: a shot starts the fight early
+	const int frame = circuit->GetLastFrame();
 	const SCommit* c = FindCommit(task);
-	CCircuitUnit* lead = (c != nullptr) ? c->task->GetLeader() : nullptr;
-	if ((lead == nullptr) || c->isAntiHeavy || !IsWaiting(*c, circuit->GetLastFrame())) {
+	if ((c == nullptr) || c->isAntiHeavy || !IsWaiting(*c, frame)) {
 		return false;
 	}
 	auto mit = members.find(enemy->GetId());
 	if (mit != members.end()) {
-		return shape.IsOutlier(mit->second)
-				|| (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK));
+		const SMember& m = mit->second;
+		return (m.threat <= 0.f) || shape.IsOutlier(m)
+				|| (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(m.range + CONTACT_SLACK));
 	}
-	const CCircuitDef* edef = enemy->GetCircuitDef();
-	if ((edef == nullptr) || (enemy->GetThreat() <= 0.f)) {
-		return true;
-	}
-	const float range = edef->GetMaxRange(c->isGunship ? CCircuitDef::RangeType::AIR : CCircuitDef::RangeType::LAND);
-	const float slack = GetGroupRadius(c->task->GetAssignees().size()) + CONTACT_SLACK;
-	return lead->GetPos(circuit->GetLastFrame()).SqDistance2D(enemy->GetPos()) >= SQUARE(range + slack);
+	const float sqDist = c->task->GetLeaderPos(frame).SqDistance2D(enemy->GetPos());
+	return (enemy->GetThreat() <= 0.f) || !SGroupReach(c->task, c->isGunship).IsIn(enemy->GetCircuitDef(), sqDist);
 }
 
 const CSetPiece::SCommit* CSetPiece::FindCommit(const IFighterTask* task) const
@@ -2470,23 +2477,20 @@ bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front, const
 CSetPiece::SOutside CSetPiece::GetOutside(const ISquadTask* task, CCircuitUnit* lead, int frame) const
 {
 	// One pass over the armed enemies that aren't the target's (seen; a weapon's reach needs a known type): their
-	// threat within its leader's range + PICK_REACH (IsPulledAway), and whether one's weapons (air: for a flying group)
-	// reach the group, its leader + a group radius + CONTACT_SLACK (its hold: GetHoldMod)
+	// threat within its leader's range + PICK_REACH (IsPulledAway), and whether one's weapons reach the group
+	// (SGroupReach; its hold: GetHoldMod)
 	SOutside o;
 	const AIFloat3& pos = lead->GetPos(frame);
 	const float sqPick = SQUARE(lead->GetCircuitDef()->GetMaxRange() + PICK_REACH);
-	const float slack = GetGroupRadius(task->GetAssignees().size()) + CONTACT_SLACK;
-	const CCircuitDef::RangeType type = lead->GetCircuitDef()->IsAbleToFly() ? CCircuitDef::RangeType::AIR
-			: CCircuitDef::RangeType::LAND;
+	const SGroupReach reach(task, lead->GetCircuitDef()->IsAbleToFly());
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* e = kv.second;
 		if (e->IsHidden() || (e->GetThreat() <= 0.f)) {
 			continue;
 		}
 		const float sqDist = pos.SqDistance2D(e->GetPos());
-		const CCircuitDef* edef = e->GetCircuitDef();
 		const bool isPick = (sqDist < sqPick);
-		const bool isReach = !o.isInReach && (edef != nullptr) && (sqDist < SQUARE(edef->GetMaxRange(type) + slack));
+		const bool isReach = !o.isInReach && reach.IsIn(e->GetCircuitDef(), sqDist);
 		if ((!isPick && !isReach) || IsMember(kv.first)) {
 			continue;  // the members lookup last: most enemies are far
 		}
