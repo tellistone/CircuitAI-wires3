@@ -148,7 +148,10 @@ public:
 	// Melee units jump there when the jump is ready and pos is farther than minJump, else (and all others) move.
 	// true: jumped. Must be called inside TRY_UNIT
 	bool CmdMoveOrJumpTo(const springai::AIFloat3& pos, int timeout, float minJump = 0.f);
+	// Planted ("plant"): attack ground and patrol aren't sent, an attack becomes set-target (IsPlantHeld)
 	void CmdAttackGround(const springai::AIFloat3& pos, short options = 0, int timeout = INT_MAX);
+	void CmdAttack(CEnemyInfo* enemy, short options = 0, int timeout = INT_MAX);  // the engine's attack order
+	void CmdPatrolTo(const springai::AIFloat3& pos, short options = 0, int timeout = INT_MAX);
 	void CmdWantedSpeed(float speed = NO_SPEED_LIMIT);
 	void CmdSetTarget(CEnemyInfo* enemy);
 	void CmdCancelTarget();  // clears the set-target IsPlantHeld sent

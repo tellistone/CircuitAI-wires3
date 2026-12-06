@@ -456,7 +456,7 @@
 	// Enemy types that plant a unit in their range: the anti_heavy types and Phantom (cloaksnipe is not anti_heavy)
 	"threats": ["cloaksnipe", "hoverarty", "striderarty", "striderscorpion", "striderantiheavy", "spiderantiheavy", "jumpbomb",
 		"gunshipemp", "gunshipassault", "gunshipkrow", "bomberdisarm"],
-	"reach": 0.85,  // (a) counts within this x the range, so it walks into range instead of stopping at its edge (0.1-1)
+	"reach": 0.85,  // (a) counts within this x the range, so it walks into range instead of stopping at its edge (0.1-1); once planted, the full range counts
 	"keep_sec": 5.0,  // (b) a threat on radar counts this long after it left LOS (a recloaked Phantom: its 17 s reload); out of radar and LOS it doesn't
 	"hold_sec": 2.0,  // a planted unit stays this long after the reason last held
 	"idle_sec": 8.0  // planted for (a) only with its weapon ready this long (not hitting): (a) is ignored this long, so its task can move it
@@ -475,7 +475,7 @@
 // attributes is a "plant" one
 "light_plant": {
 	"danger": 1.0,  // its spot is too threatened at this x the threat its group's escape tolerates there (1 = the escape's own line; higher = more stubborn)
-	"reach": 0.95  // plants with an enemy within this x its range (0.1-1): firing spots are at 0.9, kept up to 0.95, so a unit at its spot plants
+	"reach": 0.95  // plants with an enemy within this x its range (0.1-1): firing spots are at 0.9, kept up to 0.95, so a unit at its spot plants; once planted, the full range counts
 },
  
 // Artillery Pathing

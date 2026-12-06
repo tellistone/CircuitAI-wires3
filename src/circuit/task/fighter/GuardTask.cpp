@@ -470,12 +470,12 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 		return;
 	}
 	if (unit->IsPlanted()) {
-		return;  // "plant": it stands where it is
+		return;  // "plant": it stands where it is (no spot recorded: it is ordered there once it unplants)
 	}
 	interposeSpot = spot;
 	TRY_UNIT(circuit, unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY,
+		unit->CmdPatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY,
 				frame + FRAMES_PER_SEC * 60);
 		unit->CmdWantedSpeed(NO_SPEED_LIMIT);
 	)

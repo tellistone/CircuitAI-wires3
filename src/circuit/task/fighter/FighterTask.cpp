@@ -1243,6 +1243,11 @@ float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, f
 			: std::max(0.f, threatMap->GetThreatAt(unit, pos) - exclThreat);
 }
 
+int IFighterTask::GetMoveState(CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->GetDefaultMoveState();
+}
+
 bool IFighterTask::IsUnitInDanger(CCircuitUnit* unit, int frame, float share) const
 {
 	const float safeThreat = GetEscapeSafeThreat();

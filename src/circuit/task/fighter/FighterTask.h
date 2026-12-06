@@ -49,6 +49,8 @@ public:
 	FightType GetFightType() const { return fightType; }
 	// Running from danger: an escape, a squad flee, an artillery flee. Default: never
 	virtual bool IsEscaping(int frame) const { return false; }
+	// The move state its units have (scoot and plant hold aside). Default: its def's (maneuver when it has none)
+	virtual int GetMoveState(CCircuitUnit* unit) const;
 	// Standing to fight where it is: no escape, endangered units aren't pulled back. Default: never
 	virtual bool IsStandingGround(int frame) const { return false; }
 	// The threat where the unit stands reaches the task's escape line (GetEscapeSafeThreat) x share, as the squad

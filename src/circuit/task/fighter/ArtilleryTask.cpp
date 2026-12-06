@@ -89,7 +89,7 @@ void CArtilleryTask::AssignTo(CCircuitUnit* unit)
 {
 	IFighterTask::AssignTo(unit);
 
-	unit->GetUnit()->SetMoveState(0);
+	unit->GetUnit()->SetMoveState(GetMoveState(unit));
 
 	int squareSize = manager->GetCircuit()->GetPathfinder()->GetSquareSize();
 	CCircuitDef* cdef = unit->GetCircuitDef();
@@ -152,9 +152,10 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 	// Anti-heavy mode: our own Stops (StopAttack, HoldHere) and a finished attack make the unit idle. Keep the task
 	// (route, safety walk, flee timer) and decide again on the next Update, not from within the engine's idle event.
 	// Plain artillery the same after our own Stop (a shielded mobile's hold): a new task would only send it again.
-	// A set piece's artillery always: a new task would lose the set piece
+	// A set piece's artillery always: a new task would lose the set piece. A planted unit always ("plant": the idle is
+	// the planting Stop's)
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC)
+	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC) || unit->IsPlanted()
 		|| manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this))
 	{
 		unit->ForceUpdate(frame);
@@ -166,11 +167,8 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 void CArtilleryTask::OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame)
 {
 	unit->GetTravelAct()->StateWait();
-	if (unit->IsPlantHeld(target)) {
-		return;  // "plant": its set-target, no walk to the target
-	}
 	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+		unit->CmdAttack(target, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 	)
 }
 

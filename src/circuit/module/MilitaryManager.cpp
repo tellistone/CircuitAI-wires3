@@ -5416,7 +5416,8 @@ void CMilitaryManager::UpdateResign()
  *   a) its target or an armed enemy (IsCounted) in LOS that it can hit (its target category), not a mobile building
  *      (a stream of Claw mines), is within reach: for a
  *      Cannon the engine's height-adjusted range on a clear low arc (ballistics::IsShotClear, as static guns check),
- *      else its flat range; either x "plant".reach, so it walks on into range instead of stopping at the edge. A
+ *      else its flat range; either x "plant".reach, so it walks on into range instead of stopping at the edge (once
+ *      planted: x 1, so an enemy edging out but still in range doesn't move it). A
  *      planted unit whose weapon stands ready for "plant".idle_sec with only (a) holding isn't hitting: (a) is muted
  *      that long, so its task can move it, or
  *   b) a "plant".threats enemy that can fight, in LOS or on radar and in LOS within "plant".keep_sec (a recloaked
@@ -5454,20 +5455,20 @@ void CMilitaryManager::UpdatePlant()
 		CCircuitUnit::SPlant& plant = unit->GetPlant();
 		const bool isPlanted = unit->IsPlanted();
 		const bool isPlayer = (unit->GetTask() == nullptr) || (unit->GetTask()->GetType() == IUnitTask::Type::PLAYER);
-		const PlantReason reason = isPlayer ? PlantReason::NONE : GetPlantReason(unit, frame, isLight);
-
-		// "light_plant": free to move (retreat, the group runs, a step back): unplant now. Only asked when it is or
-		// would be planted; out of reach a step back is over
-		if (isLight && !isPlayer) {
-			if (!isPlanted && (reason == PlantReason::NONE)) {
-				plant.isStepBack = false;
-			} else if (IsLightPlantReleased(unit, frame)) {
-				plant.idleFrame = -1;
-				if (isPlanted) {
-					Unplant(unit, false);
-				}
-				continue;
+		const bool isLightAi = isLight && !isPlayer;
+		// "light_plant": free to move while it retreats or its group runs: unplant now, no reach query
+		const bool isFree = isLightAi && IsLightPlantFree(unit, frame);
+		const PlantReason reason = (isPlayer || isFree) ? PlantReason::NONE : GetPlantReason(unit, frame, isLight);
+		// "light_plant" step back from a too-threatened spot: only asked when it is or would be planted; out of reach a
+		// step back is over
+		if (isLightAi && !isFree && !isPlanted && (reason == PlantReason::NONE)) {
+			plant.isStepBack = false;
+		} else if (isFree || (isLightAi && IsLightStepBack(unit, frame))) {
+			plant.idleFrame = -1;
+			if (isPlanted) {
+				Unplant(unit, false);
 			}
+			continue;
 		}
 
 		// Idle watchdog: planted for a target only, and its weapon stands ready (not firing) for idle_sec
@@ -5503,8 +5504,12 @@ void CMilitaryManager::UpdatePlant()
 void CMilitaryManager::Unplant(CCircuitUnit* unit, bool isPlayer)
 {
 	unit->GetPlant().frame = -1;
+	// Its task's move state (artillery and a parked anti-heavy squad hold), else its def's
+	const IUnitTask* task = unit->GetTask();
+	const int moveState = ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))
+			? static_cast<const IFighterTask*>(task)->GetMoveState(unit) : unit->GetCircuitDef()->GetDefaultMoveState();
 	TRY_UNIT(circuit, unit,
-		unit->GetUnit()->SetMoveState(unit->GetCircuitDef()->GetDefaultMoveState());
+		unit->GetUnit()->SetMoveState(moveState);
 		if (!isPlayer) {  // a player's own set-target stays
 			unit->CmdCancelTarget();
 		}
@@ -5528,24 +5533,22 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 	}
 }
 
-bool CMilitaryManager::IsLightPlantReleased(CCircuitUnit* unit, int frame)
+bool CMilitaryManager::IsLightPlantFree(CCircuitUnit* unit, int frame) const
 {
-	IUnitTask* task = unit->GetTask();
-	if (task->GetType() == IUnitTask::Type::RETREAT) {
-		return true;
-	}
-	if (task->GetType() != IUnitTask::Type::FIGHTER) {
-		return false;  // builder tasks (a commander): only a retreat
-	}
-	const IFighterTask* fighter = static_cast<IFighterTask*>(task);
-	if (fighter->IsEscaping(frame)) {
-		return true;
-	}
-	// Step back: from the danger line, until under it x quota.danger_margin
+	const IUnitTask* task = unit->GetTask();
+	return (task->GetType() == IUnitTask::Type::RETREAT)
+		|| ((task->GetType() == IUnitTask::Type::FIGHTER) && static_cast<const IFighterTask*>(task)->IsEscaping(frame));
+}
+
+bool CMilitaryManager::IsLightStepBack(CCircuitUnit* unit, int frame)
+{
+	// From the danger line, until under it x quota.danger_margin. Not in a builder task (a commander)
 	CCircuitUnit::SPlant& plant = unit->GetPlant();
+	const IUnitTask* task = unit->GetTask();
+	const IFighterTask* fighter = (task->GetType() == IUnitTask::Type::FIGHTER) ? static_cast<const IFighterTask*>(task) : nullptr;
 	const float danger = std::max(unit->GetCircuitDef()->GetLightPlantDanger(plantCfg.lightDanger), 0.01f);
 	const float share = danger * (plant.isStepBack ? dangerMargin : 1.f);
-	plant.isStepBack = !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
+	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
 	return plant.isStepBack;
 }
 
@@ -5565,9 +5568,12 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 		}
 	}
 
-	// a) we can hit its target or an armed enemy in LOS from here
-	// light_plant: by default out to its firing spots' band (0.9-0.95 x range), so a unit at its spot plants
-	const float reach = isLight ? utils::clamp(cdef->GetLightPlantReach(plantCfg.lightReach), 0.1f, 1.f) : plantCfg.reach;
+	// a) we can hit its target or an armed enemy in LOS from here. Plants within reach (light_plant: by default out to
+	// its firing spots' band, 0.9-0.95 x range, so a unit at its spot plants); once planted it stays out to the full
+	// range, so an enemy edging out past reach but still being hit doesn't move it (the idle watchdog frees it if the
+	// weapon can't actually reach)
+	const float reach = unit->IsPlanted() ? 1.f
+			: isLight ? utils::clamp(cdef->GetLightPlantReach(plantCfg.lightReach), 0.1f, 1.f) : plantCfg.reach;
 	const float maxRange = cdef->GetMaxRange() * reach;
 	if ((maxRange <= 0.f) || (frame < unit->GetPlant().muteFrame)) {
 		return PlantReason::NONE;

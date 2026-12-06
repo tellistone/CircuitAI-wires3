@@ -381,9 +381,6 @@ void CRaidTask::Update()
 						continue;  // Do not interrupt current action
 					}
 					unit->GetTravelAct()->StateWait();
-					if (unit->IsPlanted()) {
-						continue;  // "plant": no walk to the ground there
-					}
 
 					const AIFloat3& pos = target->GetPos();
 					TRY_UNIT(circuit, unit,
@@ -397,11 +394,8 @@ void CRaidTask::Update()
 					}
 					unit->GetTravelAct()->StateWait();
 
-					if (unit->IsPlantHeld(target)) {
-						continue;  // "plant": its set-target, no walk to the target
-					}
 					TRY_UNIT(circuit, unit,
-						unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+						unit->CmdAttack(target, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 						unit->CmdSetTarget(target);
 					)
 				}
@@ -478,7 +472,8 @@ void CRaidTask::OnUnitIdle(CCircuitUnit* unit)
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	const float maxDist = std::max<float>(lowestRange, circuit->GetPathfinder()->GetSquareSize());
-	if (!isParked && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
+	// A planted unit's idle is the planting Stop ("plant"), not an arrival
+	if (!isParked && !unit->IsPlanted() && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
 		CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 		float x = rand() % terrainMgr->GetTerrainWidth();
 		float z = rand() % terrainMgr->GetTerrainHeight();
@@ -1074,12 +1069,9 @@ void CRaidTask::HoldUnit(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	const AIFloat3 spot = utils::get_ring_pos(pos, SQUARE_SIZE * 8, unit->GetId());
 	const int timeout = frame + FRAMES_PER_SEC * 60;
 	unit->GetTravelAct()->StateWait();
-	if (unit->IsPlanted()) {
-		return;  // "plant": it stands where it is
-	}
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
-		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
+		unit->CmdPatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 	)
 }
 
