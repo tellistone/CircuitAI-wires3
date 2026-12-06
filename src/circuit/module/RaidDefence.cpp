@@ -251,6 +251,7 @@ void CRaidDefence::CheckWindow(int frame)
 	phantoms.clear();
 	sites.clear();
 	detachments.clear();
+	convergeEnds.clear();
 	anchors.clear();
 	call = SCall();
 	siege = SSiege();
@@ -1039,8 +1040,10 @@ void CRaidDefence::UpdateConverge(int frame)
 		for (SGroup& g : groups) {
 			g.body = (g.body == id) ? 0 : g.body;
 		}
+		convergeEnds[id] = frame;
 		it = detachments.erase(it);
 	}
+	std::erase_if(convergeEnds, [frame](const auto& kv) { return frame - kv.second > CONVERGE_COOL_FRAMES; });
 	std::vector<bool> isRaided(sites.size(), false);
 	for (const SRaid& r : raids) {
 		const int i = (r.isTracked && !r.isRush) ? FindSoonestHeld(r) : -1;
@@ -1050,7 +1053,9 @@ void CRaidDefence::UpdateConverge(int frame)
 	}
 	for (const SRaid& r : raids) {
 		const int i = FindSoonestHeld(r);
-		if (!r.isTracked || r.isRush || (i < 0) || (detachments.find(r.id) != detachments.end()) || !IsTarget(r)) {
+		if (!r.isTracked || r.isRush || (i < 0) || detachments.contains(r.id) || convergeEnds.contains(r.id)
+			|| !IsTarget(r))
+		{
 			continue;
 		}
 		const SSite& s = sites[i];

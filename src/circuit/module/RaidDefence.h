@@ -334,6 +334,7 @@ private:
 	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
+	static constexpr int CONVERGE_COOL_FRAMES = FRAMES_PER_SEC * 5;  // no new converge for a raid this soon after one
 	// the site maps' movement type changes once another outnumbers it this much
 	static constexpr float REP_SWITCH = 1.5f;
 	static constexpr float RECRUIT_SHORT = 0.8f;
@@ -535,6 +536,7 @@ private:
 
 	std::vector<SGroup> groups;  // this second's
 	std::map<int, SDetachment> detachments;  // raid id -> its converge
+	std::map<int, int> convergeEnds;  // raid id -> the frame its last converge ended (within CONVERGE_COOL_FRAMES)
 	std::map<ICoreUnit::Id, SAnchor> anchors;  // solo hunter unit id -> its anchor
 	SCall call;
 
