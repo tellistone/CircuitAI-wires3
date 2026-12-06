@@ -1117,10 +1117,10 @@ float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& fro
 
 void CRaidDefence::UpdatePickets()
 {
-	// The defence units spread over the posts a unit at a time: each free one (a new recruit, back from a converge, a
-	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first;
-	// then one moves from the post with the most to that one, the unit nearest it, while they are 2 apart. No posts
-	// (no sites): they keep their orders
+	// The defence units spread over the posts a unit at a time: the free ones (a new recruit, back from a converge, a
+	// gone post's; not while it fights or flees) fill the posts with the fewest, the soonest raided (or phantom) first,
+	// each the post it gets to soonest while one has room; then one moves from the post with the most to the post with
+	// the fewest, the unit nearest it, while they are 2 apart. No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1149,11 +1149,31 @@ void CRaidDefence::UpdatePickets()
 					: std::make_pair(count[posts[k]], 0.f);
 		})];
 	};
-	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
-	for (CCircuitUnit* unit : free) {
+	std::vector<int> slots(sites.size(), 0);  // the free units each post gets
+	for (size_t k = 0; k < free.size(); ++k) {
 		const int i = pick(true);
-		moves[i].push_back(unit);
+		++slots[i];
 		++count[i];
+	}
+	// Who goes where: the pairs of a free unit and a post with a slot, the quickest first (near the least total travel)
+	std::vector<std::tuple<float, CCircuitUnit*, int>> pairs;
+	for (CCircuitUnit* unit : free) {
+		for (int i : posts) {
+			if (slots[i] > 0) {
+				pairs.emplace_back(GetArriveSec(sites[i], unit), unit, i);
+			}
+		}
+	}
+	std::stable_sort(pairs.begin(), pairs.end(), [](const auto& a, const auto& b) {
+		return std::get<0>(a) < std::get<0>(b);
+	});
+	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
+	std::set<CCircuitUnit*> placed;
+	for (const auto& [sec, unit, i] : pairs) {
+		if ((slots[i] > 0) && placed.insert(unit).second) {
+			moves[i].push_back(unit);
+			--slots[i];
+		}
 	}
 	const int most = pick(false);
 	const int fewest = pick(true);
