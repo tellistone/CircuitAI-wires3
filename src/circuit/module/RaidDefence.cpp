@@ -211,6 +211,7 @@ void CRaidDefence::Update()
 	UpdateRaids(frame, counted);
 	UpdatePhantoms();
 	UpdateSiege(frame);
+	UpdateFreeRaiders(counted);
 	CollectGroups(frame);
 	if (circuit->IsDebugLog()) {
 		NoteTracked(frame);
@@ -689,12 +690,37 @@ void CRaidDefence::UpdateSiege(int frame)
 
 float CRaidDefence::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	if (!IsOn()) {
-		return 0.f;
+	return IsOn() ? GetThreatOf(freeEnemies, unit, pos) : 0.f;
+}
+
+void CRaidDefence::UpdateFreeRaiders(const std::vector<SCounted>& counted)
+{
+	// riot_ignore_raiders: the counted raiders (not a rush), less those by our factories (GetFreeThreatAt has them)
+	freeRaiders.clear();
+	for (const SCounted& c : counted) {
+		const bool isFree = std::find(freeEnemies.begin(), freeEnemies.end(), c.m.id) != freeEnemies.end();
+		if (cfg.isRiotFree && !c.isRush && !isFree) {
+			freeRaiders.push_back(c.m.id);
+		}
 	}
+}
+
+bool CRaidDefence::IsAnchoredRiot(const CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->IsRoleRiot() && (FindAnchor(unit) != nullptr);
+}
+
+float CRaidDefence::GetRiotFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return (!freeRaiders.empty() && IsAnchoredRiot(unit)) ? GetThreatOf(freeRaiders, unit, pos) : 0.f;
+}
+
+float CRaidDefence::GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	// These enemies' threat at pos as unit sees it
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	float threat = 0.f;
-	for (ICoreUnit::Id id : freeEnemies) {
+	for (ICoreUnit::Id id : ids) {
 		CEnemyInfo* e = circuit->GetEnemyInfo(id);
 		threat += (e != nullptr) ? threatMap->GetEnemyThreatAt(unit, e, pos) : 0.f;
 	}

@@ -117,10 +117,12 @@ class ISquadTask;
  *   rather than chases: half its range outside its site toward the site's earliest raid (a phantom in standby), past
  *   its static farthest out that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no
  *   raid: the site); it waits there with no target (quota.solo_hunt's parking) and hunts only within riot_leash x its
- *   range of that spot. When the spot moves it walks straight toward halfway from its site to that raid till its route
- *   there comes (move_at_once). It decides each second, as a raid group does, and at once when its spot moves (others
- *   of its kind every 16 updates). Guard slots win (they pull an anchored hunter, and a new one takes a free slot
- *   first) except while a raid is on (IsRaidOn).
+ *   range of that spot. An anchored riot (role riot), with riot_melee, closes in on its target as a melee unit does
+ *   (close spots, no kiting); with riot_ignore_raiders it reads the enemy raiders (counted, not a rush) as no threat
+ *   where it picks targets and firing spots. When the spot moves it walks straight toward halfway from its site to that
+ *   raid till its route there comes (move_at_once). It decides each second, as a raid group does, and at once when its
+ *   spot moves (others of its kind every 16 updates). Guard slots win (they pull an anchored hunter, and a new one
+ *   takes a free slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
  *   factory's), and can reach the site's spot or else the site;
@@ -176,6 +178,8 @@ public:
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
 		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
+		bool isRiotMelee = false;  // riot_melee: an anchored riot closes in on its target as a melee unit does
+		bool isRiotFree = false;  // riot_ignore_raiders: an anchored riot reads the enemy raiders as no threat
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
@@ -310,6 +314,11 @@ public:
 		springai::AIFloat3 dash = -RgtVector;  // halfway from its site to the raid the spot faces (move_at_once)
 	};
 	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
+	// riot_melee: an anchored riot (role riot) that closes in as a melee unit does (IFighterTask::IsMeleeUnit)
+	bool IsMeleeRiot(const CCircuitUnit* unit) const { return cfg.isRiotMelee && IsAnchoredRiot(unit); }
+	// riot_ignore_raiders: the enemy raiders' threat at pos, which an anchored riot (role riot) leaves out wherever it
+	// weighs threat (IFighterTask::GetIgnoredThreatAt); 0 for any other unit
+	float GetRiotFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
 	// Where it is called: its site's spot (-RgtVector: none), and the site's factory (outFactory; nullptr: none)
@@ -414,6 +423,9 @@ private:
 	void MeasureRaid(SRaid& r) const;  // its tE to each site, and tracked
 	void UpdatePhantoms();
 	void UpdateSiege(int frame);
+	void UpdateFreeRaiders(const std::vector<SCounted>& counted);
+	bool IsAnchoredRiot(const CCircuitUnit* unit) const;
+	float GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void CollectGroups(int frame);
 	void MeasureSites();
 	void UpdateNeed();  // T and D
@@ -545,6 +557,7 @@ private:
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	SSiege siege;
 	std::vector<ICoreUnit::Id> freeEnemies;  // the enemy mobiles by our factories, this second (GetFreeThreatAt)
+	std::vector<ICoreUnit::Id> freeRaiders;  // the counted raiders not among those, this second (riot_ignore_raiders)
 	float oneSiege;  // the most threat one counted enemy has shown (siege_min)
 	int outnumberedFrame;  // the last frame the outnumbered test passed; -1: never
 	int stateLogFrame;
