@@ -412,6 +412,7 @@ private:
 		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
+		float GetHeld() const { return main + cover + anchors + comm; }  // our strength there in time
 		float GetShortfall() const { return force - cover - anchors - comm - main; }
 		float GetCof(float strength) const { return (strength + cover + anchors + comm) / std::max(force, THREAT_MIN); }
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type

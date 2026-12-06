@@ -1114,8 +1114,9 @@ void CRaidDefence::UpdateConverge(int frame)
 	// with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
 	// tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not
 	// when all of them would leave it under cof_fight (the pickets keep their own escape). They head for the site's
-	// post and fight the raid as a detachment; back to the posts (UpdatePickets) once it is gone, untracked, left to
-	// the strongpoints or no longer beaten by all of them
+	// post and fight the raid as a detachment, to the site it heads for now; back to the posts (UpdatePickets) once it
+	// is gone, untracked or left to the strongpoints, or the site with them falls under cof_withdraw (the start's
+	// measure at a lower bar, so it doesn't end as soon as it starts)
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const int id = it->first;
 		float total = 0.f;
@@ -1123,7 +1124,10 @@ void CRaidDefence::UpdateConverge(int frame)
 			total += ((g.body == id) && !g.isFleeing) ? g.strength : 0.f;
 		}
 		const SRaid* r = FindRaid(id);
-		if ((total > 0.f) && (r != nullptr) && IsTarget(*r, true) && IsBeaten(*r, total, true)) {
+		const int i = (r != nullptr) ? FindSoonestHeld(*r) : -1;
+		const bool isHeld = (i >= 0) && (sites[i].GetHeld() + total >= cfg.cofWithdraw * r->force);
+		if ((total > 0.f) && isHeld && IsTarget(*r, true)) {
+			SetPosture(it->second, Posture::ATTACK, id, sites[i].post, frame);
 			++it;
 			continue;
 		}
@@ -1146,7 +1150,7 @@ void CRaidDefence::UpdateConverge(int frame)
 			continue;
 		}
 		const SSite& s = sites[i];
-		const float held = s.main + s.cover + s.anchors + s.comm;
+		const float held = s.GetHeld();
 		if (held >= cfg.cofFight * r.force) {
 			continue;
 		}
