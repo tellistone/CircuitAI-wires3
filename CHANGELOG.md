@@ -7,35 +7,55 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
-  - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
-    the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,
-    not just those within `horizon_sec`. Off: the interpose post, the raid soonest at a site, within `horizon_sec`.
-  - `attack_keep_sec`: once the main body attacks a raid it keeps it this long, whatever else (only the withdraw,
-    or the raid being forgotten, ends it sooner). In 80 games the main body changed posture 16 times a game, 38%
-    of them within 5 s of the last, mostly attack to screen and back.
-  - Debug log `RAIDDEF drop`: why an attack ended (gone, untracked, left to the strongpoints, out of reach, ...).
-  - New keys: `interdict`, `attack_keep_sec`.
+- **Bolder riots in raid defence (off by default).** `riot_melee`: an anchored riot closes in on its target as a
+  melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
+  threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.
 
-- **Raid defence: `converge` (off by default, under test): pickets that converge on need, no main body.** The defence
-  units stay pickets. A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest
-  (under `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there
-  before the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`.
-  They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
-  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
+- **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
+  a riot on a constructor's guard slot as a riot at the site nearest it (within `anchor_leash`), as they count the
+  anchored ones.
 
-- **Raid defence: `relocate` (off by default, under test): pickets re-spread at once after a dispatch.** Without it
-  one unit a second moves from the post with the most pickets to the post with the fewest, only while they are 2
-  apart. With it, all the moves that takes happen together (after a converge pulls pickets, the rest re-spread at the
-  same time), and a unit also moves at a gap of 1 when a raid reaches the emptier post within `horizon_sec` and none
-  reaches the other within 1.5 x that, so threatened posts are held first. New key: `relocate`.
-  In 20 six-minute games with `converge` on it lost more than `converge` alone (700 against 611 metal, 5.0
-  against 4.1 mexes; the spread is about 130 metal), with no sign of a gain.
-  - A move at a gap of 1 now needs the unit to reach the threatened post before its raid, and the post it leaves
-    to have no raid within 1.5 x the threatened post's time (so no post is left open to a raid while units move).
-  - Each move is a chain of short hops: the post with the most passes a unit to its neighbour, that one to the
-    next, and so on to the gap (the path with the least sum of squared hops, through posts with a calm picket and no
-    raid within `horizon_sec`), so the gap is filled from nearby and no unit crosses the whole base.
+- **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
+  constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:
+  the tiers ignore how big the raid is. Now it stays while a tracked raid makes for its own site: it reaches it
+  within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
+
+- **Rebalancing doesn't take a picket from a post a raid is making for.** One picket moves from the post with the
+  most to the post with the fewest while they are 2 apart; now from the post with the most that no raid makes for
+  (as for riots above).
+
+- **`picket_shortfall` (off by default): pickets go where defence is short.** The posts are filled, and rebalanced,
+  by what they hold steadily by power (turrets, riots wherever they stand, guards within `anchor_leash`, pickets)
+  instead of by head count, so a post with turrets or a riot gets fewer pickets than a bare one. The called
+  commander, and whether a riot is in time, are left out: they change from second to second and would move pickets
+  back and forth. The fewest are counted in whole pickets (our raiders' mean power), so among posts within one picket
+  of each other the soonest raided still gets the next one. Debug log `RAIDDEF rebalance` for each picket moved.
+
+- **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
+  A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
+  `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before
+  the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`. They
+  go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
+  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. The central reserve (one main
+  body that screened, attacked, withdrew to fire sacks and split off detachments) never ran with converge on and
+  tested within noise of it, so its code, about 600 lines, is removed. Retired keys, ignored if a config still has
+  them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`, `cof_withdraw`; the
+  debug logs `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
+
+- **Converge doesn't flip-flop: `converge_cooldown_sec` (5).** A raid whose converge ended gets no new one for this
+  long. A converge's keep test counts only its own units, so a top-up sized to what the site lacked often ended in a
+  second or two and started again: about a quarter of converges restarted within 5 s of ending. With the cooldown none
+  do. Making converges last longer instead (keeping them on the site's whole strength, or sending only full-strength
+  ones) lost about a mex a game in each of four versions tested. New key: `converge_cooldown_sec` (0: off).
+
+- **Each post gets the free picket nearest it.** The free units (new recruits, units back from a converge, a dropped
+  post's) still go a unit at a time to the post with the fewest, the soonest raided first, but each time it is the
+  free unit that gets there soonest, not the next in the list. The posts no raid is due at within `horizon_sec` then
+  swap those units among themselves while a swap cuts their total travel: units no longer cross the base to swap posts.
+
+- **Raid defence code tidied; the switches that tested no better are gone.** `interdict`, `attack_keep_sec` and
+  `relocate` (the arrival check and chain moves) were each within noise or worse over 38 to 76 six-minute games, so
+  their code is removed; the keys are ignored if a config still has them.
 
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
@@ -43,13 +63,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `missileskirm`, `transport`, `cloaked_raider` and `bomber` responses, the land factories' `air` tiers and two
   `water` tiers of factoryhover, `porcupine.superweapon.energy_first`, commander `hide.latch`, and economy
   `link_stuck_sec`, `overflow`, `mex_rebuild` and `builder_jobs.big_assist_ally`.
-
-- **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
-  screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
-  worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
-  2.2x; at 0, lateness alone. New key: `screen_value_power`. At 0.5 (77 games, with the distance blend, `margin`
-  0.5) it did worse than 1 on nearly every count: metal lost to raiders 699 against 600, mexes lost 4.8 against 4.4,
-  counterattack kills off our ground 169 m against 242 m; so the default stays 1.
 
 - **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
   - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most

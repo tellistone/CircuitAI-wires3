@@ -878,9 +878,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.isInterposeFirst = flag("interpose_first");
 			cfg.isMoveAtOnce = flag("move_at_once");
-			cfg.isInterdict = flag("interdict");
-			cfg.isConverge = flag("converge");
-			cfg.isRelocate = flag("relocate");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			const std::string blipAs = q.get("blip_as", "shieldraid").asString();
@@ -900,15 +897,15 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotKeep = int(num("riot_keep", float(cfg.riotKeep), 0.f, 20.f));
 			cfg.cofAttack = num("cof_attack", cfg.cofAttack, 0.1f, 10.f);
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
-			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
-			cfg.attackKeepFrames = frames("attack_keep_sec", cfg.attackKeepFrames, 0.f, 60.f);
-			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
-			cfg.screenValuePow = num("screen_value_power", cfg.screenValuePow, 0.f, 2.f);
+			cfg.convergeCoolFrames = frames("converge_cooldown_sec", cfg.convergeCoolFrames, 0.f, 60.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
 			cfg.riotLeash = num("riot_leash", cfg.riotLeash, 0.f, 2.f);
+			cfg.isRiotMelee = flag("riot_melee");
+			cfg.isRiotFree = flag("riot_ignore_raiders");
+			cfg.isPicketShortfall = flag("picket_shortfall");
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
@@ -920,7 +917,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
 			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);
-			cfg.disperseFrames = frames("disperse_sec", cfg.disperseFrames, -1.f, 600.f);
 			cfg.siegeMin = num("siege_min", cfg.siegeMin, 0.f, 50.f);
 			cfg.siegeHoldFrames = frames("siege_hold_sec", cfg.siegeHoldFrames, 0.f, 120.f);
 			cfg.siegePrevent = num("siege_prevent", cfg.siegePrevent, 0.f, 10.f);
