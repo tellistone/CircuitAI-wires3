@@ -12,6 +12,7 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
+#include "module/SetPiece.h"
 #include "terrain/TerrainManager.h"
 #include "setup/SetupManager.h"
 #include "unit/action/TravelAction.h"
@@ -680,16 +681,18 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	}
 	std::stable_sort(melees.begin(), melees.end(), [](const SMelee& a, const SMelee& b) { return a.dist < b.dist; });
 
-	// Other targets: enemies in sight (known type, real position) near the group's target, on the ground, not banned
+	// Other targets: enemies in sight (known type, real position) near the group's target, on the ground, not banned,
+	// nor held by a set piece the group waits in (a member out of its reach: the fight starts together)
 	std::vector<CEnemyInfo*> others;
 	const float spread = militaryMgr->GetAttackMeleeSpread();
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	for (auto& kv : circuit->GetEnemyInfos()) {
 		CEnemyInfo* enemy = kv.second;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		const AIFloat3& ePos = enemy->GetFightPos();
 		if ((enemy != target) && enemy->IsInLOS() && !enemy->IsHidden() && (edef != nullptr) && !edef->IsAbleToFly()
 			&& (ePos.y >= -SQUARE_SIZE * 5) && (ePos.SqDistance2D(tPos) <= SQUARE(spread))
-			&& (meleeBans.find(enemy) == meleeBans.end()))
+			&& (meleeBans.find(enemy) == meleeBans.end()) && !setPiece->IsHeldFire(this, enemy))
 		{
 			others.push_back(enemy);
 		}

@@ -517,11 +517,15 @@ public:
 	// quota.raid_skip_home_raiders: while raid defence is on, as off our ground everywhere, our ground and the base
 	// defence radius too (wins over raid_home_raiders)
 	bool IsRaidSkipHomeRaiders() const { return isRaidSkipHomeRaiders; }
+	// quota.raid_clear_way, elmos (0 = off): those rules (and raid defence's tracked raids) let a raid group pick an
+	// enemy raider or scout in its way, within the longer range + this of its route ahead (CRaidTask::IsInTheWay)
+	float GetRaidClearWay() const { return raidClearWay; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
 	void AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attackerDefId, float damage);
 	void AddRaidEscape() { ++raidEscapes; }
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
+	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm
@@ -946,9 +950,11 @@ private:
 	bool isScoutToRaid = false;  // quota.scout_to_raid
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
+	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log
 	int raidEscapes = 0;  // AddRaidEscape since the last log
 	int raidHomeSkips = 0;  // AddRaidHomeSkip since the last log
+	int raidWayPasses = 0;  // AddRaidWayPass since the last log
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold
