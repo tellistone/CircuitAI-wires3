@@ -385,6 +385,9 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 		// Melee: a close spot right next to the target, unless its death explosion is a blast for the unit, then a
 		// normal firing spot within weapon range as ranged units pick
 		const bool isMelee = IsCloseSpot(unit, target);
+		if (IsBlastOutranged(unit, target)) {
+			LogBlastKeep(unit, target);
+		}
 		FireSpot spot = FindFireSpot(claims, order.claim, safeThreat, arc, isMelee, target, firePos);
 		// Melee with no safe spot next to the target: a safe spot within weapon range (the ranged search) before it
 		// holds or walks in anyway. Units without a real gun find nothing new there (their range is as short)
@@ -530,6 +533,12 @@ bool IFighterTask::AttackMeleeOther(std::vector<SFireClaim>& claims, size_t self
 		return false;
 	}
 	const int tile = circuit->GetInflMap()->Pos2Index(enemy->GetFightPos());
+	if (unit->GetTarget() != enemy) {
+		CCircuitDef* edef = enemy->GetCircuitDef();
+		CCircuitDef* tdef = target->GetCircuitDef();
+		circuit->DLOG("MELEE %s #%i on %s (over the cap on %s)", unit->GetCircuitDef()->GetDef()->GetName(),
+				unit->GetId(), edef->GetDef()->GetName(), (tdef != nullptr) ? tdef->GetDef()->GetName() : "blip");
+	}
 	claim.pos = firePos;
 	fireSpots[unit] = {firePos, frame, false};
 	if (isFireSpotChase) {
@@ -596,12 +605,33 @@ bool IFighterTask::IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 		&& (GetFireRange(unit, enemy) * FIRE_BAND_MAX > edef->GetShieldRadius());  // else its spots are inside already
 }
 
+void IFighterTask::LogBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	if (unit->GetTarget() != enemy) {
+		CCircuitDef* edef = enemy->GetCircuitDef();
+		manager->GetCircuit()->DLOG("MELEE %s #%i fires at %s from range: blast %.0f, keeps %.0f, range %.0f",
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), edef->GetDef()->GetName(), edef->GetDeathAoe(),
+				GetBlastKeep(unit, enemy), GetFireRange(unit, enemy));
+	}
+}
+
+float IFighterTask::GetBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	// The engine damages a unit by the distance to its body, not its centre
+	return IsMeleeBlast(unit, enemy) ? enemy->GetCircuitDef()->GetDeathAoe() + unit->GetCircuitDef()->GetRadius() : 0.f;
+}
+
+bool IFighterTask::IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	const float keep = GetBlastKeep(unit, enemy);
+	return (keep > 0.f) && (GetFireRange(unit, enemy) * FIRE_RADIUS > keep);
+}
+
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
 	return (unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
-		&& !(IsMeleeBlast(unit, enemy)
-			&& (GetFireRange(unit, enemy) * FIRE_RADIUS > enemy->GetCircuitDef()->GetDeathAoe()));
+		&& !IsBlastOutranged(unit, enemy);
 }
 
 int IFighterTask::GetMeleeCap(CCircuitUnit* unit, const CEnemyInfo* enemy) const
@@ -855,6 +885,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// Melee close spots sit on a small ring: crowding by a body's width (else every spot on it crowds every other),
 	// and a wider arc, so units on one target spread round it rather than queue up on one side
 	const float crowdR = isClose ? std::min(crowdRadius, unit->GetCircuitDef()->GetRadius() * 2.f) : crowdRadius;
+	// A melee unit on a normal spot by a blast (IsBlastOutranged): none inside the blast, its own and kept spots
+	// included (the fire band reaches down to 0.6x its range, well inside a commander's blast for a Pyro)
+	const float blastSqKeep = (isClose || !unit->GetCircuitDef()->IsAttrMelee()) ? 0.f : SQUARE(GetBlastKeep(unit, enemy));
 	const int arcSteps = isClose ? ARC_STEPS_CLOSE : ARC_STEPS;
 	const float arcSpan = isClose ? ARC_SPAN_CLOSE : ARC_SPAN;
 	// Other groups with a claim within spreadRadius of p, one count each (a group's claims come together); a spot the
@@ -902,6 +935,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		}
 		if ((FindKiteDisc(discs, p) != nullptr) || !IsKiteWalkClear(discs, uPos, p)) {
 			isKiteDropped = true;
+			return;
+		}
+		if (p.SqDistance2D(tPos) < blastSqKeep) {
 			return;
 		}
 		int crowd = 0;
