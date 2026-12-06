@@ -331,15 +331,28 @@ bool CSetPiece::IsSteppingBack(const IFighterTask* task) const
 
 bool CSetPiece::IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy) const
 {
-	// A member whose weapons don't reach its front (+ slack: IsInContact's measure), or an outlier (it makes no
-	// contact), while it waits
-	auto mit = members.find(enemy->GetId());
-	if (mit == members.end()) {
+	// Waiting, it takes only an enemy whose weapons reach it (its units return fire at the rest): a member whose
+	// weapons reach its front (+ slack: IsInContact's measure), not an outlier (it makes no contact); any other armed
+	// enemy of a known type whose weapons reach the group (GetOutside's measure). Never a building, a constructor or a
+	// radar blip by the target: a shot at one starts the fight before the wave is there. Anti-heavy squads keep their
+	// own fire rules
+	const SCommit* c = FindCommit(task);
+	CCircuitUnit* lead = (c != nullptr) ? c->task->GetLeader() : nullptr;
+	if ((lead == nullptr) || c->isAntiHeavy || !IsWaiting(*c, circuit->GetLastFrame())) {
 		return false;
 	}
-	const SCommit* c = FindCommit(task);
-	return (c != nullptr) && IsWaiting(*c, circuit->GetLastFrame()) && (shape.IsOutlier(mit->second)
-			|| (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK)));
+	auto mit = members.find(enemy->GetId());
+	if (mit != members.end()) {
+		return shape.IsOutlier(mit->second)
+				|| (c->front.SqDistance2D(enemy->GetPos()) >= SQUARE(mit->second.range + CONTACT_SLACK));
+	}
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if ((edef == nullptr) || (enemy->GetThreat() <= 0.f)) {
+		return true;
+	}
+	const float range = edef->GetMaxRange(c->isGunship ? CCircuitDef::RangeType::AIR : CCircuitDef::RangeType::LAND);
+	const float slack = GetGroupRadius(c->task->GetAssignees().size()) + CONTACT_SLACK;
+	return lead->GetPos(circuit->GetLastFrame()).SqDistance2D(enemy->GetPos()) >= SQUARE(range + slack);
 }
 
 const CSetPiece::SCommit* CSetPiece::FindCommit(const IFighterTask* task) const
