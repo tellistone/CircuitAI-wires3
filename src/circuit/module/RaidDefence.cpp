@@ -46,7 +46,8 @@ namespace circuit {
 
 using namespace springai;
 
-static constexpr float NONE_SEC = std::numeric_limits<float>::max();  // no raid gets there
+static constexpr float FLOAT_MAX = std::numeric_limits<float>::max();
+static constexpr float NONE_SEC = FLOAT_MAX;  // no raid gets there
 
 // A counted enemy this second
 struct CRaidDefence::SCounted {
@@ -145,8 +146,10 @@ CRaidDefence::~CRaidDefence()
 bool CRaidDefence::IsRole(const CCircuitDef* cdef) const
 {
 	const CCircuitDef::RoleT mainRole = cdef->GetMainRole();
-	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole) | CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
-	return !cdef->IsAbleToFly() && !IsScout(cdef) && !cdef->IsAttrSoloHunt() && ((cfg.roleMask & mask) != 0);  // solo_hunt: a riot
+	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole)
+			| CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
+	// solo_hunt: a riot
+	return !cdef->IsAbleToFly() && !IsScout(cdef) && !cdef->IsAttrSoloHunt() && ((cfg.roleMask & mask) != 0);
 }
 
 bool CRaidDefence::IsScout(const CCircuitDef* cdef) const
@@ -180,7 +183,8 @@ void CRaidDefence::Update()
 	if (isOver) {
 		return;
 	}
-	circuit->GetChokeMap()->Request();  // the approaches and our held ground: builds the choke map if nothing else asked
+	// The approaches and our held ground: builds the choke map if nothing else asked
+	circuit->GetChokeMap()->Request();
 	std::erase_if(attackers, [frame](const auto& kv) { return frame - kv.second > ATTACKER_FRAMES; });
 	std::erase_if(releasedFrames, [frame](const auto& kv) { return frame - kv.second > RELEASE_IMMUNE_FRAMES; });
 
@@ -255,8 +259,8 @@ void CRaidDefence::CheckWindow(int frame)
 
 void CRaidDefence::ScanRaiders()
 {
-	// Our raiders of the roles: how many, how many defend (the minute line), and one of their most common movement type,
-	// which the site maps are made for (none yet: the commander)
+	// Our raiders of the roles: how many, how many defend (the minute line), and one of their most common movement
+	// type, which the site maps are made for (none yet: the commander)
 	std::map<int, std::pair<int, CCircuitUnit*>> byMobile;  // mobile id -> count, its first unit
 	raiderCount = defendingCount = 0;
 	raiderPower = 0.f;
@@ -394,7 +398,7 @@ void CRaidDefence::UpdateSites(int frame)
 	// keeps a site of its own (riots anchor at sites)
 	while (true) {
 		size_t a = 0, b = 0;
-		float minSqDist = std::numeric_limits<float>::max();
+		float minSqDist = FLOAT_MAX;
 		for (size_t i = 0; i < next.size(); ++i) {
 			for (size_t j = i + 1; j < next.size(); ++j) {
 				const float sqDist = next[i].pos.SqDistance2D(next[j].pos);
@@ -453,7 +457,8 @@ void CRaidDefence::UpdateBlips()
 		}
 		if (isFast && !isKept) {
 			circuit->DLOG("RAIDDEF blip %i counted as %s: %.0f elmos/s at (%.0f, %.0f)", e->GetId(),
-					cfg.blipDef->GetDef()->GetName(), e->GetVel().Length2D() * FRAMES_PER_SEC, e->GetPos().x, e->GetPos().z);
+					cfg.blipDef->GetDef()->GetName(), e->GetVel().Length2D() * FRAMES_PER_SEC, e->GetPos().x,
+					e->GetPos().z);
 		}
 	}
 	blips.swap(next);
@@ -472,18 +477,18 @@ float CRaidDefence::GetGuessThreat(const CEnemyUnit* e) const
 
 void CRaidDefence::CollectEnemies(int frame, std::vector<SCounted>& out)
 {
-	// Known enemies of the counted roles, commanders and mobile riots (a rush): mobile, not flying, armed against land or
-	// water, finished and not hidden, seen within horizon_sec (a raid lost longer is forgotten: it would close on every
-	// site); out of sight they fade to half weight every FADE_FRAMES
+	// Known enemies of the counted roles, commanders and mobile riots (a rush): mobile, not flying, armed against land
+	// or water, finished and not hidden, seen within horizon_sec (a raid lost longer is forgotten: it would close on
+	// every site); out of sight they fade to half weight every FADE_FRAMES
 	out.clear();
 	const int lostFrames = int(cfg.horizonSec * FRAMES_PER_SEC);
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
 		const CCircuitDef* edef = GetGuessDef(e);  // a fast unknown blip as blip_as
-		if ((edef == nullptr) || !edef->IsMobile() || edef->IsAbleToFly() || !(edef->HasAntiLand() || edef->HasAntiWater())
-			|| e->IsHidden() || e->IsBeingBuilt() || (GetGuessThreat(e) <= 0.f)
-			|| !e->IsRecentlySeen(frame, lostFrames))
+		if ((edef == nullptr) || !edef->IsMobile() || edef->IsAbleToFly()
+			|| !(edef->HasAntiLand() || edef->HasAntiWater()) || e->IsHidden() || e->IsBeingBuilt()
+			|| (GetGuessThreat(e) <= 0.f) || !e->IsRecentlySeen(frame, lostFrames))
 		{
 			continue;
 		}
@@ -586,9 +591,9 @@ void CRaidDefence::UpdateRaids(int frame, const std::vector<SCounted>& counted)
 
 void CRaidDefence::MeasureRaid(SRaid& r) const
 {
-	// tE: the site's map at its spot and speed, less the time it has been out of sight (a lost raid closes on every site).
-	// Tracked: a site within horizon_sec; once tracked, within TRACK_KEEP x that (no flicker at the edge); or hitting our
-	// assets (a merged site's far mex is far from its site's spot)
+	// tE: the site's map at its spot and speed, less the time it has been out of sight (a lost raid closes on every
+	// site). Tracked: a site within horizon_sec; once tracked, within TRACK_KEEP x that (no flicker at the edge); or
+	// hitting our assets (a merged site's far mex is far from its site's spot)
 	r.siteSec.resize(sites.size());
 	float soonest = NONE_SEC;
 	for (size_t i = 0; i < sites.size(); ++i) {
@@ -627,8 +632,8 @@ void CRaidDefence::UpdatePhantoms()
 void CRaidDefence::UpdateSiege(int frame)
 {
 	// E: known enemy raiders and scouts (and blips counted as blip_as), in sight or out of it for under siege_lost_sec,
-	// wherever last seen, per player of the ally team. A siege needs at least siege_min x the strongest one seen so far,
-	// whatever the share
+	// wherever last seen, per player of the ally team. A siege needs at least siege_min x the strongest one seen so
+	// far, whatever the share
 	float enemy = 0.f;
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
 		const CEnemyUnit* e = kv.second;
@@ -658,7 +663,8 @@ void CRaidDefence::UpdateSiege(int frame)
 	next.isOutnumbered = (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegeHoldFrames);
 	if (next.isOutnumbered != siege.isOutnumbered) {
 		circuit->DLOG("RAIDDEF siege: E %.1f (%.1f / %i players, min %.1f) vs mobiles %.1f: outnumbered %i", next.enemy,
-				enemy, circuit->GetAllyTeam()->GetAliveSize(), cfg.siegeMin * oneSiege, next.mobile, next.isOutnumbered);
+				enemy, circuit->GetAllyTeam()->GetAliveSize(), cfg.siegeMin * oneSiege, next.mobile,
+				next.isOutnumbered);
 	}
 	siege = next;
 	// The enemies by our factories: thr_mod 0 for target picks (GetFreeThreatAt)
@@ -707,7 +713,8 @@ void CRaidDefence::CollectGroups(int frame)
 		const float strength = task->GetSafeThreat();
 		reserveR += strength;
 		if (!task->IsCommitted()) {
-			groups.push_back({task, task->GetLeaderPos(frame), strength, task->GetOrder().body, task->IsFleeing(frame)});
+			groups.push_back({task, task->GetLeaderPos(frame), strength, task->GetOrder().body,
+					task->IsFleeing(frame)});
 		}
 	}
 }
@@ -718,11 +725,11 @@ void CRaidDefence::MeasureSites()
 	// it; the cover at its weakest static, the enemy's force, and our strength there in time, interposed at the post
 	// before the raid: the riots it holds, the called commander, its pickets. Poor: its cover, anchors and called
 	// commander beat the biggest tracked raid that reaches it within horizon_sec (Bmax when none), kept down to
-	// POOR_KEEP of that. A bare builder: a constructor
-	// of ours there out of turret cover (the riots' tiers). Its pickets watch while no raid in sight (or radar) reaches
-	// it within horizon_sec (once back, till none within TRACK_KEEP x that): watch_dist out toward its soonest approach
-	// (at most at it), to see a raid coming; else they are back at the post. A raid lost from sight under WATCH_LOST_SEC
-	// still counts. The post's hop is off the earliest raid's time only when the post faces that raid
+	// POOR_KEEP of that. A bare builder: a constructor of ours there out of turret cover (the riots' tiers). Its
+	// pickets watch while no raid in sight (or radar) reaches it within horizon_sec (once back, till none within
+	// TRACK_KEEP x that): watch_dist out toward its soonest approach (at most at it), to see a raid coming; else they
+	// are back at the post. A raid lost from sight under WATCH_LOST_SEC still counts. The post's hop is off the
+	// earliest raid's time only when the post faces that raid
 	for (size_t i = 0; i < sites.size(); ++i) {
 		SSite& s = sites[i];
 		const SRaid* first = nullptr;
@@ -745,7 +752,7 @@ void CRaidDefence::MeasureSites()
 		s.watch = s.isWatch ? GetOuterSpot(s, phantom->pos, cfg.watchDist, 1.f) : s.post;
 		const bool isFacing = (first != nullptr) && (s.earlyAny >= s.early);
 		s.postEarly = isFacing ? std::max(s.early - GetStraightSec(s.post, s.pos, first->speed), 0.f) : s.early;
-		s.cover = std::numeric_limits<float>::max();
+		s.cover = FLOAT_MAX;
 		s.isBareBuilder = false;
 		for (const auto& st : s.statics) {
 			const float cover = GetCoverAt(st.second);
@@ -768,10 +775,10 @@ void CRaidDefence::MeasureSites()
 
 void CRaidDefence::UpdateNeed()
 {
-	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T less
-	// riot_cut x the plain power (no raid_thr_mod) of the anchored riots, wherever they stand; at most max_share of our
-	// raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share of all our raiders
-	// of the roles, rounded up to whole units (one while we have any), each at a defending unit's mean strength
+	// T: the tracked raids (not rushes) that reach an attractive site within TRACK_KEEP x horizon_sec. D: margin x T
+	// less riot_cut x the plain power (no raid_thr_mod) of the anchored riots, wherever they stand; at most max_share
+	// of our raid groups' strength (no cap while outnumbered), never below the standing pickets: min_share of all our
+	// raiders of the roles, rounded up to whole units (one while we have any), each at a defending unit's mean strength
 	threatT = 0.f;
 	for (const SRaid& r : raids) {
 		const bool isThreat = r.isTracked && !r.isRush && (GetSoonestAttractive(r) <= TRACK_KEEP * cfg.horizonSec);
@@ -784,7 +791,7 @@ void CRaidDefence::UpdateNeed()
 		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
 		riotsD += (unit != nullptr) ? cfg.riotCut * IFighterTask::GetCoverPower(unit) : 0.f;
 	}
-	const float cap = siege.isOutnumbered ? std::numeric_limits<float>::max() : cfg.maxShare * GetRaidStrength();
+	const float cap = siege.isOutnumbered ? FLOAT_MAX : cfg.maxShare * GetRaidStrength();
 	needD = std::max(std::min(cfg.margin * threatT - riotsD, cap), floorD);
 }
 
@@ -934,8 +941,8 @@ float CRaidDefence::GetCofAt(float strength, const AIFloat3& pos) const
 
 float CRaidDefence::GetDefencePower(const ISquadTask* g) const
 {
-	// GetSafeThreat in raid defence's measure: a raid group's (not the plan's yet) with each unit x GetUnitPowerMod, as a
-	// defence group counts its own
+	// GetSafeThreat in raid defence's measure: a raid group's (not the plan's yet) with each unit x GetUnitPowerMod, as
+	// a defence group counts its own
 	if (!cfg.isRaidFactor || (g->GetFightType() == IFighterTask::FightType::RAID_DEFEND)) {
 		return g->GetSafeThreat();
 	}
@@ -1074,8 +1081,8 @@ void CRaidDefence::UpdateConverge(int frame)
 		}
 		const float taken = Detach(r, from, s.pos, cfg.cofAttack * r.force - held, s.post, frame);
 		if (taken > 0.f) {
-			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts", r.id,
-					r.force, s.id, held, taken);
+			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts",
+					r.id, r.force, s.id, held, taken);
 		}
 	}
 }
@@ -1166,7 +1173,7 @@ CCircuitUnit* CRaidDefence::GetNearestPicket(int site, const AIFloat3& pos) cons
 	// The calm picket of the post nearest pos
 	const int frame = circuit->GetLastFrame();
 	CCircuitUnit* nearest = nullptr;
-	float minSqDist = std::numeric_limits<float>::max();
+	float minSqDist = FLOAT_MAX;
 	for (const SGroup& g : groups) {
 		if ((g.body != PicketBody(sites[site].id)) || g.task->IsDead() || !IsCalm(g.task, frame)) {
 			continue;
@@ -1281,7 +1288,8 @@ void CRaidDefence::OrderGroups()
 			order.goal = d.goal;
 			order.body = order.raidId = g.body;
 			order.isFight = true;
-			order.boost = std::max(1.f, (d.boostTotal + (isThere ? 0.f : g.strength)) / std::max(g.strength, THREAT_MIN));
+			const float present = d.boostTotal + (isThere ? 0.f : g.strength);
+			order.boost = std::max(1.f, present / std::max(g.strength, THREAT_MIN));
 			g.task->SetOrder(order);
 			continue;
 		}
@@ -1316,15 +1324,15 @@ void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 
 void CRaidDefence::UpdateAnchors()
 {
-	// The solo hunters (quota.solo_hunt) anchor at sites. Short: a site its turrets, riots and the called commander don't
-	// hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one with no
-	// riot where a constructor works out of turret cover first, then a short one, then one with no riot and no turret
-	// cover, then the fewest riots, then the nearest the front (the soonest a raid, or a phantom at our line's chokes,
-	// gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor, short,
-	// riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more; else it
-	// stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot answers a
-	// tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the called
-	// commander, is at every site within riot_spread_dist of its own
+	// The solo hunters (quota.solo_hunt) anchor at sites. Short: a site its turrets, riots and the called commander
+	// don't hold against the biggest raid that reaches it (Bmax when none). A new hunter goes to the best site: one
+	// with no riot where a constructor works out of turret cover first, then a short one, then one with no riot and no
+	// turret cover, then the fewest riots, then the nearest the front (the soonest a raid, or a phantom at our line's
+	// chokes, gets there). An anchored one goes to the best site when that is a better tier (riotless bare constructor,
+	// short, riotless and uncovered) than its own judged without it, or as good, short, and its own has 2 riots more;
+	// else it stays: it doesn't follow the raids from site to site, it interposes at its own (UpdateAnchor). One riot
+	// answers a tier: the rest spread by need and count, not all to one constructor. In the counts a riot, and the
+	// called commander, is at every site within riot_spread_dist of its own
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1404,8 +1412,8 @@ void CRaidDefence::UpdateAnchors()
 void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 {
 	// Calm: T under riot_release_raiders raiders for riot_release_sec, with no rush on our ground and not outnumbered
-	// (T leaves rushes out). Then the riots past riot_keep join the army as attack-bound units, the unanchored and those
-	// at the sites a raid reaches latest first; one with a target goes once its fight is over
+	// (T leaves rushes out). Then the riots past riot_keep join the army as attack-bound units, the unanchored and
+	// those at the sites a raid reaches latest first; one with a target goes once its fight is over
 	const int frame = circuit->GetLastFrame();
 	const bool isCalm = ((threatT <= 0.f) || (threatT < cfg.riotCalmRaiders * oneRaider)) && !IsRushOn()
 			&& !siege.isOutnumbered;
@@ -1418,7 +1426,7 @@ void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 	auto soonest = [this](ICoreUnit::Id id) {
 		auto it = anchors.find(id);
 		const int i = (it != anchors.end()) ? FindSite(it->second.siteId) : -1;
-		return (i >= 0) ? sites[i].earlyAny : std::numeric_limits<float>::max();
+		return (i >= 0) ? sites[i].earlyAny : FLOAT_MAX;
 	};
 	std::vector<ICoreUnit::Id> order(hunters.begin(), hunters.end());
 	std::sort(order.begin(), order.end(), [&soonest](ICoreUnit::Id a, ICoreUnit::Id b) {
@@ -1445,8 +1453,8 @@ void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 
 AIFloat3 CRaidDefence::GetPostSpot(const SSite& s) const
 {
-	// Outside the site toward the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash past
-	// its outermost static or half the way left
+	// Outside the site toward the raid that reaches it soonest (in standby: the phantom, an approach): anchor_leash
+	// past its outermost static or half the way left
 	return utils::is_valid(s.earlyAnyPos) ? GetOuterSpot(s, s.earlyAnyPos, cfg.anchorLeash, 0.5f) : s.pos;
 }
 
@@ -1586,9 +1594,9 @@ AIFloat3 CRaidDefence::GetCallSpot(CCircuitUnit*& outFactory) const
 void CRaidDefence::UpdateFortify()
 {
 	// Each factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret at its
-	// edge facing that raid, if the constructors that come can build it before the raid (each for the time it has there:
-	// the free ones, the commander only called there); once
-	// started it is finished. While a raid comes, the constructors that get there in time are pulled to it
+	// edge facing that raid, if the constructors that come can build it before the raid (each for the time it has
+	// there: the free ones, the commander only called there); once started it is finished. While a raid comes, the
+	// constructors that get there in time are pulled to it
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	const float minShort = std::max(oneRaider, THREAT_MIN);
 	for (const SSite& s : sites) {
@@ -1609,7 +1617,9 @@ void CRaidDefence::UpdateFortify()
 			job = (ddef->GetBuildTime() <= work) ? builderMgr->MakeSiegeDefence(factory, ddef, s.earlyPos) : nullptr;
 		}
 		if (job != nullptr) {
-			builderMgr->PullSiegeBuilders(job, [this, &s](CCircuitUnit* worker) { return IsInTime(s, worker, s.early); });
+			builderMgr->PullSiegeBuilders(job, [this, &s](CCircuitUnit* worker) {
+				return IsInTime(s, worker, s.early);
+			});
 		}
 	}
 }
@@ -1665,8 +1675,8 @@ void CRaidDefence::Recruit(int frame)
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::RAID)) {
 		CRaidTask* group = static_cast<CRaidTask*>(t);
 		CCircuitUnit* leader = group->GetLeader();
-		if (group->IsDead() || (leader == nullptr) || !IsCalm(group, frame) || (militaryMgr->GetRaidRallyHost() == group)
-			|| militaryMgr->IsRaidRallyJoiner(group))
+		if (group->IsDead() || (leader == nullptr) || !IsCalm(group, frame)
+			|| (militaryMgr->GetRaidRallyHost() == group) || militaryMgr->IsRaidRallyJoiner(group))
 		{
 			continue;
 		}
@@ -1695,8 +1705,8 @@ void CRaidDefence::Recruit(int frame)
 		const size_t total = c.group->GetAssignees().size();
 		MoveUnits(units, order);
 		reserveR += strength;
-		circuit->DLOG("RAIDDEF recruit: %i of %i units (%.1f) %.0f s away, R %.1f / D %.1f", (int)units.size(), (int)total,
-				strength, c.sec, reserveR, needD);
+		circuit->DLOG("RAIDDEF recruit: %i of %i units (%.1f) %.0f s away, R %.1f / D %.1f", (int)units.size(),
+				(int)total, strength, c.sec, reserveR, needD);
 	}
 }
 
@@ -1740,7 +1750,8 @@ void CRaidDefence::Release(int frame)
 
 void CRaidDefence::ReleaseAll(int frame)
 {
-	const std::set<IFighterTask*>& tasks = circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::RAID_DEFEND);
+	const std::set<IFighterTask*>& tasks =
+			circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::RAID_DEFEND);
 	const std::vector<IFighterTask*> list(tasks.begin(), tasks.end());  // a group ends as its last unit leaves
 	for (IFighterTask* t : list) {
 		ReleaseGroup(static_cast<CRaidDefendTask*>(t), frame);
@@ -1937,8 +1948,8 @@ void CRaidDefence::OnEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 {
 	// A mex, constructor or factory lost: the killer's raid, when it was first tracked, its time then to the site it
-	// reached soonest against our nearest group's (warning, positions), how long till we attacked it (decision), and the
-	// plan now with its goal and nearest group against the loss (aim)
+	// reached soonest against our nearest group's (warning, positions), how long till we attacked it (decision), and
+	// our nearest group now (aim)
 	if (!circuit->IsDebugLog()) {
 		return;
 	}
@@ -2014,7 +2025,8 @@ void CRaidDefence::LogState(int frame)
 	char entry[160];
 	std::string siteList;
 	for (const SSite& s : sites) {
-		snprintf(entry, sizeof(entry), "#%i%s %.0fm cover %.1f anchors %.1f comm %.1f pickets %.1f vs %.1f (big %.1f)%s%s",
+		snprintf(entry, sizeof(entry),
+				"#%i%s %.0fm cover %.1f anchors %.1f comm %.1f pickets %.1f vs %.1f (big %.1f)%s%s",
 				s.id, (s.factoryId >= 0) ? " factory" : "", s.value, s.cover, s.anchors, s.comm, s.pickets, s.force,
 				s.biggest, s.isPoor ? " poor" : "", s.isWatch ? " watch" : "");
 		append(siteList, entry);
@@ -2035,10 +2047,11 @@ void CRaidDefence::LogState(int frame)
 	}
 	circuit->DLOG("RAIDDEF state: T %.1f, Bmax %.1f, D %.1f (pickets %.1f of %u raiders, riots -%.1f), R %.1f%s; "
 			"detachments: %s; anchors %i, commander %s; %i phantoms; sites: %s; raids: %s", threatT, threatBmax, needD,
-			floorD, raiderCount, riotsD, reserveR, isStandby ? " (standby)" : "", detList.empty() ? "none" : detList.c_str(),
-			(int)anchors.size(),
+			floorD, raiderCount, riotsD, reserveR, isStandby ? " (standby)" : "",
+			detList.empty() ? "none" : detList.c_str(), (int)anchors.size(),
 			(call.post.siteId >= 0) ? ("at site #" + utils::int_to_string(call.post.siteId)).c_str() : "free",
-			(int)phantoms.size(), siteList.empty() ? "none" : siteList.c_str(), raidList.empty() ? "none" : raidList.c_str());
+			(int)phantoms.size(), siteList.empty() ? "none" : siteList.c_str(),
+			raidList.empty() ? "none" : raidList.c_str());
 }
 
 void CRaidDefence::Log()
@@ -2048,10 +2061,10 @@ void CRaidDefence::Log()
 	{
 		return;
 	}
-	circuit->DLOG("RAIDDEF minute: lost to raiders %.0f m, raiders killed by defenders %.0f m, killed by raid groups off "
-			"our ground %.0f m, raiders defending %.0f%%%s, raiders killed on our ground by anything %.0f m", lostMetal,
-			defendKills, raidKills, (shareSamples > 0) ? shareSum / shareSamples * 100.f : 0.f, isOver ? " (over)" : "",
-			groundKills);
+	circuit->DLOG("RAIDDEF minute: lost to raiders %.0f m, raiders killed by defenders %.0f m, killed by raid groups "
+			"off our ground %.0f m, raiders defending %.0f%%%s, raiders killed on our ground by anything %.0f m",
+			lostMetal, defendKills, raidKills, (shareSamples > 0) ? shareSum / shareSamples * 100.f : 0.f,
+			isOver ? " (over)" : "", groundKills);
 	lostMetal = defendKills = raidKills = groundKills = shareSum = 0.f;
 	shareSamples = 0;
 }

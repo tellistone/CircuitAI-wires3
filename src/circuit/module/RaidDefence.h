@@ -67,8 +67,9 @@ class ISquadTask;
  *   past its static farthest out that way, or half the way left; GetOuterSpot) before that raid gets there (ours: to
  *   the site by its map and out to the spot, 0 within ANCHOR_MOVE_DIST of the spot; the raid's: its tE less the spot's
  *   hop at its speed). Those: the riots anchored to it (or at their own spot), the commander called to it, and its
- *   pickets. A site's shortfall: its force over those and its cover. With raid_factor each unit of ours (turrets too) counts x its
- *   raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids' threat has theirs.
+ *   pickets. A site's shortfall: its force over those and its cover. With raid_factor each unit of ours (turrets too)
+ *   counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids' threat has
+ *   theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T
  *   less riot_cut x the plain power (GetCoverPower, no raid_thr_mod) of the anchored riots, wherever they stand, at
@@ -150,7 +151,8 @@ public:
 	struct SConfig {
 		bool isEnabled = false;
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
-		bool isInterposeFirst = false;  // interpose_first: a group attacks its raid only once at its goal (or in contact)
+		// interpose_first: a group attacks its raid only once at its goal (or in contact)
+		bool isInterposeFirst = false;
 		bool isMoveAtOnce = false;  // move_at_once: a group walks straight at a new goal while its route is planned
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
@@ -176,9 +178,11 @@ public:
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
-		float leadSec = 4.f;  // lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
+		// lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
+		float leadSec = 4.f;
 		float leadFullSec = 2.f;  // lead_full_sec: ... all of that lead while our travel time to it is at most this
-		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
+		// lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
+		float leadNoneSec = 6.f;
 		// interpose_near_sec: a defence group heads for where it meets its plan's raid while our travel time to it
 		// is at most this; interpose_far_sec: ... for its goal (the interpose spot) from this on, smoothly between;
 		// <= near: off
@@ -199,7 +203,8 @@ public:
 	// The plan's order to one defence group, each second (CRaidDefendTask::SetOrder)
 	struct SOrder {
 		springai::AIFloat3 goal = -RgtVector;  // where it waits or heads; invalid: where it stands
-		int body = 0;  // whom it merges with: 0 new recruits (no post yet), a raid's id its detachment, PicketBody a post's
+		// whom it merges with: 0 new recruits (no post yet), a raid's id its detachment, PicketBody a post's pickets
+		int body = 0;
 		int raidId = -1;  // the raid whose members it may attack; -1: only what it is in contact with
 		bool isFight = false;  // a fight the plan ordered: its own escape is off
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
@@ -329,7 +334,8 @@ private:
 	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
-	static constexpr float REP_SWITCH = 1.5f;  // the site maps' movement type changes once another outnumbers it this much
+	// the site maps' movement type changes once another outnumbers it this much
+	static constexpr float REP_SWITCH = 1.5f;
 	static constexpr float RECRUIT_SHORT = 0.8f;
 	static constexpr int TIER2_FRAMES = FRAMES_PER_SEC * 2;
 	static constexpr float WHOLE_GROUP_MOD = 1.5f;
@@ -427,7 +433,8 @@ private:
 	bool IsInterposed(const SSite& site, CCircuitUnit* unit) const;
 	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
 	float GetDefencePower(const ISquadTask* group) const;  // its GetSafeThreat, a raid group's x GetUnitPowerMod
-	// The unit's power if it interposes in time, or is at spot already (an anchored riot's or the called commander's own)
+	// The unit's power if it interposes in time, or is at spot already (an anchored riot's or the called commander's
+	// own)
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id, const springai::AIFloat3& spot) const;
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
