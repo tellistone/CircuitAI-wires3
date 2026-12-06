@@ -920,6 +920,15 @@ float CRaidDefence::GetEarliest(const std::vector<SRaid>& list, size_t site, boo
 	return earliest;
 }
 
+bool CRaidDefence::IsRaidTarget(size_t site) const
+{
+	// A tracked raid makes for it: reaches it within horizon_sec, and no later than the attractive site it reaches
+	// soonest (converge's guess of its target)
+	return std::any_of(raids.begin(), raids.end(), [this, site](const SRaid& r) {
+		return r.isTracked && (r.siteSec[site] <= std::min(cfg.horizonSec, GetSoonestAttractive(r)));
+	});
+}
+
 float CRaidDefence::GetSoonestAttractive(const SRaid& r) const
 {
 	float soonest = NONE_SEC;
@@ -1153,8 +1162,8 @@ void CRaidDefence::UpdatePickets()
 	// The defence units spread over the posts a unit at a time: the free ones (a new recruit, back from a converge, a
 	// gone post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first,
 	// each time the free unit that gets there soonest; the quiet posts then trade them for the least travel; then one
-	// moves from the post with the most to the post with the fewest, the unit nearest it, while they are 2 apart. No
-	// posts (no sites): they keep their orders
+	// moves from the post with the most to the post with the fewest, the unit nearest it, while they are 2 apart and no
+	// raid makes for the one with the most. No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1213,7 +1222,8 @@ void CRaidDefence::UpdatePickets()
 	}
 	const int most = pick(false);
 	const int fewest = pick(true);
-	CCircuitUnit* nearest = (count[most] >= count[fewest] + 2) ? GetNearestPicket(most, sites[fewest].pos) : nullptr;
+	const bool isRebalance = (count[most] >= count[fewest] + 2) && !IsRaidTarget(most);
+	CCircuitUnit* nearest = isRebalance ? GetNearestPicket(most, sites[fewest].pos) : nullptr;
 	if (nearest != nullptr) {
 		moves[fewest].push_back(nearest);
 	}
@@ -1456,12 +1466,9 @@ void CRaidDefence::UpdateAnchors()
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
 		});
-		// One whose own site a tracked raid makes for (reaches within horizon_sec, and no later than the attractive
-		// site it reaches soonest: converge's guess) stays: it doesn't walk off the fight coming to it
-		const bool isRaided = (own >= 0) && std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) {
-			return r.isTracked && (r.siteSec[own] <= std::min(cfg.horizonSec, GetSoonestAttractive(r)));
-		});
-		const bool isMove = !isRaided && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
+		// One whose own site a raid makes for stays: it doesn't walk off the fight coming to it
+		const bool isFree = (own < 0) || !IsRaidTarget(own);
+		const bool isMove = isFree && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
 				|| (isShort(best) && (tier(own) == tier(best)) && (count[own] > count[best])));
 		const int to = isMove ? best : own;
 		if (to < 0) {

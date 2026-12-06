@@ -20,6 +20,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   the tiers ignore how big the raid is. Now it stays while a tracked raid makes for its own site: it reaches it
   within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
 
+- **Rebalancing doesn't take a picket from a post a raid is making for.** One picket moves from the post with the
+  most to the post with the fewest while they are 2 apart; now not while a raid makes for the post with the most (as
+  for riots above).
+
 - **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
   A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
   `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before

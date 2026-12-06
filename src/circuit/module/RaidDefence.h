@@ -79,11 +79,11 @@ class ISquadTask;
  * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
  * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
  * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most to that
- * one while they are 2 apart. A post's pickets (a body of their own) are its tripwire while no raid in sight (or radar;
- * or lost under WATCH_LOST_SEC) reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that):
- * they watch watch_dist outside it toward its soonest approach (the phantom; at most at it). Else they wait at its post
- * spot (towards its earliest raid). They may attack that raid once it is tracked, and keep their own escape; they count
- * at the site if interposed in time.
+ * one while they are 2 apart, unless a raid makes for the one with the most (IsRaidTarget). A post's pickets (a body of
+ * their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within
+ * horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its soonest
+ * approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest raid). They may attack
+ * that raid once it is tracked, and keep their own escape; they count at the site if interposed in time.
  * Converge: a tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in
  * time with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
  * tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not when
@@ -457,6 +457,8 @@ private:
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
 	float GetSoonestAttractive(const SRaid& r) const;  // its tE to the attractive site it reaches soonest
+	// A tracked raid makes for it: within horizon_sec, and no later than GetSoonestAttractive
+	bool IsRaidTarget(size_t site) const;
 	float GetCoverAt(const springai::AIFloat3& pos) const;
 	float GetForceAt(const springai::AIFloat3& pos) const;
 	float GetAnchorsNear(const springai::AIFloat3& pos, float radius) const;
