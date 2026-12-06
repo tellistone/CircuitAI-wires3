@@ -220,6 +220,9 @@ void CRaidDefence::Update()
 	// Command
 	UpdateMode(frame);
 	if (isDispersed) {
+		if (cfg.isConverge) {
+			UpdateConverge(frame);
+		}
 		UpdatePickets();
 	} else {
 		UpdateMainBody(frame);
@@ -1068,8 +1071,7 @@ void CRaidDefence::UpdateMode(int frame)
 		return std::min((n / p + ((rank < n % p) ? 1 : 0)) * oneOurs, GetBodyAt(sites[i], 0));
 	};
 	for (const SRaid& r : raids) {
-		const int i = FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
-				[&r](size_t i) { return -r.siteSec[i]; });
+		const int i = cfg.isConverge ? -1 : FindSoonestHeld(r);  // converge: pickets always
 		const float held = (i >= 0) ? picketsAt(i) + sites[i].cover + sites[i].anchors + sites[i].comm : 0.f;
 		if (!r.isTracked || r.isRush || (i < 0) || (held >= cfg.cofFight * r.force)) {
 			continue;  // a rush is the set piece's
@@ -1084,8 +1086,8 @@ void CRaidDefence::UpdateMode(int frame)
 	// Not in the middle of a fight: the main body screening, no detachment out
 	const bool wasDispersed = isDispersed;
 	const bool isCalm = (main.posture == Posture::SCREEN) && detachments.empty();
-	isDispersed = (cfg.disperseFrames >= 0) && !posts.empty() && (wasDispersed || isCalm)
-			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames));
+	isDispersed = !posts.empty() && (cfg.isConverge || ((cfg.disperseFrames >= 0) && (wasDispersed || isCalm)
+			&& ((concentrateFrame < 0) || (frame - concentrateFrame > cfg.disperseFrames))));
 	if (isDispersed && !wasDispersed) {
 		circuit->DLOG("RAIDDEF disperse: R %.1f over %i posts", reserveR, (int)posts.size());
 		SetPosture(main, Posture::SCREEN, -1, main.goal, frame);
@@ -1099,17 +1101,114 @@ void CRaidDefence::UpdateMode(int frame)
 	}
 }
 
+int CRaidDefence::FindSoonestHeld(const SRaid& r) const
+{
+	// The attractive site the raid reaches soonest; -1: none
+	return FindBest(sites.size(), [this](size_t i) { return !sites[i].isPoor; },
+			[&r](size_t i) { return -r.siteSec[i]; });
+}
+
+void CRaidDefence::UpdateConverge(int frame)
+{
+	// A tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in time
+	// with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
+	// tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not
+	// when all of them would leave it under cof_fight (the pickets keep their own escape). They head for the site's
+	// post and fight the raid as a detachment; back to the posts (UpdatePickets) once it is gone, untracked, left to
+	// the strongpoints or no longer beaten by all of them
+	for (auto it = detachments.begin(); it != detachments.end();) {
+		const int id = it->first;
+		float total = 0.f;
+		for (const SGroup& g : groups) {
+			total += ((g.body == id) && !g.isFleeing) ? g.strength : 0.f;
+		}
+		const SRaid* r = FindRaid(id);
+		if ((total > 0.f) && (r != nullptr) && IsTarget(*r, true) && IsBeaten(*r, total, true)) {
+			++it;
+			continue;
+		}
+		circuit->DLOG("RAIDDEF converge #%i ends: %.1f back to the posts", id, total);
+		for (SGroup& g : groups) {
+			g.body = (g.body == id) ? 0 : g.body;
+		}
+		it = detachments.erase(it);
+	}
+	std::vector<bool> isRaided(sites.size(), false);
+	for (const SRaid& r : raids) {
+		const int i = (r.isTracked && !r.isRush) ? FindSoonestHeld(r) : -1;
+		if (i >= 0) {
+			isRaided[i] = true;
+		}
+	}
+	for (const SRaid& r : raids) {
+		const int i = FindSoonestHeld(r);
+		if (!r.isTracked || r.isRush || (i < 0) || (detachments.find(r.id) != detachments.end()) || !IsTarget(r)) {
+			continue;
+		}
+		const SSite& s = sites[i];
+		const float held = s.main + s.cover + s.anchors + s.comm;
+		if (held >= cfg.cofFight * r.force) {
+			continue;
+		}
+		std::vector<std::pair<float, const SGroup*>> lenders;  // arrival, picket group
+		float total = 0.f;
+		for (const SGroup& g : groups) {
+			const int k = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
+			if ((k < 0) || isRaided[k] || g.isFleeing || g.task->IsDead()) {
+				continue;
+			}
+			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
+			if (sec < r.siteSec[i]) {
+				lenders.push_back({sec, &g});
+				total += g.strength;
+			}
+		}
+		if (held + total < cfg.cofFight * r.force) {
+			continue;
+		}
+		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		const float need = cfg.cofAttack * r.force - held;
+		std::vector<CCircuitUnit*> units;
+		float taken = 0.f;
+		for (size_t k = 0; (k < lenders.size()) && (taken < need); ++k) {
+			float strength;
+			const std::vector<CCircuitUnit*> some
+					= TakeUnits(lenders[k].second->task, s.pos, need - taken, 1.f, strength);
+			units.insert(units.end(), some.begin(), some.end());
+			taken += strength;
+		}
+		if (units.empty()) {
+			continue;
+		}
+		circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts, %i "
+				"units", r.id, r.force, s.id, held, taken, (int)units.size());
+		SOrder order;
+		order.goal = s.post;
+		order.body = order.raidId = r.id;
+		order.isFight = true;
+		MoveUnits(units, order);
+		SBody& d = detachments[r.id];
+		d.strength = taken;
+		SetPosture(d, Posture::ATTACK, r.id, order.goal, frame);
+	}
+}
+
 void CRaidDefence::UpdatePickets()
 {
 	// The defence units spread over the posts a unit at a time: each free one (the main body's, a detachment's, a gone
 	// post's; not while it fights or flees) to the post with the fewest, the soonest raided (or phantom) first; then one moves
-	// from the post with the most to that one, the unit nearest it, while they are 2 apart
+	// from the post with the most to that one, the unit nearest it, while they are 2 apart. Relocate: as many moves as
+	// that takes at once (after a converge pulls pickets, the rest re-spread together), and also 1 apart when a raid
+	// reaches the one within horizon_sec, none the other within TRACK_KEEP x that (it stays held for longer than the
+	// move takes), and the unit gets there before the raid (threatened posts are held first); each move a chain of
+	// short hops through the posts between, a unit a hop, so the gap is filled from nearby and no unit crosses the base
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
 	for (int i : posts) {
 		count[i] = 0;
 	}
+	std::vector<int> ready(sites.size(), 0);  // ... of them calm
 	std::vector<CCircuitUnit*> free;
 	for (const SGroup& g : groups) {
 		if (g.task->IsDead()) {
@@ -1118,14 +1217,16 @@ void CRaidDefence::UpdatePickets()
 		const int i = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
 		if ((i >= 0) && (count[i] >= 0)) {
 			count[i] += g.task->GetAssignees().size();
-		} else if (IsCalm(g.task, frame)) {  // not in a fight nor fleeing: one that is goes when it is over
+			ready[i] += IsCalm(g.task, frame) ? g.task->GetAssignees().size() : 0;
+		} else if ((detachments.find(g.body) == detachments.end()) && IsCalm(g.task, frame)) {
+			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
 	auto pick = [this, &posts, &count](bool isFewest) {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
 			return isFewest ? std::make_pair(-count[posts[k]], -sites[posts[k]].earlyAny)
-					: std::make_pair(count[posts[k]], 0.f);
+					: std::make_pair(count[posts[k]], cfg.isRelocate ? sites[posts[k]].earlyAny : 0.f);
 		})];
 	};
 	std::vector<std::vector<CCircuitUnit*>> moves(sites.size());
@@ -1134,32 +1235,101 @@ void CRaidDefence::UpdatePickets()
 		moves[i].push_back(unit);
 		++count[i];
 	}
-	const int most = pick(false);
-	const int fewest = pick(true);
-	if (count[most] >= count[fewest] + 2) {
-		CCircuitUnit* nearest = nullptr;
-		float minSqDist = std::numeric_limits<float>::max();
-		for (const SGroup& g : groups) {
-			if ((g.body != PicketBody(sites[most].id)) || g.task->IsDead() || !IsCalm(g.task, frame)) {
-				continue;
-			}
-			for (CCircuitUnit* unit : g.task->GetAssignees()) {
-				const float sqDist = unit->GetPos(frame).SqDistance2D(sites[fewest].pos);
-				if (sqDist < minSqDist) {
-					minSqDist = sqDist;
-					nearest = unit;
-				}
-			}
+	std::set<CCircuitUnit*> moved;
+	for (size_t n = 0; n < (cfg.isRelocate ? posts.size() : 1); ++n) {
+		const int most = pick(false);
+		const int fewest = pick(true);
+		const bool isEven = (count[most] < count[fewest] + 2);
+		const bool isThreat = cfg.isRelocate && (count[most] > count[fewest])
+				&& (sites[fewest].earlyAny <= cfg.horizonSec)
+				&& (sites[most].earlyAny > TRACK_KEEP * sites[fewest].earlyAny);
+		if (isEven && !isThreat) {
+			break;
 		}
-		if (nearest != nullptr) {
-			moves[fewest].push_back(nearest);
+		// a hop through a post leaves it a while: only one with a calm unit and no raid within horizon_sec
+		std::vector<int> chain = {most, fewest};
+		if (cfg.isRelocate) {
+			std::vector<bool> isRelay(sites.size(), false);
+			for (int i : posts) {
+				isRelay[i] = (ready[i] > 0) && (sites[i].earlyAny > cfg.horizonSec);
+			}
+			chain = GetChain(most, fewest, isRelay);
 		}
+		std::vector<CCircuitUnit*> hops;
+		for (size_t k = 0; k + 1 < chain.size(); ++k) {
+			CCircuitUnit* unit = GetNearestPicket(chain[k], sites[chain[k + 1]].pos, moved);
+			if (unit == nullptr) {
+				break;
+			}
+			hops.push_back(unit);
+		}
+		if ((hops.size() + 1 < chain.size())
+			|| (isEven && (GetArriveSec(sites[fewest], hops.back()) >= sites[fewest].earlyAny)))
+		{
+			break;  // a hop without a unit, or it would leave its post open for nothing: the raid gets there first
+		}
+		for (size_t k = 0; k < hops.size(); ++k) {
+			moves[chain[k + 1]].push_back(hops[k]);
+			moved.insert(hops[k]);
+			--ready[chain[k]];
+		}
+		--count[most];
+		++count[fewest];
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
 		if (!moves[i].empty()) {
 			MoveUnits(moves[i], GetPicketOrder(i));
 		}
 	}
+}
+
+std::vector<int> CRaidDefence::GetChain(int from, int to, const std::vector<bool>& isRelay) const
+{
+	// The posts from one to the other through relays, the least sum of squared hops (short hops beat one long one)
+	std::vector<float> cost(sites.size(), std::numeric_limits<float>::max());
+	std::vector<int> prev(sites.size(), -1);
+	std::vector<bool> isDone(sites.size(), false);
+	cost[from] = 0.f;
+	for (int i = from; (i >= 0) && (i != to); i = FindBest(sites.size(), [&](size_t k) {
+		return !isDone[k] && (cost[k] < std::numeric_limits<float>::max());
+	}, [&](size_t k) { return -cost[k]; })) {
+		isDone[i] = true;
+		for (size_t k = 0; k < sites.size(); ++k) {
+			const float c = cost[i] + sites[i].pos.SqDistance2D(sites[k].pos);
+			if (!isDone[k] && (isRelay[k] || ((int)k == to)) && (c < cost[k])) {
+				cost[k] = c;
+				prev[k] = i;
+			}
+		}
+	}
+	std::vector<int> chain = {to};
+	while (chain.back() != from) {
+		chain.push_back(prev[chain.back()]);
+	}
+	std::reverse(chain.begin(), chain.end());
+	return chain;
+}
+
+CCircuitUnit* CRaidDefence::GetNearestPicket(int site, const springai::AIFloat3& pos,
+		const std::set<CCircuitUnit*>& moved) const
+{
+	// The calm picket of the post nearest pos, not one already moved
+	const int frame = circuit->GetLastFrame();
+	CCircuitUnit* nearest = nullptr;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const SGroup& g : groups) {
+		if ((g.body != PicketBody(sites[site].id)) || g.task->IsDead() || !IsCalm(g.task, frame)) {
+			continue;
+		}
+		for (CCircuitUnit* unit : g.task->GetAssignees()) {
+			const float sqDist = unit->GetPos(frame).SqDistance2D(pos);
+			if ((sqDist < minSqDist) && (moved.find(unit) == moved.end())) {
+				minSqDist = sqDist;
+				nearest = unit;
+			}
+		}
+	}
+	return nearest;
 }
 
 CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
@@ -1240,7 +1410,10 @@ AIFloat3 CRaidDefence::GetRaidGoal(const SBody& b, const SRaid& r) const
 	// The post spot of the site it reaches soonest, when it is that site's earliest raid and the body interposes there
 	// in time: we stand between it and our statics. Else our static nearest the raid, the one it hits next, still alive:
 	// we meet it there. A chase of its spot never catches a raid as fast as we are, and a raid that killed a mex is gone
-	// from there
+	// from there. interdict: straight for the raid (each group heads where it meets it)
+	if (cfg.isInterdict) {
+		return r.pos;
+	}
 	const int i = FindBest(sites.size(), [&r](size_t i) { return r.siteSec[i] < NONE_SEC; },
 			[&r](size_t i) { return -r.siteSec[i]; });
 	if ((i >= 0) && (r.siteSec[i] <= sites[i].early) && utils::is_valid(b.pos)
@@ -1296,8 +1469,10 @@ bool CRaidDefence::IsBeaten(const SRaid& r, float strength, bool isCurrent) cons
 
 bool CRaidDefence::IsInReach(const SBody& b, const SRaid& r, bool isCurrent) const
 {
-	// Within horizon_sec; the current raid out to TRACK_KEEP x that (an attack isn't dropped at the edge)
-	return utils::is_valid(b.pos) && (GetSecTo(b.pos, b.pace, r.pos) <= cfg.horizonSec * (isCurrent ? TRACK_KEEP : 1.f));
+	// Within horizon_sec; the current raid out to TRACK_KEEP x that (an attack isn't dropped at the edge); interdict:
+	// anywhere on our ground too
+	return utils::is_valid(b.pos) && ((cfg.isInterdict && IsOurGround(r.pos))
+			|| (GetSecTo(b.pos, b.pace, r.pos) <= cfg.horizonSec * (isCurrent ? TRACK_KEEP : 1.f)));
 }
 
 const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) const
@@ -1306,17 +1481,24 @@ const CRaidDefence::SRaid* CRaidDefence::PickTarget(const SBody& b, int frame) c
 	// assets); else a new one (from a screen or an attack at once, from a withdraw once it has held): engaged at a
 	// strongpoint or hitting our assets first, then the one that reaches an attractive site soonest. In reach, and no
 	// detachment's
+	// Committed: the current raid, while it is remembered, for attack_keep_sec after the attack began whatever else
+	// (the withdraw comes first), so the main body doesn't turn back halfway
 	auto isOk = [this, &b](const SRaid& r, bool isCurrent) { return MayAttack(b, r, isCurrent); };
 	const SRaid* current = (b.posture == Posture::ATTACK) ? FindRaid(b.raidId) : nullptr;
 	const bool isGhost = (current != nullptr) && (current->unseenSec > 0.f) && IsHitByOther(b, *current);
+	if ((current != nullptr) && !current->members.empty() && !IsHeld(b.postureFrame, frame, cfg.attackKeepFrames)) {
+		return current;
+	}
 	if ((current != nullptr) && !isGhost && isOk(*current, true)) {
 		return current;
 	}
 	if ((b.posture == Posture::WITHDRAW) && !IsHeld(b.postureFrame, frame, cfg.holdFrames)) {
 		return nullptr;  // fresh from a withdraw: it waits
 	}
-	auto secOf = [this](size_t i) {
-		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f : GetSoonestAttractive(raids[i]);
+	// interdict: then the one it reaches soonest
+	auto secOf = [this, &b](size_t i) {
+		return (IsEngaged(raids[i]) || IsHitting(raids[i])) ? -1.f
+				: cfg.isInterdict ? GetSecTo(b.pos, b.pace, raids[i].pos) : GetSoonestAttractive(raids[i]);
 	};
 	const int best = FindBest(raids.size(), [&](size_t i) { return (secOf(i) < NONE_SEC) && isOk(raids[i], false); },
 			[&](size_t i) { return -secOf(i); });
@@ -1338,6 +1520,9 @@ void CRaidDefence::UpdateMainBody(int frame)
 		return;
 	}
 	const SRaid* target = PickTarget(b, frame);
+	if (circuit->IsDebugLog()) {
+		LogDrop(b, target, frame);
+	}
 	if (target != nullptr) {
 		SetPosture(b, Posture::ATTACK, target->id, GetRaidGoal(b, *target), frame);
 		return;
@@ -1637,7 +1822,8 @@ void CRaidDefence::OrderGroups()
 		if (g.task->IsDead()) {
 			continue;
 		}
-		if (isDispersed) {  // a picket its post's order (UpdatePickets has moved the rest)
+		auto it = detachments.find(g.body);  // in one main body a picket joins it
+		if (isDispersed && (it == detachments.end())) {  // a picket its post's order (UpdatePickets has moved the rest)
 			const int i = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
 			if (i >= 0) {
 				const SOrder order = GetPicketOrder(i);
@@ -1649,12 +1835,11 @@ void CRaidDefence::OrderGroups()
 			}
 			continue;
 		}
-		auto it = detachments.find(g.body);  // in one main body a picket joins it
 		const SBody& b = (it != detachments.end()) ? it->second : main;
 		const bool isAttack = (b.posture == Posture::ATTACK);
 		SOrder order;
 		order.body = (it != detachments.end()) ? g.body : 0;
-		if (isAttack && !g.isCore) {
+		if (isAttack && !g.isCore && !isDispersed) {  // converging pickets: each straight to the goal
 			order.goal = b.pos;
 		} else {
 			const bool isThere = g.pos.SqDistance2D(b.goal) <= SQUARE(FIGHT_RADIUS);
@@ -2378,6 +2563,26 @@ void CRaidDefence::LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 			"(%.1f), nearest group %.1f s off", r->id, r->force, s.id, pos.x, pos.z,
 			isMain ? POSTURE_NAMES[static_cast<int>(main.posture)] : "dispersed",
 			isMain ? GetSec(s, main.pos, main.pace) : -1.f, main.strength, (groupSec < NONE_SEC) ? groupSec : -1.f);
+}
+
+void CRaidDefence::LogDrop(const SBody& b, const SRaid* target, int frame) const
+{
+	// The main body's attack on its raid ends (another raid, or none): the first keep check that raid fails
+	const SRaid* r = (b.posture == Posture::ATTACK) ? FindRaid(b.raidId) : nullptr;
+	if ((b.posture != Posture::ATTACK) || (target == r)) {
+		return;
+	}
+	const char* why = (r == nullptr) ? "gone"
+			: ((r->unseenSec > 0.f) && IsHitByOther(b, *r)) ? "out of sight, another hits us"
+			: !r->isTracked ? "untracked"
+			: ((GetCofAt(0.f, r->pos) >= cfg.cofAttack) && !IsHitting(*r)) ? "left to the strongpoints"
+			: !IsTarget(*r, true) ? "not a target"
+			: (detachments.find(r->id) != detachments.end()) ? "a detachment's"
+			: !IsInReach(b, *r, true) ? "out of reach"
+			: !IsBeaten(*r, b.strength, true) ? "not beaten"
+			: "another first";
+	circuit->DLOG("RAIDDEF drop: raid #%i after %.1f s, %s; next raid #%i", b.raidId,
+			float(frame - b.postureFrame) / FRAMES_PER_SEC, why, (target != nullptr) ? target->id : -1);
 }
 
 void CRaidDefence::LogHold(const SBody& b) const

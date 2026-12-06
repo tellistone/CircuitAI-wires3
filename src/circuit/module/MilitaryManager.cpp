@@ -868,6 +868,9 @@ void CMilitaryManager::ReadConfig()
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.isInterposeFirst = flag("interpose_first");
 			cfg.isMoveAtOnce = flag("move_at_once");
+			cfg.isInterdict = flag("interdict");
+			cfg.isConverge = flag("converge");
+			cfg.isRelocate = flag("relocate");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			const std::string blipAs = q.get("blip_as", "shieldraid").asString();
@@ -889,6 +892,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
 			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
+			cfg.attackKeepFrames = frames("attack_keep_sec", cfg.attackKeepFrames, 0.f, 60.f);
 			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
 			cfg.screenValuePow = num("screen_value_power", cfg.screenValuePow, 0.f, 2.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
