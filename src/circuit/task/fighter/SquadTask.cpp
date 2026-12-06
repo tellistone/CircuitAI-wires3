@@ -980,6 +980,9 @@ int ISquadTask::GetMoveState(CCircuitUnit* unit) const
 
 void ISquadTask::SetScootHold(CCircuitUnit* unit, bool isHold)
 {
+	if (unit->IsPlanted()) {
+		return;  // "plant" holds it; unplanting restores its move state
+	}
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->GetUnit()->SetMoveState(isHold ? 0 : GetMoveState(unit));
 	)

@@ -1395,6 +1395,7 @@ void CMilitaryManager::ReadConfig()
 	plantCfg.idleFrames = int(std::max(1.f, plantJson.get("idle_sec", 8.f).asFloat()) * FRAMES_PER_SEC);
 	const Json::Value& lightPlantJson = root["light_plant"];
 	plantCfg.lightDanger = std::max(lightPlantJson.get("danger", 1.f).asFloat(), 0.01f);
+	plantCfg.lightReach = lightPlantJson.get("reach", 0.95f).asFloat();
 	for (const Json::Value& name : plantJson["threats"]) {
 		CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
 		if (cdef == nullptr) {
@@ -5542,7 +5543,8 @@ bool CMilitaryManager::IsLightPlantReleased(CCircuitUnit* unit, int frame)
 	}
 	// Step back: from the danger line, until under it x quota.danger_margin
 	CCircuitUnit::SPlant& plant = unit->GetPlant();
-	const float share = plantCfg.lightDanger * (plant.isStepBack ? dangerMargin : 1.f);
+	const float danger = std::max(unit->GetCircuitDef()->GetLightPlantDanger(plantCfg.lightDanger), 0.01f);
+	const float share = danger * (plant.isStepBack ? dangerMargin : 1.f);
 	plant.isStepBack = !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
 	return plant.isStepBack;
 }
@@ -5564,7 +5566,9 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 	}
 
 	// a) we can hit its target or an armed enemy in LOS from here
-	const float maxRange = cdef->GetMaxRange() * plantCfg.reach;
+	// light_plant: by default out to its firing spots' band (0.9-0.95 x range), so a unit at its spot plants
+	const float reach = isLight ? utils::clamp(cdef->GetLightPlantReach(plantCfg.lightReach), 0.1f, 1.f) : plantCfg.reach;
+	const float maxRange = cdef->GetMaxRange() * reach;
 	if ((maxRange <= 0.f) || (frame < unit->GetPlant().muteFrame)) {
 		return PlantReason::NONE;
 	}
@@ -5593,7 +5597,7 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 			continue;
 		}
 		const AIFloat3& ePos = enemy->GetPos();
-		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, ePos)) * plantCfg.reach;
+		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, ePos)) * reach;
 		if (range <= 0.f) {
 			continue;
 		}

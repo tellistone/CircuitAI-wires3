@@ -995,6 +995,7 @@ private:
 		int holdFrames;  // "plant".hold_sec in frames: a planted unit stays this long after the reason last held
 		int idleFrames;  // "plant".idle_sec in frames: planted for a target only, weapon ready this long: (a) muted
 		float lightDanger;  // "light_plant".danger: x the task's escape strength where the unit stands (too threatened)
+		float lightReach;  // "light_plant".reach: as "plant".reach, for light_plant units (at least their firing spots')
 	} plantCfg;
 	std::vector<CEnemyUnit*> plantThreats;  // UpdatePlant: the threats that count now
 	bool isPlantThreats = false;  // a "plant" type and "plant".threats exist: plantThreats is read

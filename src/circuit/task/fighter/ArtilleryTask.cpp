@@ -166,6 +166,9 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 void CArtilleryTask::OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int frame)
 {
 	unit->GetTravelAct()->StateWait();
+	if (unit->IsPlantHeld(target)) {
+		return;  // "plant": its set-target, no walk to the target
+	}
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 	)

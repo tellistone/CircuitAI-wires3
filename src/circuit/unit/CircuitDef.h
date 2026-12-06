@@ -118,7 +118,8 @@ public:
 	 *            in LOS and in its weapon range, or a "plant".threats enemy seen lately has it in its weapon range
 	 *            (behaviour.json "plant"; CMilitaryManager::UpdatePlant)
 	 * LIGHT_PLANT: PLANT for targets only, released to move by a retreat, an escape or a too-threatened spot
-	 *            (behaviour.json "light_plant"; CMilitaryManager::UpdatePlant). PLANT wins if both
+	 *            (behaviour.json "light_plant"; CMilitaryManager::UpdatePlant). PLANT wins if both. A per-unit
+	 *            "light_plant" block sets it too
 	 * KITE:      an enemy of this type is kited: our ranged units with firing spots keep out of quota.kite x their range
 	 *            of it, whatever they target (IFighterTask::FindFireSpot)
 	 * PROTECT:   an anti-heavy squad or artillery task holding a unit of this type is a protect ward (quota.protect)
@@ -444,6 +445,10 @@ public:
 	// behaviour.json per unit "builder_flee_margin"; unset = use retreat.builder_flee's margin
 	void SetBuilderFleeMargin(float value) { builderFleeMargin = value; isBuilderFleeMarginSet = true; }
 	float GetBuilderFleeMargin(float defaultValue) const { return isBuilderFleeMarginSet ? builderFleeMargin : defaultValue; }
+	// behaviour.json per unit "light_plant": {"danger", "reach"}; < 0 = unset, use the "light_plant" block's value
+	void SetLightPlant(float danger, float reach) { lightPlantDanger = danger; lightPlantReach = reach; }
+	float GetLightPlantDanger(float defaultValue) const { return (lightPlantDanger < 0.f) ? defaultValue : lightPlantDanger; }
+	float GetLightPlantReach(float defaultValue) const { return (lightPlantReach < 0.f) ? defaultValue : lightPlantReach; }
 	// behaviour.json per unit "antiheavy_max_group": most units of this type in one anti-heavy squad; 0 = no limit
 	void SetAhMaxGroup(int value) { ahMaxGroup = value; }
 	int GetAhMaxGroup() const { return ahMaxGroup; }
@@ -620,6 +625,8 @@ private:
 	float ahFleeMargin = -1.f;
 	bool isAhFleeMarginSet = false;
 	float builderFleeMargin = -1.f;
+	float lightPlantDanger = -1.f;
+	float lightPlantReach = -1.f;
 	bool isBuilderFleeMarginSet = false;
 	int ahMaxGroup = 0;
 	float reloadScoot = 0.f;

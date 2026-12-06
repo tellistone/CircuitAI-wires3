@@ -469,6 +469,9 @@ void CFGuardTask::Interpose(CCircuitUnit* unit, CCircuitUnit* vip)
 	if (utils::is_valid(interposeSpot) && (spot.SqDistance2D(interposeSpot) < SQUARE(moveDist))) {
 		return;
 	}
+	if (unit->IsPlanted()) {
+		return;  // "plant": it stands where it is
+	}
 	interposeSpot = spot;
 	TRY_UNIT(circuit, unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
