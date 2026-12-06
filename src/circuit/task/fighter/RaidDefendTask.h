@@ -19,7 +19,7 @@ namespace circuit {
  * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
  * firing spots. Its hooks (CRaidTask):
  * - merges only with defence groups of the same body (a post's pickets, a detachment) or the same protect commit, their
- *   leaders within MERGE_DIST, checked every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never
+ *   leaders within merge_dist, checked every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never
  *   chases a bigger group
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands); any in its protect ward's zone. A scout's group takes none
@@ -28,7 +28,7 @@ namespace circuit {
  *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven
  * - it judges a fight with the strength the plan counts (GetPlanBoost): a detachment, within FIGHT_RADIUS of its goal,
  *   its body and the site's pickets there, the turret cover, the anchored riots and commander; any group, within
- *   FIGHT_RADIUS of its leader, its partners there (CRaidDefence::GetShareBoosts)
+ *   SHARE_FULL_DIST of its leader, its partners (CRaidDefence::GetShareBoosts)
  * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its goal (CRaidTask::WaitAt). Committed
  *   to a commander ward by quota.protect: the raid's way to the ward's goal
  */
@@ -45,7 +45,7 @@ public:
 
 	void SetOrder(const CRaidDefence::SOrder& value);  // CRaidDefence, each second
 	const CRaidDefence::SOrder& GetOrder() const { return order; }
-	// Its order's boost within FIGHT_RADIUS of the goal, or its share boost within FIGHT_RADIUS of its leader, the
+	// Its order's boost within FIGHT_RADIUS of the goal, or its share boost within SHARE_FULL_DIST of its leader, the
 	// larger; else 1 (CMilitaryManager::GetCommitBoost)
 	float GetPlanBoost(const springai::AIFloat3& pos) const;
 
@@ -68,8 +68,6 @@ protected:
 
 private:
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
-	// Merges only with a group whose leader is this near ours: a merged group's strength counts every member at once
-	static constexpr float MERGE_DIST = 400.f;
 
 	CRaidDefence::SOrder order;
 	bool isInterposed = false;  // its leader came within INTERPOSE_DIST of its goal since sent against its raid

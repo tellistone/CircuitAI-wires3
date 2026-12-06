@@ -989,18 +989,18 @@ float CRaidDefence::GetForceAt(const AIFloat3& pos) const
 	return force.enemy - force.air;
 }
 
-float CRaidDefence::GetAnchorsNear(const AIFloat3& pos, float radius) const
+float CRaidDefence::GetAnchorsNear(const AIFloat3& pos, float radius, int siteId) const
 {
-	// The anchored hunters and the called commander standing within radius of pos
+	// The anchored hunters and the called commander standing within radius of pos (siteId >= 0: only that site's)
 	const int frame = circuit->GetLastFrame();
-	auto powerOf = [this, frame, &pos, radius](ICoreUnit::Id id) {
-		CCircuitUnit* unit = circuit->GetTeamUnit(id);
+	auto powerOf = [this, frame, &pos, radius, siteId](ICoreUnit::Id id, int itsSiteId) {
+		CCircuitUnit* unit = ((siteId < 0) || (itsSiteId == siteId)) ? circuit->GetTeamUnit(id) : nullptr;
 		return ((unit != nullptr) && (unit->GetPos(frame).SqDistance2D(pos) <= SQUARE(radius)))
 				? GetOurPower(unit) : 0.f;
 	};
-	float power = (call.commId >= 0) ? powerOf(call.commId) : 0.f;
+	float power = (call.commId >= 0) ? powerOf(call.commId, call.post.siteId) : 0.f;
 	for (const auto& kv : anchors) {
-		power += powerOf(kv.first);
+		power += powerOf(kv.first, kv.second.siteId);
 	}
 	return power;
 }
@@ -1061,6 +1061,11 @@ int CRaidDefence::FindSite(int id) const
 	return (it != sites.end()) ? std::distance(sites.begin(), it) : -1;
 }
 
+int CRaidDefence::DefendedSite(const SGroup& g) const
+{
+	auto it = detachments.find(g.body);
+	return (it != detachments.end()) ? FindSite(it->second.siteId) : PostOf(g);
+}
 
 /*
  * Pickets and converge
@@ -1436,7 +1441,7 @@ void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 	const int site = FindSite(d.siteId);
 	float total = GetCoverAt(d.goal) + GetAnchorsNear(d.goal, FIGHT_RADIUS);
 	for (const SGroup& g : groups) {
-		const bool isOurs = (g.body == raidId) || ((site >= 0) && (PostOf(g) == site) && !g.isFleeing);
+		const bool isOurs = (g.body == raidId) || ((site >= 0) && (DefendedSite(g) == site) && !g.isFleeing);
 		total += (isOurs && (g.pos.SqDistance2D(d.goal) <= SQUARE(FIGHT_RADIUS))) ? g.strength : 0.f;
 	}
 	if (std::fabs(total - d.boostTotal) > BOOST_CHANGE * d.boostTotal) {
@@ -1446,61 +1451,36 @@ void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 
 std::vector<float> CRaidDefence::GetShareBoosts() const
 {
-	// Each group's strength with its partners within FIGHT_RADIUS of its leader, over its own. Partners: the groups
-	// (not fleeing) on its target's raid (or the same enemy), or defending the same post (its pickets, a converge on
-	// it); for a picket, its post's anchored riots and called commander on its target's raid too
-	const int frame = circuit->GetLastFrame();
-	using SFight = std::pair<const CEnemyInfo*, int>;  // a target, and its raid (-1: none)
-	auto fightOf = [this](const CCircuitUnit* unit) {
-		const IUnitTask* task = (unit != nullptr) ? unit->GetTask() : nullptr;
-		const CEnemyInfo* e = ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))
-				? static_cast<const IFighterTask*>(task)->GetTarget() : nullptr;
-		auto it = (e == nullptr) ? raids.end() : std::find_if(raids.begin(), raids.end(), [e](const SRaid& r) {
-			return std::binary_search(r.members.begin(), r.members.end(), e->GetId());
-		});
-		return SFight(e, (it != raids.end()) ? it->id : -1);
-	};
-	auto isSame = [](const SFight& a, const SFight& b) {
-		return (a.first != nullptr) && (b.first != nullptr)
-				&& ((a.first == b.first) || ((a.second >= 0) && (a.second == b.second)));
-	};
-	std::vector<SFight> fights;
-	std::vector<int> posts;  // the site each defends: a picket's post, a detachment's raided site; -1: none
+	// Each group's strength with its partners over its own. Partners: the groups (not fleeing) defending the same site
+	// (its pickets, a converge on it) or ordered against the same raid (last second's orders: known before either
+	// engages), each weighted by its distance from the leader (GetShareWeight), and the site's anchored riots and
+	// called commander within FIGHT_RADIUS
+	std::vector<int> defended;  // per group
 	for (const SGroup& g : groups) {
-		fights.push_back(fightOf(g.task->GetLeader()));
-		auto it = detachments.find(g.body);
-		posts.push_back((it != detachments.end()) ? FindSite(it->second.siteId) : PostOf(g));
+		defended.push_back(DefendedSite(g));
 	}
-	const float sqRadius = SQUARE(FIGHT_RADIUS);
 	std::vector<float> shares(groups.size(), 1.f);
 	for (size_t i = 0; i < groups.size(); ++i) {
 		const SGroup& g = groups[i];
-		float total = g.strength;
+		const int site = defended[i];
+		const int raidId = g.task->GetOrder().raidId;
+		float total = g.strength + ((site >= 0) ? GetAnchorsNear(g.pos, FIGHT_RADIUS, sites[site].id) : 0.f);
 		for (size_t j = 0; j < groups.size(); ++j) {
-			const bool isPartner = (j != i) && !groups[j].isFleeing && (groups[j].pos.SqDistance2D(g.pos) <= sqRadius)
-					&& (isSame(fights[i], fights[j]) || ((posts[i] >= 0) && (posts[i] == posts[j])));
-			total += isPartner ? groups[j].strength : 0.f;
-		}
-		auto addStrongpoint = [&](ICoreUnit::Id id) {
-			CCircuitUnit* unit = circuit->GetTeamUnit(id);
-			const bool isPartner = (unit != nullptr) && (unit->GetPos(frame).SqDistance2D(g.pos) <= sqRadius)
-					&& isSame(fights[i], fightOf(unit));
-			total += isPartner ? GetOurPower(unit) : 0.f;
-		};
-		const int k = PostOf(g);
-		if (k >= 0) {
-			for (const auto& kv : anchors) {
-				if (kv.second.siteId == sites[k].id) {
-					addStrongpoint(kv.first);
-				}
-			}
-			if ((call.commId >= 0) && (call.post.siteId == sites[k].id)) {
-				addStrongpoint(call.commId);
-			}
+			const SGroup& p = groups[j];
+			const bool isSame = ((site >= 0) && (defended[j] == site))
+					|| ((raidId >= 0) && (p.task->GetOrder().raidId == raidId));
+			const bool isPartner = (j != i) && isSame && !p.isFleeing && !p.task->IsDead();
+			total += isPartner ? p.strength * GetShareWeight(p.pos.SqDistance2D(g.pos)) : 0.f;
 		}
 		shares[i] = total / std::max(g.strength, THREAT_MIN);
 	}
 	return shares;
+}
+
+float CRaidDefence::GetShareWeight(float sqDist)
+{
+	const float dist = std::sqrt(sqDist);
+	return std::min(std::max((SHARE_NONE_DIST - dist) / (SHARE_NONE_DIST - SHARE_FULL_DIST), 0.f), 1.f);
 }
 
 /*

@@ -31,7 +31,8 @@ CRaidDefendTask::~CRaidDefendTask()
 bool CRaidDefendTask::CanAssignTo(CCircuitUnit* unit) const
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(MERGE_DIST))
+	const float mergeDist = GetMilitaryMgr()->GetRaidDefence()->GetConfig().mergeDist;
+	if ((leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) > SQUARE(mergeDist))
 		|| !IsOnFightTask(unit, FightType::RAID_DEFEND))
 	{
 		return false;
@@ -72,10 +73,9 @@ void CRaidDefendTask::SetOrder(const CRaidDefence::SOrder& value)
 float CRaidDefendTask::GetPlanBoost(const AIFloat3& pos) const
 {
 	// The plan's count at its goal, or its partners' near its leader (CRaidDefence::GetShareBoosts), the larger
-	const float sqRadius = SQUARE(CRaidDefence::FIGHT_RADIUS);
-	const float atGoal = (pos.SqDistance2D(order.goal) <= sqRadius) ? order.boost : 1.f;
-	const bool isNear = (leader != nullptr)
-			&& (pos.SqDistance2D(leader->GetPos(manager->GetCircuit()->GetLastFrame())) <= sqRadius);
+	const float atGoal = (pos.SqDistance2D(order.goal) <= SQUARE(CRaidDefence::FIGHT_RADIUS)) ? order.boost : 1.f;
+	const bool isNear = (leader != nullptr) && (pos.SqDistance2D(leader->GetPos(manager->GetCircuit()->GetLastFrame()))
+			<= SQUARE(CRaidDefence::SHARE_FULL_DIST));
 	return std::max(atGoal, isNear ? order.shareBoost : 1.f);
 }
 
