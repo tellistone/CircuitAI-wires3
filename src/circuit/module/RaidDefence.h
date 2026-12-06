@@ -547,6 +547,8 @@ private:
 	void UpdateConverge(int frame);
 	int FindSoonestHeld(const SRaid& r) const;  // converge: help from other posts for a raid too big for its site
 	SOrder GetPicketOrder(size_t site) const;
+	std::vector<int> GetChain(int from, int to, const std::vector<bool>& isRelay) const;  // from .. to, short hops
+	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos, const std::set<CCircuitUnit*>& moved) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
 	float GetBodyAt(const SSite& site, int body) const;
 	// Its post: between it and the raid that reaches it soonest (in standby: the phantom)

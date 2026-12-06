@@ -31,6 +31,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   reaches the other within 1.5 x that, so threatened posts are held first. New key: `relocate`.
   In 20 six-minute games with `converge` on it lost more than `converge` alone (700 against 611 metal, 5.0
   against 4.1 mexes; the spread is about 130 metal), with no sign of a gain.
+  - A move at a gap of 1 now needs the unit to reach the threatened post before its raid, and the post it leaves
+    to have no raid within 1.5 x the threatened post's time (so no post is left open to a raid while units move).
+  - Each move is a chain of short hops: the post with the most passes a unit to its neighbour, that one to the
+    next, and so on to the gap (the path with the least sum of squared hops, through posts with a calm picket and no
+    raid within `horizon_sec`), so the gap is filled from nearby and no unit crosses the whole base.
 
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was

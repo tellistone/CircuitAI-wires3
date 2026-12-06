@@ -1200,13 +1200,15 @@ void CRaidDefence::UpdatePickets()
 	// from the post with the most to that one, the unit nearest it, while they are 2 apart. Relocate: as many moves as
 	// that takes at once (after a converge pulls pickets, the rest re-spread together), and also 1 apart when a raid
 	// reaches the one within horizon_sec, none the other within TRACK_KEEP x that (it stays held for longer than the
-	// move takes), and the unit gets there before the raid (threatened posts are held first)
+	// move takes), and the unit gets there before the raid (threatened posts are held first); each move a chain of
+	// short hops through the posts between, a unit a hop, so the gap is filled from nearby and no unit crosses the base
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	std::vector<int> count(sites.size(), -1);  // units at each post; -1: not a post
 	for (int i : posts) {
 		count[i] = 0;
 	}
+	std::vector<int> ready(sites.size(), 0);  // ... of them calm
 	std::vector<CCircuitUnit*> free;
 	for (const SGroup& g : groups) {
 		if (g.task->IsDead()) {
@@ -1215,6 +1217,7 @@ void CRaidDefence::UpdatePickets()
 		const int i = IsPicketBody(g.body) ? FindSite(-g.body) : -1;
 		if ((i >= 0) && (count[i] >= 0)) {
 			count[i] += g.task->GetAssignees().size();
+			ready[i] += IsCalm(g.task, frame) ? g.task->GetAssignees().size() : 0;
 		} else if ((detachments.find(g.body) == detachments.end()) && IsCalm(g.task, frame)) {
 			// not in a fight nor fleeing (one that is goes when it is over), nor converging
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
@@ -1243,25 +1246,33 @@ void CRaidDefence::UpdatePickets()
 		if (isEven && !isThreat) {
 			break;
 		}
-		CCircuitUnit* nearest = nullptr;
-		float minSqDist = std::numeric_limits<float>::max();
-		for (const SGroup& g : groups) {
-			if ((g.body != PicketBody(sites[most].id)) || g.task->IsDead() || !IsCalm(g.task, frame)) {
-				continue;
+		// a hop through a post leaves it a while: only one with a calm unit and no raid within horizon_sec
+		std::vector<int> chain = {most, fewest};
+		if (cfg.isRelocate) {
+			std::vector<bool> isRelay(sites.size(), false);
+			for (int i : posts) {
+				isRelay[i] = (ready[i] > 0) && (sites[i].earlyAny > cfg.horizonSec);
 			}
-			for (CCircuitUnit* unit : g.task->GetAssignees()) {
-				const float sqDist = unit->GetPos(frame).SqDistance2D(sites[fewest].pos);
-				if ((sqDist < minSqDist) && (moved.find(unit) == moved.end())) {
-					minSqDist = sqDist;
-					nearest = unit;
-				}
+			chain = GetChain(most, fewest, isRelay);
+		}
+		std::vector<CCircuitUnit*> hops;
+		for (size_t k = 0; k + 1 < chain.size(); ++k) {
+			CCircuitUnit* unit = GetNearestPicket(chain[k], sites[chain[k + 1]].pos, moved);
+			if (unit == nullptr) {
+				break;
 			}
+			hops.push_back(unit);
 		}
-		if ((nearest == nullptr) || (isEven && (GetArriveSec(sites[fewest], nearest) >= sites[fewest].earlyAny))) {
-			break;  // it would leave its post open for nothing: the raid gets there first
+		if ((hops.size() + 1 < chain.size())
+			|| (isEven && (GetArriveSec(sites[fewest], hops.back()) >= sites[fewest].earlyAny)))
+		{
+			break;  // a hop without a unit, or it would leave its post open for nothing: the raid gets there first
 		}
-		moves[fewest].push_back(nearest);
-		moved.insert(nearest);
+		for (size_t k = 0; k < hops.size(); ++k) {
+			moves[chain[k + 1]].push_back(hops[k]);
+			moved.insert(hops[k]);
+			--ready[chain[k]];
+		}
 		--count[most];
 		++count[fewest];
 	}
@@ -1270,6 +1281,55 @@ void CRaidDefence::UpdatePickets()
 			MoveUnits(moves[i], GetPicketOrder(i));
 		}
 	}
+}
+
+std::vector<int> CRaidDefence::GetChain(int from, int to, const std::vector<bool>& isRelay) const
+{
+	// The posts from one to the other through relays, the least sum of squared hops (short hops beat one long one)
+	std::vector<float> cost(sites.size(), std::numeric_limits<float>::max());
+	std::vector<int> prev(sites.size(), -1);
+	std::vector<bool> isDone(sites.size(), false);
+	cost[from] = 0.f;
+	for (int i = from; (i >= 0) && (i != to); i = FindBest(sites.size(), [&](size_t k) {
+		return !isDone[k] && (cost[k] < std::numeric_limits<float>::max());
+	}, [&](size_t k) { return -cost[k]; })) {
+		isDone[i] = true;
+		for (size_t k = 0; k < sites.size(); ++k) {
+			const float c = cost[i] + sites[i].pos.SqDistance2D(sites[k].pos);
+			if (!isDone[k] && (isRelay[k] || ((int)k == to)) && (c < cost[k])) {
+				cost[k] = c;
+				prev[k] = i;
+			}
+		}
+	}
+	std::vector<int> chain = {to};
+	while (chain.back() != from) {
+		chain.push_back(prev[chain.back()]);
+	}
+	std::reverse(chain.begin(), chain.end());
+	return chain;
+}
+
+CCircuitUnit* CRaidDefence::GetNearestPicket(int site, const springai::AIFloat3& pos,
+		const std::set<CCircuitUnit*>& moved) const
+{
+	// The calm picket of the post nearest pos, not one already moved
+	const int frame = circuit->GetLastFrame();
+	CCircuitUnit* nearest = nullptr;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const SGroup& g : groups) {
+		if ((g.body != PicketBody(sites[site].id)) || g.task->IsDead() || !IsCalm(g.task, frame)) {
+			continue;
+		}
+		for (CCircuitUnit* unit : g.task->GetAssignees()) {
+			const float sqDist = unit->GetPos(frame).SqDistance2D(pos);
+			if ((sqDist < minSqDist) && (moved.find(unit) == moved.end())) {
+				minSqDist = sqDist;
+				nearest = unit;
+			}
+		}
+	}
+	return nearest;
 }
 
 CRaidDefence::SOrder CRaidDefence::GetPicketOrder(size_t site) const
