@@ -583,8 +583,9 @@ bool CRaidTask::FindTarget()
 	// quota.protect: committed to the commander's fight, only the enemies in its zone (and those within our reach). They
 	// pass other groups' claims and the 3-group cap, and are judged with the strength present near the commander
 	// (GetSafeThreatAt); those that hit it lately are preferred targets. quota.set_piece: the same for its target's
-	// members, once released; else only what is in its weapon range (+ slack), not its sight: a scout's wide sight sent
-	// it after an enemy near the target, and into the target, while it waited
+	// members, once released; else only what is in its weapon range (+ slack), not its sight (a scout's wide sight sent
+	// it after an enemy near the target, and into the target, while it waited), and whose weapons reach it (IsHeldFire:
+	// a mex or constructor by the target drew it in)
 	const CProtect* protect = militaryMgr->GetProtect();
 	const bool isProtect = IsProtecting();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
@@ -598,7 +599,7 @@ bool CRaidTask::FindTarget()
 		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > sqCommitRange)
 			|| (isSetPiece && setPiece->IsHeldFire(this, enemy))))
 		{
-			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
+			continue;  // set piece, waiting: no shot at an enemy whose weapons don't reach us (it starts together)
 		}
 		// Not one another raid group already targets from clearly nearer, unless within our fire range + 64 elmos
 		// (IsClaimedByNearer)

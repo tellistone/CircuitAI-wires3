@@ -2333,7 +2333,7 @@ bool CAttackTask::FindTarget()
 		float contactSqDist;
 		const bool isContact = IsInContact(enemy, isPrev, frame, &contactSqDist);
 		if ((isProtect || isSetPiece) && !isZone && (!isContact || (isSetPiece && setPiece->IsHeldFire(this, enemy)))) {
-			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
+			continue;  // set piece, waiting: no shot at an enemy whose weapons don't reach us (it starts together)
 		}
 		// In contact: already fighting us. It needs no route, so a rejected route doesn't matter, and another group's
 		// claim doesn't take it: a claim stops us heading for an enemy, not shooting one we reach (the current target
