@@ -190,14 +190,9 @@ public:
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
 		bool isInterposeFirst = false;  // interpose_first: a group attacks its raid only once at its goal (or in contact)
 		bool isMoveAtOnce = false;  // move_at_once: a group walks straight at a new goal while its route is planned
-		// interdict: the main body and detachments go straight for their raid, pick the one they reach soonest and
-		// reach any on our ground (else: the interpose post, the soonest raid at a site, within horizon_sec)
-		bool isInterdict = false;
 		// converge: no main body: the defence units stay pickets, and a raid too big for its site gets the nearest
 		// pickets of other posts (UpdateConverge)
 		bool isConverge = false;
-		// relocate: the pickets re-spread at once after units leave, threatened posts held first (UpdatePickets)
-		bool isRelocate = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -214,7 +209,6 @@ public:
 		float cofFight = 0.5f;
 		float cofWithdraw = 0.33f;
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
-		int attackKeepFrames = 0;  // attack_keep_sec: the main body keeps its raid this long once it attacks
 		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
 		float screenValuePow = 1.f;  // screen_value_power: a site's value counts in the screen's lateness ^ this
 		float anchorLeash = 460.f;
@@ -509,6 +503,7 @@ private:
 	const SRaid* FindRaid(int id) const;
 	const SRaid* FindRaidOf(ICoreUnit::Id enemyId) const;  // the raid it is a member of; nullptr: none
 	int FindSite(int id) const;  // its index; -1: none
+	int PostOf(const SGroup& g) const { return IsPicketBody(g.body) ? FindSite(-g.body) : -1; }  // -1: no picket
 	// The nearest site of list to pos that passes isOk, its index; -1: none
 	template<typename IsOk> static int FindNearestSite(const std::vector<SSite>& list, const springai::AIFloat3& pos,
 			IsOk isOk);
@@ -547,8 +542,9 @@ private:
 	void UpdateConverge(int frame);
 	int FindSoonestHeld(const SRaid& r) const;  // converge: help from other posts for a raid too big for its site
 	SOrder GetPicketOrder(size_t site) const;
-	std::vector<int> GetChain(int from, int to, const std::vector<bool>& isRelay) const;  // from .. to, short hops
-	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos, const std::set<CCircuitUnit*>& moved) const;
+	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
+	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const springai::AIFloat3& pos, float need,
+			const springai::AIFloat3& goal, int frame);
 	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
 	float GetBodyAt(const SSite& site, int body) const;
 	// Its post: between it and the raid that reaches it soonest (in standby: the phantom)

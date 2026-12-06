@@ -7,16 +7,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
-  - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
-    the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,
-    not just those within `horizon_sec`. Off: the interpose post, the raid soonest at a site, within `horizon_sec`.
-  - `attack_keep_sec`: once the main body attacks a raid it keeps it this long, whatever else (only the withdraw,
-    or the raid being forgotten, ends it sooner). In 80 games the main body changed posture 16 times a game, 38%
-    of them within 5 s of the last, mostly attack to screen and back.
-  - Debug log `RAIDDEF drop`: why an attack ended (gone, untracked, left to the strongpoints, out of reach, ...).
-  - New keys: `interdict`, `attack_keep_sec`.
-
 - **Raid defence: `converge` (off by default, under test): pickets that converge on need, no main body.** The defence
   units stay pickets. A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest
   (under `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there
@@ -24,18 +14,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
   untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
 
-- **Raid defence: `relocate` (off by default, under test): pickets re-spread at once after a dispatch.** Without it
-  one unit a second moves from the post with the most pickets to the post with the fewest, only while they are 2
-  apart. With it, all the moves that takes happen together (after a converge pulls pickets, the rest re-spread at the
-  same time), and a unit also moves at a gap of 1 when a raid reaches the emptier post within `horizon_sec` and none
-  reaches the other within 1.5 x that, so threatened posts are held first. New key: `relocate`.
-  In 20 six-minute games with `converge` on it lost more than `converge` alone (700 against 611 metal, 5.0
-  against 4.1 mexes; the spread is about 130 metal), with no sign of a gain.
-  - A move at a gap of 1 now needs the unit to reach the threatened post before its raid, and the post it leaves
-    to have no raid within 1.5 x the threatened post's time (so no post is left open to a raid while units move).
-  - Each move is a chain of short hops: the post with the most passes a unit to its neighbour, that one to the
-    next, and so on to the gap (the path with the least sum of squared hops, through posts with a calm picket and no
-    raid within `horizon_sec`), so the gap is filled from nearby and no unit crosses the whole base.
+- **Raid defence code tidied; the switches that tested no better are gone.** `interdict`, `attack_keep_sec` and
+  `relocate` (the arrival check and chain moves) were each within noise or worse over 38 to 76 six-minute games, so
+  their code is removed; the keys are ignored if a config still has them. Converge and the main body's detachments
+  share one helper to take units against a raid. Debug log `RAIDDEF drop` (why the main body's attack ended) stays.
 
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
