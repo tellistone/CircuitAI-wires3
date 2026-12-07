@@ -82,7 +82,10 @@ class ISquadTask;
  * raid makes for (SSite::isTarget) to that one while they are 2 apart. With picket_shortfall the fewest and the most
  * are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power over our
  * raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the soonest
- * raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). A post's
+ * raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
+ * concentration, that share of the pickets goes to the posts by the force of the raids making for each (every raid,
+ * rushes aside, at the attractive site it reaches soonest), the rest evenly: the fewest and the most are then by how
+ * far a post is under or over its share (no such raid: evenly, as with 0). A post's
  * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
  * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
  * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
@@ -196,6 +199,7 @@ public:
 		// picket_shortfall: the posts are filled by what they hold steadily (turrets, riots, guards and pickets, by
 		// power), not by head count
 		bool isPicketShortfall = false;
+		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by raid force
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
@@ -503,6 +507,7 @@ private:
 	void UpdateConverge(int frame);
 	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
 	void UpdatePickets();
+	std::vector<float> GetPicketShares(const std::vector<int>& posts) const;  // by site; concentration
 	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
 	SOrder GetPicketOrder(size_t site) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site

@@ -1203,7 +1203,8 @@ void CRaidDefence::UpdatePickets()
 	// with the fewest, the soonest raided first, each the unit that gets there soonest; the quiet posts then trade them
 	// for the least travel; then the post with the most that no raid makes for gives its unit nearest the fewest one,
 	// while 2 apart. picket_shortfall counts what a post holds steadily by power (GetSteady and its units, in our
-	// raiders' mean), the fewest in whole pickets. No posts (no sites): they keep their orders
+	// raiders' mean), the fewest in whole pickets. With concentration the fewest and the most are against each post's
+	// share (GetPicketShares). No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1232,9 +1233,18 @@ void CRaidDefence::UpdatePickets()
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
-	auto fewest = [this, &posts, &load]() {
+	float total = 0.f;  // what the posts hold, the free units too
+	for (int i : posts) {
+		total += load[i];
+	}
+	for (CCircuitUnit* unit : free) {
+		total += weight(unit);
+	}
+	const std::vector<float> share = GetPicketShares(posts);
+	auto over = [&](int i) { return load[i] - share[i] * total; };  // even shares: a post's load less the same for all
+	auto fewest = [this, &posts, &load, &share, total]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return std::make_pair(-std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
+			return std::make_pair(share[posts[k]] * total - std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
@@ -1271,11 +1281,11 @@ void CRaidDefence::UpdatePickets()
 	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight
 	const int to = fewest();
 	const int k = FindBest(posts.size(), [&](size_t k) { return !sites[posts[k]].isTarget; }, [&](size_t k) {
-		return load[posts[k]];
+		return over(posts[k]);
 	});
 	const int from = (k >= 0) ? posts[k] : to;
-	CCircuitUnit* nearest = (load[from] > load[to]) ? GetNearestPicket(from, sites[to].pos) : nullptr;
-	if ((nearest != nullptr) && (load[from] - load[to] >= 2.f * weight(nearest))) {
+	CCircuitUnit* nearest = (over(from) > over(to)) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (over(from) - over(to) >= 2.f * weight(nearest))) {
 		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f and %.1f)",
 				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
 				load[from], load[to]);
@@ -1286,6 +1296,27 @@ void CRaidDefence::UpdatePickets()
 			MoveUnits(moves[i], GetPicketOrder(i));
 		}
 	}
+}
+
+std::vector<float> CRaidDefence::GetPicketShares(const std::vector<int>& posts) const
+{
+	// Each post's share of the pickets: concentration of them by the force of the raids making for it (every raid,
+	// rushes aside, at the attractive site it reaches soonest), the rest evenly; no such raid: evenly
+	std::vector<float> force(sites.size(), 0.f);
+	float sum = 0.f;
+	for (const SRaid& r : raids) {
+		const int i = r.isRush ? -1 : FindSoonestHeld(r);
+		if (i >= 0) {
+			force[i] += r.force;
+			sum += r.force;
+		}
+	}
+	const float c = (sum > 0.f) ? cfg.concentration : 0.f;
+	std::vector<float> share(sites.size(), 0.f);
+	for (int i : posts) {
+		share[i] = (1.f - c) / posts.size() + c * force[i] / std::max(sum, THREAT_MIN);
+	}
+	return share;
 }
 
 CCircuitUnit* CRaidDefence::GetNearestPicket(int site, const AIFloat3& pos) const
