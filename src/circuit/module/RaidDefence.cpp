@@ -1241,10 +1241,9 @@ void CRaidDefence::UpdatePickets()
 		total += weight(unit);
 	}
 	const std::vector<float> share = GetPicketShares(posts);
-	auto over = [&](int i) { return load[i] - share[i] * total; };  // even shares: a post's load less the same for all
 	// How much more post a holds over its share than post b; equal shares cancel exactly (the loads' difference)
 	auto gap = [&](int a, int b) { return (load[a] - load[b]) - (share[a] - share[b]) * total; };
-	auto fewest = [this, &posts, &load, &share, total]() {
+	auto fewest = [&]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
 			return std::make_pair(share[posts[k]] * total - std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
 		})];
@@ -1283,14 +1282,15 @@ void CRaidDefence::UpdatePickets()
 	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight
 	const int to = fewest();
 	const int k = FindBest(posts.size(), [&](size_t k) { return !sites[posts[k]].isTarget; }, [&](size_t k) {
-		return over(posts[k]);
+		return gap(posts[k], to);
 	});
 	const int from = (k >= 0) ? posts[k] : to;
-	CCircuitUnit* nearest = (gap(from, to) > 0.f) ? GetNearestPicket(from, sites[to].pos) : nullptr;
-	if ((nearest != nullptr) && (gap(from, to) >= 2.f * weight(nearest))) {
-		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f and %.1f)",
+	const float diff = gap(from, to);
+	CCircuitUnit* nearest = (diff > 0.f) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (diff >= 2.f * weight(nearest))) {
+		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f of %.1f and %.1f of %.1f)",
 				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
-				load[from], load[to]);
+				load[from], share[from] * total, load[to], share[to] * total);
 		moves[to].push_back(nearest);
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
@@ -1302,21 +1302,22 @@ void CRaidDefence::UpdatePickets()
 
 std::vector<float> CRaidDefence::GetPicketShares(const std::vector<int>& posts) const
 {
-	// Each post's share of the pickets: concentration of them by the force of the raids making for it (every raid,
-	// rushes aside, at the attractive site it reaches soonest), the rest evenly; no such raid: evenly
-	std::vector<float> force(sites.size(), 0.f);
+	// Each post's share of the pickets: concentration of them by the threat that reaches it (T's raids: tracked, not
+	// rushes, each at every post within TRACK_KEEP x horizon_sec), the rest evenly; no such raid: evenly
+	std::vector<float> threat(sites.size(), 0.f);
 	float sum = 0.f;
 	for (const SRaid& r : raids) {
-		const int i = r.isRush ? -1 : FindSoonestHeld(r);
-		if (i >= 0) {
-			force[i] += r.force;
-			sum += r.force;
+		for (int i : posts) {
+			if (r.isTracked && !r.isRush && (r.siteSec[i] <= TRACK_KEEP * cfg.horizonSec)) {
+				threat[i] += r.threat;
+				sum += r.threat;
+			}
 		}
 	}
 	const float c = (sum > 0.f) ? cfg.concentration : 0.f;
 	std::vector<float> share(sites.size(), 0.f);
 	for (int i : posts) {
-		share[i] = (1.f - c) / posts.size() + c * force[i] / std::max(sum, THREAT_MIN);
+		share[i] = (1.f - c) / posts.size() + c * threat[i] / std::max(sum, THREAT_MIN);
 	}
 	return share;
 }

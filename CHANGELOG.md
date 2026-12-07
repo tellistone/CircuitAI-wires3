@@ -8,8 +8,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Changed
 
 - **Pickets concentrate on the raided posts (`concentration`, 0.5).** That share of the pickets goes to the posts by
-  the force of the raids making for each (every raid but a rush, at the attractive site it reaches soonest), the rest
-  spread evenly over the posts as before. With no raid on they spread evenly; 0 (or missing) keeps the even spread.
+  the threat reaching each (the raids T counts, each at every post it reaches within 1.5x `horizon_sec`, so a raid
+  between two posts loads both and its moves don't flip the shares), the rest spread evenly over the posts as before.
+  With no raid on they spread evenly; 0 (or missing) keeps the even spread; near 1 the posts no raid reaches go bare.
 
 - **Raid defence groups fighting together count each other.** Within 300 elmos of its leader a defence group judges
   a fight (its target picks, fight hold and escape) with its partners: the defence groups, not fleeing, that defend

@@ -83,9 +83,9 @@ class ISquadTask;
  * are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power over our
  * raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the soonest
  * raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
- * concentration, that share of the pickets goes to the posts by the force of the raids making for each (every raid,
- * rushes aside, at the attractive site it reaches soonest), the rest evenly: the fewest and the most are then by how
- * far a post is under or over its share (no such raid: evenly, as with 0). A post's
+ * concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every
+ * post within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under
+ * or over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's
  * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
  * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
  * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
@@ -199,7 +199,7 @@ public:
 		// picket_shortfall: the posts are filled by what they hold steadily (turrets, riots, guards and pickets, by
 		// power), not by head count
 		bool isPicketShortfall = false;
-		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by raid force
+		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by threat
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
