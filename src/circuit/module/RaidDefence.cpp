@@ -1203,7 +1203,8 @@ void CRaidDefence::UpdatePickets()
 	// with the fewest, the soonest raided first, each the unit that gets there soonest; the quiet posts then trade them
 	// for the least travel; then the post with the most that no raid makes for gives its unit nearest the fewest one,
 	// while 2 apart. picket_shortfall counts what a post holds steadily by power (GetSteady and its units, in our
-	// raiders' mean), the fewest in whole pickets. No posts (no sites): they keep their orders
+	// raiders' mean), the fewest in whole pickets. With concentration the fewest and the most are against each post's
+	// share (GetPicketShares). No posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1232,9 +1233,19 @@ void CRaidDefence::UpdatePickets()
 			free.insert(free.end(), g.task->GetAssignees().begin(), g.task->GetAssignees().end());
 		}
 	}
-	auto fewest = [this, &posts, &load]() {
+	float total = 0.f;  // what the posts hold, the free units too
+	for (int i : posts) {
+		total += load[i];
+	}
+	for (CCircuitUnit* unit : free) {
+		total += weight(unit);
+	}
+	const std::vector<float> share = GetPicketShares(posts);
+	// How much more post a holds over its share than post b; equal shares cancel exactly (the loads' difference)
+	auto gap = [&](int a, int b) { return (load[a] - load[b]) - (share[a] - share[b]) * total; };
+	auto fewest = [&]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return std::make_pair(-std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
+			return std::make_pair(share[posts[k]] * total - std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
@@ -1271,14 +1282,15 @@ void CRaidDefence::UpdatePickets()
 	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight
 	const int to = fewest();
 	const int k = FindBest(posts.size(), [&](size_t k) { return !sites[posts[k]].isTarget; }, [&](size_t k) {
-		return load[posts[k]];
+		return gap(posts[k], to);
 	});
 	const int from = (k >= 0) ? posts[k] : to;
-	CCircuitUnit* nearest = (load[from] > load[to]) ? GetNearestPicket(from, sites[to].pos) : nullptr;
-	if ((nearest != nullptr) && (load[from] - load[to] >= 2.f * weight(nearest))) {
-		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f and %.1f)",
+	const float diff = gap(from, to);
+	CCircuitUnit* nearest = (diff > 0.f) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (diff >= 2.f * weight(nearest))) {
+		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f of %.1f and %.1f of %.1f)",
 				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
-				load[from], load[to]);
+				load[from], share[from] * total, load[to], share[to] * total);
 		moves[to].push_back(nearest);
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
@@ -1286,6 +1298,28 @@ void CRaidDefence::UpdatePickets()
 			MoveUnits(moves[i], GetPicketOrder(i));
 		}
 	}
+}
+
+std::vector<float> CRaidDefence::GetPicketShares(const std::vector<int>& posts) const
+{
+	// Each post's share of the pickets: concentration of them by the threat that reaches it (T's raids: tracked, not
+	// rushes, each at every post within TRACK_KEEP x horizon_sec), the rest evenly; no such raid: evenly
+	std::vector<float> threat(sites.size(), 0.f);
+	float sum = 0.f;
+	for (const SRaid& r : raids) {
+		for (int i : posts) {
+			if (r.isTracked && !r.isRush && (r.siteSec[i] <= TRACK_KEEP * cfg.horizonSec)) {
+				threat[i] += r.threat;
+				sum += r.threat;
+			}
+		}
+	}
+	const float c = (sum > 0.f) ? cfg.concentration : 0.f;
+	std::vector<float> share(sites.size(), 0.f);
+	for (int i : posts) {
+		share[i] = (1.f - c) / posts.size() + c * threat[i] / std::max(sum, THREAT_MIN);
+	}
+	return share;
 }
 
 CCircuitUnit* CRaidDefence::GetNearestPicket(int site, const AIFloat3& pos) const
