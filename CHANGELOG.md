@@ -16,9 +16,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   when a group's shared fight starts.
 
 - **Raid defence groups merge only when their leaders are within `merge_dist` (1000 elmos, as before).** 400 was
-  tried, so that units far off don't count in a fight they haven't reached, but the units a converge sends from
-  different posts then reach the raided site one at a time: in six-minute games against raidrush a factory was lost
-  in 19% of 198 games at 400 against 7% of 99 at 1000.
+  tried, so that units far off don't count in a fight they haven't reached, but more raids got through: in six-minute
+  games against raidrush a factory was lost in 19% of 198 games at 400 against 7% of 99 at 1000.
 
 - **Bolder riots in raid defence (off by default).** `riot_melee`: an anchored riot closes in on its target as a
   melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
