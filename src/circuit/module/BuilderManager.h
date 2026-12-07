@@ -456,7 +456,7 @@ public:
 	bool IsHomeFight(CCircuitUnit* unit);
 	// quota.raid_defence: a commander the plan has called to a site (CRaidDefence::IsCalled; Reevaluate re-plans on it)
 	bool IsSiegeCall(CCircuitUnit* unit) const;
-	// The factory's turret job (CRaidDefence's fortification), nullptr: none
+	// The factory's turret job (CRaidDefence's fortification; one within that turret's range of it), nullptr: none
 	IBuilderTask* FindSiegeDefence(CCircuitUnit* factory) const;
 	// The turret it builds at pos: the first one porcupine.land/water lists (its build order) that hits ground
 	CCircuitDef* GetSiegeDefenceDef(const springai::AIFloat3& pos) const;

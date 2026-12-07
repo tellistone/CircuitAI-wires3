@@ -1788,8 +1788,8 @@ AIFloat3 CRaidDefence::GetCallSpot(CCircuitUnit*& outFactory) const
 void CRaidDefence::UpdateFortify()
 {
 	// Each factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret at its
-	// edge on the side with the least turret cover (GetFortifySide; the raid's among equals), if the constructors that
-	// come can build it before the raid (each for the time it has there: the free ones, the commander only called
+	// edge on the side with the least turret cover (GetFortifySide; nearest the raid among equals), if the constructors
+	// that come can build it before the raid (each for the time it has there: the free ones, the commander only called
 	// there); once started it is finished. While a raid comes, the constructors that get there in time are pulled to it
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	const float minShort = std::max(oneRaider, THREAT_MIN);
@@ -1808,9 +1808,11 @@ void CRaidDefence::UpdateFortify()
 						? (call.post.siteId == s.id) : CBuilderManager::IsPullable(worker->GetTask()));
 				work += isComing ? worker->GetBuildSpeed() * std::max(s.early - GetArriveSec(s, worker), 0.f) : 0.f;
 			}
-			const AIFloat3 side = GetFortifySide(factory->GetPos(circuit->GetLastFrame()), s.earlyPos,
-					ddef->GetMaxRange(CCircuitDef::RangeType::LAND));
-			job = (ddef->GetBuildTime() <= work) ? builderMgr->MakeSiegeDefence(factory, ddef, side) : nullptr;
+			if (ddef->GetBuildTime() <= work) {
+				const AIFloat3 side = GetFortifySide(factory->GetPos(circuit->GetLastFrame()), s.earlyPos,
+						ddef->GetMaxRange());
+				job = builderMgr->MakeSiegeDefence(factory, ddef, side);
+			}
 		}
 		if (job != nullptr) {
 			builderMgr->PullSiegeBuilders(job, [this, &s](CCircuitUnit* worker) {
@@ -1822,16 +1824,18 @@ void CRaidDefence::UpdateFortify()
 
 AIFloat3 CRaidDefence::GetFortifySide(const AIFloat3& facPos, const AIFloat3& raidPos, float range) const
 {
-	const float toRaid = std::atan2(raidPos.z - facPos.z, raidPos.x - facPos.x);
-	auto side = [&](size_t k) {  // the raid's side, then 45 degrees either way, 90, ...
-		const float a = toRaid + (float)((k + 1) / 2) * ((k % 2 != 0) ? 1.f : -1.f) * (float)M_PI / 4;
+	auto side = [&](size_t k) {  // the 8 compass points, a turret's range out
+		const float a = (float)k * (float)M_PI / 4;
 		return AIFloat3(facPos.x + range * std::cos(a), facPos.y, facPos.z + range * std::sin(a));
 	};
 	auto isOnMap = [&](size_t k) {
 		const AIFloat3 p = side(k);
 		return (p.x >= 0.f) && (p.x <= AIFloat3::maxxpos) && (p.z >= 0.f) && (p.z <= AIFloat3::maxzpos);
 	};
-	const int k = FindBest(8, isOnMap, [&](size_t k) { return -GetCoverAt(side(k)); });
+	const int k = FindBest(8, isOnMap, [&](size_t k) {
+		const AIFloat3 p = side(k);
+		return std::make_pair(-GetCoverAt(p), -p.SqDistance2D(raidPos));  // the least cover, then the nearest the raid
+	});
 	return (k >= 0) ? side(k) : raidPos;
 }
 

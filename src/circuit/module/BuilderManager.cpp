@@ -1623,7 +1623,7 @@ IBuilderTask* CBuilderManager::FindSiegeDefence(CCircuitUnit* factory) const
 {
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
 	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(GetSiegeOffset(factory) * 2))) {
+		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) <= SQUARE(t->GetBuildDef()->GetMaxRange()))) {
 			return t;
 		}
 	}
@@ -1653,8 +1653,7 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitD
 	AIFloat3 pos = utils::get_step_2d(facPos, sidePos, offset);
 	CTerrainManager::CorrectPosition(pos);
 	UnitDef* facDef = factory->GetCircuitDef()->GetDef();
-	const float reach = buildDef->GetMaxRange(CCircuitDef::RangeType::LAND)
-			- std::hypot(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2;
+	const float reach = buildDef->GetMaxRange() - std::hypot(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2;
 	CTerrainManager::TerrainPredicate isInReach = [&facPos, reach](const AIFloat3& p) {
 		return p.SqDistance2D(facPos) <= SQUARE(reach);
 	};
@@ -1664,7 +1663,7 @@ IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitD
 		return nullptr;
 	}
 	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::RAID);
-	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, pos, IBuilderTask::BuildType::DEFENCE,
+	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, site, IBuilderTask::BuildType::DEFENCE,
 			buildDef->GetCostM(), 0.f, true, BUILDER_CORNER_TIMEOUT);
 	task->SetFacing(UNIT_FACING_SOUTH);  // before SetBuildPos: the blocker uses it
 	task->SetBuildPos(site);
