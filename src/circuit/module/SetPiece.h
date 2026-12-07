@@ -35,9 +35,8 @@ class IUnitTask;
 /*
  * Set piece attack (quota.set_piece): one planned attack, by our groups in reach landing together, on an enemy force
  * that no group would take alone, on our ground or (at a higher start ratio) anywhere else. Updated once a second,
- * after the protect. It never orders units: it latches groups (and holds their fire while they wait: SetHoldFire), and
- * their tasks ask it what to do (Has, GetWait, IsSteppingBack, IsHeldFire, GetGoal, IsTargetMember, GetBoost,
- * GetHoldMod). One at a time.
+ * after the protect. It never orders units: it latches groups, and their tasks ask it what to do (Has, GetWait,
+ * IsSteppingBack, IsHeldFire, GetGoal, IsTargetMember, GetBoost, GetHoldMod). One at a time.
  * 1. Scan, while none runs: armed mobile ground enemies seen in the last 10 s and finished turrets. A target is home
  *    when its centre is in a choke-map region we held in the last held_sec (settled ours, or contested with our
  *    buildings in it), else away (neutral, enemy or contested ground; the choke map must be ready). Two passes, so the
@@ -94,11 +93,11 @@ class IUnitTask;
  *    start and each second after while the target has them (JoinArty). It adds nothing to P (nor to the end test or a
  *    group's boost). It keeps the artillery block's rules (cover, no threat, the flee line, the route cap) and shells
  *    only the members, turrets and shielded ones first: turrets at any time (they can't dodge, nor answer from beyond
- *    their range), mobile ones from the go (before it, return fire only) once seen in the last 3 s, with ZK's
- *    set-target, not an attack order. It holds at a firing spot in range of the members of the highest rank present
- *    (turrets, and from the go shielded units, while any are left), else walks to the nearest one; a search that
- *    found nothing isn't made again for 6 s. With none, or no route to one, it leaves for the rest of the run
- *    (LeaveArty) and does its own work again (CArtilleryTask::Execute).
+ *    their range), mobile ones from the go once seen in the last 3 s, with ZK's set-target, not an attack order. It
+ *    holds at a firing spot in range of the members of the highest rank present (turrets, and from the go shielded
+ *    units, while any are left), else walks to the nearest one; a search that found nothing isn't made again for 6 s.
+ *    With none, or no route to one, it leaves for the rest of the run (LeaveArty) and does its own work again
+ *    (CArtilleryTask::Execute).
  *    Start: P > ratio x T, and the strongest group's allowance at P / ratio passes the centre; ratio: start_ratio
  *    for a home target, away_start_ratio for an away one (kept from the start). enough_ratio above 0: the nearest
  *    (by walk) are taken till P is enough_ratio x ratio x T, and every other one as near as the last taken; the rest
@@ -119,15 +118,15 @@ class IUnitTask;
  *    The main wave's walk errs (regroups, formation), and by the clock alone the fast ones ran in first and died
  *    alone. Held, the ring keeps them their lag (2 s, 3 s) or more out; their contact is early (a step back) and
  *    moves no plan. They go by their clock once no group ahead of them is left on its way, or 15 s past their plan.
- *    Waiting, its units return fire only, and its task takes no member whose weapons don't reach its front, nor an
- *    outlier: a group that outranges the target stands within its own range and opens no fight (anti-heavy squads keep
- *    their own fire rules), nor any other enemy whose weapons don't reach it: an unarmed building, a constructor or a
- *    radar blip by the target (IsHeldFire; melee units spreading over other enemies too). Waiting out of every
- *    member's range + 100 (outliers too, but not at the gate, often in one's reach, nor for gunships: in one's reach it
- *    judges its escape alone, as near an outside enemy) and of every outside armed enemy's, its escape judges with P
- *    (GetHoldMod): threat on the map runs past weapon range, and the target's fringe there would send it running from
- *    the point it waits at. It walks to a new point on a route capped for its own strength; when none gets there, on
- *    one with threat as a cost only, else straight.
+ *    Waiting, its task takes no member whose weapons don't reach its front, nor an outlier (anti-heavy squads keep
+ *    their own rules), nor any other enemy whose weapons don't reach it: an unarmed building, a constructor or a radar
+ *    blip by the target (IsHeldFire; melee units spreading over other enemies too). Its units keep their own fire
+ *    states (fire at will, most): one with an enemy in its range fires at it, and on its patrol at its point the engine
+ *    may send it after one. Waiting out of every member's range + 100 (outliers too, but not at the gate, often in
+ *    one's reach, nor for gunships: in one's reach it judges its escape alone, as near an outside enemy) and of every
+ *    outside armed enemy's, its escape judges with P (GetHoldMod): threat on the map runs past weapon range, and the
+ *    target's fringe there would send it running from the point it waits at. It walks to a new point on a route capped
+ *    for its own strength; when none gets there, on one with threat as a cost only, else straight.
  *    The closing ring: each timed group holds its time to contact at the plan's clock (its planned contact - now) or
  *    its hold (its walk at its timing; 8 s at least against a target on the move), the less. It keeps its distance,
  *    in time, as the target moves, till the clock comes down to it, then closes with the slowest group: waiting, it
@@ -175,10 +174,9 @@ class IUnitTask;
  *    of its own units (its members at the start) in the count for 3 s: cleared once the kills come to half of the
  *    start's threat, else lost; no group left; nothing fought or approached for stall_sec, with no group waiting for
  *    its time; the target 1500 elmos from its start (a home one: and off our ground); away and before the go, a rush on
- *    our ground for 3 s (IsRushOpen). Its groups go back to their own decisions (their own fire states), its
- *    commanders to their jobs (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each
- *    abandon, stall, riot or rush end in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset
- *    by a clear.
+ *    our ground for 3 s (IsRushOpen). Its groups go back to their own decisions, its commanders to their jobs
+ *    (CommEnd::SET_PIECE), and its members get a cooldown: cooldown_sec, doubled after each abandon, stall, riot or
+ *    rush end in a row on that target (up to 4x, away 8x; kept 5 minutes past its end), reset by a clear.
  * Members are a flat count each second, nothing kept from the last: every armed enemy known (a mobile seen within
  *    10 s, a finished turret) within 800 elmos of the centre, at the scan too so the start sees the T the run will.
  *    An enemy passing by counts only while it is there. The centre follows the target's own units: joiners count in
@@ -232,8 +230,8 @@ public:
 	springai::AIFloat3 GetWait(const IFighterTask* task) const;
 	// Walking back from an early contact to its new point: it fights nothing on the way
 	bool IsSteppingBack(const IFighterTask* task) const;
-	// Waiting, it holds its fire on this enemy: its weapons don't reach the group (a member: its front), or it has none
-	// (the fight starts together; its units still return fire)
+	// Waiting, its task doesn't target this enemy: its weapons don't reach the group (a member: its front), or it has
+	// none (the fight starts together)
 	bool IsHeldFire(const IFighterTask* task, const CEnemyInfo* enemy) const;
 	// The target's centre for a committed group; invalid otherwise
 	springai::AIFloat3 GetGoal(const IFighterTask* task) const;
@@ -259,7 +257,6 @@ public:
 	// Artillery (step 2, the top comment)
 	bool HasArty(const IFighterTask* task) const { return arties.find(task) != arties.end(); }
 	void LeaveArty(const IFighterTask* task);  // no firing spot on the members, or no route to one: not again this run
-	bool IsArtyHeld() const { return goFrame < 0; }  // before the go: turrets only (return fire, no shot of its own)
 	// 0: not a member; 1: a member it may not shell yet (mobile, before the go); 2: one it may; 3: one it may, first (a
 	// turret, a shielded unit)
 	int GetArtyRank(const CEnemyInfo* enemy) const;

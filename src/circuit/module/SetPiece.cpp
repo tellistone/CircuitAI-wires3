@@ -1492,7 +1492,6 @@ ISquadTask* CSetPiece::Commit(const SCandidate& c, int frame)
 	commit.isRaid = !c.isGunship && (task->GetFightType() == IFighterTask::FightType::RAID);
 	commit.isScout = commit.isRaid && circuit->GetMilitaryManager()->IsScoutStint(task->GetLeader());
 	commit.isAntiHeavy = c.isAntiHeavy;
-	task->SetHoldFire(!c.isAntiHeavy);  // waiting: it opens no fight (anti-heavy squads keep their own fire rules)
 	ForceUpdate(task, frame);  // its next decision is the set piece's: wait where it stands
 	return task;
 }
@@ -1589,8 +1588,8 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 {
 	// Each group: the protect took it, or its pick pulls it away (before its first contact); a flee drops its plan; its
 	// contact (early, while no group is there yet: it steps back; caught: a big one rushes all, a small one leaves),
-	// release, fire hold, its point and presence. Contact and reach are judged at its front (the unit nearest the
-	// target). The outside enemies around it (GetOutside) are read once, and only when a test needs them
+	// release, its point and presence. Contact and reach are judged at its front (the unit nearest the target). The
+	// outside enemies around it (GetOutside) are read once, and only when a test needs them
 	static std::vector<std::pair<const IFighterTask*, RevertWhy>> gone;  // NOTE: micro-opt
 	gone.clear();
 	// Our base: no step back from an early contact there (we hold our ground)
@@ -1672,7 +1671,6 @@ CSetPiece::SFlags CSetPiece::UpdateCommits(int frame)
 		if (!isWaiting && !c.isReleased) {
 			Release(c, frame);  // at its time
 		}
-		task->SetHoldFire(isWaiting && !c.isAntiHeavy);  // a step back or a stop since (Commit, Release: at once)
 		if (isTouch && !isWaiting && (c.arriveFrame < 0)) {
 			NoteArrival(c, frame);
 		}
@@ -1825,7 +1823,6 @@ float CSetPiece::UpdateBoosts(int frame)
 void CSetPiece::Release(SCommit& c, int frame)
 {
 	c.isReleased = true;
-	c.task->SetHoldFire(false);
 	ForceUpdate(c.task, frame);
 }
 
@@ -2324,7 +2321,6 @@ void CSetPiece::Revert(const IFighterTask* task, RevertWhy why, int frame)
 
 void CSetPiece::LetGo(ISquadTask* task, int frame)
 {
-	task->SetHoldFire(false);
 	CAttackTask* attack = GetCommAttack(task);
 	if (attack != nullptr) {
 		attack->EndComm(CommEnd::SET_PIECE);  // the commander back to its jobs (at its next update)
@@ -2467,8 +2463,7 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 
 bool CSetPiece::IsInContact(const ISquadTask* task, const AIFloat3& front, const Members& list, const SShape& s) const
 {
-	// Not our reach of it: a waiting group holds its fire on members out of theirs (IsHeldFire, and its units return
-	// fire only), and opens no fight
+	// Not our reach of it: a waiting group's task doesn't target members out of theirs (IsHeldFire), and opens no fight
 	const CEnemyInfo* target = (task != nullptr) ? task->GetTarget() : nullptr;
 	return ((target != nullptr) && (list.find(target->GetId()) != list.end()) && task->IsFighting())
 			|| IsInMemberReach(s, front, CONTACT_SLACK);
