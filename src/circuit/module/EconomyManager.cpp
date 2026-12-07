@@ -506,7 +506,7 @@ void CEconomyManager::Init()
 		const float openingSec = CMilitaryManager::ReadMapSeconds(circuit, opening["time"], "opening.time", 0.f);
 		openingEnd = openingSec * FRAMES_PER_SEC;  // 0 = no time limit
 		isOpening = ((openingEnd > 0) || (openingMexShare > 0.f)) && (spSize > 0);
-		// With no time limit the log runs until the opening ends (UpdateOpening)
+		// The log runs until the opening ends (UpdateOpening cuts it short)
 		openingLogEnd = (isOpening && opening.get("log", true).asBool())
 				? ((openingEnd > 0) ? openingEnd : std::numeric_limits<int>::max() / 2) : -1;
 		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds, mex share %.2f", mapSize,
@@ -1205,10 +1205,10 @@ void CEconomyManager::UpdateOpening()
 	if (isSpotless || isMexShare || isTimeUp) {
 		// Builders keep their jobs: nothing is picked again for it
 		isOpening = false;
-		if ((openingEnd <= 0) && (openingLogEnd >= 0)) {
-			// No time limit: the OPENING lines stop with the next minute's ("opening over")
+		if (openingLogEnd >= 0) {
+			// The OPENING lines stop with the next minute's ("opening over"), not at the time cap
 			const int minute = FRAMES_PER_SEC * 60;
-			openingLogEnd = (frame / minute + 1) * minute;
+			openingLogEnd = std::min(openingLogEnd, (frame / minute + 1) * minute);
 		}
 		circuit->DLOG("OPENING ends at %i:%02i (%s; ally mexes %i of %i spots)", frame / FRAMES_PER_SEC / 60,
 				frame / FRAMES_PER_SEC % 60, isSpotless ? "no open spot left" : isMexShare ? "mex_share" : "time",

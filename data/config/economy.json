@@ -205,7 +205,7 @@
 	// until our ally team's finished mexes are over "mex_share" of the map's spots, or 20 s after no open mex spot is
 	// left, or (when set) "time" seconds pass (or a [[<map size>, <seconds>], ...] curve, as mex_escort). mex_share 0 and
 	// time 0 = no opening. log: OPENING lines in infolog once a minute while it lasts, per builder and for the team
-	"opening": {"mex_share": 0.34, "time": 0, "log": true},
+	"opening": {"mex_share": 0.34, "time": 900, "log": true},
 
 	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
 	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor
