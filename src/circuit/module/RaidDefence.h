@@ -148,8 +148,9 @@ class ISquadTask;
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
  *   turret at its edge on the side with the least turret cover a turret's range out (nearest the raid among equals),
  *   on the nearest open site there that covers all of the factory, threat or not, if the constructors can build it
- *   before the raid (each for the time it has there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
- *   builds in strongpoint_build_sec.
+ *   before the raid (each for the time it has there) and fewer than fortify_max turrets stand within that turret's
+ *   range of the factory; once started it is finished. The constructors that get there in time are pulled, nearest
+ *   first, till it builds in strongpoint_build_sec.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
  * and calm raider guards while a raid is on, nearest our base first, within horizon_sec + the time R has been short
  * of their travel (any distance while outnumbered); release immunity is off while a raid is on. Release while
@@ -216,6 +217,7 @@ public:
 		float interposeNearSec = 6.f;
 		float interposeFarSec = 12.f;
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
+		int fortifyMax = 4;  // fortify_max: no fortify job while this many turrets stand within its turret's range
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
 		// Siege
@@ -488,6 +490,7 @@ private:
 	// A tracked raid makes for it: within horizon_sec, and no later than GetSoonestAttractive
 	int FindGuardSite(CCircuitUnit* unit) const;  // a guard's site: the nearest within anchor_leash; -1: none
 	float GetCoverAt(const springai::AIFloat3& pos) const;
+	int CountTurrets(const springai::AIFloat3& pos, float radius) const;  // ours and allied (UpdateCover's) this near
 	float GetForceAt(const springai::AIFloat3& pos) const;
 	float GetAnchorsNear(const springai::AIFloat3& pos, float radius, int siteId = -1) const;  // siteId: only its own
 	float GetCofAt(float strength, const springai::AIFloat3& pos) const;
