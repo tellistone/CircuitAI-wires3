@@ -981,6 +981,13 @@ float CRaidDefence::GetCoverAt(const AIFloat3& pos) const
 	return cover;
 }
 
+int CRaidDefence::CountTurrets(const AIFloat3& pos, float radius) const
+{
+	return std::count_if(turrets.begin(), turrets.end(), [&](const STurret& t) {
+		return t.pos.SqDistance2D(pos) <= SQUARE(radius);
+	});
+}
+
 float CRaidDefence::GetForceAt(const AIFloat3& pos) const
 {
 	// The force balance's enemy force, aircraft aside: our raiders and turrets fight on the ground
@@ -1790,7 +1797,8 @@ void CRaidDefence::UpdateFortify()
 	// Each factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret at its
 	// edge on the side with the least turret cover (GetFortifySide; nearest the raid among equals), if the constructors
 	// that come can build it before the raid (each for the time it has there: the free ones, the commander only called
-	// there); once started it is finished. While a raid comes, the constructors that get there in time are pulled to it
+	// there), while fewer than fortify_max turrets stand within its turret's range; once started it is finished. While a
+	// raid comes, the constructors that get there in time are pulled to it
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	const float minShort = std::max(oneRaider, THREAT_MIN);
 	for (const SSite& s : sites) {
@@ -1801,7 +1809,8 @@ void CRaidDefence::UpdateFortify()
 		IBuilderTask* job = builderMgr->FindSiegeDefence(factory);
 		CCircuitDef* ddef = ((job == nullptr) && (s.GetShortfall() >= minShort)) ? builderMgr->GetSiegeDefenceDef(s.pos)
 				: nullptr;
-		if (ddef != nullptr) {
+		const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
+		if ((ddef != nullptr) && (CountTurrets(facPos, ddef->GetMaxRange()) < cfg.fortifyMax)) {
 			float work = 0.f;  // build power x the seconds each one that comes has there before the raid
 			for (CCircuitUnit* worker : builderMgr->GetWorkers()) {
 				const bool isComing = worker->GetCircuitDef()->CanBuild(ddef) && (worker->GetCircuitDef()->IsRoleComm()
@@ -1809,8 +1818,7 @@ void CRaidDefence::UpdateFortify()
 				work += isComing ? worker->GetBuildSpeed() * std::max(s.early - GetArriveSec(s, worker), 0.f) : 0.f;
 			}
 			if (ddef->GetBuildTime() <= work) {
-				const AIFloat3 side = GetFortifySide(factory->GetPos(circuit->GetLastFrame()), s.earlyPos,
-						ddef->GetMaxRange());
+				const AIFloat3 side = GetFortifySide(facPos, s.earlyPos, ddef->GetMaxRange());
 				job = builderMgr->MakeSiegeDefence(factory, ddef, side);
 			}
 		}
