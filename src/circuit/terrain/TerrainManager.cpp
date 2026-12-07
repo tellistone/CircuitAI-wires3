@@ -376,7 +376,8 @@ AIFloat3 CTerrainManager::FindBuildSite(CCircuitDef* cdef, const AIFloat3& pos, 
 	return FindBuildSite(cdef, pos, searchRadius, facing, predicate);
 }
 
-AIFloat3 CTerrainManager::FindBuildSite(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, TerrainPredicate& predicate)
+AIFloat3 CTerrainManager::FindBuildSite(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, TerrainPredicate& predicate,
+		bool isSafe)
 {
 	if (circuit->IsAllyAware()) {
 		MarkAllyBuildings();
@@ -384,11 +385,11 @@ AIFloat3 CTerrainManager::FindBuildSite(CCircuitDef* cdef, const AIFloat3& pos, 
 
 	auto search = blockInfos.find(cdef->GetId());
 	if (search != blockInfos.end()) {
-		return FindBuildSiteByMask(cdef, pos, searchRadius, facing, search->second, predicate);
+		return FindBuildSiteByMask(cdef, pos, searchRadius, facing, search->second, predicate, isSafe);
 	}
 
 	if (searchRadius > SQUARE_SIZE * 2 * 100) {
-		return FindBuildSiteLow(cdef, pos, searchRadius, facing, predicate);
+		return FindBuildSiteLow(cdef, pos, searchRadius, facing, predicate, isSafe);
 	}
 
 	/*
@@ -428,7 +429,7 @@ AIFloat3 CTerrainManager::FindBuildSite(CCircuitDef* cdef, const AIFloat3& pos, 
 
 		probePos.x = (s1.x + s2.x) * SQUARE_SIZE;
 		probePos.z = (s1.y + s2.y) * SQUARE_SIZE;
-		if (CanBeBuiltAtSafe(cdef, probePos) && map->IsPossibleToBuildAt(unitDef, probePos, facing)) {
+		if (CanBeBuiltAtSafe(cdef, probePos, isSafe) && map->IsPossibleToBuildAt(unitDef, probePos, facing)) {
 			probePos.y = map->GetElevationAt(probePos.x, probePos.z);
 			if (predicate(probePos)) {
 				return probePos;
@@ -640,7 +641,8 @@ const CTerrainManager::SearchOffsetsLow& CTerrainManager::GetSearchOffsetTableLo
 	return searchOffsetsLow;
 }
 
-AIFloat3 CTerrainManager::FindBuildSiteLow(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, TerrainPredicate& predicate)
+AIFloat3 CTerrainManager::FindBuildSiteLow(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, TerrainPredicate& predicate,
+		bool isSafe)
 {
 	UnitDef* unitDef = cdef->GetDef();
 	const int xsize = (((facing & 1) == 0) ? unitDef->GetXSize() : unitDef->GetZSize()) / 2;
@@ -682,7 +684,7 @@ AIFloat3 CTerrainManager::FindBuildSiteLow(CCircuitDef* cdef, const AIFloat3& po
 
 		probePos.x = (xlow * 2 + 1) * SQUARE_SIZE * GRID_RATIO_LOW;
 		probePos.z = (zlow * 2 + 1) * SQUARE_SIZE * GRID_RATIO_LOW;
-		if (!CanBeBuiltAtSafe(cdef, probePos)) {
+		if (!CanBeBuiltAtSafe(cdef, probePos, isSafe)) {
 			continue;
 		}
 
@@ -696,7 +698,7 @@ AIFloat3 CTerrainManager::FindBuildSiteLow(CCircuitDef* cdef, const AIFloat3& po
 
 			probePos.x = (s1.x + s2.x) * SQUARE_SIZE;
 			probePos.z = (s1.y + s2.y) * SQUARE_SIZE;
-			if (CanBeBuiltAtSafe(cdef, probePos) && map->IsPossibleToBuildAt(unitDef, probePos, facing)) {
+			if (CanBeBuiltAtSafe(cdef, probePos, isSafe) && map->IsPossibleToBuildAt(unitDef, probePos, facing)) {
 				probePos.y = map->GetElevationAt(probePos.x, probePos.z);
 				if (predicate(probePos)) {
 					return probePos;
@@ -708,12 +710,13 @@ AIFloat3 CTerrainManager::FindBuildSiteLow(CCircuitDef* cdef, const AIFloat3& po
 	return -RgtVector;
 }
 
-AIFloat3 CTerrainManager::FindBuildSiteByMask(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, IBlockMask* mask, TerrainPredicate& predicate)
+AIFloat3 CTerrainManager::FindBuildSiteByMask(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, IBlockMask* mask,
+		TerrainPredicate& predicate, bool isSafe)
 {
 	int xmsize = mask->GetXSize();
 	int zmsize = mask->GetZSize();
 	if ((searchRadius > SQUARE_SIZE * 2 * 100) || (xmsize * zmsize > GRID_RATIO_LOW * GRID_RATIO_LOW * 9)) {
-		return FindBuildSiteByMaskLow(cdef, pos, searchRadius, facing, mask, predicate);
+		return FindBuildSiteByMaskLow(cdef, pos, searchRadius, facing, mask, predicate, isSafe);
 	}
 
 	UnitDef* unitDef = cdef->GetDef();
@@ -786,7 +789,7 @@ AIFloat3 CTerrainManager::FindBuildSiteByMask(CCircuitDef* cdef, const AIFloat3&
 																										\
 		probePos.x = (s1.x + s2.x) * SQUARE_SIZE;														\
 		probePos.z = (s1.y + s2.y) * SQUARE_SIZE;														\
-		if (!CanBeBuiltAtSafe(cdef, probePos)) {														\
+		if (!CanBeBuiltAtSafe(cdef, probePos, isSafe)) {												\
 			continue;																					\
 		}																								\
 																										\
@@ -836,7 +839,8 @@ AIFloat3 CTerrainManager::FindBuildSiteByMask(CCircuitDef* cdef, const AIFloat3&
 	return -RgtVector;
 }
 
-AIFloat3 CTerrainManager::FindBuildSiteByMaskLow(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, IBlockMask* mask, TerrainPredicate& predicate)
+AIFloat3 CTerrainManager::FindBuildSiteByMaskLow(CCircuitDef* cdef, const AIFloat3& pos, float searchRadius, int facing, IBlockMask* mask,
+		TerrainPredicate& predicate, bool isSafe)
 {
 	UnitDef* unitDef = cdef->GetDef();
 	int xmsize, zmsize, xssize, zssize;
@@ -914,7 +918,7 @@ AIFloat3 CTerrainManager::FindBuildSiteByMaskLow(CCircuitDef* cdef, const AIFloa
 																												\
 		probePos.x = (low.x * 2 + 1) * SQUARE_SIZE * GRID_RATIO_LOW;											\
 		probePos.z = (low.y * 2 + 1) * SQUARE_SIZE * GRID_RATIO_LOW;											\
-		if (!CanBeBuiltAtSafe(cdef, probePos)) {																\
+		if (!CanBeBuiltAtSafe(cdef, probePos, isSafe)) {														\
 			continue;																							\
 		}																										\
 																												\
@@ -928,7 +932,7 @@ AIFloat3 CTerrainManager::FindBuildSiteByMaskLow(CCircuitDef* cdef, const AIFloa
 																												\
 			probePos.x = (s1.x + s2.x) * SQUARE_SIZE;															\
 			probePos.z = (s1.y + s2.y) * SQUARE_SIZE;															\
-			if (!CanBeBuiltAtSafe(cdef, probePos)) {															\
+			if (!CanBeBuiltAtSafe(cdef, probePos, isSafe)) {													\
 				continue;																						\
 			}																									\
 																												\
@@ -1598,9 +1602,9 @@ bool CTerrainManager::CanBeBuiltAt(CCircuitDef* cdef, const AIFloat3& position)
 	return true;
 }
 
-bool CTerrainManager::CanBeBuiltAtSafe(CCircuitDef* cdef, const AIFloat3& position)
+bool CTerrainManager::CanBeBuiltAtSafe(CCircuitDef* cdef, const AIFloat3& position, bool isSafe)
 {
-	if (circuit->GetThreatMap()->GetAllThreatAt(position) > THREAT_MIN) {
+	if (isSafe && (circuit->GetThreatMap()->GetAllThreatAt(position) > THREAT_MIN)) {
 		return false;
 	}
 	return CanBeBuiltAt(cdef, position);

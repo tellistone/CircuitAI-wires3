@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A raided factory's turrets spread around it and always cover it.** Each fortify turret goes on the factory's side
+  with the least turret cover a turret's range out (the raid's side among equals), on the nearest open site from
+  there that still covers the whole factory, even under the raid's threat. Before, every one went toward the raid,
+  and the site search, which skips ground under threat, could push it far off, leaving the factory partly uncovered.
+
 - **Pickets concentrate on the raided posts (`concentration`, 0.5).** That share of the pickets goes to the posts by
   the threat reaching each (the raids T counts, each at every post it reaches within 1.5x `horizon_sec`, so a raid
   between two posts loads both and its moves don't flip the shares), the rest spread evenly over the posts as before.

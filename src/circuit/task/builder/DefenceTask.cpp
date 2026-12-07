@@ -174,16 +174,17 @@ void CBDefenceTask::OnUnitIdle(CCircuitUnit* unit)
 
 void CBDefenceTask::Execute(CCircuitUnit* unit)
 {
-	// A picker or aa_turret job is built on its exact spot or not at all: the site search would move it up to 1600
-	// elmos, onto ground nobody scored
+	// A picker or aa_turret job, or a raided factory's turret (MakeSiegeDefence), is built on its exact spot or not at
+	// all: the site search would move it up to 1600 elmos, onto ground nobody scored or out of the factory's cover
 	if (IsDead()) {
 		return;
 	}
-	if ((isPicker || isAAPicker) && (target == nullptr)
+	const bool isSiege = (spend == static_cast<int>(CMilitaryManager::TurretSpend::RAID));
+	if ((isPicker || isAAPicker || isSiege) && (target == nullptr)
 		&& (!utils::is_valid(buildPos)
 			|| !manager->GetCircuit()->GetMap()->IsPossibleToBuildAt(buildDef->GetDef(), buildPos, facing)))
 	{
-		if (utils::is_valid(buildPos)) {
+		if (utils::is_valid(buildPos) && !isSiege) {
 			// The engine refuses the spot now (a wreck or a building on it): the next order looks elsewhere
 			manager->GetCircuit()->GetMilitaryManager()->GetSpotScorer()->MaskFailed(buildPos);
 		}
