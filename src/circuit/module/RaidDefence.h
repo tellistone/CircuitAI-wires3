@@ -187,7 +187,7 @@ public:
 		int convergeCoolFrames = FRAMES_PER_SEC * 5;  // converge_cooldown_sec: no new converge for a raid this soon
 		float anchorLeash = 460.f;
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
-		float mergeDist = 400.f;  // merge_dist: defence groups merge only when their leaders are this near
+		float mergeDist = 1000.f;  // merge_dist: defence groups merge only when their leaders are this near
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
 		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
 		bool isRiotMelee = false;  // riot_melee: an anchored riot closes in on its target as a melee unit does
