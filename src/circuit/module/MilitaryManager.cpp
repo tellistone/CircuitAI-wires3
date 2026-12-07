@@ -921,6 +921,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.fortifyMax = int(num("fortify_max", float(cfg.fortifyMax), 0.f, 20.f));
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
 			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);
+			cfg.builderJoinDist = num("builder_join_dist", cfg.builderJoinDist, 0.f, 3000.f);
 			cfg.siegeMin = num("siege_min", cfg.siegeMin, 0.f, 50.f);
 			cfg.siegeHoldFrames = frames("siege_hold_sec", cfg.siegeHoldFrames, 0.f, 120.f);
 			cfg.siegePrevent = num("siege_prevent", cfg.siegePrevent, 0.f, 10.f);

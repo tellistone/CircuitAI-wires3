@@ -53,16 +53,15 @@ class ISquadTask;
  *   hit our mex, constructor or factory within ATTACKER_FRAMES; a merged site's far mex too). A rush is the set piece's
  *   (CSetPiece): not in T, and a converge's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
- *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most max_sites
- *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
- *   outlying expansion keeps its own), and two within site_merge_dist merge too (not two factories), made again every
- *   SITE_FRAMES. Value: half the metal cost, + a mex spot's income
- *   x INCOME_SEC; a constructor its full cost + its job's (a mex it builds as much as a finished one). Each has a
- *   threat-aware travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and
- *   speed, the raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering
- *   its weakest static. Poor: cover, anchors and the called commander beat the biggest tracked raid reaching it (Bmax
- *   when none), kept down to POOR_KEEP of that; else attractive. A fire sack: a factory's site, or one with cover or
- *   anchors.
+ *   commander aside; each where it stands; joining a site within SITE_JOIN_DIST, a constructor builder_join_dist), at
+ *   most max_sites (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our
+ *   ground, and an outlying expansion keeps its own), and two within site_merge_dist merge too (not two factories),
+ *   made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income x INCOME_SEC; a constructor its
+ *   full cost + its job's (a mex it builds as much as a finished one). Each has a threat-aware travel map (CTravelMap)
+ *   for our raiders' movement type: our time to it, and read at a raid's spot and speed, the raid's. Its earliest raid
+ *   (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest static. Poor: cover,
+ *   anchors and the called commander beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
+ *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, interposed in time: at its post spot (outside it toward its earliest raid: anchor_leash
  *   past its static farthest out that way, or half the way left; GetOuterSpot) before that raid gets there (ours: to
  *   the site by its map and out to the spot, 0 within ANCHOR_MOVE_DIST of the spot; the raid's: its tE less the spot's
@@ -79,13 +78,14 @@ class ISquadTask;
  * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
  * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
  * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most that no
- * raid makes for (SSite::isTarget) to that one while they are 2 apart. With picket_shortfall the fewest and the most
- * are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power over our
- * raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the soonest
- * raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
- * concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every
- * post within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under
- * or over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's
+ * raid makes for (SSite::isTarget) to that one while they are 2 apart. A post with a constructor of ours out of turret
+ * cover (SSite::isBareBuilder) and no riot or picket there counts as the fewest first. With picket_shortfall the fewest
+ * and the most are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power
+ * over our raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the
+ * soonest raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
+ * concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every post
+ * within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under or
+ * over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's
  * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
  * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
  * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
@@ -220,6 +220,7 @@ public:
 		int fortifyMax = 4;  // fortify_max: no fortify job while this many turrets stand within its turret's range
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
+		float builderJoinDist = 350.f;  // builder_join_dist: a constructor this near a site joins it
 		// Siege
 		float siegeMin = 2.f;  // E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
@@ -360,7 +361,7 @@ private:
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr int COVER_FRAMES = FRAMES_PER_SEC;  // the turret list's interval
 	static constexpr int STATE_LOG_FRAMES = FRAMES_PER_SEC * 10;
-	static constexpr int SITE_FRAMES = FRAMES_PER_SEC * 2;  // a new mex or a constructor's new job counts this soon
+	static constexpr int SITE_FRAMES = FRAMES_PER_SEC;  // a new mex or a constructor's move counts this soon
 	static constexpr float SITE_JOIN_DIST = 600.f;  // energy this near a site joins it
 	static constexpr float SITE_KEEP_DIST = 400.f;  // a new site this near an old one is that one (id, map, poor mark)
 	static constexpr int MAP_FRAMES = FRAMES_PER_SEC * 3;  // a site's travel map is made again this often

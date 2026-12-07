@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Constructors are defended where they stand, and bare ones get pickets first.** A constructor's site is where it
+  is, following it as it walks (it was its job's spot), still worth its cost plus its job's. It joins another site
+  only within `builder_join_dist` (350; it was 600, which energy keeps). Sites are made again every second (was 2 s).
+  A post where a constructor stands out of turret cover with no riot and no picket there gets the next free picket
+  first, and is the rebalance's target (still only while 2 apart).
+
 - **At most 4 fortify turrets around a factory (`fortify_max`, 4).** No new fortify job while that many turrets of
   ours or our allies' (finished, any that hits land) stand within the turret's range of the factory; 0: no fortify.
 
