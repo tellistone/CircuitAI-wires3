@@ -1643,17 +1643,34 @@ CCircuitDef* CBuilderManager::GetSiegeDefenceDef(const AIFloat3& pos) const
 	return nullptr;
 }
 
-IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const AIFloat3& dangerPos)
+IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const AIFloat3& sidePos)
 {
-	// Just past the factory's footprint on the danger's side; the job's site is found within its shake
+	// Just past the factory's footprint on that side, else the nearest open site from there within reach: its range
+	// less the factory's half diagonal, so it covers every corner. Under threat too (the raid is why it is built), and
+	// exactly there (CBDefenceTask::Execute): the usual search would slide it out of threat, away from the factory
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
-	AIFloat3 buildPos = utils::get_step_2d(facPos, dangerPos, GetSiegeOffset(factory));
-	CTerrainManager::CorrectPosition(buildPos);
+	const float offset = GetSiegeOffset(factory);
+	AIFloat3 pos = utils::get_step_2d(facPos, sidePos, offset);
+	CTerrainManager::CorrectPosition(pos);
+	UnitDef* facDef = factory->GetCircuitDef()->GetDef();
+	const float reach = buildDef->GetMaxRange(CCircuitDef::RangeType::LAND)
+			- std::hypot(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2;
+	CTerrainManager::TerrainPredicate isInReach = [&facPos, reach](const AIFloat3& p) {
+		return p.SqDistance2D(facPos) <= SQUARE(reach);
+	};
+	const AIFloat3 site = circuit->GetTerrainManager()->FindBuildSite(buildDef, pos, reach + offset, UNIT_FACING_SOUTH,
+			isInReach, false);
+	if (!utils::is_valid(site)) {
+		return nullptr;
+	}
 	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::RAID);
-	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
-			buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
+	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, pos, IBuilderTask::BuildType::DEFENCE,
+			buildDef->GetCostM(), 0.f, true, BUILDER_CORNER_TIMEOUT);
+	task->SetFacing(UNIT_FACING_SOUTH);  // before SetBuildPos: the blocker uses it
+	task->SetBuildPos(site);
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
-	circuit->DLOG("RAIDDEF fortify: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
+	circuit->DLOG("RAIDDEF fortify: %s queued at factory %i, at %+.0f %+.0f from it (reach %.0f)",
+			buildDef->GetDef()->GetName(), factory->GetId(), site.x - facPos.x, site.z - facPos.z, reach);
 	return task;
 }
 

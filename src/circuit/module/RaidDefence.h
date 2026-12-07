@@ -146,8 +146,9 @@ class ISquadTask;
  *   builds the factory's turret, fights at home, or stands at its spot between the raid and our static nearest it (as
  *   an anchored riot, by its own range; else the site; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
- *   turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
- *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
+ *   turret at its edge on the side with the least turret cover a turret's range out (the raid's side among equals),
+ *   on the nearest open site there that covers all of the factory, threat or not, if the constructors can build it
+ *   before the raid (each for the time it has there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
  *   builds in strongpoint_build_sec.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
  * and calm raider guards while a raid is on, nearest our base first, within horizon_sec + the time R has been short
@@ -532,6 +533,10 @@ private:
 	void UpdateCall(int frame);
 	CCircuitUnit* GetCommander() const;  // our first commander with a flee state (GetComms holds constructors too)
 	void UpdateFortify();
+	// The factory's side for its next turret: of 8 on the map, a turret's range out, the one with the least turret
+	// cover there, the raid's side first among equals, then the nearest to it; none on the map: the raid's
+	springai::AIFloat3 GetFortifySide(const springai::AIFloat3& facPos, const springai::AIFloat3& raidPos,
+			float range) const;
 
 	// Reserve
 	void UpdateReserve(int frame);
