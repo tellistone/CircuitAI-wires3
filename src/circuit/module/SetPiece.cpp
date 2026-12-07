@@ -101,7 +101,7 @@ static constexpr int MAX_AWAY_STREAK = 3;  // ... an away target's up to 8x
 
 // By EndWhy, and by RevertWhy: the log's name, the chat's text
 static const char* const END_NAMES[] = {"log only", "cleared", "lost", "abandon", "stall", "left", "no groups",
-		"riot", "rush"};
+		"riot"};
 static const char* const REVERT_NAMES[] = {"late", "engaged", "pick", "protect", "lost"};
 static const char* const REVERT_TEXTS[] = {"late", "caught in a fight", "pulled off by other enemies", "to protect",
 		"lost"};
@@ -317,8 +317,6 @@ void CSetPiece::Update()
 	UpdateHeld(frame);
 	if (!isRunning) {
 		Scan(frame);
-	} else if (!shape.isHome && (goFrame < 0) && IsLasting(IsRushOpen(frame), rushFrame, frame)) {
-		End(EndWhy::RUSH, frame);  // a rush on our ground comes first (one fighting already finishes)
 	} else {
 		UpdateTarget(frame);
 		if (isRunning) {
@@ -746,14 +744,11 @@ void CSetPiece::Scan(int frame)
 	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
 		return a.shape.danger > b.shape.danger;
 	});
-	if (tryFirst(picks)) {
+	// Then away (none while quota.raid_defence is on: our raiders defend, and a rush on our ground comes first), the
+	// most valuable first (among equals, the most dangerous)
+	if (tryFirst(picks) || circuit->GetMilitaryManager()->GetRaidDefence()->IsOn()) {
 		return;
 	}
-	if (IsRushOpen(picks, ours, frame)) {
-		++stats.rushHolds;  // a rush on our ground we'd try comes first: none away
-		return;
-	}
-	// Then away, the most valuable first (among equals, the most dangerous)
 	picks.clear();
 	AddTargets(false, ours, frame, picks);
 	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
@@ -949,33 +944,6 @@ float CSetPiece::GetValue(const AIFloat3& centre, int frame) const
 	return value;
 }
 
-bool CSetPiece::IsRushOpen(const std::vector<SPick>& homes, const std::vector<SJoiner>& ours, int frame) const
-{
-	// Not the running target come onto our ground (half its threat among the run's members): it would end its own run
-	return std::any_of(homes.begin(), homes.end(), [this, &ours, frame](const SPick& p) {
-		return IsRush(p.shape) && IsWorthTrying(p.list, p.shape, ours, frame)
-			&& !(isRunning && (GetSharedThreat(seenThreats, p.list, [](const SMember& m) { return m.threat; })
-				>= SHARE * p.shape.threat));
-	});
-}
-
-bool CSetPiece::IsRushOpen(int frame) const
-{
-	// No rush (IsRush) with the raid defence off, nor with none among its raids: they keep the commanders and mobile
-	// riots seen within horizon_sec, every one a member may be from 10 s on (SEEN_FRAMES)
-	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	const std::vector<CRaidDefence::SRaid>& raids = raidDefence->GetRaids();
-	if (!raidDefence->IsOn() || ((raidDefence->GetConfig().horizonSec * FRAMES_PER_SEC >= SEEN_FRAMES)
-		&& std::none_of(raids.begin(), raids.end(), [](const CRaidDefence::SRaid& r) { return r.isRush; })))
-	{
-		return false;
-	}
-	const std::vector<SJoiner> ours = GetOurs(frame);
-	std::vector<SPick> homes;
-	AddTargets(true, ours, frame, homes);
-	return IsRushOpen(homes, ours, frame);
-}
-
 float CSetPiece::GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const
 {
 	// MakeCandidate's reach test alone (distance only), so it is never under P; a solo hunter joins a rush only
@@ -1085,15 +1053,11 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	const bool isAntiHeavy = !isUnit && (task->GetFightType() == IFighterTask::FightType::AH);
 	const bool isGunship = cdef->IsAbleToFly();
 	const bool isRush = IsRush(s);
-	// A ground raid group away while the raid defence's main body is short and a raid is on: the defence fills first
-	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
-	const bool isRaidHeld = !s.isHome && !isUnit && !isGunship && (task->GetFightType() == IFighterTask::FightType::RAID)
-			&& raidDefence->IsShort() && raidDefence->IsRaidOn();
 	const AIFloat3& pos = lead->GetPos(frame);
 	// Gunships that hit ground; anti-heavy squads that walk (not bombers, not mines); commanders on our ground only;
 	// solo hunters against a rush only; in reach, and able to get there
 	if ((isGunship && (isAntiHeavy || !cdef->HasAntiLand())) || (isAntiHeavy && cdef->IsRoleMine())
-		|| (IsSoloHunter(task) && !isRush) || isRaidHeld || !IsInReach(s, pos, isComm)
+		|| (IsSoloHunter(task) && !isRush) || !IsInReach(s, pos, isComm)
 		|| (!isGunship && !circuit->GetTerrainManager()->CanMobileReachAt(lead->GetArea(), s.centre, cdef->GetMaxRange())))
 	{
 		return false;
@@ -1413,7 +1377,7 @@ void CSetPiece::Start(const Members& list, const SShape& s, std::vector<SCandida
 	startCentre = s.centre;
 	isRunning = true;
 	startFrame = stallFrame = frame;
-	firstArriveFrame = mainArriveFrame = groundArriveFrame = firstGoneFrame = lowFrame = goFrame = rushFrame = -1;
+	firstArriveFrame = mainArriveFrame = groundArriveFrame = firstGoneFrame = lowFrame = goFrame = -1;
 	isMainOn = isGroundOn = false;
 	minLate = maxLate = 0;
 	timedArrivals = kills = 0;
@@ -2336,13 +2300,11 @@ CSetPiece::EndWhy CSetPiece::GetClearedWhy() const
 void CSetPiece::End(EndWhy why, int frame)
 {
 	static_assert(sizeof(END_NAMES) / sizeof(END_NAMES[0]) == static_cast<size_t>(EndWhy::COUNT), "END_NAMES");
-	// Its members on cooldown: cooldown_sec, doubled after each abandon, stall, riot or rush end in a row on this target
-	// (up to 4x, away 8x), reset by a clear. This target's streak: the cooldown (or history) with half its threat. A
-	// riot out of sight at the start would bring raid groups back to it each cooldown, and a rush on and off our ground
-	// would start and call off an away one each cooldown
+	// Its members on cooldown: cooldown_sec, doubled after each abandon, stall or riot end in a row on this target (up
+	// to 4x, away 8x), reset by a clear. This target's streak: the cooldown (or history) with half its threat. A riot
+	// out of sight at the start would bring raid groups back to it each cooldown
 	const bool isClear = (why == EndWhy::CLEARED);  // it resets the streak
 	const bool isAbandon = (why == EndWhy::ABANDON) || (why == EndWhy::STALL) || (why == EndWhy::RIOT);
-	const bool isDoubled = isAbandon || (why == EndWhy::RUSH);
 	float threat = 0.f;
 	for (const auto& kv : seenThreats) {
 		threat += kv.second;
@@ -2359,7 +2321,7 @@ void CSetPiece::End(EndWhy why, int frame)
 		streak = 0;
 	}
 	const int cooldown = cfg.cooldownFrames << streak;
-	if (isDoubled) {
+	if (isAbandon) {
 		streak = std::min(streak + 1, shape.isHome ? MAX_STREAK : MAX_AWAY_STREAK);
 	}
 	cooldowns.push_back({std::move(seenThreats), frame + cooldown, streak});
@@ -2434,9 +2396,6 @@ void CSetPiece::ChatEnd(EndWhy why, int frame) const
 		} break;
 		case EndWhy::RIOT: {
 			snprintf(text, sizeof(text), "aborted, a riot unit is in the target (raid groups only)");
-		} break;
-		case EndWhy::RUSH: {
-			snprintf(text, sizeof(text), "called off, a rush on our ground comes first");
 		} break;
 		default: {
 			snprintf(text, sizeof(text), "ended (%s)", END_NAMES[static_cast<size_t>(why)]);
@@ -2564,22 +2523,21 @@ void CSetPiece::ClearLabel()
 
 void CSetPiece::LogMinute()
 {
-	if ((stats.starts == 0) && (stats.contactSkips == 0) && (stats.rushHolds == 0) && !isRunning) {
+	if ((stats.starts == 0) && (stats.contactSkips == 0) && !isRunning) {
 		return;
 	}
 	circuit->DLOG("SETPIECE minute: %i starts; ends: %i cleared, %i abandoned, %i other; %i arrivals, %i step backs (%i"
 			" on our ground), %i slips; ring: %i back, %i in, %i stopped; %i goes (%i late, gate wait %.1f s average);"
 			" %i rushes; %i late joins; %i held and sent in behind the first contact; %i artillery joined (%i left: no"
 			" firing spot); %i of our buildings lost to targets; arrival spread %.1f s average, %.1f s max over %i; %i"
-			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only); away held %i s for a"
-			" rush that didn't start; min_threat %.1f%s",
+			" target-seconds skipped (one of ours in contact), %i for a riot (raid groups only); min_threat %.1f%s",
 			stats.starts,
 			stats.kills, stats.abandons, stats.others, stats.arrivals, stats.steps, stats.homeSteps, stats.slips,
 			stats.ringBacks, stats.ringIns, stats.ringStops, stats.goes, stats.lateGoes,
 			(stats.goes > 0) ? stats.gateWaitSum / stats.goes : 0.f, stats.rushes, stats.lateJoins, stats.follows,
 			stats.arties, stats.artyLeaves, stats.buildingsLost,
 			(stats.spreads > 0) ? stats.spreadSum / stats.spreads : 0.f, stats.spreadMax, stats.spreads,
-			stats.contactSkips, stats.riotSkips, stats.rushHolds, GetMinThreat(circuit->GetLastFrame()),
+			stats.contactSkips, stats.riotSkips, GetMinThreat(circuit->GetLastFrame()),
 			isRunning ? "; one running" : "");
 	stats = SStats();
 }
