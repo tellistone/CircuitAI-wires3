@@ -1242,6 +1242,8 @@ void CRaidDefence::UpdatePickets()
 	}
 	const std::vector<float> share = GetPicketShares(posts);
 	auto over = [&](int i) { return load[i] - share[i] * total; };  // even shares: a post's load less the same for all
+	// How much more post a holds over its share than post b; equal shares cancel exactly (the loads' difference)
+	auto gap = [&](int a, int b) { return (load[a] - load[b]) - (share[a] - share[b]) * total; };
 	auto fewest = [this, &posts, &load, &share, total]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
 			return std::make_pair(share[posts[k]] * total - std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
@@ -1284,8 +1286,8 @@ void CRaidDefence::UpdatePickets()
 		return over(posts[k]);
 	});
 	const int from = (k >= 0) ? posts[k] : to;
-	CCircuitUnit* nearest = (over(from) > over(to)) ? GetNearestPicket(from, sites[to].pos) : nullptr;
-	if ((nearest != nullptr) && (over(from) - over(to) >= 2.f * weight(nearest))) {
+	CCircuitUnit* nearest = (gap(from, to) > 0.f) ? GetNearestPicket(from, sites[to].pos) : nullptr;
+	if ((nearest != nullptr) && (gap(from, to) >= 2.f * weight(nearest))) {
 		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f and %.1f)",
 				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
 				load[from], load[to]);
