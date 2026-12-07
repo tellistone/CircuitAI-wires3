@@ -131,9 +131,15 @@ AIFloat3 CRaidDefendTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& fr
 			: raidDefence->GetLeadPos(enemy, from, speed);
 }
 
-float CRaidDefendTask::GetUnitPowerMod(const CCircuitDef* cdef) const
+float CRaidDefendTask::GetUnitPowerMod(CCircuitUnit* unit) const
 {
-	return GetMilitaryMgr()->GetRaidDefence()->GetUnitPowerMod(cdef);
+	// Raid defence's measure; 0 for a member not yet within merge_count_dist of its leader
+	const CRaidDefence* raidDefence = GetMilitaryMgr()->GetRaidDefence();
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	const float countDist = raidDefence->GetConfig().mergeCountDist;
+	const bool isNear = (leader == nullptr) || (unit == leader)
+			|| (unit->GetPos(frame).SqDistance2D(leader->GetPos(frame)) <= SQUARE(countDist));
+	return isNear ? raidDefence->GetUnitPowerMod(unit->GetCircuitDef()) : 0.f;
 }
 
 void CRaidDefendTask::OnNoTarget(bool isContestedAllowed)
