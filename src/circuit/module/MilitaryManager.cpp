@@ -902,6 +902,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
+			cfg.mergeDist = num("merge_dist", cfg.mergeDist, 0.f, 3000.f);
+			cfg.mergeCountDist = num("merge_count_dist", cfg.mergeCountDist, 0.f, 3000.f);
 			cfg.riotLeash = num("riot_leash", cfg.riotLeash, 0.f, 2.f);
 			cfg.isRiotMelee = flag("riot_melee");
 			cfg.isRiotFree = flag("riot_ignore_raiders");

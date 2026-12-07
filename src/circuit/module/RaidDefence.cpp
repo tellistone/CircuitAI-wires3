@@ -989,18 +989,18 @@ float CRaidDefence::GetForceAt(const AIFloat3& pos) const
 	return force.enemy - force.air;
 }
 
-float CRaidDefence::GetAnchorsNear(const AIFloat3& pos, float radius) const
+float CRaidDefence::GetAnchorsNear(const AIFloat3& pos, float radius, int siteId) const
 {
-	// The anchored hunters and the called commander standing within radius of pos
+	// The anchored hunters and the called commander standing within radius of pos (siteId >= 0: only that site's)
 	const int frame = circuit->GetLastFrame();
-	auto powerOf = [this, frame, &pos, radius](ICoreUnit::Id id) {
-		CCircuitUnit* unit = circuit->GetTeamUnit(id);
+	auto powerOf = [this, frame, &pos, radius, siteId](ICoreUnit::Id id, int itsSiteId) {
+		CCircuitUnit* unit = ((siteId < 0) || (itsSiteId == siteId)) ? circuit->GetTeamUnit(id) : nullptr;
 		return ((unit != nullptr) && (unit->GetPos(frame).SqDistance2D(pos) <= SQUARE(radius)))
 				? GetOurPower(unit) : 0.f;
 	};
-	float power = (call.commId >= 0) ? powerOf(call.commId) : 0.f;
+	float power = (call.commId >= 0) ? powerOf(call.commId, call.post.siteId) : 0.f;
 	for (const auto& kv : anchors) {
-		power += powerOf(kv.first);
+		power += powerOf(kv.first, kv.second.siteId);
 	}
 	return power;
 }
@@ -1061,6 +1061,11 @@ int CRaidDefence::FindSite(int id) const
 	return (it != sites.end()) ? std::distance(sites.begin(), it) : -1;
 }
 
+int CRaidDefence::DefendedSite(const SGroup& g) const
+{
+	auto it = detachments.find(g.body);
+	return (it != detachments.end()) ? FindSite(it->second.siteId) : PostOf(g);
+}
 
 /*
  * Pickets and converge
@@ -1155,7 +1160,7 @@ void CRaidDefence::UpdateConverge(int frame)
 		for (const auto& l : lenders) {
 			from.push_back(l.second);
 		}
-		const float taken = Detach(r, from, s.pos, cfg.cofAttack * r.force - held, s.post, frame);
+		const float taken = Detach(r, from, s, cfg.cofAttack * r.force - held, frame);
 		if (taken > 0.f) {
 			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts",
 					r.id, r.force, s.id, held, taken);
@@ -1163,16 +1168,16 @@ void CRaidDefence::UpdateConverge(int frame)
 	}
 }
 
-float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& from, const AIFloat3& pos, float need,
-		const AIFloat3& goal, int frame)
+float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need,
+		int frame)
 {
-	// A detachment against r of the groups from, in that order (each its units nearest pos), till it holds need: it
-	// heads for goal and fights r (the plan's fight: their escape off). The strength taken; 0: none
+	// A detachment against r of the groups from, in that order (each its units nearest the site), till it holds need:
+	// it heads for the site's post and fights r (the plan's fight: their escape off). The strength taken; 0: none
 	std::vector<CCircuitUnit*> units;
 	float taken = 0.f;
 	for (size_t k = 0; (k < from.size()) && (taken < need); ++k) {
 		float strength;
-		const std::vector<CCircuitUnit*> some = TakeUnits(from[k]->task, pos, need - taken, 1.f, strength);
+		const std::vector<CCircuitUnit*> some = TakeUnits(from[k]->task, site.pos, need - taken, 1.f, strength);
 		units.insert(units.end(), some.begin(), some.end());
 		taken += strength;
 	}
@@ -1180,12 +1185,13 @@ float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& fro
 		return 0.f;
 	}
 	SOrder order;
-	order.goal = goal;
+	order.goal = site.post;
 	order.body = order.raidId = r.id;
 	order.isFight = true;
 	MoveUnits(units, order);
 	SDetachment& d = detachments[r.id];
-	d.goal = goal;
+	d.goal = site.post;
+	d.siteId = site.id;
 	d.strength = taken;
 	NoteAttack(r.id, frame);
 	return taken;
@@ -1385,14 +1391,21 @@ void CRaidDefence::OrderGroups()
 {
 	// A picket its post's order (UpdatePickets has moved the rest); a converging one its detachment's: to the raided
 	// site's post, free to attack the raid, the plan's fight (its escape off), boosted by the strength the plan counts
-	// there. A new recruit keeps its own till UpdatePickets deals it out
+	// there. Each also fights with its partners near it (GetShareBoosts). A new recruit keeps its own till
+	// UpdatePickets deals it out
 	const int frame = circuit->GetLastFrame();
 	for (auto& kv : detachments) {
 		UpdateBoost(kv.second, kv.first);
 	}
-	for (const SGroup& g : groups) {
+	const std::vector<float> shares = GetShareBoosts();
+	for (size_t k = 0; k < groups.size(); ++k) {
+		const SGroup& g = groups[k];
 		if (g.task->IsDead()) {
 			continue;
+		}
+		if ((shares[k] > 1.f) && (g.task->GetOrder().shareBoost <= 1.f) && (g.task->GetLeader() != nullptr)) {
+			circuit->DLOG("RAIDDEF share: the group led by %i (body %i, strength %.1f) fights with x%.2f",
+					g.task->GetLeader()->GetId(), g.body, g.strength, shares[k]);
 		}
 		auto it = detachments.find(g.body);
 		if (it != detachments.end()) {
@@ -1404,12 +1417,14 @@ void CRaidDefence::OrderGroups()
 			order.isFight = true;
 			const float present = d.boostTotal + (isThere ? 0.f : g.strength);
 			order.boost = std::max(1.f, present / std::max(g.strength, THREAT_MIN));
+			order.shareBoost = shares[k];
 			g.task->SetOrder(order);
 			continue;
 		}
 		const int i = PostOf(g);
 		if (i >= 0) {
-			const SOrder order = GetPicketOrder(i);
+			SOrder order = GetPicketOrder(i);
+			order.shareBoost = shares[k];
 			g.task->SetOrder(order);
 			const CEnemyInfo* target = g.task->GetTarget();
 			if ((target != nullptr) && IsRaidMember(order.raidId, target->GetId())) {
@@ -1421,15 +1436,51 @@ void CRaidDefence::OrderGroups()
 
 void CRaidDefence::UpdateBoost(SDetachment& d, int raidId)
 {
-	// The strength the plan counts at the detachment's goal: its groups within FIGHT_RADIUS, the cover and strongpoints
-	// there; changed by more than BOOST_CHANGE
+	// The strength the plan counts at the detachment's goal: its groups and its site's pickets (not fleeing) within
+	// FIGHT_RADIUS, the cover and strongpoints there; changed by more than BOOST_CHANGE
+	const int site = FindSite(d.siteId);
 	float total = GetCoverAt(d.goal) + GetAnchorsNear(d.goal, FIGHT_RADIUS);
 	for (const SGroup& g : groups) {
-		total += ((g.body == raidId) && (g.pos.SqDistance2D(d.goal) <= SQUARE(FIGHT_RADIUS))) ? g.strength : 0.f;
+		const bool isOurs = (g.body == raidId) || ((site >= 0) && (DefendedSite(g) == site) && !g.isFleeing);
+		total += (isOurs && (g.pos.SqDistance2D(d.goal) <= SQUARE(FIGHT_RADIUS))) ? g.strength : 0.f;
 	}
 	if (std::fabs(total - d.boostTotal) > BOOST_CHANGE * d.boostTotal) {
 		d.boostTotal = total;
 	}
+}
+
+std::vector<float> CRaidDefence::GetShareBoosts() const
+{
+	// Each group's strength with its partners over its own. Partners: the groups (not fleeing) defending the same site
+	// (its pickets, a converge on it) or ordered against the same raid (last second's orders: known before either
+	// engages), each weighted by its distance from the leader (GetShareWeight), and the site's anchored riots and
+	// called commander within FIGHT_RADIUS
+	std::vector<int> defended;  // per group
+	for (const SGroup& g : groups) {
+		defended.push_back(DefendedSite(g));
+	}
+	std::vector<float> shares(groups.size(), 1.f);
+	for (size_t i = 0; i < groups.size(); ++i) {
+		const SGroup& g = groups[i];
+		const int site = defended[i];
+		const int raidId = g.task->GetOrder().raidId;
+		float total = g.strength + ((site >= 0) ? GetAnchorsNear(g.pos, FIGHT_RADIUS, sites[site].id) : 0.f);
+		for (size_t j = 0; j < groups.size(); ++j) {
+			const SGroup& p = groups[j];
+			const bool isSame = ((site >= 0) && (defended[j] == site))
+					|| ((raidId >= 0) && (p.task->GetOrder().raidId == raidId));
+			const bool isPartner = (j != i) && isSame && !p.isFleeing && !p.task->IsDead();
+			total += isPartner ? p.strength * GetShareWeight(p.pos.SqDistance2D(g.pos)) : 0.f;
+		}
+		shares[i] = total / std::max(g.strength, THREAT_MIN);
+	}
+	return shares;
+}
+
+float CRaidDefence::GetShareWeight(float sqDist)
+{
+	const float dist = std::sqrt(sqDist);
+	return std::min(std::max((SHARE_NONE_DIST - dist) / (SHARE_NONE_DIST - SHARE_FULL_DIST), 0.f), 1.f);
 }
 
 /*

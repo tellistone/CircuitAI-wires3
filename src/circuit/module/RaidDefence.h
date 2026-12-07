@@ -98,7 +98,12 @@ class ISquadTask;
  * a strongpoint, while the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
- *   in CMilitaryManager::GetCommitBoost.
+ *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
+ *   group also judges, within SHARE_FULL_DIST of its leader, with its partners (the larger boost of the two): the
+ *   groups (not fleeing) defending the same site (its pickets, a converge on it) or ordered against the same raid, so
+ *   they share before either engages, each weighted by its distance from the leader (GetShareWeight: no step for a
+ *   partner to flip across), and the site's anchored riots and called commander within FIGHT_RADIUS. Debug log RAIDDEF
+ *   share when a group's starts.
  * - Lead (lead_sec): our raiders and the anchored riots head where a moving raider will be by the time they get there,
  *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
  *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
@@ -182,6 +187,8 @@ public:
 		int convergeCoolFrames = FRAMES_PER_SEC * 5;  // converge_cooldown_sec: no new converge for a raid this soon
 		float anchorLeash = 460.f;
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
+		float mergeDist = 1000.f;  // merge_dist: defence groups merge only when their leaders are this near
+		float mergeCountDist = 500.f;  // merge_count_dist: a member counts in its group's strength this near its leader
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
 		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
 		bool isRiotMelee = false;  // riot_melee: an anchored riot closes in on its target as a melee unit does
@@ -223,11 +230,15 @@ public:
 		int raidId = -1;  // the raid whose members it may attack; -1: only what it is in contact with
 		bool isFight = false;  // a fight the plan ordered: its own escape is off
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
+		float shareBoost = 1.f;  // ... within SHARE_FULL_DIST of its leader: its partners (GetShareBoosts)
 	};
 	// A post's pickets (dispersed): a body of their own per site, below 0 (site ids start at 1)
 	static int PicketBody(int siteId) { return -siteId; }
 	static bool IsPicketBody(int body) { return body < 0; }
 	static constexpr float FIGHT_RADIUS = 600.f;
+	// A partner counts fully within SHARE_FULL_DIST of a group's leader, less and less out to SHARE_NONE_DIST
+	static constexpr float SHARE_FULL_DIST = 0.5f * FIGHT_RADIUS;
+	static constexpr float SHARE_NONE_DIST = 1.25f * FIGHT_RADIUS;
 	// An enemy group, tracked across seconds; a phantom (no members) stands at an approach
 	struct SRaid {
 		int id = -1;
@@ -400,6 +411,7 @@ private:
 	// A converge: other posts' pickets sent to a raided site
 	struct SDetachment {
 		springai::AIFloat3 goal = -RgtVector;  // the site's post spot
+		int siteId = -1;  // the raided site
 		float strength = 0.f;  // taken
 		float boostTotal = 0.f;  // the strength present at its goal, kept within BOOST_CHANGE
 	};
@@ -473,13 +485,14 @@ private:
 	int FindGuardSite(CCircuitUnit* unit) const;  // a guard's site: the nearest within anchor_leash; -1: none
 	float GetCoverAt(const springai::AIFloat3& pos) const;
 	float GetForceAt(const springai::AIFloat3& pos) const;
-	float GetAnchorsNear(const springai::AIFloat3& pos, float radius) const;
+	float GetAnchorsNear(const springai::AIFloat3& pos, float radius, int siteId = -1) const;  // siteId: only its own
 	float GetCofAt(float strength, const springai::AIFloat3& pos) const;
 	float GetRaidStrength() const;  // our raid and defence groups' GetSafeThreat summed
 	const SRaid* FindRaid(int id) const;
 	const SRaid* FindRaidOf(ICoreUnit::Id enemyId) const;  // the raid it is a member of; nullptr: none
 	int FindSite(int id) const;  // its index; -1: none
 	int PostOf(const SGroup& g) const { return IsPicketBody(g.body) ? FindSite(-g.body) : -1; }  // -1: no picket
+	int DefendedSite(const SGroup& g) const;  // a detachment's raided site, else its post; -1: none
 	// The nearest site of list to pos that passes isOk, its index; -1: none
 	template<typename IsOk> static int FindNearestSite(const std::vector<SSite>& list, const springai::AIFloat3& pos,
 			IsOk isOk);
@@ -488,8 +501,7 @@ private:
 	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
 	int FindSoonestHeld(const SRaid& r) const;  // the attractive site it reaches soonest; -1: none
 	void UpdateConverge(int frame);
-	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const springai::AIFloat3& pos, float need,
-			const springai::AIFloat3& goal, int frame);
+	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
 	void UpdatePickets();
 	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
 	SOrder GetPicketOrder(size_t site) const;
@@ -506,6 +518,8 @@ private:
 	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)
 	void OrderGroups();
 	void UpdateBoost(SDetachment& d, int raidId);
+	std::vector<float> GetShareBoosts() const;  // per group (groups' order)
+	static float GetShareWeight(float sqDist);  // 1 within SHARE_FULL_DIST, fading to 0 at SHARE_NONE_DIST
 
 	// Strongpoints
 	void UpdateAnchors();

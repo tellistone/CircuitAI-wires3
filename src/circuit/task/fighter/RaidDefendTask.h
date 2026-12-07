@@ -18,15 +18,18 @@ namespace circuit {
  * where to go, which enemy group it may attack, and whether the fight is the plan's. How it moves and fights stays the
  * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
  * firing spots. Its hooks (CRaidTask):
- * - merges only with defence groups of the same body (the main body, a detachment) or the same protect commit, checked
- *   every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never chases a bigger group
+ * - merges only with defence groups of the same body (a post's pickets, a detachment) or the same protect commit, their
+ *   leaders within merge_dist, checked every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never
+ *   chases a bigger group. A member counts in the group's strength (its fights, and the plan's count) only within
+ *   merge_count_dist of the leader, so a merge doesn't count units that haven't reached the fight
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands); any in its protect ward's zone. A scout's group takes none
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
  * - escape: off in a fight the plan ordered (an attack, the hold at a fire sack that holds), unless committed to a ward;
  *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven
- * - within FIGHT_RADIUS of its goal it judges with the strength the plan counts there (GetPlanBoost: the body there,
- *   the turret cover, the anchored riots and commander)
+ * - it judges a fight with the strength the plan counts (GetPlanBoost): a detachment, within FIGHT_RADIUS of its goal,
+ *   its body and the site's pickets there, the turret cover, the anchored riots and commander; any group, within
+ *   SHARE_FULL_DIST of its leader, its partners (CRaidDefence::GetShareBoosts)
  * - no contested-cluster routes, no roaming: with nothing to hunt it waits at its goal (CRaidTask::WaitAt). Committed
  *   to a commander ward by quota.protect: the raid's way to the ward's goal
  */
@@ -43,7 +46,8 @@ public:
 
 	void SetOrder(const CRaidDefence::SOrder& value);  // CRaidDefence, each second
 	const CRaidDefence::SOrder& GetOrder() const { return order; }
-	// Its order's boost within FIGHT_RADIUS of the goal, else 1 (CMilitaryManager::GetCommitBoost)
+	// Its order's boost within FIGHT_RADIUS of the goal, or its share boost within SHARE_FULL_DIST of its leader, the
+	// larger; else 1 (CMilitaryManager::GetCommitBoost)
 	float GetPlanBoost(const springai::AIFloat3& pos) const;
 
 protected:
@@ -61,7 +65,7 @@ protected:
 			float speed) const override;
 	virtual void OnNoTarget(bool isContestedAllowed) override;
 	virtual springai::AIFloat3 GetFleeHaven() const override;
-	virtual float GetUnitPowerMod(const CCircuitDef* cdef) const override;
+	virtual float GetUnitPowerMod(CCircuitUnit* unit) const override;
 
 private:
 	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
