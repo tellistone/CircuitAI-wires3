@@ -314,10 +314,9 @@ public:
 		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
 	}
 
-	// quota.set_piece: the raids this second; a rush in sight on our ground; the reserve short of D
+	// quota.set_piece: the raids this second; a rush in sight on our ground
 	const std::vector<SRaid>& GetRaids() const { return raids; }
 	bool IsRushOn() const;
-	bool IsShort() const { return IsOn() && (shortFrame >= 0); }
 	bool IsRaidMember(int raidId, ICoreUnit::Id enemyId) const;
 	bool IsTrackedMember(ICoreUnit::Id enemyId) const;  // a member of a tracked raid (not a rush)
 

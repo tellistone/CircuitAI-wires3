@@ -107,7 +107,6 @@ void CArtilleryTask::AssignTo(CCircuitUnit* unit)
 void CArtilleryTask::RemoveAssignee(CCircuitUnit* unit)
 {
 	SetAttacking(unit, nullptr);  // its own fire state back
-	SetSetPieceHold(unit, false);
 	IFighterTask::RemoveAssignee(unit);
 	if (units.empty()) {
 		manager->AbortTask(this);
@@ -205,7 +204,6 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 	CCircuitAI* circuit = manager->GetCircuit();
 	const CSetPiece* setPiece = circuit->GetMilitaryManager()->GetSetPiece();
 	const bool isSetPiece = setPiece->HasArty(this);
-	SetSetPieceHold(unit, isSetPiece && setPiece->IsArtyHeld());
 
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
@@ -374,24 +372,12 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 	return bestTarget;
 }
 
-void CArtilleryTask::SetSetPieceHold(CCircuitUnit* unit, bool isOn)
-{
-	if (isSetPieceHold == isOn) {
-		return;
-	}
-	isSetPieceHold = isOn;
-	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->SetFireState(GetFireState(unit));
-	)
-}
-
 int CArtilleryTask::GetFireState(CCircuitUnit* unit) const
 {
-	const int own = unit->GetCircuitDef()->GetFireState();
 	if (isAntiHeavy && isAttacking) {
 		return CCircuitDef::FireType::RETURN;
 	}
-	return isSetPieceHold ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own;
+	return unit->GetCircuitDef()->GetFireState();
 }
 
 void CArtilleryTask::RunFireQuery(CCircuitUnit* unit, float goalRange, const F3Vec& goals, Goal goal, bool isUpdating)
@@ -1062,7 +1048,7 @@ void CArtilleryTask::SetAttacking(CCircuitUnit* unit, CEnemyInfo* enemy)
 		isAttacking = isOn;
 		if (isAntiHeavy) {
 			TRY_UNIT(manager->GetCircuit(), unit,
-				unit->GetUnit()->SetFireState(GetFireState(unit));  // the set piece's hold kept
+				unit->GetUnit()->SetFireState(GetFireState(unit));
 				unit->CmdFireAtRadar(!isOn);
 			)
 			if (isOn) {
