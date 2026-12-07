@@ -7,8 +7,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **At most 4 fortify turrets around a factory (`fortify_max`, 4).** No new fortify job while that many turrets of
-  ours or our allies' (finished, any that hits land) stand within the turret's range of the factory; 0: no fortify.
+- **Fortify stops at 4 turrets around a factory (`fortify_max`, 4).** No new fortify job while that many turrets of
+  ours or our allies' (finished, any that hits land, the base planner's too) stand within the turret's range of the
+  factory; 0: no fortify.
 
 - **A raided factory's turrets spread around it and always cover it.** Each fortify turret goes on the factory's side
   with the least turret cover a turret's range out (of the 8 compass points; the nearest the raid among equals), on
