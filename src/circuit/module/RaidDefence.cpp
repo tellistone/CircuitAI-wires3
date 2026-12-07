@@ -1797,8 +1797,8 @@ void CRaidDefence::UpdateFortify()
 	// Each factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret at its
 	// edge on the side with the least turret cover (GetFortifySide; nearest the raid among equals), if the constructors
 	// that come can build it before the raid (each for the time it has there: the free ones, the commander only called
-	// there), while fewer than fortify_max turrets stand within its turret's range; once started it is finished. While a
-	// raid comes, the constructors that get there in time are pulled to it
+	// there), while fewer than fortify_max turrets stand within its turret's range; once started it is finished. While
+	// a raid comes, the constructors that get there in time are pulled to it
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	const float minShort = std::max(oneRaider, THREAT_MIN);
 	for (const SSite& s : sites) {
