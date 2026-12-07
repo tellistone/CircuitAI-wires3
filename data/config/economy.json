@@ -189,6 +189,9 @@
         "switch_forward": 0.8, "switch_other": 0.5, "commit_sec": 4,
         // in the opening: HIGH mex jobs weigh mex_weight, reclaim under reclaim_metal ranks normal, idle patrol_sec
         "opening": {"mex_weight": 6, "reclaim_metal": 100, "patrol_sec": 2},
+        // after the opening: a builder between jobs takes a mex job within near_mex elmos of it (queued on the nearest
+        // open spot if none is) over all but NOW jobs; not while energy is short (0 = off)
+        "near_mex": 1500,
         "chain": true, 
 	"big_assist": 1000},
 
@@ -199,9 +202,10 @@
         "mex_board": {"hold_sec": 20},
 
 	// The opening, which buildpower_spots, behaviour.json guard.summon.opening_share and choke.radar.opening_share read:
-	// until "time" seconds (or a [[<map size>, <seconds>], ...] curve, as mex_escort), or 20 s after no open mex spot is
-	// left; time 0 = no opening. log: OPENING lines in infolog once a minute until "time", per builder and for the team
-	"opening": {"time": 300, "log": true},
+	// until our ally team's finished mexes are over "mex_share" of the map's spots, or 20 s after no open mex spot is
+	// left, or (when set) "time" seconds pass (or a [[<map size>, <seconds>], ...] curve, as mex_escort). mex_share 0 and
+	// time 0 = no opening. log: OPENING lines in infolog once a minute while it lasts, per builder and for the team
+	"opening": {"mex_share": 0.34, "time": 0, "log": true},
 
 	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
 	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor

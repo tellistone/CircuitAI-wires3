@@ -430,6 +430,8 @@ void CBuilderManager::ReadConfig()
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
 	openingPatrolFrames = std::max(opening.get("patrol_sec", 2.f).asFloat(), 1.f) * FRAMES_PER_SEC;
+	nearMexRange = std::max(jobs.get("near_mex", 0.f).asFloat(), 0.f);
+	nearMexRank = {1.f / 1000.f, std::numeric_limits<float>::max()};  // NOW's weight is 10000
 
 	const Json::Value& rest = root["economy"]["restore"];
 	restore.range = rest.get("range", 0.f).asFloat();
@@ -1983,6 +1985,42 @@ std::function<bool (const AIFloat3& pos)> CBuilderManager::GetMexJobTest(CCircui
 	};
 }
 
+bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos)
+{
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	// Between jobs only (a walking builder's check goes by MakeSwitchTask's rules), and energy first while it's short
+	if ((nearMexRange <= 0.f) || economyMgr->IsOpening() || (unit->GetTask() != idleTask)
+		|| economyMgr->IsEnergyShort() || !economyMgr->GetMexDef()->IsAvailable(circuit->GetLastFrame()))
+	{
+		return false;
+	}
+	const std::function<bool (const AIFloat3& pos)> isJobOk = GetMexJobTest(unit);  // sets its threat type
+	if (!isJobOk) {
+		return false;  // commander.json jobs: no mex
+	}
+	const float sqRange = SQUARE(nearMexRange);
+	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::MEX)) {
+		if ((pos.SqDistance2D(t->GetPosition()) <= sqRange) && t->CanAssignTo(unit)) {
+			return true;  // one is queued there already
+		}
+	}
+	// The usual spot test (open, no threat, reachable), and the builder's own danger rule; nearest first
+	CMetalManager* metalMgr = circuit->GetMetalManager();
+	CMetalData::IndicesDists spots;
+	metalMgr->FindSpotsInRadius(pos, nearMexRange, spots);
+	std::sort(spots.begin(), spots.end(), [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+		return a.second < b.second;
+	});
+	const std::function<bool (int spot)> isSpotOk = economyMgr->GetMexSpotTest(unit);
+	for (const std::pair<int, float>& spot : spots) {
+		if (isSpotOk(spot.first) && isJobOk(metalMgr->GetSpots()[spot.first].position)) {
+			economyMgr->EnqueueMex(spot.first);
+			break;
+		}
+	}
+	return true;
+}
+
 IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange)
 {
 	CThreatMap* threatMap = circuit->GetThreatMap();
@@ -2147,6 +2185,10 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 			&& ((cdef->IsRoleComm() && !circuit->GetMilitaryManager()->IsEscalationComm()) || IsEscalationFull(unit, false));
 	// Singus within singu_share of that: they sit closer to base workers and would fill the share first
 	const bool isEscSinguOff = !isEscalationFree && !isEscalationOff && IsEscalationFull(unit, true);
+	// builder_jobs.near_mex: a mex job this near outranks all but NOW jobs
+	const bool isNearMex = PrepareNearMex(unit, pos);
+	threatMap->SetThreatType(unit);  // GetMexSpotTest may have set another
+	const float sqNearMex = SQUARE(nearMexRange);
 	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
 		for (const IBuilderTask* candidate : tasks) {
 			const bool isNow = (candidate->GetPriority() == IBuilderTask::Priority::NOW);
@@ -2172,7 +2214,8 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 			if (distCost < 0.f) {
 				continue;
 			}
-			const SJobRank& rank = GetJobRank(candidate, isEnergyStalling);
+			const SJobRank& rank = (isNearMex && (candidate->GetBuildType() == IBuilderTask::BuildType::MEX)
+					&& (pos.SqDistance2D(buildPos) <= sqNearMex)) ? nearMexRank : GetJobRank(candidate, isEnergyStalling);
 			const float jobMetric = distCost * rank.invWeight;
 			const bool isFar = !isNow && (distCost >= rank.travelSec * maxSpeed);
 			if (jobMetric >= (isFar ? farMetric : metric)) {
@@ -4554,7 +4597,7 @@ unsigned int CBuilderManager::GetBuilderLosses(int frames) const
 
 bool CBuilderManager::IsOpeningLog() const
 {
-	// Through the opening's time, and the second its last line is written in
+	// While the opening lasts (through its time, when it has one), and the second its last line is written in
 	const int logEnd = circuit->GetEconomyManager()->GetOpeningLogEnd();
 	return (logEnd >= 0) && (circuit->GetLastFrame() < logEnd + FRAMES_PER_SEC);
 }

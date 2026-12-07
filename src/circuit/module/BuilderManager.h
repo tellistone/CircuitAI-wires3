@@ -682,6 +682,9 @@ private:
 	// can't stand on enemy ground, a hiding commander's range and territory. Empty when it takes no mex job
 	// (commander.json jobs). Sets unit's threat type
 	std::function<bool (const springai::AIFloat3& pos)> GetMexJobTest(CCircuitUnit* unit);
+	// builder_jobs.near_mex, after the opening: true when unit (between jobs) ranks mex jobs within nearMexRange of pos
+	// above all but NOW (MakeBuilderTask). Queues one on the nearest open spot there if none is open to unit
+	bool PrepareNearMex(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// Hide mode: allied strength (the commander's own left out) at pos at least matches the enemy's, on our ground
 	bool IsCommTerritory(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// A flee spot outside every seen flee zone, not at its feet; false = none (cornered)
@@ -780,6 +783,8 @@ private:
 	float prioRepairShare;  // max share of workers that can be on NOW repair at once
 	SJobRank jobRanks[4];  // LOW, NORMAL, HIGH, NOW
 	SJobRank openingMexRank;  // economy.builder_jobs.opening.mex_weight, HIGH's travel cap
+	float nearMexRange;  // builder_jobs.near_mex, 0 = off
+	SJobRank nearMexRank;  // above every rank but NOW's
 	float openingReclaimMetal;  // opening.reclaim_metal
 	int openingPatrolFrames;  // opening.patrol_sec: CreateBuilderTask's patrol with nothing to do
 	// MakeSwitchTask's shares of the current job's walk (0 = off) and commit_sec, in seconds

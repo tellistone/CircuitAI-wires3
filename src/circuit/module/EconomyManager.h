@@ -177,8 +177,9 @@ public:
 	float GetReclaimHelperSec() const { return reclaimHelperSec; }
 	// Before this frame a non-combat constructor needs an escort (or a defended cluster) to build a mex
 	int GetMexEscortFrame() const { return mexEscortFrame; }
-	// economy.opening: the opening's rules are on until its time passes, or until no open spot has passed the mex
-	// spot test (and the mex board holds none) for OPENING_NO_SPOT seconds. Off from the start on a map with no spots
+	// economy.opening: the opening's rules are on until our ally team's finished mexes are over mex_share of the map's
+	// spots, or no open spot has passed the mex spot test (and the mex board holds none) for OPENING_NO_SPOT seconds, or
+	// its time (when set) passes. Off from the start on a map with no spots
 	bool IsOpening() const { return isOpening; }
 	int GetOpeningLogEnd() const { return openingLogEnd; }  // economy.opening.log: OPENING lines until this frame, -1 = off
 	// Open spots in GetTestedSpots, and those of them on safe ground (CMilitaryManager::IsSafeGround); counted once a
@@ -378,7 +379,8 @@ private:
 	// The commander's plop (and its forced morph), once its facplop rules param is set or retries frames have passed
 	void StartCommander(ICoreUnit::Id unitId, int retries);
 	bool isOpening = false;
-	int openingEnd = 0;  // frame
+	int openingEnd = 0;  // frame, 0 = no time limit
+	float openingMexShare = 0.f;  // opening.mex_share, 0 = off
 	int openingLogEnd = -1;
 	int noSpotFrame = -1;  // since then no open spot passed the test, -1 = some did
 	unsigned openSpotCount = 0;

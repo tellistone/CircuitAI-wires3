@@ -499,14 +499,18 @@ void CEconomyManager::Init()
 		// mex_escort: missing = 300 s
 		const float escortSec = CMilitaryManager::ReadMapSeconds(circuit, econ["mex_escort"], "mex_escort", 300.f);
 		mexEscortFrame = escortSec * FRAMES_PER_SEC;
-		// opening: {"time": <seconds or curve>, "log": <OPENING lines>}; time 0 = no opening rules
+		// opening: {"mex_share": <ally team's mexes / spots>, "time": <seconds or curve>, "log": <OPENING lines>};
+		// both 0 = no opening rules
 		const Json::Value& opening = econ["opening"];
-		const float openingSec = CMilitaryManager::ReadMapSeconds(circuit, opening["time"], "opening.time", 300.f);
-		openingEnd = openingSec * FRAMES_PER_SEC;
-		isOpening = (openingEnd > 0) && (spSize > 0);
-		openingLogEnd = (isOpening && opening.get("log", true).asBool()) ? openingEnd : -1;
-		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds", mapSize, escortSec,
-				isOpening ? openingSec : 0.f);
+		openingMexShare = std::max(opening.get("mex_share", 0.34f).asFloat(), 0.f);
+		const float openingSec = CMilitaryManager::ReadMapSeconds(circuit, opening["time"], "opening.time", 0.f);
+		openingEnd = openingSec * FRAMES_PER_SEC;  // 0 = no time limit
+		isOpening = ((openingEnd > 0) || (openingMexShare > 0.f)) && (spSize > 0);
+		// With no time limit the log runs until the opening ends (UpdateOpening)
+		openingLogEnd = (isOpening && opening.get("log", true).asBool())
+				? ((openingEnd > 0) ? openingEnd : std::numeric_limits<int>::max() / 2) : -1;
+		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds, mex share %.2f", mapSize,
+				escortSec, isOpening ? openingSec : 0.f, isOpening ? openingMexShare : 0.f);
 	}
 
 	const Json::Value& pull = econ["ms_pull"];
@@ -1193,11 +1197,22 @@ void CEconomyManager::UpdateOpening()
 	const bool isAnySpot = (openSpotCount > 0) || circuit->GetBuilderManager()->GetMexBoard()->IsHolding();
 	noSpotFrame = isAnySpot ? -1 : (noSpotFrame < 0) ? frame : noSpotFrame;
 	const bool isSpotless = (noSpotFrame >= 0) && (frame - noSpotFrame >= OPENING_NO_SPOT);
-	if (isSpotless || (frame >= openingEnd)) {
+	// Our ally team's finished mexes over mex_share of the map's spots
+	CMetalManager* metalMgr = circuit->GetMetalManager();
+	metalMgr->MarkAllyMexes();
+	const bool isMexShare = (openingMexShare > 0.f) && (metalMgr->GetMexCount() > openingMexShare * spots.size());
+	const bool isTimeUp = (openingEnd > 0) && (frame >= openingEnd);
+	if (isSpotless || isMexShare || isTimeUp) {
 		// Builders keep their jobs: nothing is picked again for it
 		isOpening = false;
-		circuit->DLOG("OPENING ends at %i:%02i (%s)", frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60,
-				isSpotless ? "no open spot left" : "time");
+		if ((openingEnd <= 0) && (openingLogEnd >= 0)) {
+			// No time limit: the OPENING lines stop with the next minute's ("opening over")
+			const int minute = FRAMES_PER_SEC * 60;
+			openingLogEnd = (frame / minute + 1) * minute;
+		}
+		circuit->DLOG("OPENING ends at %i:%02i (%s; ally mexes %i of %i spots)", frame / FRAMES_PER_SEC / 60,
+				frame / FRAMES_PER_SEC % 60, isSpotless ? "no open spot left" : isMexShare ? "mex_share" : "time",
+				metalMgr->GetMexCount(), int(spots.size()));
 	}
 }
 
