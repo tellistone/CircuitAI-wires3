@@ -608,6 +608,7 @@ private:
 	int surplusFrame;  // R > D / RELEASE_RATIO since this frame; -1: no surplus
 	int calmFrame;  // calm (ReleaseRiots) since this frame; -1: not calm
 	std::unordered_map<ICoreUnit::Id, int> releasedFrames;  // unit id -> the frame it was released
+	std::unordered_map<int, std::string> convergeWhy;  // debug: raid id -> why converge sent it no pickets
 
 	// RAIDDEF minute
 	float lostMetal;  // our assets killed by counted enemy roles

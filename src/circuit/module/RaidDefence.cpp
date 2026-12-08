@@ -1128,6 +1128,14 @@ void CRaidDefence::UpdateConverge(int frame)
 		it = detachments.erase(it);
 	}
 	std::erase_if(convergeEnds, [this, frame](const auto& kv) { return frame - kv.second >= cfg.convergeCoolFrames; });
+	// Debug: why each raid gets no pickets (the loss line shows it)
+	const bool isLog = circuit->IsDebugLog();
+	convergeWhy.clear();
+	auto note = [this, isLog](const SRaid& r, int i, const std::string& why) {
+		if (isLog) {
+			convergeWhy[r.id] = utils::string_format("post #%i, ", (i >= 0) ? sites[i].id : -1) + why;
+		}
+	};
 	std::vector<bool> isRaided(sites.size(), false);
 	for (const SRaid& r : raids) {
 		const int i = (r.isTracked && !r.isRush) ? FindSoonestHeld(r) : -1;
@@ -1140,27 +1148,41 @@ void CRaidDefence::UpdateConverge(int frame)
 		if (!r.isTracked || r.isRush || (i < 0) || detachments.contains(r.id) || convergeEnds.contains(r.id)
 			|| !IsTarget(r))
 		{
+			note(r, i, !r.isTracked ? "untracked" : r.isRush ? "a rush" : (i < 0) ? "no post"
+					: detachments.contains(r.id) ? "converging" : convergeEnds.contains(r.id) ? "cooling down"
+					: (r.unseenSec > 0.f) ? "out of sight" : "not a target (strongpoints hold it)");
 			continue;
 		}
 		const SSite& s = sites[i];
 		const float held = s.GetHeld();
 		if (held >= cfg.cofFight * r.force) {
+			note(r, i, utils::string_format("its post holds it (%.1f of force %.1f)", held, r.force));
 			continue;
 		}
 		std::vector<std::pair<float, const SGroup*>> lenders;  // arrival, picket group
 		float total = 0.f;
+		float raided = 0.f;  // debug: pickets left out at raided posts ...
+		float slow = 0.f;  // ... and too slow to beat the raid there
 		for (const SGroup& g : groups) {
 			const int k = PostOf(g);
-			if ((k < 0) || isRaided[k] || g.isFleeing || g.task->IsDead()) {
+			if ((k < 0) || g.isFleeing || g.task->IsDead()) {
+				continue;
+			}
+			if (isRaided[k]) {
+				raided += (k != i) ? g.strength : 0.f;
 				continue;
 			}
 			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
 			if (sec < r.siteSec[i]) {
 				lenders.push_back({sec, &g});
 				total += g.strength;
+			} else {
+				slow += g.strength;
 			}
 		}
 		if (held + total < cfg.cofFight * r.force) {
+			note(r, i, utils::string_format("too few: held %.1f + %.1f in time < %.1f (%.1f at raided posts, %.1f too "
+					"slow for its %.0f s)", held, total, cfg.cofFight * r.force, raided, slow, r.siteSec[i]));
 			continue;
 		}
 		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -1172,6 +1194,8 @@ void CRaidDefence::UpdateConverge(int frame)
 		if (taken > 0.f) {
 			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts",
 					r.id, r.force, s.id, held, taken);
+		} else {
+			note(r, i, "no units to take");
 		}
 	}
 }
@@ -2201,6 +2225,11 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 		snprintf(raid, sizeof(raid), "raid #%i, tracked %.0f s before, %.0f s from site #%i then (us %s), attacked %s",
 				r->id, float(frame - h.trackFrame) / FRAMES_PER_SEC, h.raidSec, h.siteId, ours, attack);
 	}
+	std::string converge;  // why converge sent it no pickets, at the last update
+	if (r != nullptr) {
+		auto it = convergeWhy.find(r->id);
+		converge = "; converge: " + ((it != convergeWhy.end()) ? it->second : std::string("sent"));
+	}
 	float nearest = -1.f;  // none
 	for (const SGroup& g : groups) {
 		const float dist = g.pos.distance2D(pos);
@@ -2216,11 +2245,11 @@ void CRaidDefence::LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const
 	}
 	const CCircuitDef* edef = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
 	circuit->DLOG("RAIDDEF loss: %s at (%.0f, %.0f) to %s; nearest group %.0f elmos off; killer %s; raid force %.1f; "
-			"commander %.0f elmos off%s, nearest riot %.0f elmos off (%i anchored), turret cover %.1f",
+			"commander %.0f elmos off%s, nearest riot %.0f elmos off (%i anchored), turret cover %.1f%s",
 			unit->GetCircuitDef()->GetDef()->GetName(), pos.x, pos.z, raid, nearest,
 			(edef != nullptr) ? edef->GetDef()->GetName() : "unknown", (r != nullptr) ? r->force : -1.f,
 			distOf(comm), ((comm != nullptr) && IsCalled(comm)) ? " (called)" : "", riot, (int)anchors.size(),
-			GetCoverAt(pos));
+			GetCoverAt(pos), converge.c_str());
 }
 
 void CRaidDefence::LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const
