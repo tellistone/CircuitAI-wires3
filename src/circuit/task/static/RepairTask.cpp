@@ -72,6 +72,10 @@ void CSRepairTask::Update()
 		manager->AbortTask(this);
 	} else if ((++updCount % 4 == 0) && !units.empty()) {
 		const int frame = circuit->GetLastFrame();
+		// Refresh the friendly list before taking the target from it: AssistNext and PickAssistJob below refresh it too,
+		// and a refresh deletes every CAllyUnit, so a pointer taken before a later refresh in this frame would dangle.
+		// A refresh is once per frame, so the one here makes the rest no-ops
+		circuit->UpdateFriendlyUnits();
 		CAllyUnit* repTarget = circuit->GetFriendlyUnit(targetId);
 		if (repTarget == nullptr) {
 			manager->AbortTask(this);

@@ -834,6 +834,20 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **The commander's plop no longer fails at the start.** The factory site search gave up on a facing when the nearest
+  site it found had no room in front of the exit (often because the commander itself stood there), and with all four
+  facings failed the plop went to patrol about a random base mid-map, so no first factory came. About 1 start in 3
+  hit it on the first try; most recovered, but some never built a factory and lost in 6 to 9 minutes. The exit test
+  is now part of the search, which goes on to the next site.
+
+- **A first factory is no longer held back by low income.** With no factory at all, the factory job waited until
+  metal income outgrew a caretaker's build power (about 10 m/s) or the 9 to 13 minute switch timer ran out. Now one is
+  queued whenever none exists.
+
+- **Fixed a crash in the caretakers' repair job.** It took its target from the friendly unit list, then asked for the
+  caretakers' next jobs, which rebuild that list and free the target, and then read the target again. It now
+  refreshes the list first, so later refreshes in the same frame don't happen.
+
 - **Melee spread and blasts now reach raid groups on moving targets.** A raid group chasing a moving target
   (`ISquadTask::IsMoving`) sent every unit a direct attack, so its melee units (Pyro, Scorcher, Dirtbag, Flea) all
   walked onto that one target, a moving commander included, and `attack_melee_max` and `attack_melee_blast` never
