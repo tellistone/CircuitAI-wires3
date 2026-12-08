@@ -13,6 +13,7 @@
 
 #include <limits>
 #include <map>
+#include <set>
 
 namespace circuit {
 
@@ -162,22 +163,18 @@ protected:
 	// Is enemy's death explosion a blast for this melee unit (quota.attack_melee_blast): it deals at least that x the
 	// unit's health and reaches its close spots. Never for a mobile bomb, whose own death is its weapon
 	bool IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// An armed ground assault, riot, scout or raider on an enemy type with a shield and no weapon (shield constructor)
-	// whose shield its normal spots may be outside: it closes in as a melee unit does (IsCloseSpot), inside the bubble
-	bool IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// An armed ground assault, riot, scout or raider on an enemy type with the "always_melee" attribute: it closes in as
-	// a melee unit does (IsCloseSpot)
-	bool IsMeleeTarget(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
-	// A shield diver or a unit on an "always_melee" target: melee close spots against this enemy without the melee tag
+	// An armed ground assault, riot, scout or raider closes in as a melee unit does (IsCloseSpot) on a ground enemy type
+	// with the "always_melee" attribute, or on one with a shield and no weapon (shield constructor) whose shield its
+	// normal spots may be outside (shield dive). Not spread to other enemies (AssignMeleeTargets: ranged past the cap)
 	bool IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// How far a melee unit keeps from enemy's centre to be out of its blast (its radius + the unit's body); 0: no blast
 	float GetBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// A blast its weapon reaches past from outside (FIRE_RADIUS x its range beyond GetBlastKeep)
 	bool IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	void LogBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const;  // DLOG when it turns to that enemy
-	// Does a melee unit, a shield diver or a unit on an "always_melee" target close in on this enemy (close spots, with melee spots on)? Not on a blast its
-	// weapon reaches past (a normal firing spot, as ranged units pick, none inside the blast); on a blast it can't fire
-	// at from outside it does
+	// Does a melee unit, or an IsCloseIn one not past the cap (closeOverflow), close in on this enemy (close spots, with
+	// melee spots on)? Not on a blast its weapon reaches past (a normal firing spot, as ranged units pick, none inside
+	// the blast); on a blast it can't fire at from outside it does
 	bool IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// How many melee units of this kind may close in on enemy at once: bodies round its close-spot ring, at most
 	// quota.attack_melee_max
@@ -186,9 +183,10 @@ protected:
 	// close spot by another enemy, until that dies. Then the nearest ones closing in on the target (those already on
 	// it first) take it up to its cap, each of the rest the nearest other enemy in sight within attack_melee_spread
 	// of it that it can hit and may chase, isn't a blast for it, has room and isn't banned (meleeBans). Units left
-	// out (no such enemy) attack the target as before, over its cap
+	// out (no such enemy) attack the target as before, over its cap. IsCloseIn units share the cap but are never sent
+	// elsewhere: past it they fight the target from range (closeOverflow)
 	void AssignMeleeTargets(const std::vector<SFireClaim>& claims, int frame,
-			std::map<CCircuitUnit*, CEnemyInfo*>& outTargets) const;
+			std::map<CCircuitUnit*, CEnemyInfo*>& outTargets);
 	// Attack's order for a melee unit AssignMeleeTargets sent to another enemy: to a safe close spot next to it, the
 	// same search as on the group's target. false: none (the enemy is banned for all our melee units a while), and
 	// Attack orders the unit on the group's target instead
@@ -326,6 +324,8 @@ protected:
 	std::map<CCircuitUnit*, SFireSpot> fireSpots;
 	// Other enemies with no safe close spot by them lately, until when (AttackMeleeOther; pointers only compared)
 	std::map<const CEnemyInfo*, int> meleeBans;
+	// IsCloseIn units past the target's melee cap at the last AssignMeleeTargets: ranged spots (pointers only compared)
+	std::set<CCircuitUnit*> closeOverflow;
 	// Threat allowed at a spot for this strength (tasks with an escape override it)
 	virtual float GetAllowedThreatAt(const springai::AIFloat3& pos, float strength) const {
 		return std::numeric_limits<float>::max();
