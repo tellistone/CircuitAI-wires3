@@ -117,6 +117,7 @@ void CBFactoryTask::OnUnitIdle(CCircuitUnit* unit)
 void CBFactoryTask::ReplaceSite(CCircuitUnit* unit)
 {
 	if (++buildFails > TASK_RETRIES) {  // boxed in: an ordinary first factory job takes over (it still plops)
+		manager->GetCircuit()->DLOG("PLOP dropped after %i failed sites", buildFails - 1);
 		manager->AbortTask(this);
 		return;
 	}
@@ -207,21 +208,13 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 		}
 		return false;
 	};
-	CTerrainManager::TerrainPredicate predicate = [this, terrainMgr, factoryMgr, builder, &isAvoidUnits, &isBadSite](
-			const AIFloat3& p) {
-		return ((nanoNeed == 0) || (factoryMgr->CountOrphanNanosAt(p) >= nanoNeed))
-				&& terrainMgr->CanReachAtSafe(builder, p, builder->GetCircuitDef()->GetBuildDistance())
-				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)));
-	};
+	// Room in front of the exit, so units can leave: the footprint moved DEFAULT_SLACK toward the facing must be buildable
+	// too. Part of the search, not a test of the one site it returns: that site is the nearest one, often beside the
+	// builder, whose own body can be in the way, and failing it failed the facing, and all 4 at once failed the job (on
+	// the plop that sent the commander to patrol about a random base mid-map: no first factory)
 	CMap* map = circuit->GetMap();
-	auto checkFacing = [this, map, terrainMgr, &predicate, &searchPos, &searchRad]() {
-		AIFloat3 bp = terrainMgr->FindBuildSite(buildDef, searchPos, searchRad, facing, predicate);
-		if (!utils::is_valid(bp)) {
-			return false;
-		}
-
-		// decides if a factory should face the opposite direction due to bad terrain
-		AIFloat3 posOffset = bp;
+	auto hasExit = [this, map](const AIFloat3& p) {
+		AIFloat3 posOffset = p;
 		const float size = DEFAULT_SLACK;
 		switch (facing) {
 			default:
@@ -238,11 +231,22 @@ void CBFactoryTask::FindBuildSite(CCircuitUnit* builder, const AIFloat3& pos, fl
 				posOffset.x -= size;
 			} break;
 		}
-		if (map->IsPossibleToBuildAt(buildDef->GetDef(), posOffset, facing)) {
-			SetBuildPos(bp);
-			return true;
+		return map->IsPossibleToBuildAt(buildDef->GetDef(), posOffset, facing);
+	};
+	CTerrainManager::TerrainPredicate predicate = [this, terrainMgr, factoryMgr, builder, &isAvoidUnits, &isBadSite, &hasExit](
+			const AIFloat3& p) {
+		return ((nanoNeed == 0) || (factoryMgr->CountOrphanNanosAt(p) >= nanoNeed))
+				&& terrainMgr->CanReachAtSafe(builder, p, builder->GetCircuitDef()->GetBuildDistance())
+				&& !(isAvoidUnits && (isBadSite(p) || IsOccupied(p, facing, builder)))
+				&& hasExit(p);
+	};
+	auto checkFacing = [this, terrainMgr, &predicate, &searchPos, &searchRad]() {
+		AIFloat3 bp = terrainMgr->FindBuildSite(buildDef, searchPos, searchRad, facing, predicate);
+		if (!utils::is_valid(bp)) {
+			return false;
 		}
-		return false;
+		SetBuildPos(bp);
+		return true;
 	};
 
 	int startFacing = facing;

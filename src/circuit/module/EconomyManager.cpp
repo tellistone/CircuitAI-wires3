@@ -2001,14 +2001,18 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
 	}
-	if ((factoryPower >= factoryFactor) && !isSwitchTime) {
+	// No factory at all (the plop failed, or the only factory died with no rebuild owed): one is due now, whatever the
+	// income. The build power test below compares income with nano power only, so under ~10 m/s it would wait for the
+	// switch timer (9 to 13 min), with nothing to build units or constructors meanwhile
+	const bool isNoFactory = (factoryMgr->GetFactoryCount() == 0);
+	if ((factoryPower >= factoryFactor) && !isSwitchTime && !isNoFactory) {
 		return nullptr;
 	}
 
 	/*
 	 * check nanos
 	 */
-	if (!isSwitchTime) {
+	if (!isSwitchTime && !isNoFactory) {
 		CCircuitUnit* factory = factoryMgr->NeedUpgrade();
 		if ((factory != nullptr) && assistDef->IsAvailable(frame)) {
 			AIFloat3 buildPos = factory->GetPos(frame);
@@ -2643,7 +2647,13 @@ void CEconomyManager::StartCommander(ICoreUnit::Id unitId, int retries)
 			IBuilderTask* task = builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, buildPos,
 															SQUARE_SIZE, true, true, 0);
 			static_cast<ITaskManager*>(builderMgr)->AssignTask(unit, task);
+			circuit->DLOG("PLOP %s queued at (%.0f, %.0f) on frame %i", facDef->GetDef()->GetName(), buildPos.x, buildPos.z,
+					frame);
+		} else {
+			circuit->DLOG("PLOP none: no factory type fits at (%.0f, %.0f)", pos.x, pos.z);
 		}
+	} else {
+		circuit->DLOG("PLOP none: the commander has no facplop on frame %i", frame);
 	}
 
 	if (!isStart) {
