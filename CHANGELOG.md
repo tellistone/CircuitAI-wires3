@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence: fewer factory turrets (`fortify_share`, 0.67).** A factory gets its raid turret when its shortfall
+  is at least one raider; the shortfall now counts this share of the enemy force there (was all of it), less what
+  holds it in time (turret cover, anchored riots, the called commander and pickets). The commander's call still uses
+  the whole force. 1: as before.
+
 - **Constructors are defended where they stand, and bare ones get pickets first.** A constructor's site is where it
   is, following it as it walks (it was its job's spot), still worth its cost plus its job's. It joins another site
   only within `builder_join_dist` (350; it was 600, which energy keeps). Sites are made again every second (was 2 s).

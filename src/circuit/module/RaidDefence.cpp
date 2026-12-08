@@ -1825,11 +1825,12 @@ AIFloat3 CRaidDefence::GetCallSpot(CCircuitUnit*& outFactory) const
 
 void CRaidDefence::UpdateFortify()
 {
-	// Each factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a turret at its
-	// edge on the side with the least turret cover (GetFortifySide; nearest the raid among equals), if the constructors
-	// that come can build it before the raid (each for the time it has there: the free ones, the commander only called
-	// there), while fewer than fortify_max turrets stand within its turret's range; once started it is finished. While
-	// a raid comes, the constructors that get there in time are pulled to it
+	// Each factory with a shortfall of at least one raider (against fortify_share of the enemy force there) that a raid
+	// reaches within horizon_sec gets a turret at its edge on the side with the least turret cover (GetFortifySide;
+	// nearest the raid among equals), if the constructors that come can build it before the raid (each for the time it
+	// has there: the free ones, the commander only called there), while fewer than fortify_max turrets stand within its
+	// turret's range; once started it is finished. While a raid comes, the constructors that get there in time are
+	// pulled to it
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	const float minShort = std::max(oneRaider, THREAT_MIN);
 	for (const SSite& s : sites) {
@@ -1838,8 +1839,8 @@ void CRaidDefence::UpdateFortify()
 			continue;
 		}
 		IBuilderTask* job = builderMgr->FindSiegeDefence(factory);
-		CCircuitDef* ddef = ((job == nullptr) && (s.GetShortfall() >= minShort)) ? builderMgr->GetSiegeDefenceDef(s.pos)
-				: nullptr;
+		const bool isShort = (s.GetShortfall(cfg.fortifyShare) >= minShort);
+		CCircuitDef* ddef = ((job == nullptr) && isShort) ? builderMgr->GetSiegeDefenceDef(s.pos) : nullptr;
 		const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
 		if ((ddef != nullptr) && (CountTurrets(facPos, ddef->GetMaxRange()) < cfg.fortifyMax)) {
 			float work = 0.f;  // build power x the seconds each one that comes has there before the raid

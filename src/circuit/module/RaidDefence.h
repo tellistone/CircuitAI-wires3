@@ -145,12 +145,12 @@ class ISquadTask;
  *   are out of its reach), and not called again for posture_hold_sec after (unless another site took it). There it
  *   builds the factory's turret, fights at home, or stands at its spot between the raid and our static nearest it (as
  *   an anchored riot, by its own range; else the site; CBuilderManager).
- * - Fortification: a factory with a shortfall of at least one raider that a raid reaches within horizon_sec gets a
- *   turret at its edge on the side with the least turret cover a turret's range out (nearest the raid among equals),
- *   on the nearest open site there that covers all of the factory, threat or not, if the constructors can build it
- *   before the raid (each for the time it has there) and fewer than fortify_max turrets stand within that turret's
- *   range of the factory; once started it is finished. The constructors that get there in time are pulled, nearest
- *   first, till it builds in strongpoint_build_sec.
+ * - Fortification: a factory with a shortfall of at least one raider (the enemy force there x fortify_share) that a
+ *   raid reaches within horizon_sec gets a turret at its edge on the side with the least turret cover a turret's range
+ *   out (nearest the raid among equals), on the nearest open site there that covers all of the factory, threat or not,
+ *   if the constructors can build it before the raid (each for the time it has there) and fewer than fortify_max
+ *   turrets stand within that turret's range of the factory; once started it is finished. The constructors that get
+ *   there in time are pulled, nearest first, till it builds in strongpoint_build_sec.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
  * and calm raider guards while a raid is on, nearest our base first, within horizon_sec + the time R has been short
  * of their travel (any distance while outnumbered); release immunity is off while a raid is on. Release while
@@ -217,6 +217,7 @@ public:
 		float interposeNearSec = 6.f;
 		float interposeFarSec = 12.f;
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
+		float fortifyShare = 0.67f;  // fortify_share: the factory's turret counts this share of the enemy force there
 		int fortifyMax = 4;  // fortify_max: no fortify job while this many turrets stand within its turret's range
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
@@ -411,7 +412,7 @@ private:
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
 		float GetHeld() const { return pickets + cover + anchors + comm; }  // our strength there in time
-		float GetShortfall() const { return force - GetHeld(); }
+		float GetShortfall(float share = 1.f) const { return force * share - GetHeld(); }  // share: of the force
 		float GetSteady() const { return cover + riots + guards; }  // what holds it in time or not (picket_shortfall)
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type
 	};
