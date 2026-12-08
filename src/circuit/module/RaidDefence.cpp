@@ -318,9 +318,9 @@ void CRaidDefence::UpdateCover(int frame)
 void CRaidDefence::UpdateSites(int frame)
 {
 	// Our finished statics: each factory its own site, mexes by metal cluster; energy and our ground constructors (the
-	// commander aside: a strongpoint of its own; each at its job, else where it stands) join the nearest site within
-	// SITE_JOIN_DIST (else their own); then the two nearest sites merge till max_sites are left. A site keeps the id,
-	// map, poor mark and watch of an old one within SITE_KEEP_DIST
+	// commander aside: a strongpoint of its own; each where it stands) join the nearest site within SITE_JOIN_DIST (a
+	// constructor builder_join_dist; else their own); then the two nearest sites merge till max_sites are left. A site
+	// keeps the id, map, poor mark and watch of an old one within SITE_KEEP_DIST
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
@@ -350,6 +350,7 @@ void CRaidDefence::UpdateSites(int frame)
 		CCircuitUnit* unit;
 		AIFloat3 pos;
 		float value;
+		float dist;  // it joins a site this near
 	};
 	std::vector<SJoin> joins;
 	for (auto& kv : circuit->GetTeamUnits()) {
@@ -360,7 +361,7 @@ void CRaidDefence::UpdateSites(int frame)
 			continue;
 		}
 		if (economyMgr->IsEnergyDef(cdef)) {
-			joins.push_back({unit, pos, valueOf(cdef, pos)});
+			joins.push_back({unit, pos, valueOf(cdef, pos), SITE_JOIN_DIST});
 			continue;
 		}
 		const int spot = cdef->IsMex() ? metalMgr->FindNearestSpot(pos) : -1;
@@ -385,13 +386,13 @@ void CRaidDefence::UpdateSites(int frame)
 		const IBuilderTask* job = (task->GetType() == IUnitTask::Type::BUILDER)
 				? static_cast<const IBuilderTask*>(task) : nullptr;
 		const bool isAt = (job != nullptr) && utils::is_valid(job->GetPosition());
-		const AIFloat3 pos = isAt ? job->GetPosition() : unit->GetPos(frame);
-		const CCircuitDef* jobDef = isAt ? job->GetBuildDef() : nullptr;
-		joins.push_back({unit, pos, cdef->GetCostM() + ((jobDef != nullptr) ? valueOf(jobDef, pos) : 0.f)});
+		const CCircuitDef* jobDef = isAt ? job->GetBuildDef() : nullptr;  // none: a repair, reclaim, ...
+		const float jobValue = (jobDef != nullptr) ? valueOf(jobDef, job->GetPosition()) : 0.f;
+		joins.push_back({unit, unit->GetPos(frame), cdef->GetCostM() + jobValue, cfg.builderJoinDist});
 	}
 	for (const SJoin& j : joins) {
 		const int i = FindNearestSite(next, j.pos, [&j](const SSite& s) {
-			return s.pos.SqDistance2D(j.pos) < SQUARE(SITE_JOIN_DIST);
+			return s.pos.SqDistance2D(j.pos) < SQUARE(j.dist);
 		});
 		addStatic((i >= 0) ? next[i] : addSite(j.pos), j.unit, j.pos, j.value);
 	}
@@ -1211,7 +1212,8 @@ void CRaidDefence::UpdatePickets()
 	// for the least travel; then the post with the most that no raid makes for gives its unit nearest the fewest one,
 	// while 2 apart. picket_shortfall counts what a post holds steadily by power (GetSteady and its units, in our
 	// raiders' mean), the fewest in whole pickets. With concentration the fewest and the most are against each post's
-	// share (GetPicketShares). No posts (no sites): they keep their orders
+	// share (GetPicketShares). A post with a bare builder (SSite::isBareBuilder) and no riot or picket goes first. No
+	// posts (no sites): they keep their orders
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
@@ -1220,6 +1222,7 @@ void CRaidDefence::UpdatePickets()
 	const float one = (cfg.isPicketShortfall && (raiderPower > 0.f)) ? raiderPower / raiderCount : 0.f;
 	auto weight = [this, one](CCircuitUnit* unit) { return (one > 0.f) ? GetOurPower(unit) / one : 1.f; };
 	std::vector<float> load(sites.size(), 0.f);
+	std::vector<size_t> count(sites.size(), 0);  // pickets
 	std::vector<bool> isPost(sites.size(), false);
 	for (int i : posts) {
 		isPost[i] = true;
@@ -1232,6 +1235,7 @@ void CRaidDefence::UpdatePickets()
 		}
 		const int i = PostOf(g);
 		if ((i >= 0) && isPost[i]) {
+			count[i] += g.task->GetAssignees().size();
 			for (CCircuitUnit* unit : g.task->GetAssignees()) {
 				load[i] += weight(unit);
 			}
@@ -1252,7 +1256,9 @@ void CRaidDefence::UpdatePickets()
 	auto gap = [&](int a, int b) { return (load[a] - load[b]) - (share[a] - share[b]) * total; };
 	auto fewest = [&]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
-			return std::make_pair(share[posts[k]] * total - std::floor(load[posts[k]]), -sites[posts[k]].earlyAny);
+			const SSite& s = sites[posts[k]];
+			const bool isBare = s.isBareBuilder && (s.riotCount == 0) && (count[posts[k]] == 0);
+			return std::make_tuple(isBare, share[posts[k]] * total - std::floor(load[posts[k]]), -s.earlyAny);
 		})];
 	};
 	auto sec = [this](int i, CCircuitUnit* unit) { return GetArriveSec(sites[i], unit); };
@@ -1264,6 +1270,7 @@ void CRaidDefence::UpdatePickets()
 		});
 		deals.emplace_back(i, *it);
 		load[i] += weight(*it);
+		++count[i];
 		free.erase(it);
 	}
 	// The quiet posts (no raid due within horizon_sec) trade units while that cuts their total travel
