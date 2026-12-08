@@ -376,7 +376,26 @@ void CCircuitUnit::CmdJumpTo(const AIFloat3& pos, short options, int timeout)
 
 void CCircuitUnit::CmdAttackGround(const AIFloat3& pos, short options, int timeout)
 {
+	if (IsPlanted()) {
+		return;
+	}
 	unit->ExecuteCustomCommand(CMD_ATTACK_GROUND, {pos.x, pos.y, pos.z}, options, timeout);
+}
+
+void CCircuitUnit::CmdAttack(CEnemyInfo* enemy, short options, int timeout)
+{
+	if (IsPlantHeld(enemy)) {
+		return;
+	}
+	unit->Attack(enemy->GetUnit(), options, timeout);
+}
+
+void CCircuitUnit::CmdPatrolTo(const AIFloat3& pos, short options, int timeout)
+{
+	if (IsPlanted()) {
+		return;
+	}
+	unit->PatrolTo(pos, options, timeout);
 }
 
 void CCircuitUnit::CmdWantedSpeed(float speed)

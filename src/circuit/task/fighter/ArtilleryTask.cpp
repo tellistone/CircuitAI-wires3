@@ -89,7 +89,7 @@ void CArtilleryTask::AssignTo(CCircuitUnit* unit)
 {
 	IFighterTask::AssignTo(unit);
 
-	unit->GetUnit()->SetMoveState(0);
+	unit->GetUnit()->SetMoveState(GetMoveState(unit));
 
 	int squareSize = manager->GetCircuit()->GetPathfinder()->GetSquareSize();
 	CCircuitDef* cdef = unit->GetCircuitDef();
@@ -107,7 +107,6 @@ void CArtilleryTask::AssignTo(CCircuitUnit* unit)
 void CArtilleryTask::RemoveAssignee(CCircuitUnit* unit)
 {
 	SetAttacking(unit, nullptr);  // its own fire state back
-	SetSetPieceHold(unit, false);
 	IFighterTask::RemoveAssignee(unit);
 	if (units.empty()) {
 		manager->AbortTask(this);
@@ -152,9 +151,10 @@ void CArtilleryTask::OnUnitIdle(CCircuitUnit* unit)
 	// Anti-heavy mode: our own Stops (StopAttack, HoldHere) and a finished attack make the unit idle. Keep the task
 	// (route, safety walk, flee timer) and decide again on the next Update, not from within the engine's idle event.
 	// Plain artillery the same after our own Stop (a shielded mobile's hold): a new task would only send it again.
-	// A set piece's artillery always: a new task would lose the set piece
+	// A set piece's artillery always: a new task would lose the set piece. A planted unit always ("plant": the idle is
+	// the planting Stop's)
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC)
+	if (isAntiHeavy || (frame - stopFrame <= FRAMES_PER_SEC) || unit->IsPlanted()
 		|| manager->GetCircuit()->GetMilitaryManager()->GetSetPiece()->HasArty(this))
 	{
 		unit->ForceUpdate(frame);
@@ -167,7 +167,7 @@ void CArtilleryTask::OrderAttack(CCircuitUnit* unit, CEnemyInfo* target, int fra
 {
 	unit->GetTravelAct()->StateWait();
 	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+		unit->CmdAttack(target, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 	)
 }
 
@@ -204,7 +204,6 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 	CCircuitAI* circuit = manager->GetCircuit();
 	const CSetPiece* setPiece = circuit->GetMilitaryManager()->GetSetPiece();
 	const bool isSetPiece = setPiece->HasArty(this);
-	SetSetPieceHold(unit, isSetPiece && setPiece->IsArtyHeld());
 
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
@@ -373,24 +372,12 @@ CEnemyInfo* CArtilleryTask::FindSetPieceTarget(CCircuitUnit* unit, const AIFloat
 	return bestTarget;
 }
 
-void CArtilleryTask::SetSetPieceHold(CCircuitUnit* unit, bool isOn)
-{
-	if (isSetPieceHold == isOn) {
-		return;
-	}
-	isSetPieceHold = isOn;
-	TRY_UNIT(manager->GetCircuit(), unit,
-		unit->GetUnit()->SetFireState(GetFireState(unit));
-	)
-}
-
 int CArtilleryTask::GetFireState(CCircuitUnit* unit) const
 {
-	const int own = unit->GetCircuitDef()->GetFireState();
 	if (isAntiHeavy && isAttacking) {
 		return CCircuitDef::FireType::RETURN;
 	}
-	return isSetPieceHold ? std::min(own, static_cast<int>(CCircuitDef::FireType::RETURN)) : own;
+	return unit->GetCircuitDef()->GetFireState();
 }
 
 void CArtilleryTask::RunFireQuery(CCircuitUnit* unit, float goalRange, const F3Vec& goals, Goal goal, bool isUpdating)
@@ -1061,7 +1048,7 @@ void CArtilleryTask::SetAttacking(CCircuitUnit* unit, CEnemyInfo* enemy)
 		isAttacking = isOn;
 		if (isAntiHeavy) {
 			TRY_UNIT(manager->GetCircuit(), unit,
-				unit->GetUnit()->SetFireState(GetFireState(unit));  // the set piece's hold kept
+				unit->GetUnit()->SetFireState(GetFireState(unit));
 				unit->CmdFireAtRadar(!isOn);
 			)
 			if (isOn) {

@@ -118,18 +118,22 @@ public:
 	 *            in LOS and in its weapon range, or a "plant".threats enemy seen lately has it in its weapon range
 	 *            (behaviour.json "plant"; CMilitaryManager::UpdatePlant)
 	 * LIGHT_PLANT: PLANT for targets only, released to move by a retreat, an escape or a too-threatened spot
-	 *            (behaviour.json "light_plant"; CMilitaryManager::UpdatePlant). PLANT wins if both
+	 *            (behaviour.json "light_plant"; CMilitaryManager::UpdatePlant). PLANT wins if both. A per-unit
+	 *            "light_plant" block sets it too
 	 * KITE:      an enemy of this type is kited: our ranged units with firing spots keep out of quota.kite x their range
 	 *            of it, whatever they target (IFighterTask::FindFireSpot)
 	 * PROTECT:   an anti-heavy squad or artillery task holding a unit of this type is a protect ward (quota.protect)
 	 * SOLO_HUNT: a solo hunter (quota.solo_hunt) whatever its role, so raid defence uses it as a riot: it anchors at a
 	 *            site and cuts the reserve's target, and it is never one of the reserve's raiders
+	 * ALWAYS_MELEE: an enemy of this type is closed in on: our armed ground scouts, raiders, assaults and riots attack
+	 *            it as if they had MELEE (close firing spots right next to it; IFighterTask::IsCloseIn), up to the melee
+	 *            cap (quota.attack_melee_max; the rest from range). Not on aircraft; "kite" on the same type wins
 	 */
 	enum class AttrType: RoleT {NONE = -1,
 		MELEE = 0, BOOST, NO_JUMP, NO_STRAFE,
 		STOCK, SIEGE, RET_HOLD, RET_FIGHT,
 		JUMP, DG_COST, DG_STILL, ANTI_STAT,
-		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT, LIGHT_PLANT, _SIZE_};
+		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT, LIGHT_PLANT, ALWAYS_MELEE, _SIZE_};
 	enum AttrMask: RoleM {
 		MELEE = 0x00000001, BOOST   = 0x00000002, NO_JUMP  = 0x00000004, NO_STRAFE = 0x00000008,
 		STOCK = 0x00000010, SIEGE   = 0x00000020, RET_HOLD = 0x00000040, RET_FIGHT = 0x00000080,
@@ -137,7 +141,7 @@ public:
 		REARM = 0x00001000, NO_DGUN = 0x00002000, PRIO_REPAIR = 0x00004000, GUARDED = 0x00008000,
 		RAID_TARGET = 0x00010000, NO_FORM = 0x00020000, CLOAK_ROUTE = 0x00040000,
 		PLANT = 0x00080000, KITE = 0x00100000, PROTECT = 0x00200000, SOLO_HUNT = 0x00400000,
-		LIGHT_PLANT = 0x00800000};
+		LIGHT_PLANT = 0x00800000, ALWAYS_MELEE = 0x01000000};
 	using AttrT = std::underlying_type<AttrType>::type;
 	using AttrM = std::underlying_type<AttrMask>::type;
 
@@ -233,6 +237,7 @@ public:
 	bool IsAttrKite()       const { return attr & AttrMask::KITE; }
 	bool IsAttrProtect()    const { return attr & AttrMask::PROTECT; }
 	bool IsAttrSoloHunt()   const { return attr & AttrMask::SOLO_HUNT; }
+	bool IsAttrAlwaysMelee() const { return attr & AttrMask::ALWAYS_MELEE; }
 	bool IsAttrAny(AttrM value) const { return (attr & value) != 0; }
 
 	bool IsHoldFire()   const { return fireState == FireType::HOLD; }
@@ -444,6 +449,10 @@ public:
 	// behaviour.json per unit "builder_flee_margin"; unset = use retreat.builder_flee's margin
 	void SetBuilderFleeMargin(float value) { builderFleeMargin = value; isBuilderFleeMarginSet = true; }
 	float GetBuilderFleeMargin(float defaultValue) const { return isBuilderFleeMarginSet ? builderFleeMargin : defaultValue; }
+	// behaviour.json per unit "light_plant": {"danger", "reach"}; < 0 = unset, use the "light_plant" block's value
+	void SetLightPlant(float danger, float reach) { lightPlantDanger = danger; lightPlantReach = reach; }
+	float GetLightPlantDanger(float defaultValue) const { return (lightPlantDanger < 0.f) ? defaultValue : lightPlantDanger; }
+	float GetLightPlantReach(float defaultValue) const { return (lightPlantReach < 0.f) ? defaultValue : lightPlantReach; }
 	// behaviour.json per unit "antiheavy_max_group": most units of this type in one anti-heavy squad; 0 = no limit
 	void SetAhMaxGroup(int value) { ahMaxGroup = value; }
 	int GetAhMaxGroup() const { return ahMaxGroup; }
@@ -620,6 +629,8 @@ private:
 	float ahFleeMargin = -1.f;
 	bool isAhFleeMarginSet = false;
 	float builderFleeMargin = -1.f;
+	float lightPlantDanger = -1.f;
+	float lightPlantReach = -1.f;
 	bool isBuilderFleeMarginSet = false;
 	int ahMaxGroup = 0;
 	float reloadScoot = 0.f;

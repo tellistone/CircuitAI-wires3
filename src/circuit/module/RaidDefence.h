@@ -41,11 +41,8 @@ class ISquadTask;
  * it
  * may attack and whether a fight is the plan's, and the plan wins.
  * One number decides: the correlation of forces (COF) at a spot, our strength that can be there plus the turret cover
- * and
- * strongpoints there, over the enemy's force there by the force balance (CAttackBalance::GetForceAt, aircraft aside).
- * cof_attack and above attacks, cof_fight and above fights where it stands, under cof_withdraw withdraws. A move toward
- * the enemy waits till the posture has held posture_hold_sec, but an attack from the screen or from another attack and
- * a move toward safety are at once.
+ * and strongpoints there, over the enemy's force there by the force balance (CAttackBalance::GetForceAt, aircraft
+ * aside). A converge goes in to cof_attack and keeps at cof_fight.
  * Measure, each second:
  * - Raids (enemy groups): CEnemyManager::MakeBlobs over the counted enemies (an enemy_roles type, or a commander or a
  *   mobile riot: a rush; mobile, not flying, armed against land or water, seen within horizon_sec and fading to half
@@ -54,79 +51,62 @@ class ISquadTask;
  *   at its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked:
  *   it reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked), or it is hitting our assets (a member
  *   hit our mex, constructor or factory within ATTACKER_FRAMES; a merged site's far mex too). A rush is the set piece's
- *   (CSetPiece): not in T, and the main body's target only at a strongpoint while the set piece isn't on it.
+ *   (CSetPiece): not in T, and a converge's target only at a strongpoint while the set piece isn't on it.
  * - Sites: our finished factories (each its own), mexes (by metal cluster), energy and our ground constructors (the
- *   commander aside; each at its job, else where it stands; joining a site within SITE_JOIN_DIST), at most max_sites
- *   (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our ground, and an
- *   outlying expansion keeps its own), and two within site_merge_dist merge too (not two factories), made again every
- *   SITE_FRAMES. Value: half the metal cost, + a mex spot's income
- *   x INCOME_SEC; a constructor its full cost + its job's (a mex it builds as much as a finished one). Each has a
- *   threat-aware travel map (CTravelMap) for our raiders' movement type: our time to it, and read at a raid's spot and
- *   speed, the raid's. Its earliest raid (rushes too), and with the phantoms in standby. Cover: the turrets covering
- *   its weakest static. Poor: cover, anchors and the called commander beat the biggest tracked raid reaching it (Bmax
- *   when none), kept down to POOR_KEEP of that; else attractive. A fire sack: a factory's site, or one with cover or
- *   anchors.
+ *   commander aside; each where it stands; joining a site within SITE_JOIN_DIST, a constructor builder_join_dist), at
+ *   most max_sites (the two nearest merge, into a factory's or the more valuable one: the sites stay spread over our
+ *   ground, and an outlying expansion keeps its own), and two within site_merge_dist merge too (not two factories),
+ *   made again every SITE_FRAMES. Value: half the metal cost, + a mex spot's income x INCOME_SEC; a constructor its
+ *   full cost + its job's (a mex it builds as much as a finished one). Each has a threat-aware travel map (CTravelMap)
+ *   for our raiders' movement type: our time to it, and read at a raid's spot and speed, the raid's. Its earliest raid
+ *   (rushes too), and with the phantoms in standby. Cover: the turrets covering its weakest static. Poor: cover,
+ *   anchors and the called commander beat the biggest tracked raid reaching it (Bmax when none), kept down to POOR_KEEP
+ *   of that; else attractive. A fire sack: a factory's site, or one with cover or anchors.
  * - Our strength at a site, interposed in time: at its post spot (outside it toward its earliest raid: anchor_leash
  *   past its static farthest out that way, or half the way left; GetOuterSpot) before that raid gets there (ours: to
  *   the site by its map and out to the spot, 0 within ANCHOR_MOVE_DIST of the spot; the raid's: its tE less the spot's
- *   hop at its speed). Those: the riots anchored to it (or at their own spot), the commander called to it, and the main
- *   body: at its fire sack while withdrawing, else at every site it interposes at (dispersed: its pickets). A site's
- *   shortfall: its force over those and its cover. With raid_factor each unit of ours (turrets too) counts x its
- *   raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids' threat has theirs.
+ *   hop at its speed). Those: the riots anchored to it (or at their own spot), the commander called to it, and its
+ *   pickets. A site's shortfall: its force over those and its cover. With raid_factor each unit of ours (turrets too)
+ *   counts x its raid_thr_mod (GetUnitPowerMod), here and in our groups' own judgments, as the raids' threat has
+ *   theirs.
  * - T: the tracked raids (not rushes) reaching an attractive site within TRACK_KEEP x horizon_sec. Bmax: the biggest
  *   raid seen, a peak halving every BMAX_HALF_FRAMES, never below one raider's. D, the reserve's target: margin x T
  *   less riot_cut x the plain power (GetCoverPower, no raid_thr_mod) of the anchored riots, wherever they stand, at
  *   most max_share of our raid groups' strength (no cap while outnumbered), never below the standing pickets:
  *   min_share of our raiders of the roles, rounded up to whole units.
- * Dispersal (disperse_sec): while no raid needs the main body, the defence units are pickets, spread a unit at a time
- * over the posts (the attractive sites; none: every site): each free one (the main body's, a detachment's, a gone
- * post's; not one fighting or fleeing) to the post with the fewest, the soonest raided (or phantom) first, and one (not
- * fighting) from the post with the most to that one while they are 2 apart. A post's pickets (a body of their own) are
- * its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the site within horizon_sec
- * (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its soonest approach (the
- * phantom; at most at it). Else they wait at its post spot (towards its earliest raid). They may attack that raid once
- * it is tracked, and keep their own escape; they count at the site if interposed in time. A tracked raid (not a rush)
- * needs the main body when, at the attractive site it reaches soonest, its pickets (those interposed in time; while one
- * main body, the whole units it would get if the defenders were dealt out now, no more than the main body has there in
- * time) with the site's cover, anchors and commander have COF under cof_fight against it: then the units are one main
- * body (below), at once, till no raid has needed it for disperse_sec (< 0: one main body always) and the main body is
- * screening with no detachment out.
- * The main body (the defence groups of body 0; its core: the strongest cluster within CORE_DIST; the rest are on their
- * way and join an attack only once there):
- * - Withdraw, at once when COF at the core is under cof_withdraw: to the fire sack it reaches before every raid with
- *   the best COF with it counted (none: the nearest), kept till it is overrun there (the core in it, still under
- *   cof_withdraw), then the next. It holds there, its escape off while the sack holds cof_withdraw, till the screen
- *   point holds cof_fight.
- * - Attack: a raid in sight (the current one: out of sight too, till it is forgotten or a raid in sight that it may
- *   attack hits our assets), tracked, no detachment's, whose
- *   spot the core reaches within horizon_sec (the current one: TRACK_KEEP x that, not dropped at the edge), where COF
- *   with us counted reaches cof_fight if it is engaged at a strongpoint (in turret range, or within its range of an
- *   anchored riot or the called commander) or hitting our assets (fixed on them), else cof_attack. Those first, then
- *   the one that reaches an attractive site soonest; kept while it holds cof_fight. It heads for the post spot of the
- *   site the raid reaches soonest when it is that site's earliest raid and the core interposes there in time (between
- *   the raid and our statics), else for our static nearest the raid, the one the raid hits next, to meet it there: a
- *   chase of the raid's spot never catches a raid as fast as we are. Not one the strongpoints there beat on their own
- *   (COF without us of cof_fight; the current one: cof_attack) while it isn't hitting our assets: the called commander
- *   is a riot of its own, and nobody crowds it, but a raid hitting our assets shows they don't hold it. A rush: only
- *   engaged, while the set piece isn't on it.
- * - Screen, else (against the raids, not rushes; while none is tracked, standby: against phantoms, one per approach
- *   into our ground at Bmax): the spot whose worst value-weighted lateness (our time from it to a site less the
- *   earliest raid's; late x value, early / value, so value always raises the urgency) over the attractive sites not
- *   conceded is least. Spots: the sites (in standby their post spots, outside them), and a quarter and half of the way
- *   from the 3 attractive sites each of the 2 soonest raids reaches first towards it, each stepped into a turret's
- *   range when just outside it. Safe: out of every tracked raid's range + its travel in screen_margin_sec (or where COF
- *   with the main body holds cof_fight: beside a strongpoint), and a fire sack it reaches before every raid. A site no
- *   safe spot gets to first is conceded; none held: the best fire sack. Kept unless another beats it by
- *   SCREEN_SWITCH_SEC for posture_hold_sec.
- * - Detachments: another raid the main body could attack (in reach, cof_attack in the open), the biggest first, gets
- *   units of the core, the nearest it first, till they hold cof_attack against it, while the rest keeps its posture at
- *   cof_fight; it meets and keeps after its raid as the main body does, and rejoins once its raid is gone (or out of
- *   sight while another raid in sight hits our assets), it no longer holds cof_fight or it has no group left; its
- *   groups walk to the main body's core first.
- * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered (an attack, the hold
- *   at a fire sack that holds cof_withdraw: its own escape off), and the boost: the strength the plan counts at the
- *   goal over its own (within FIGHT_RADIUS; changed with the posture or by BOOST_CHANGE), a third source in
- *   CMilitaryManager::GetCommitBoost.
+ * Pickets: the defence units spread a unit at a time over the posts (the attractive sites; none: every site): each free
+ * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
+ * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
+ * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most that no
+ * raid makes for (SSite::isTarget) to that one while they are 2 apart. A post with a constructor of ours out of turret
+ * cover (SSite::isBareBuilder) and no riot or picket there counts as the fewest first. With picket_shortfall the fewest
+ * and the most are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power
+ * over our raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the
+ * soonest raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
+ * concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every post
+ * within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under or
+ * over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's
+ * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
+ * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
+ * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
+ * raid). They may attack that raid once it is tracked, and keep their own escape; they count at the site if interposed
+ * in time.
+ * Converge: a tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in
+ * time with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
+ * tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not when
+ * all of them would leave it under cof_fight. They are a detachment: they head for the site's post and may attack the
+ * raid, a fight the plan ordered (their escape off), till it is gone, untracked or left to the strongpoints (COF
+ * without us of cof_attack while it isn't hitting our assets), or they no longer hold cof_fight against it where it
+ * is; then back to the posts, and that raid gets no new converge for converge_cooldown_sec. A rush: only engaged at
+ * a strongpoint, while the set piece isn't on it.
+ * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
+ *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
+ *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
+ *   group also judges, within SHARE_FULL_DIST of its leader, with its partners (the larger boost of the two): the
+ *   groups (not fleeing) defending the same site (its pickets, a converge on it) or ordered against the same raid, so
+ *   they share before either engages, each weighted by its distance from the leader (GetShareWeight: no step for a
+ *   partner to flip across), and the site's anchored riots and called commander within FIGHT_RADIUS. Debug log RAIDDEF
+ *   share when a group's starts.
  * - Lead (lead_sec): our raiders and the anchored riots head where a moving raider will be by the time they get there,
  *   at most lead_sec ahead of it, not where it is (CEnemyInfo::GetInterceptPos): a group's route to a raid out of
  *   sight, and a unit out of range of its target fights its way there (a riot within its range of its spot).
@@ -142,17 +122,21 @@ class ISquadTask;
  *   best site: one with no riot where a constructor works out of turret cover first, then a short one, then one with no
  *   riot and no turret cover, then the fewest riots, then the nearest the front (the soonest its earliest raid, or a
  *   phantom at our line's chokes, gets there). In those counts a riot, and the called commander, is at every site
- *   within riot_spread_dist of its own, so riots don't stand side by side at neighbouring sites. An anchored one goes
- *   there too when that is a better tier (riotless bare constructor, short, riotless and uncovered) than its own judged
- *   without it, or as good, short, and its own has 2 riots more; else it stays, whatever the odds there: it doesn't
- *   follow the raids from site to site. One riot answers a tier: the rest spread by need and count. It interposes
- *   rather than chases: half its range outside its site toward the site's earliest raid (a phantom in standby), past
- *   its static farthest out that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no
- *   raid: the site); it waits there with no target (quota.solo_hunt's parking) and hunts only within riot_leash x its
- *   range of that spot. When the spot moves it walks straight toward halfway from its site to that raid till its route
- *   there comes (move_at_once). It decides each second, as a raid group does, and at once when its spot moves (others
- *   of its kind every 16 updates). Guard slots win (they pull an anchored hunter, and a new one takes a free slot
- *   first) except while a raid is on (IsRaidOn).
+ *   within riot_spread_dist of its own (a riot guarding a constructor: of the site nearest it, within anchor_leash), so
+ *   riots don't stand side by side at neighbouring sites. An anchored one goes there too when that is a better tier
+ *   (riotless bare constructor, short, riotless and uncovered) than its own judged without it, or as good, short, and
+ *   its own has 2 riots more, unless a tracked raid makes for its own (reaches it within horizon_sec, and no later than
+ *   the attractive site it reaches soonest); else it stays, whatever the odds there: it doesn't follow the raids from
+ *   site to site. One riot answers a tier: the rest spread by need and count. It interposes rather than chases: half
+ *   its range outside its site toward the site's earliest raid (a phantom in standby), past its static farthest out
+ *   that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no raid: the site); it
+ *   waits there with no target (quota.solo_hunt's parking) and hunts only within riot_leash x its range of that spot.
+ *   An anchored riot (role riot), with riot_melee, closes in on its target as a melee unit does (close spots, no
+ *   kiting); with riot_ignore_raiders it reads the enemy raiders (counted, not a rush) as no threat where it picks
+ *   targets and firing spots. When the spot moves it walks straight toward halfway from its site to that raid till its
+ *   route there comes (move_at_once). It decides each second, as a raid group does, and at once when its spot moves
+ *   (others of its kind every 16 updates). Guard slots win (they pull an anchored hunter, and a new one takes a free
+ *   slot first) except while a raid is on (IsRaidOn).
  * - Commander: called to a site with a shortfall of at least one raider that a raid reaches within horizon_sec if it
  *   interposes there in time, or else gets to the site before the raid (those it interposes at first, then the
  *   factory's), and can reach the site's spot or else the site;
@@ -162,12 +146,13 @@ class ISquadTask;
  *   builds the factory's turret, fights at home, or stands at its spot between the raid and our static nearest it (as
  *   an anchored riot, by its own range; else the site; CBuilderManager).
  * - Fortification: a factory with a shortfall of at least one raider (the enemy force there x fortify_share) that a
- *   raid reaches within horizon_sec gets a turret at its edge facing that raid, if the constructors can build it before the raid (each for the time it has
- *   there); once started it is finished. The constructors that get there in time are pulled, nearest first, till it
- *   builds in strongpoint_build_sec.
+ *   raid reaches within horizon_sec gets a turret at its edge on the side with the least turret cover a turret's range
+ *   out (nearest the raid among equals), on the nearest open site there that covers all of the factory, threat or not,
+ *   if the constructors can build it before the raid (each for the time it has there) and fewer than fortify_max
+ *   turrets stand within that turret's range of the factory; once started it is finished. The constructors that get
+ *   there in time are pulled, nearest first, till it builds in strongpoint_build_sec.
  * Recruitment: tier 1 (MakeTask) a new raider while R < RECRUIT_SHORT x D; tier 2 after TIER2_FRAMES: calm raid groups,
- * and calm raider guards while a raid is on, nearest the main body first, within horizon_sec + the time R has been
- * short
+ * and calm raider guards while a raid is on, nearest our base first, within horizon_sec + the time R has been short
  * of their travel (any distance while outnumbered); release immunity is off while a raid is on. Release while
  * R > D / RELEASE_RATIO for RELEASE_FRAMES: calm groups on their way first, never below D.
  * Siege (an early raider rush on our base): E, the threat of known enemy raiders and scouts seen within siege_lost_sec,
@@ -177,27 +162,18 @@ class ISquadTask;
  * have thr_mod 0 for target picks (GetFreeThreatAt).
  * The window: the plan runs until the ally team's finished mexes reach mex_share of the map's spots; then every group
  * is
- * released for good. Logs: RAIDDEF state every 10 s while there is something to show, with pair (the gain over one
- * screen spot of the best pair that each hold cof_fight with half the strength: a split's worth); posture, detachment,
- * anchor, call, recruit and release lines; late (a raid's first hit on our assets, and how far off we were), hold (why
- * the screening main body doesn't attack a raid hitting us); a loss line for each mex, constructor or factory lost
- * (LogLoss); RAIDDEF minute.
+ * released for good. Logs: RAIDDEF state every 10 s while there is something to show; converge, anchor, call,
+ * recruit and release lines; late (a raid's first hit on our assets, and how far off we were); a loss line for each
+ * mex, constructor or factory lost (LogLoss); RAIDDEF minute.
  */
 class CRaidDefence {
 public:
 	struct SConfig {
 		bool isEnabled = false;
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
-		bool isInterposeFirst = false;  // interpose_first: a group attacks its raid only once at its goal (or in contact)
+		// interpose_first: a group attacks its raid only once at its goal (or in contact)
+		bool isInterposeFirst = false;
 		bool isMoveAtOnce = false;  // move_at_once: a group walks straight at a new goal while its route is planned
-		// interdict: the main body and detachments go straight for their raid, pick the one they reach soonest and
-		// reach any on our ground (else: the interpose post, the soonest raid at a site, within horizon_sec)
-		bool isInterdict = false;
-		// converge: no main body: the defence units stay pickets, and a raid too big for its site gets the nearest
-		// pickets of other posts (UpdateConverge)
-		bool isConverge = false;
-		// relocate: the pickets re-spread at once after units leave, threatened posts held first (UpdatePickets)
-		bool isRelocate = false;
 		CCircuitDef::RoleM roleMask = CCircuitDef::RoleMask::RAIDER;  // roles: our main roles that defend
 		CCircuitDef::RoleM enemyRoleMask = CCircuitDef::RoleMask::RAIDER;  // enemy_roles: the enemies counted in T
 		CCircuitDef* blipDef = nullptr;  // blip_as: a fast unknown ground blip counts as this till seen; "": off
@@ -212,22 +188,29 @@ public:
 		int riotKeep = 1;  // riot_keep: riots never freed
 		float cofAttack = 0.66f;
 		float cofFight = 0.5f;
-		float cofWithdraw = 0.33f;
-		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec
-		int attackKeepFrames = 0;  // attack_keep_sec: the main body keeps its raid this long once it attacks
-		float screenMarginSec = 2.f;  // the screen stays this much of a raid's travel out of its range
-		float screenValuePow = 1.f;  // screen_value_power: a site's value counts in the screen's lateness ^ this
+		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec: a released commander isn't called again this soon
+		int convergeCoolFrames = FRAMES_PER_SEC * 5;  // converge_cooldown_sec: no new converge for a raid this soon
 		float anchorLeash = 460.f;
 		float repathDist = 100.f;  // repath_dist: a defence group's goal moved this far: it decides and routes again
+		float mergeDist = 1000.f;  // merge_dist: defence groups merge only when their leaders are this near
+		float mergeCountDist = 500.f;  // merge_count_dist: a member counts in its group's strength this near its leader
 		float anchorMoveDist = 100.f;  // anchor_move_dist: an anchored riot's spot moves once it shifts this far
 		float riotLeash = 0.5f;  // riot_leash: an anchored riot hunts only within this x its range of its spot
+		bool isRiotMelee = false;  // riot_melee: an anchored riot closes in on its target as a melee unit does
+		bool isRiotFree = false;  // riot_ignore_raiders: an anchored riot reads the enemy raiders as no threat
+		// picket_shortfall: the posts are filled by what they hold steadily (turrets, riots, guards and pickets, by
+		// power), not by head count
+		bool isPicketShortfall = false;
+		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by threat
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
-		float leadSec = 4.f;  // lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
+		// lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
+		float leadSec = 4.f;
 		float leadFullSec = 2.f;  // lead_full_sec: ... all of that lead while our travel time to it is at most this
-		float leadNoneSec = 6.f;  // lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
+		// lead_none_sec: ... none from this on (straight at it), smoothly between; <= full: off
+		float leadNoneSec = 6.f;
 		// interpose_near_sec: a defence group heads for where it meets its plan's raid while our travel time to it
 		// is at most this; interpose_far_sec: ... for its goal (the interpose spot) from this on, smoothly between;
 		// <= near: off
@@ -235,10 +218,10 @@ public:
 		float interposeFarSec = 12.f;
 		float buildSec = 10.f;  // strongpoint_build_sec: constructors pulled till the factory's turret builds this fast
 		float fortifyShare = 0.67f;  // fortify_share: the factory's turret counts this share of the enemy force there
+		int fortifyMax = 4;  // fortify_max: no fortify job while this many turrets stand within its turret's range
 		size_t maxSites = 12;  // past this the two nearest sites merge; each site's travel map is a whole-map search
 		float siteMergeDist = 360.f;  // site_merge_dist: two sites this near merge however few (not two factories)
-		int disperseFrames = FRAMES_PER_SEC * 5;  // disperse_sec: pickets again once no raid has needed the main body
-		// this long; < 0: never, one main body always
+		float builderJoinDist = 350.f;  // builder_join_dist: a constructor this near a site joins it
 		// Siege
 		float siegeMin = 2.f;  // E counts once the raiders' threat reaches this many of the strongest one
 		int siegeHoldFrames = FRAMES_PER_SEC * 10;  // siege_hold_sec: outnumbered holds this long after it last held
@@ -248,19 +231,23 @@ public:
 		// constructor on the factory's turret doesn't flee within it of the job
 		int siegeLostFrames = FRAMES_PER_SEC * 30;  // siege_lost_sec: E forgets a raider out of sight this long
 	};
-	enum class Posture: char {SCREEN, WITHDRAW, ATTACK};
 	// The plan's order to one defence group, each second (CRaidDefendTask::SetOrder)
 	struct SOrder {
 		springai::AIFloat3 goal = -RgtVector;  // where it waits or heads; invalid: where it stands
-		int body = 0;  // whom it merges with: 0 the main body, a raid's id its detachment, PicketBody a post's pickets
+		// whom it merges with: 0 new recruits (no post yet), a raid's id its detachment, PicketBody a post's pickets
+		int body = 0;
 		int raidId = -1;  // the raid whose members it may attack; -1: only what it is in contact with
 		bool isFight = false;  // a fight the plan ordered: its own escape is off
 		float boost = 1.f;  // its strength's multiplier within FIGHT_RADIUS of goal (GetCommitBoost)
+		float shareBoost = 1.f;  // ... within SHARE_FULL_DIST of its leader: its partners (GetShareBoosts)
 	};
 	// A post's pickets (dispersed): a body of their own per site, below 0 (site ids start at 1)
 	static int PicketBody(int siteId) { return -siteId; }
 	static bool IsPicketBody(int body) { return body < 0; }
 	static constexpr float FIGHT_RADIUS = 600.f;
+	// A partner counts fully within SHARE_FULL_DIST of a group's leader, less and less out to SHARE_NONE_DIST
+	static constexpr float SHARE_FULL_DIST = 0.5f * FIGHT_RADIUS;
+	static constexpr float SHARE_NONE_DIST = 1.25f * FIGHT_RADIUS;
 	// An enemy group, tracked across seconds; a phantom (no members) stands at an approach
 	struct SRaid {
 		int id = -1;
@@ -275,7 +262,7 @@ public:
 		std::vector<ICoreUnit::Id> members;  // ascending
 		std::vector<float> siteSec;  // tE to each site (the sites' order)
 		// For the loss log: when it was first tracked, its time then to the site it reached soonest and our nearest
-		// group's, and when the main body or a detachment first attacked it
+		// group's, and when we first attacked it (its pickets or a converge)
 		struct SHistory {
 			int trackFrame = -1;
 			int siteId = -1;
@@ -332,15 +319,14 @@ public:
 		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
 	}
 
-	// quota.set_piece: the raids this second; a rush in sight on our ground; the reserve short of D
+	// quota.set_piece: the raids this second; a rush in sight on our ground
 	const std::vector<SRaid>& GetRaids() const { return raids; }
 	bool IsRushOn() const;
-	bool IsShort() const { return IsOn() && (shortFrame >= 0); }
 	bool IsRaidMember(int raidId, ICoreUnit::Id enemyId) const;
 	bool IsTrackedMember(ICoreUnit::Id enemyId) const;  // a member of a tracked raid (not a rush)
 
 	// Tier 1 (CMilitaryManager::DefaultMakeTask, after guard slots): while the reserve is short, a new raider of the
-	// roles joins the main body; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
+	// roles joins the reserve; beside a raid (isRaidNear), even a full reserve takes it. nullptr: not wanted
 	IFighterTask* MakeTask(CCircuitUnit* unit, bool isRaidNear = false);
 	// Where a unit of ours at from, at speed, heads for a moving enemy (lead_sec, faded by lead_full_sec ..
 	// lead_none_sec); with a goal (the plan's for the raid it belongs to), toward that instead while it is far
@@ -356,6 +342,11 @@ public:
 		springai::AIFloat3 dash = -RgtVector;  // halfway from its site to the raid the spot faces (move_at_once)
 	};
 	const SAnchor* FindAnchor(const CCircuitUnit* hunter) const;  // nullptr: not anchored (no spot yet)
+	// riot_melee: an anchored riot (role riot) that closes in as a melee unit does (IFighterTask::IsMeleeUnit)
+	bool IsMeleeRiot(const CCircuitUnit* unit) const { return cfg.isRiotMelee && IsAnchoredRiot(unit); }
+	// riot_ignore_raiders: the enemy raiders' threat at pos, which an anchored riot (role riot) leaves out wherever it
+	// weighs threat (IFighterTask::GetIgnoredThreatAt); 0 for any other unit
+	float GetRiotFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
 	// Where it is called: its site's spot (-RgtVector: none), and the site's factory (outFactory; nullptr: none)
@@ -371,22 +362,19 @@ private:
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr int COVER_FRAMES = FRAMES_PER_SEC;  // the turret list's interval
 	static constexpr int STATE_LOG_FRAMES = FRAMES_PER_SEC * 10;
-	static constexpr int SITE_FRAMES = FRAMES_PER_SEC * 2;  // a new mex or a constructor's new job counts this soon
+	static constexpr int SITE_FRAMES = FRAMES_PER_SEC;  // a new mex or a constructor's move counts this soon
 	static constexpr float SITE_JOIN_DIST = 600.f;  // energy this near a site joins it
 	static constexpr float SITE_KEEP_DIST = 400.f;  // a new site this near an old one is that one (id, map, poor mark)
 	static constexpr int MAP_FRAMES = FRAMES_PER_SEC * 3;  // a site's travel map is made again this often
 	static constexpr float MAP_MOVE_DIST = 100.f;  // ... or once its site moved this far
 	static constexpr size_t MAX_APPROACHES = 6;
-	static constexpr float CORE_DIST = 600.f;  // a group this near the core's seed group is in the core
-	static constexpr float SCREEN_SWITCH_SEC = 2.f;
-	static constexpr float COVER_STEP_DIST = 300.f;  // a spot this far outside a turret's range steps inside it ...
-	static constexpr float COVER_STEP = 0.6f;  // ... to this x its range from the turret
 	static constexpr float ENGAGED_SLACK = 100.f;  // a raid within an anchor's range + this is engaged
 	static constexpr float ANCHOR_MOVE_DIST = 150.f;  // within this of its spot an anchored riot counts as there
 	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
-	static constexpr float REP_SWITCH = 1.5f;  // the site maps' movement type changes once another outnumbers it this much
+	// the site maps' movement type changes once another outnumbers it this much
+	static constexpr float REP_SWITCH = 1.5f;
 	static constexpr float RECRUIT_SHORT = 0.8f;
 	static constexpr int TIER2_FRAMES = FRAMES_PER_SEC * 2;
 	static constexpr float WHOLE_GROUP_MOD = 1.5f;
@@ -405,7 +393,11 @@ private:
 		float cover = 0.f;  // at its weakest static
 		float anchors = 0.f;  // the riots anchored there, interposed in time (IsInterposed)
 		float comm = 0.f;  // the commander called there, interposed in time
-		float main = 0.f;  // the main body: at its fire sack while withdrawing, else wherever it interposes in time
+		float pickets = 0.f;  // its pickets interposed in time
+		float riots = 0.f;  // our riots' plain power there: anchored (wherever they stand), guarding (FindGuardSite)
+		int riotCount = 0;  // ... how many
+		float guards = 0.f;  // our other guards there (guard slots; FindGuardSite)
+		bool isTarget = false;  // a tracked raid makes for it (MeasureSites)
 		float force = 0.f;  // the enemy's (GetForceAt)
 		float biggest = 0.f;  // the biggest tracked raid's force that reaches it within horizon_sec; none: Bmax
 		bool isBareBuilder = false;  // a constructor of ours there is out of turret cover
@@ -419,24 +411,17 @@ private:
 		bool isWatch = false;  // no raid in sight comes to it: its pickets watch its approach
 		bool isPoor = false;
 		bool IsSack() const { return (factoryId >= 0) || (cover + anchors > 0.f); }
-		float GetShortfall(float share = 1.f) const { return force * share - cover - anchors - comm - main; }
-		float GetCof(float strength) const { return (strength + cover + anchors + comm) / std::max(force, THREAT_MIN); }
+		float GetHeld() const { return pickets + cover + anchors + comm; }  // our strength there in time
+		float GetShortfall(float share = 1.f) const { return force * share - GetHeld(); }  // share: of the force
+		float GetSteady() const { return cover + riots + guards; }  // what holds it in time or not (picket_shortfall)
 		CTravelMap map;  // threat-aware travel to it, for our raiders' movement type
 	};
-	// The main body or a detachment
-	struct SBody {
-		Posture posture = Posture::SCREEN;
-		int postureFrame = 0;
-		int raidId = -1;  // its target
-		springai::AIFloat3 goal = -RgtVector;  // the screen point, a fire sack, or its target's spot
-		springai::AIFloat3 pos = -RgtVector;  // its core's seed group; invalid: no core
-		float strength = 0.f;  // its core's
-		float pace = 0.f;  // its core's slowest, elmos per second
-		int siteId = -1;  // its fire sack (withdraw)
-		springai::AIFloat3 cand = -RgtVector;  // a better screen point since candFrame
-		int candFrame = -1;
+	// A converge: other posts' pickets sent to a raided site
+	struct SDetachment {
+		springai::AIFloat3 goal = -RgtVector;  // the site's post spot
+		int siteId = -1;  // the raided site
+		float strength = 0.f;  // taken
 		float boostTotal = 0.f;  // the strength present at its goal, kept within BOOST_CHANGE
-		Posture boostPosture = Posture::SCREEN;
 	};
 	// A defence group this second
 	struct SGroup {
@@ -445,7 +430,6 @@ private:
 		float strength;
 		int body;
 		bool isFleeing;
-		bool isCore;
 	};
 	struct STurret {
 		springai::AIFloat3 pos;
@@ -473,8 +457,10 @@ private:
 	void MeasureRaid(SRaid& r) const;  // its tE to each site, and tracked
 	void UpdatePhantoms();
 	void UpdateSiege(int frame);
+	void UpdateFreeRaiders(const std::vector<SCounted>& counted);
+	bool IsAnchoredRiot(const CCircuitUnit* unit) const;
+	float GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void CollectGroups(int frame);
-	void FindCore(SBody& body, int bodyId);
 	void MeasureSites();
 	void UpdateNeed();  // T and D
 
@@ -495,68 +481,55 @@ private:
 	bool IsInterposed(const SSite& site, CCircuitUnit* unit) const;
 	float GetOurPower(CAllyUnit* unit) const;  // IFighterTask::GetCoverPower x GetUnitPowerMod
 	float GetDefencePower(const ISquadTask* group) const;  // its GetSafeThreat, a raid group's x GetUnitPowerMod
-	// The unit's power if it interposes in time, or is at spot already (an anchored riot's or the called commander's own)
+	// The unit's power if it interposes in time, or is at spot already (an anchored riot's or the called commander's
+	// own)
 	float GetPowerInTime(const SSite& site, ICoreUnit::Id id, const springai::AIFloat3& spot) const;
 	void NoteTracked(int frame);  // the loss log's history of a raid first tracked
 	float GetGroupSec(const SSite& site) const;  // our nearest defence group's time to it, at our raiders' speed
 	// The earliest of these raids (rushes too if isRush) at the site, outRaid that one; NONE_SEC: none
 	float GetEarliest(const std::vector<SRaid>& list, size_t site, bool isRush, const SRaid** outRaid = nullptr) const;
 	float GetSoonestAttractive(const SRaid& r) const;  // its tE to the attractive site it reaches soonest
+	// A tracked raid makes for it: within horizon_sec, and no later than GetSoonestAttractive
+	int FindGuardSite(CCircuitUnit* unit) const;  // a guard's site: the nearest within anchor_leash; -1: none
 	float GetCoverAt(const springai::AIFloat3& pos) const;
+	int CountTurrets(const springai::AIFloat3& pos, float radius) const;  // ours and allied (UpdateCover's) this near
 	float GetForceAt(const springai::AIFloat3& pos) const;
-	float GetAnchorsNear(const springai::AIFloat3& pos, float radius) const;
+	float GetAnchorsNear(const springai::AIFloat3& pos, float radius, int siteId = -1) const;  // siteId: only its own
 	float GetCofAt(float strength, const springai::AIFloat3& pos) const;
 	float GetRaidStrength() const;  // our raid and defence groups' GetSafeThreat summed
 	const SRaid* FindRaid(int id) const;
 	const SRaid* FindRaidOf(ICoreUnit::Id enemyId) const;  // the raid it is a member of; nullptr: none
 	int FindSite(int id) const;  // its index; -1: none
+	int PostOf(const SGroup& g) const { return IsPicketBody(g.body) ? FindSite(-g.body) : -1; }  // -1: no picket
+	int DefendedSite(const SGroup& g) const;  // a detachment's raided site, else its post; -1: none
 	// The nearest site of list to pos that passes isOk, its index; -1: none
 	template<typename IsOk> static int FindNearestSite(const std::vector<SSite>& list, const springai::AIFloat3& pos,
 			IsOk isOk);
 
-	// The main body
-	bool IsTarget(const SRaid& r, bool isCurrent = false) const;  // isCurrent: kept out of sight till forgotten
-	bool IsEngaged(const SRaid& r) const;
-	bool IsHitting(const SRaid& r) const;  // a member hit our mex, constructor or factory within ATTACKER_FRAMES
-	// Where an attack meets the raid: our static nearest it, the one it hits next (alive); none: its spot
-	springai::AIFloat3 GetRaidGoal(const SBody& b, const SRaid& r) const;
-	springai::AIFloat3 GetNearestStatic(const SSite& s, const springai::AIFloat3& pos) const;  // alive; -RgtVector: none
-	// COF of strength at the raid reaches cof_fight if it is current, engaged at a strongpoint or hitting our assets,
-	// else cof_attack
-	bool IsBeaten(const SRaid& r, float strength, bool isCurrent) const;
-	// Its core gets to the raid's spot within horizon_sec (the current raid: TRACK_KEEP x that)
-	bool IsInReach(const SBody& b, const SRaid& r, bool isCurrent) const;
-	const SRaid* PickTarget(const SBody& b, int frame) const;  // the main body's attack; nullptr: none
-	bool MayAttack(const SBody& b, const SRaid& r, bool isCurrent) const;  // in reach, beaten, no detachment's
-	bool IsHitByOther(const SBody& b, const SRaid& r) const;  // a raid but r that b may attack hits our assets
-	void UpdateMainBody(int frame);
-	void SetPosture(SBody& body, Posture posture, int raidId, const springai::AIFloat3& goal, int frame);
-	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)
-	springai::AIFloat3 GetHome() const;
-	int PickSack(const SBody& b, int skip = -1) const;  // the site index (not skip); -1: none
-	springai::AIFloat3 StepIntoCover(const springai::AIFloat3& pos) const;
-	bool IsScreenSafe(const springai::AIFloat3& pos) const;
-	springai::AIFloat3 PickScreen(SBody& b, int frame);
-	void UpdateDetachments(int frame);
-	void OrderGroups();
-	void UpdateBoost(SBody& b, int bodyId);
-
-	// Dispersal
+	// Pickets and converge
 	std::vector<int> GetPosts() const;  // the site indices pickets spread over: the attractive sites; none: every site
-	void UpdateMode(int frame);  // dispersed or one main body
-	void UpdatePickets();
+	int FindSoonestHeld(const SRaid& r) const;  // the attractive site it reaches soonest; -1: none
 	void UpdateConverge(int frame);
-	int FindSoonestHeld(const SRaid& r) const;  // converge: help from other posts for a raid too big for its site
+	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
+	void UpdatePickets();
+	std::vector<float> GetPicketShares(const std::vector<int>& posts) const;  // by site; concentration
+	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
 	SOrder GetPicketOrder(size_t site) const;
-	std::vector<int> GetChain(int from, int to, const std::vector<bool>& isRelay) const;  // from .. to, short hops
-	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos, const std::set<CCircuitUnit*>& moved) const;
-	// The strength of the body's groups (not fleeing) interposed in time at the site: its pickets', or the main body's
+	// The strength of the body's groups (not fleeing) interposed in time at the site
 	float GetBodyAt(const SSite& site, int body) const;
 	// Its post: between it and the raid that reaches it soonest (in standby: the phantom)
 	springai::AIFloat3 GetPostSpot(const SSite& s) const;
 	// Outside the site toward front: dist past its static farthest out along the line from the site to front, at most
 	// frac of the way left from there to front (at that static when front is no farther out)
 	springai::AIFloat3 GetOuterSpot(const SSite& s, const springai::AIFloat3& front, float dist, float frac) const;
+	bool IsTarget(const SRaid& r, bool isCurrent = false) const;  // isCurrent: kept out of sight till forgotten
+	bool IsEngaged(const SRaid& r) const;
+	bool IsHitting(const SRaid& r) const;  // a member hit our mex, constructor or factory within ATTACKER_FRAMES
+	void NoteAttack(int raidId, int frame);  // the raid's first attack (the loss log)
+	void OrderGroups();
+	void UpdateBoost(SDetachment& d, int raidId);
+	std::vector<float> GetShareBoosts() const;  // per group (groups' order)
+	static float GetShareWeight(float sqDist);  // 1 within SHARE_FULL_DIST, fading to 0 at SHARE_NONE_DIST
 
 	// Strongpoints
 	void UpdateAnchors();
@@ -565,6 +538,10 @@ private:
 	void UpdateCall(int frame);
 	CCircuitUnit* GetCommander() const;  // our first commander with a flee state (GetComms holds constructors too)
 	void UpdateFortify();
+	// The factory's side for its next turret: of the 8 compass points a turret's range out, on the map, the one with
+	// the least turret cover there, the nearest the raid among equals; none on the map: the raid's
+	springai::AIFloat3 GetFortifySide(const springai::AIFloat3& facPos, const springai::AIFloat3& raidPos,
+			float range) const;
 
 	// Reserve
 	void UpdateReserve(int frame);
@@ -582,8 +559,6 @@ private:
 	void LogState(int frame);
 	void LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF loss: why we didn't get there first
 	void LogLate(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF late: a raid's first hit, our lag
-	void LogDrop(const SBody& b, const SRaid* target, int frame) const;  // RAIDDEF drop: why an attack ended
-	void LogHold(const SBody& b) const;  // RAIDDEF hold: why the screening main body doesn't attack a raid hitting us
 
 	CCircuitAI* circuit;
 	SConfig cfg;
@@ -608,7 +583,7 @@ private:
 	int nextRaidId;
 	std::vector<SRaid> raids;  // threat descending
 	std::vector<SRaid> phantoms;  // one per approach
-	bool isStandby;  // no tracked raid (rushes aside): the screen is against the phantoms
+	bool isStandby;  // no tracked raid (rushes aside): the posts face the phantoms
 
 	int coverFrame;
 	std::vector<STurret> turrets;
@@ -617,18 +592,16 @@ private:
 	std::vector<SSite> sites;
 
 	std::vector<SGroup> groups;  // this second's
-	bool isDispersed;  // pickets, not one main body
-	int concentrateFrame;  // the last frame a raid needed the main body; -1: none yet
-	SBody main;
-	std::map<int, SBody> detachments;  // raid id -> its detachment
+	std::map<int, SDetachment> detachments;  // raid id -> its converge
+	std::map<int, int> convergeEnds;  // raid id -> the frame its last converge ended (within converge_cooldown_sec)
 	std::map<ICoreUnit::Id, SAnchor> anchors;  // solo hunter unit id -> its anchor
 	SCall call;
-	float pairGain;  // the best half-strength pair of screen spots' gain over the best one (debug: a split's worth)
 
 	std::set<ICoreUnit::Id> blips;  // unknown radar blips counted as blip_as (UpdateBlips)
 	std::unordered_map<ICoreUnit::Id, int> attackers;  // enemy id -> the frame it last hit one of our assets
 	SSiege siege;
 	std::vector<ICoreUnit::Id> freeEnemies;  // the enemy mobiles by our factories, this second (GetFreeThreatAt)
+	std::vector<ICoreUnit::Id> freeRaiders;  // the counted raiders not among those, this second (riot_ignore_raiders)
 	float oneSiege;  // the most threat one counted enemy has shown (siege_min)
 	int outnumberedFrame;  // the last frame the outnumbered test passed; -1: never
 	int stateLogFrame;

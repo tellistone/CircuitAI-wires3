@@ -87,14 +87,6 @@ public:
 	bool IsCommitted() const { return IsProtecting() || IsInSetPiece(); }
 	// Would its own pick reject an enemy at pos with this strength (its allowance there, ally cover included)?
 	bool IsRejectedAt(const springai::AIFloat3& pos, float strength) const;
-	// Waiting for its set piece release: its units return fire only (never more than their own fire state), so a
-	// group standing within its own range of the target opens no fight. Kept for units that join, given back to those
-	// that leave
-	void SetHoldFire(bool isOn);
-private:
-	void SetUnitFire(CCircuitUnit* unit, bool isHeld) const;
-	bool isHoldFire = false;
-public:
 
 	/*
 	 * Support units' speed: support units always attach to a group, whatever the speeds (a group walks at its slowest
@@ -271,8 +263,6 @@ protected:
 	virtual void OnScootStart(CCircuitUnit* unit) {}
 	// The point a scoot steps back towards, along the line from the target. Default: the unit itself (straight away)
 	virtual springai::AIFloat3 GetScootAnchor(CCircuitUnit* unit, const springai::AIFloat3& uPos) const { return uPos; }
-	// The move state a unit has when it isn't scooting. Default: its def's (maneuver when it has none, as artillery)
-	virtual int GetMoveState(CCircuitUnit* unit) const;
 	// Every update: scoot reloading units while engaged, and end the scoot of units reloaded enough, or whose walk back
 	// into range takes as long as the reload they have left. Not engaged: every scoot ends.
 	// A unit out of the target's reach doesn't start a scoot (it reloads there). Re-checked once a second while scooting

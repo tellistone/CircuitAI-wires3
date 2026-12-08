@@ -430,6 +430,8 @@ void CBuilderManager::ReadConfig()
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
 	openingPatrolFrames = std::max(opening.get("patrol_sec", 2.f).asFloat(), 1.f) * FRAMES_PER_SEC;
+	nearMexRange = std::max(jobs.get("near_mex", 0.f).asFloat(), 0.f);
+	nearMexRank = {1.f / 1000.f, jobRanks[2].travelSec};  // NOW's weight is 10000; HIGH's travel cap
 
 	const Json::Value& rest = root["economy"]["restore"];
 	restore.range = rest.get("range", 0.f).asFloat();
@@ -1464,7 +1466,8 @@ IUnitTask* CBuilderManager::DefaultMakeTask(CCircuitUnit* unit)
 	return task;
 }
 
-const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask* task, bool isEnergyStalling) const
+const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask* task, bool isEnergyStalling,
+		const AIFloat3* nearPos) const
 {
 	switch (task->GetPriority()) {
 		case IBuilderTask::Priority::LOW:    return jobRanks[0];
@@ -1475,6 +1478,9 @@ const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask*
 				// Mex jobs still get picked during an energy stall, but rank as NORMAL so energy jobs (HIGH while
 				// stalling) go first
 				case IBuilderTask::BuildType::MEX:
+					if ((nearPos != nullptr) && (nearPos->SqDistance2D(task->GetPosition()) <= SQUARE(nearMexRange))) {
+						return nearMexRank;  // builder_jobs.near_mex
+					}
 					return isEnergyStalling ? jobRanks[1] : isOpening ? openingMexRank : jobRanks[2];
 				case IBuilderTask::BuildType::RECLAIM:
 					return (isOpening && (task->GetCost() < openingReclaimMetal)) ? jobRanks[1] : jobRanks[2];
@@ -1617,7 +1623,7 @@ IBuilderTask* CBuilderManager::FindSiegeDefence(CCircuitUnit* factory) const
 {
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
 	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) < SQUARE(GetSiegeOffset(factory) * 2))) {
+		if (IsSiegeJob(t) && (t->GetTaskPos().SqDistance2D(facPos) <= SQUARE(t->GetBuildDef()->GetMaxRange()))) {
 			return t;
 		}
 	}
@@ -1637,17 +1643,33 @@ CCircuitDef* CBuilderManager::GetSiegeDefenceDef(const AIFloat3& pos) const
 	return nullptr;
 }
 
-IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const AIFloat3& dangerPos)
+IBuilderTask* CBuilderManager::MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const AIFloat3& sidePos)
 {
-	// Just past the factory's footprint on the danger's side; the job's site is found within its shake
+	// Just past the factory's footprint on that side, else the nearest open site from there within reach: its range
+	// less the factory's half diagonal, so it covers every corner. Under threat too (the raid is why it is built), and
+	// exactly there (CBDefenceTask::Execute): the usual search would slide it out of threat, away from the factory
 	const AIFloat3& facPos = factory->GetPos(circuit->GetLastFrame());
-	AIFloat3 buildPos = utils::get_step_2d(facPos, dangerPos, GetSiegeOffset(factory));
-	CTerrainManager::CorrectPosition(buildPos);
+	const float offset = GetSiegeOffset(factory);
+	AIFloat3 pos = utils::get_step_2d(facPos, sidePos, offset);
+	CTerrainManager::CorrectPosition(pos);
+	UnitDef* facDef = factory->GetCircuitDef()->GetDef();
+	const float reach = buildDef->GetMaxRange() - std::hypot(facDef->GetXSize(), facDef->GetZSize()) * SQUARE_SIZE / 2;
+	CTerrainManager::TerrainPredicate isInReach = [&facPos, reach](const AIFloat3& p) {
+		return p.SqDistance2D(facPos) <= SQUARE(reach);
+	};
+	const AIFloat3 site = circuit->GetTerrainManager()->FindBuildSite(buildDef, pos, reach + offset, UNIT_FACING_SOUTH,
+			isInReach, false);
+	if (!utils::is_valid(site)) {
+		return nullptr;
+	}
 	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::RAID);
-	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, buildPos, IBuilderTask::BuildType::DEFENCE,
-			buildDef->GetCostM(), SQUARE_SIZE * 8.f, true, BUILDER_CORNER_TIMEOUT);
+	IBuilderTask* task = EnqueueTask(IBuilderTask::Priority::NOW, buildDef, site, IBuilderTask::BuildType::DEFENCE,
+			buildDef->GetCostM(), 0.f, true, BUILDER_CORNER_TIMEOUT);
+	task->SetFacing(UNIT_FACING_SOUTH);  // before SetBuildPos: the blocker uses it
+	task->SetBuildPos(site);
 	static_cast<CBDefenceTask*>(task)->SetOffPoints();  // no defence point counts it
-	circuit->DLOG("RAIDDEF fortify: %s queued at factory %i", buildDef->GetDef()->GetName(), factory->GetId());
+	circuit->DLOG("RAIDDEF fortify: %s queued at factory %i, at %+.0f %+.0f from it (reach %.0f)",
+			buildDef->GetDef()->GetName(), factory->GetId(), site.x - facPos.x, site.z - facPos.z, reach);
 	return task;
 }
 
@@ -1929,10 +1951,11 @@ IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* cur
 	if ((newCost < 0.f) || (curCost < 0.f)) {
 		return (newCost < 0.f) ? nullptr : next;  // buildings block the way: never there, always away
 	}
-	if (!isSameKind) {  // forward, another kind: as the picker rates them
+	if (!isSameKind) {  // forward, another kind: as the picker rates them, a mex near the builder too (near_mex)
 		const bool isEnergyStalling = economyMgr->IsEnergyStalling();
-		return (newCost * GetJobRank(next, isEnergyStalling).invWeight
-				< jobSwitchOther * curCost * GetJobRank(current, isEnergyStalling).invWeight) ? next : nullptr;
+		const AIFloat3* nearPos = IsNearMexOn() ? &pos : nullptr;
+		return (newCost * GetJobRank(next, isEnergyStalling, nearPos).invWeight
+				< jobSwitchOther * curCost * GetJobRank(current, isEnergyStalling, nearPos).invWeight) ? next : nullptr;
 	}
 	const float maxSpeed = cdef->GetSpeed() / pathfinder->GetSquareSize() * COST_BASE;
 	const bool isCommitted = !isForward && (curCost <= jobCommitSec * maxSpeed);
@@ -1981,6 +2004,46 @@ std::function<bool (const AIFloat3& pos)> CBuilderManager::GetMexJobTest(CCircui
 				|| (((hide->sqTaskRad <= 0.f) || (basePos.SqDistance2D(pos) <= hide->sqTaskRad))
 					&& ((state == nullptr) || IsCommTerritory(unit, pos))));
 	};
+}
+
+bool CBuilderManager::IsNearMexOn() const
+{
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	return (nearMexRange > 0.f) && !economyMgr->IsOpening() && !economyMgr->IsEnergyShort();  // energy first
+}
+
+bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos)
+{
+	// Between jobs only: a walker's job keeps the near rank by MakeSwitchTask's rules
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	if ((unit->GetTask() != idleTask) || !IsNearMexOn() || !economyMgr->GetMexDef()->IsAvailable(circuit->GetLastFrame())) {
+		return false;
+	}
+	const std::function<bool (const AIFloat3& pos)> isJobOk = GetMexJobTest(unit);  // sets its threat type
+	if (!isJobOk) {
+		return false;  // commander.json jobs: no mex
+	}
+	const float sqRange = SQUARE(nearMexRange);
+	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::MEX)) {
+		const AIFloat3& jobPos = t->GetPosition();
+		if ((pos.SqDistance2D(jobPos) <= sqRange) && t->CanAssignTo(unit) && isJobOk(jobPos)) {
+			return true;  // one it would take is queued there already
+		}
+	}
+	// The nearest spot in range the mex search would take (open, no threat, reachable) and the builder's own danger
+	// rule allows; not a lost mex's while mex_rebuild waits for it to stay safe (its job gets the near rank then)
+	CMetalManager* metalMgr = circuit->GetMetalManager();
+	const CMetalData::Metals& spots = metalMgr->GetSpots();
+	const std::function<bool (int spot)> isSpotOk = economyMgr->GetMexSpotTest(unit);
+	CMetalData::PointPredicate isNearOk = [&](int spot) {
+		const AIFloat3& spotPos = spots[spot].position;
+		return (pos.SqDistance2D(spotPos) <= sqRange) && !IsRebuildSpot(spot) && isSpotOk(spot) && isJobOk(spotPos);
+	};
+	const int spot = metalMgr->FindNearestSpot(pos, isNearOk);
+	if (spot >= 0) {
+		economyMgr->EnqueueMex(spot);
+	}
+	return true;
 }
 
 IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange)
@@ -2147,6 +2210,8 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 			&& ((cdef->IsRoleComm() && !circuit->GetMilitaryManager()->IsEscalationComm()) || IsEscalationFull(unit, false));
 	// Singus within singu_share of that: they sit closer to base workers and would fill the share first
 	const bool isEscSinguOff = !isEscalationFree && !isEscalationOff && IsEscalationFull(unit, true);
+	// builder_jobs.near_mex: a mex job this near outranks all but NOW jobs
+	const AIFloat3* nearMexPos = PrepareNearMex(unit, pos) ? &pos : nullptr;
 	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
 		for (const IBuilderTask* candidate : tasks) {
 			const bool isNow = (candidate->GetPriority() == IBuilderTask::Priority::NOW);
@@ -2172,7 +2237,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 			if (distCost < 0.f) {
 				continue;
 			}
-			const SJobRank& rank = GetJobRank(candidate, isEnergyStalling);
+			const SJobRank& rank = GetJobRank(candidate, isEnergyStalling, nearMexPos);
 			const float jobMetric = distCost * rank.invWeight;
 			const bool isFar = !isNow && (distCost >= rank.travelSec * maxSpeed);
 			if (jobMetric >= (isFar ? farMetric : metric)) {
@@ -4554,7 +4619,7 @@ unsigned int CBuilderManager::GetBuilderLosses(int frames) const
 
 bool CBuilderManager::IsOpeningLog() const
 {
-	// Through the opening's time, and the second its last line is written in
+	// While the opening lasts (through its time, when it has one), and the second its last line is written in
 	const int logEnd = circuit->GetEconomyManager()->GetOpeningLogEnd();
 	return (logEnd >= 0) && (circuit->GetLastFrame() < logEnd + FRAMES_PER_SEC);
 }

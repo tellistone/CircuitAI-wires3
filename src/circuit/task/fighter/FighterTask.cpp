@@ -12,6 +12,7 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
+#include "module/SetPiece.h"
 #include "terrain/TerrainManager.h"
 #include "setup/SetupManager.h"
 #include "unit/action/TravelAction.h"
@@ -124,6 +125,7 @@ void IFighterTask::RemoveAssignee(CCircuitUnit* unit)
 	}
 	cowards.erase(unit);
 	fireSpots.erase(unit);
+	closeOverflow.erase(unit);
 	if (unit->HasShield()) {
 		shields.erase(unit);
 	}
@@ -293,7 +295,7 @@ void IFighterTask::GetKiteDiscs(CCircuitUnit* unit, std::vector<SKiteDisc>& outD
 		return;
 	}
 	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if (cdef->IsAttrMelee() || cdef->IsAbleToFly() || !IsArmedUnit(cdef)) {
+	if (IsMeleeUnit(unit) || cdef->IsAbleToFly() || !IsArmedUnit(cdef)) {
 		return;  // melee closes in; aircraft and bombs don't kite
 	}
 	const float kite = manager->GetCircuit()->GetMilitaryManager()->GetKiteRange();
@@ -568,7 +570,7 @@ float IFighterTask::GetSpotRange(CCircuitUnit* unit, const CEnemyInfo* enemy) co
 		return GetCloseRange(unit, enemy);
 	}
 	// Melee spots off: 0 for a melee unit, no usable range (direct Attack, as before)
-	const bool isOff = unit->GetCircuitDef()->IsAttrMelee() && (GetCloseRange(unit, enemy) <= 0.f);
+	const bool isOff = IsMeleeUnit(unit) && (GetCloseRange(unit, enemy) <= 0.f);
 	return isOff ? 0.f : GetFireRange(unit, enemy);
 }
 
@@ -595,14 +597,18 @@ bool IFighterTask::IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 		&& (edef->GetDeathAoe() > GetCloseRange(unit, enemy) * FIRE_RADIUS);  // reaches its close spots
 }
 
-bool IFighterTask::IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+bool IFighterTask::IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	const CCircuitDef* cdef = unit->GetCircuitDef();
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	return (edef != nullptr) && (edef->GetMaxShield() > 0.f) && !IsArmedUnit(edef) && IsArmedUnit(cdef)
-		&& !cdef->IsAbleToFly()
-		&& (cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider())
-		&& (GetFireRange(unit, enemy) * FIRE_BAND_MAX > edef->GetShieldRadius());  // else its spots are inside already
+	if ((edef == nullptr) || !IsArmedUnit(cdef) || cdef->IsAbleToFly()
+		|| !(cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider()))
+	{
+		return false;
+	}
+	return (edef->IsAttrAlwaysMelee() && !edef->IsAbleToFly())
+		|| ((edef->GetMaxShield() > 0.f) && !IsArmedUnit(edef)  // unarmed shielder: its shield may be out of reach
+			&& (GetFireRange(unit, enemy) * FIRE_BAND_MAX > edef->GetShieldRadius()));  // else its spots are inside
 }
 
 void IFighterTask::LogBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const
@@ -630,7 +636,8 @@ bool IFighterTask::IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy)
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
-	return (unit->GetCircuitDef()->IsAttrMelee() || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
+	return (IsMeleeUnit(unit) || (IsCloseIn(unit, enemy) && (closeOverflow.find(unit) == closeOverflow.end())))
+		&& (GetCloseRange(unit, enemy) > 0.f)
 		&& !IsBlastOutranged(unit, enemy);
 }
 
@@ -645,8 +652,9 @@ int IFighterTask::GetMeleeCap(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 }
 
 void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int frame,
-		std::map<CCircuitUnit*, CEnemyInfo*>& outTargets) const
+		std::map<CCircuitUnit*, CEnemyInfo*>& outTargets)
 {
+	closeOverflow.clear();  // and IsCloseSpot below reads every IsCloseIn unit as closing in
 	CCircuitAI* circuit = manager->GetCircuit();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	if (militaryMgr->GetAttackMeleeMax() <= 0) {
@@ -661,16 +669,17 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	};
 	std::vector<SMelee> melees;
 	bool isAnyElsewhere = false;  // a unit on another target: it may keep it
+	bool isAnyMelee = false;  // only IsCloseIn units: no other targets to look for
 	for (const SFireClaim& c : claims) {
 		CCircuitUnit* unit = c.unit;
-		// Melee tag only: a shield diver (IsShieldDive) is ranged against the enemies around its target
-		if (!unit->GetCircuitDef()->IsAttrMelee() || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
+		if (!IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
 			|| IsScooting(unit) || IsOutOfReach(unit, frame) || IsEscortUnit(unit))
 		{
 			continue;
 		}
 		const bool isOnTarget = (unit->GetTarget() == target);
 		isAnyElsewhere |= !isOnTarget;
+		isAnyMelee |= IsMeleeUnit(unit);
 		melees.push_back({unit, unit->GetPos(frame).distance2D(tPos) - (isOnTarget ? MELEE_STICK : 0.f)});
 	}
 	if (melees.empty()
@@ -680,16 +689,21 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	}
 	std::stable_sort(melees.begin(), melees.end(), [](const SMelee& a, const SMelee& b) { return a.dist < b.dist; });
 
-	// Other targets: enemies in sight (known type, real position) near the group's target, on the ground, not banned
+	// Other targets: enemies in sight (known type, real position) near the group's target, on the ground, not banned,
+	// nor held by a set piece the group waits in (a member out of its reach: the fight starts together)
 	std::vector<CEnemyInfo*> others;
 	const float spread = militaryMgr->GetAttackMeleeSpread();
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	for (auto& kv : circuit->GetEnemyInfos()) {
+		if (!isAnyMelee) {
+			break;
+		}
 		CEnemyInfo* enemy = kv.second;
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		const AIFloat3& ePos = enemy->GetFightPos();
 		if ((enemy != target) && enemy->IsInLOS() && !enemy->IsHidden() && (edef != nullptr) && !edef->IsAbleToFly()
 			&& (ePos.y >= -SQUARE_SIZE * 5) && (ePos.SqDistance2D(tPos) <= SQUARE(spread))
-			&& (meleeBans.find(enemy) == meleeBans.end()))
+			&& (meleeBans.find(enemy) == meleeBans.end()) && !setPiece->IsHeldFire(this, enemy))
 		{
 			others.push_back(enemy);
 		}
@@ -712,7 +726,7 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	for (const SMelee& m : melees) {
 		CCircuitUnit* unit = m.unit;
 		CEnemyInfo* cur = nullptr;
-		if (unit->GetTarget() != target) {
+		if ((unit->GetTarget() != target) && IsMeleeUnit(unit)) {  // an IsCloseIn unit is only ever on the target
 			auto it = std::find(others.begin(), others.end(), unit->GetTarget());  // only live ones: compared, not read
 			cur = (it != others.end()) ? *it : nullptr;
 		}
@@ -731,6 +745,10 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 		if (load[target] < GetMeleeCap(unit, target)) {
 			++load[target];
 			continue;  // the group's target
+		}
+		if (!IsMeleeUnit(unit)) {
+			closeOverflow.insert(unit);  // IsCloseIn: ranged on the target, other enemies are ranged for it anyway
+			continue;
 		}
 		const AIFloat3& uPos = unit->GetPos(frame);
 		CEnemyInfo* best = nullptr;
@@ -795,7 +813,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		return FireSpot::SPOT;
 	}
 	CThreatMap* threatMap = circuit->GetThreatMap();
-	// Kited enemies' keep-out discs: no spot inside one, whatever the target, close spots of a shield diver too (melee
+	// Kited enemies' keep-out discs: no spot inside one, whatever the target, close spots of an IsCloseIn unit too (melee
 	// units have none)
 	std::vector<SKiteDisc> discs;
 	GetKiteDiscs(unit, discs);
@@ -887,7 +905,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	const float crowdR = isClose ? std::min(crowdRadius, unit->GetCircuitDef()->GetRadius() * 2.f) : crowdRadius;
 	// A melee unit on a normal spot by a blast (IsBlastOutranged): none inside the blast, its own and kept spots
 	// included (the fire band reaches down to 0.6x its range, well inside a commander's blast for a Pyro)
-	const float blastSqKeep = (isClose || !unit->GetCircuitDef()->IsAttrMelee()) ? 0.f : SQUARE(GetBlastKeep(unit, enemy));
+	const float blastSqKeep = (isClose || !IsMeleeUnit(unit)) ? 0.f : SQUARE(GetBlastKeep(unit, enemy));
 	const int arcSteps = isClose ? ARC_STEPS_CLOSE : ARC_STEPS;
 	const float arcSpan = isClose ? ARC_SPAN_CLOSE : ARC_SPAN;
 	// Other groups with a claim within spreadRadius of p, one count each (a group's claims come together); a spot the
@@ -1142,7 +1160,7 @@ const std::vector<IFighterTask::SUnitStrength>& IFighterTask::GetUnitStrengths()
 			// Def power has the unit's own full shield; with shields in the group, its share of theirs instead
 			const float basePower = shieldShares.empty() ? cdef->GetPower()
 					: cdef->GetPwrDamage() * sqrtf(std::max(cdef->GetHealth() + shieldShares[i] * SHIELD_MOD, 0.f));
-			const float power = basePower * sqrtf(std::max(unit->GetHealthPercent(), 0.f)) * GetUnitPowerMod(cdef);
+			const float power = basePower * sqrtf(std::max(unit->GetHealthPercent(), 0.f)) * GetUnitPowerMod(unit);
 			unitStrengths.push_back({unit, power});
 			strengthSum += power;
 			++i;
@@ -1224,8 +1242,23 @@ bool IFighterTask::IsCloakRouteUnit(CCircuitUnit* unit)
 
 float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
+	const float ignored = GetIgnoredThreatAt(unit, pos);
+	if (ignored > 0.f) {
+		return GetTaskThreatExcl(unit, pos, ignored);
+	}
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
+}
+
+float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos);
+}
+
+bool IFighterTask::IsMeleeUnit(CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->IsAttrMelee()
+		|| manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->IsMeleeRiot(unit);
 }
 
 float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
@@ -1238,6 +1271,11 @@ float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, f
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	return IsSquadThreat() ? threatMap->GetSquadThreatExcl(unit, pos, exclThreat)
 			: std::max(0.f, threatMap->GetThreatAt(unit, pos) - exclThreat);
+}
+
+int IFighterTask::GetMoveState(CCircuitUnit* unit) const
+{
+	return unit->GetCircuitDef()->GetDefaultMoveState();
 }
 
 bool IFighterTask::IsUnitInDanger(CCircuitUnit* unit, int frame, float share) const
