@@ -312,7 +312,7 @@
 		"mex": 0.34,
 		"max_sec": 600  // the switch flips by this game time whatever the mex share (FFA, big maps, a losing game); 0 = no cap
 	},
-	"attack_melee_max": 6,  // at most this many "melee" units of a group close in on one target at a time (fewer when its ring has room for fewer bodies), spread round it: on close spots a claim within a body's width costs as much as a walk of the close range (about 4 arc steps). A unit at its close spot by another enemy keeps that enemy until it dies; then the nearest ones (those already on it first) take the group's target, and each of the rest the nearest other enemy in sight within attack_melee_spread elmos of it that it can hit and may chase (no_chase), isn't a blast for it (below) and has room. One with no safe close spot next to it (judged as on the group's target) is passed over by all the group's melee units for 5 s. No aircraft, nothing under water. With no such enemy around they attack the group's target anyway, bunched as before. 0 = off (every melee unit on the group's target)
+	"attack_melee_max": 6,  // at most this many "melee" units of a group close in on one target at a time (fewer when its ring has room for fewer bodies), spread round it (units closing in only because of the target, "always_melee" or a shield dive, count too; past the cap they fight it from range): on close spots a claim within a body's width costs as much as a walk of the close range (about 4 arc steps). A unit at its close spot by another enemy keeps that enemy until it dies; then the nearest ones (those already on it first) take the group's target, and each of the rest the nearest other enemy in sight within attack_melee_spread elmos of it that it can hit and may chase (no_chase), isn't a blast for it (below) and has room. One with no safe close spot next to it (judged as on the group's target) is passed over by all the group's melee units for 5 s. No aircraft, nothing under water. With no such enemy around they attack the group's target anyway, bunched as before. 0 = off (every melee unit on the group's target)
 	"hold_choke": false  // true = the idle attack group holds at a frontline choke that needs it (doc/chokepoints.md, C)
 },
  
@@ -763,6 +763,7 @@
 		// "dg_cost" - DGun by metal cost instead of by threat
 		// "anti_stat" - only static targets
 		// "no_dgun" - do not use DGun
+		// "always_melee" - our armed ground scouts, raiders, assaults and riots attack this enemy type as if they had "melee" (close firing spots right next to it, quota.attack_melee_spot); past quota.attack_melee_max they fight it from range. Ignored on aircraft; "kite" on the same type wins
 //		"attribute": ["boost", "no_strafe"],
  
 		// Fire state (open by default)
