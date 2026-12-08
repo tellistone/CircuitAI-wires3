@@ -1299,7 +1299,7 @@ void CRaidTask::AttackDirect(int frame)
 				LogBlastKeep(unit, target);
 				unit->AttackInRange(target, targetTile, timeout);
 			} else {
-				unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
+				unit->Attack(target, targetTile, timeout, IsCloseIn(unit, target));
 			}
 		}
 	}

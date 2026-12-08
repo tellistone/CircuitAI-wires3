@@ -763,6 +763,7 @@
 		// "dg_cost" - DGun by metal cost instead of by threat
 		// "anti_stat" - only static targets
 		// "no_dgun" - do not use DGun
+		// "always_melee" - our armed ground scouts, raiders, assaults and riots attack this enemy type as if they had "melee" (close firing spots right next to it, quota.attack_melee_spot)
 //		"attribute": ["boost", "no_strafe"],
  
 		// Fire state (open by default)

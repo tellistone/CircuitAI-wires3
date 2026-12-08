@@ -606,6 +606,19 @@ bool IFighterTask::IsShieldDive(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 		&& (GetFireRange(unit, enemy) * FIRE_BAND_MAX > edef->GetShieldRadius());  // else its spots are inside already
 }
 
+bool IFighterTask::IsMeleeTarget(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	return (edef != nullptr) && edef->IsAttrAlwaysMelee() && IsArmedUnit(cdef) && !cdef->IsAbleToFly()
+		&& (cdef->IsRoleAssault() || cdef->IsRoleRiot() || cdef->IsRoleScout() || cdef->IsRoleRaider());
+}
+
+bool IFighterTask::IsCloseIn(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	return IsShieldDive(unit, enemy) || IsMeleeTarget(unit, enemy);
+}
+
 void IFighterTask::LogBlastKeep(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	if (unit->GetTarget() != enemy) {
@@ -631,7 +644,7 @@ bool IFighterTask::IsBlastOutranged(CCircuitUnit* unit, const CEnemyInfo* enemy)
 bool IFighterTask::IsCloseSpot(CCircuitUnit* unit, const CEnemyInfo* enemy) const
 {
 	// A blast it can fire at from outside: a normal spot (on the ring at FIRE_RADIUS x its range, see FindFireSpot)
-	return (IsMeleeUnit(unit) || IsShieldDive(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
+	return (IsMeleeUnit(unit) || IsCloseIn(unit, enemy)) && (GetCloseRange(unit, enemy) > 0.f)
 		&& !IsBlastOutranged(unit, enemy);
 }
 
@@ -664,7 +677,8 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	bool isAnyElsewhere = false;  // a unit on another target: it may keep it
 	for (const SFireClaim& c : claims) {
 		CCircuitUnit* unit = c.unit;
-		// Melee tag only: a shield diver (IsShieldDive) is ranged against the enemies around its target
+		// Melee tag only: a shield diver or a unit on an "always_melee" target (IsCloseIn) is ranged against the
+		// enemies around its target
 		if (!IsMeleeUnit(unit) || !IsCloseSpot(unit, target) || (unit->Blocker() != nullptr)
 			|| IsScooting(unit) || IsOutOfReach(unit, frame) || IsEscortUnit(unit))
 		{
