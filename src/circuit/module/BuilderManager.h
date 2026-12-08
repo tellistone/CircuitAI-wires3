@@ -456,13 +456,14 @@ public:
 	bool IsHomeFight(CCircuitUnit* unit);
 	// quota.raid_defence: a commander the plan has called to a site (CRaidDefence::IsCalled; Reevaluate re-plans on it)
 	bool IsSiegeCall(CCircuitUnit* unit) const;
-	// The factory's turret job (CRaidDefence's fortification), nullptr: none
+	// The factory's turret job (CRaidDefence's fortification; one within that turret's range of it), nullptr: none
 	IBuilderTask* FindSiegeDefence(CCircuitUnit* factory) const;
 	// The turret it builds at pos: the first one porcupine.land/water lists (its build order) that hits ground
 	CCircuitDef* GetSiegeDefenceDef(const springai::AIFloat3& pos) const;
-	// That turret at factory's edge toward dangerPos (the caller checks there's none yet: one at a time), NOW for any
-	// builder to take or help, past its flee zones (IsCommJobSafe)
-	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const springai::AIFloat3& dangerPos);
+	// That turret at factory's edge toward sidePos, on the nearest open site from there that covers all of the factory,
+	// threat or not (the caller checks there's none yet: one at a time); nullptr: no such site. NOW for any builder to
+	// take or help, past its flee zones (IsCommJobSafe)
+	IBuilderTask* MakeSiegeDefence(CCircuitUnit* factory, CCircuitDef* buildDef, const springai::AIFloat3& sidePos);
 	static bool IsSiegeJob(const IUnitTask* task);  // MakeSiegeDefence's
 	// On that job and within siege_zero_dist of its site: no flee from danger (a health retreat still)
 	bool IsAtSiegeJob(CCircuitUnit* unit) const;
@@ -535,7 +536,9 @@ private:
 	// By the job's priority, except mex drops to NORMAL while energy is worse off than metal (IsEnergyStalling).
 	// Not on the energy latch alone: then metal is as short, and a mex still helps. In the opening (economy.
 	// builder_jobs.opening) a HIGH mex weighs mex_weight, and reclaim of less than reclaim_metal ranks as NORMAL
-	const SJobRank& GetJobRank(const IBuilderTask* task, bool isEnergyStalling) const;
+	// nearPos: builder_jobs.near_mex is on for a builder there (IsNearMexOn): a mex job within nearMexRange ranks
+	// nearMexRank
+	const SJobRank& GetJobRank(const IBuilderTask* task, bool isEnergyStalling, const springai::AIFloat3* nearPos = nullptr) const;
 	IBuilderTask* MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange);
 
 	struct SCommDanger {
@@ -682,6 +685,11 @@ private:
 	// can't stand on enemy ground, a hiding commander's range and territory. Empty when it takes no mex job
 	// (commander.json jobs). Sets unit's threat type
 	std::function<bool (const springai::AIFloat3& pos)> GetMexJobTest(CCircuitUnit* unit);
+	// builder_jobs.near_mex: after the opening, while energy isn't short
+	bool IsNearMexOn() const;
+	// True when unit (between jobs) ranks mex jobs within nearMexRange of pos above all but NOW (MakeBuilderTask).
+	// Queues one on the nearest open spot there if none it would take is queued
+	bool PrepareNearMex(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// Hide mode: allied strength (the commander's own left out) at pos at least matches the enemy's, on our ground
 	bool IsCommTerritory(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// A flee spot outside every seen flee zone, not at its feet; false = none (cornered)
@@ -780,6 +788,8 @@ private:
 	float prioRepairShare;  // max share of workers that can be on NOW repair at once
 	SJobRank jobRanks[4];  // LOW, NORMAL, HIGH, NOW
 	SJobRank openingMexRank;  // economy.builder_jobs.opening.mex_weight, HIGH's travel cap
+	float nearMexRange;  // builder_jobs.near_mex, 0 = off
+	SJobRank nearMexRank;  // above every rank but NOW's, HIGH's travel cap
 	float openingReclaimMetal;  // opening.reclaim_metal
 	int openingPatrolFrames;  // opening.patrol_sec: CreateBuilderTask's patrol with nothing to do
 	// MakeSwitchTask's shares of the current job's walk (0 = off) and commit_sec, in seconds

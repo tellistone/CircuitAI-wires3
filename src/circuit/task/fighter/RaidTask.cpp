@@ -395,7 +395,7 @@ void CRaidTask::Update()
 					unit->GetTravelAct()->StateWait();
 
 					TRY_UNIT(circuit, unit,
-						unit->GetUnit()->Attack(target->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+						unit->CmdAttack(target, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
 						unit->CmdSetTarget(target);
 					)
 				}
@@ -472,7 +472,8 @@ void CRaidTask::OnUnitIdle(CCircuitUnit* unit)
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	const float maxDist = std::max<float>(lowestRange, circuit->GetPathfinder()->GetSquareSize());
-	if (!isParked && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
+	// A planted unit's idle is the planting Stop ("plant"), not an arrival
+	if (!isParked && !unit->IsPlanted() && (position.SqDistance2D(leader->GetPos(circuit->GetLastFrame())) < SQUARE(maxDist))) {
 		CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 		float x = rand() % terrainMgr->GetTerrainWidth();
 		float z = rand() % terrainMgr->GetTerrainHeight();
@@ -558,6 +559,8 @@ bool CRaidTask::FindTarget()
 			: IsOnHomeGround(pos) ? RaiderRule::HOME : RaiderRule::AWAY;
 	sqRaiderPickRange = minSqDist;
 	isRaiderSkipped = false;
+	isWayFilled = false;  // IsInTheWay builds wayAhead on its first ask
+	isWayPassed = false;
 	std::erase_if(homeRaiderFrames, [frame = circuit->GetLastFrame()](const auto& kv) {
 		return frame >= kv.second + HOME_RAIDER_KEEP;
 	});
@@ -583,8 +586,9 @@ bool CRaidTask::FindTarget()
 	// quota.protect: committed to the commander's fight, only the enemies in its zone (and those within our reach). They
 	// pass other groups' claims and the 3-group cap, and are judged with the strength present near the commander
 	// (GetSafeThreatAt); those that hit it lately are preferred targets. quota.set_piece: the same for its target's
-	// members, once released; else only what is in its weapon range (+ slack), not its sight: a scout's wide sight sent
-	// it after an enemy near the target, and into the target, while it waited
+	// members, once released; else only what is in its weapon range (+ slack), not its sight (a scout's wide sight sent
+	// it after an enemy near the target, and into the target, while it waited), and whose weapons reach it (IsHeldFire:
+	// a mex or constructor by the target drew it in)
 	const CProtect* protect = militaryMgr->GetProtect();
 	const bool isProtect = IsProtecting();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
@@ -598,7 +602,7 @@ bool CRaidTask::FindTarget()
 		if ((isProtect || isSetPiece) && !isZone && ((pos.SqDistance2D(enemy->GetPos()) > sqCommitRange)
 			|| (isSetPiece && setPiece->IsHeldFire(this, enemy))))
 		{
-			continue;  // set piece, waiting: no shot at a member whose weapons don't reach us (the fight starts together)
+			continue;  // set piece, waiting: no shot at an enemy whose weapons don't reach us (it starts together)
 		}
 		// Not one another raid group already targets from clearly nearer, unless within our fire range + 64 elmos
 		// (IsClaimedByNearer)
@@ -715,6 +719,9 @@ bool CRaidTask::FindTarget()
 	if (isRaiderSkipped) {
 		militaryMgr->AddRaidHomeSkip();  // RAID log
 	}
+	if (isWayPassed) {
+		militaryMgr->AddRaidWayPass();
+	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
 	// counted quota.contested.bonus times closer, is at least as near as the nearest other enemy.
 	// Not for 10 s after such a route came back empty: then all goals again
@@ -743,12 +750,15 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	if (isZone) {
 		return true;
 	}
-	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact, and
-	// goes on its own way out
-	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)) {
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
+	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact or in
+	// its way, and goes on its own way out
+	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)
+		&& !IsInTheWay(enemy, eRange))
+	{
 		return false;
 	}
-	const CCircuitDef* edef = enemy->GetCircuitDef();
 	if ((raiderRule == RaiderRule::OFF) || isCurrent || (edef == nullptr) || !edef->IsRaiderOrScout()) {
 		return true;
 	}
@@ -769,15 +779,76 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 	}
 	// AWAY: only in contact, within our unit's or its own range + CONTACT_SLACK of any of our units (the group spreads
 	// well past its leader)
-	const float eRange = edef->GetMaxRange(CCircuitDef::RangeType::LAND);
 	for (CCircuitUnit* unit : units) {
 		const float reach = std::max(unit->GetCircuitDef()->GetMaxRange(), eRange) + CONTACT_SLACK;
 		if (unit->GetPos(frame).SqDistance2D(ePos) <= SQUARE(reach)) {
 			return true;
 		}
 	}
+	if (IsInTheWay(enemy, eRange)) {
+		return true;
+	}
 	isRaiderSkipped = true;
 	return false;
+}
+
+bool CRaidTask::IsInTheWay(const CEnemyInfo* enemy, float eRange) const
+{
+	const float slack = GetMilitaryMgr()->GetRaidClearWay();
+	const AIFloat3& ePos = enemy->GetPos();
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	if ((slack <= 0.f) || (leader->GetPos(frame).SqDistance2D(ePos) > sqRaiderPickRange)) {
+		return false;  // beyond the pick range it would be a route goal: the route is not changed
+	}
+	if (!isWayFilled) {
+		FillWayAhead();
+	}
+	const AIFloat3& pos = wayAhead.front();
+	const float sqReach = SQUARE(std::max(leader->GetCircuitDef()->GetMaxRange(), eRange) + slack);
+	// Between the leader and that way's far end (its projection on the chord strictly inside): the reach around either
+	// end would else take in those behind and beside the leader, and those past a near destination (raiders coming to
+	// the mex we shoot); a way with no length, none
+	auto isBetween = [&ePos, &pos](const AIFloat3& end) {
+		const float dx = end.x - pos.x;
+		const float dz = end.z - pos.z;
+		const float proj = (ePos.x - pos.x) * dx + (ePos.z - pos.z) * dz;
+		return (proj > 0.f) && (proj < dx * dx + dz * dz);
+	};
+	bool isWay = isBetween(wayLineEnd) && (utils::sq_dist_to_segment_2d(ePos, pos, wayLineEnd) <= sqReach);
+	if (!isWay && isBetween(wayAhead.back())) {
+		for (size_t i = 1; (i < wayAhead.size()) && !isWay; ++i) {
+			isWay = utils::sq_dist_to_segment_2d(ePos, wayAhead[i - 1], wayAhead[i]) <= sqReach;
+		}
+	}
+	isWayPassed |= isWay;
+	return isWay;
+}
+
+void CRaidTask::FillWayAhead() const
+{
+	isWayFilled = true;
+	wayAhead.clear();
+	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	wayAhead.push_back(pos);
+	const ITravelAction* travel = leader->GetTravelAct();
+	const PathInfo* path = travel->IsActive() ? travel->GetPath().get() : nullptr;
+	if ((path != nullptr) && !path->posPath.empty()) {
+		// As IsInDanger's path ahead: from the point nearest the leader on (one every 64 elmos is enough)
+		const F3Vec& pts = path->posPath;
+		auto it = std::min_element(pts.begin(), pts.end(), [&pos](const AIFloat3& a, const AIFloat3& b) {
+			return a.SqDistance2D(pos) < b.SqDistance2D(pos);
+		});
+		for (; (it != pts.end()) && (it->SqDistance2D(pos) <= sqRaiderPickRange); ++it) {
+			if (it->SqDistance2D(wayAhead.back()) >= SQUARE(64.f)) {
+				wayAhead.push_back(*it);
+			}
+		}
+	}
+	// The straight line toward 'position' as well: a route bends round an enemy group near our strength
+	// (quota.danger_margin) that the pick still takes
+	wayLineEnd = utils::is_valid(position)
+			? utils::get_step_2d(pos, position, std::min(std::sqrt(sqRaiderPickRange), pos.distance2D(position)))
+			: pos;
 }
 
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const
@@ -1000,7 +1071,7 @@ void CRaidTask::HoldUnit(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	unit->GetTravelAct()->StateWait();
 	TRY_UNIT(manager->GetCircuit(), unit,
 		unit->CmdMoveTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
-		unit->GetUnit()->PatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
+		unit->CmdPatrolTo(spot, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 	)
 }
 
@@ -1185,26 +1256,52 @@ AIFloat3 CRaidTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, fl
 
 void CRaidTask::AttackDirect(int frame)
 {
-	// Same re-order rule as IFighterTask::Attack, without firing spots. A unit out of range of the target, while the
-	// group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each time (no tile: the
-	// plain attack follows once in range)
+	// Same re-order rule as IFighterTask::Attack, without firing spots on the group's target. A unit out of range of
+	// the target, while the group leads (GetLeadSec), fights its way to where it meets it instead, ordered afresh each
+	// time (no tile: the plain attack follows once in range). Melee units as Attack sends them: over the target's cap
+	// (AssignMeleeTargets) to a safe close spot by another enemy; on a blast they outrange, the plain attack from
+	// weapon range, not a walk onto it
 	const int targetTile = manager->GetCircuit()->GetInflMap()->Pos2Index(target->GetFightPos());
 	const bool isRepeatAttack = (frame >= attackFrame + attackRepeat);
 	attackFrame = isRepeatAttack ? frame : attackFrame;
 	const float leadSec = GetLeadSec();
 	const int timeout = frame + FRAMES_PER_SEC * 60;
-	for (CCircuitUnit* unit : units) {
+	std::vector<SFireClaim> claims;
+	for (const SUnitStrength& s : GetUnitStrengths()) {
+		claims.push_back({s.unit, s.unit->GetPos(frame), s.power});
+	}
+	std::map<CCircuitUnit*, CEnemyInfo*> meleeTargets;
+	AssignMeleeTargets(claims, frame, meleeTargets);
+	const float safeThreat = GetEscapeSafeThreat();
+	for (size_t i = 0; i < claims.size(); ++i) {
+		CCircuitUnit* unit = claims[i].unit;
 		if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
 			continue;
 		}
 		unit->GetTravelAct()->StateWait();
+		auto mit = meleeTargets.find(unit);
+		if (mit != meleeTargets.end()) {
+			if ((unit->GetTarget() == mit->second) && !isRepeatAttack) {
+				continue;  // on its way there
+			}
+			if (AttackMeleeOther(claims, i, safeThreat, mit->second, timeout)) {
+				continue;
+			}
+		}  // else no safe spot by that enemy: the group's target after all
 		fireSpots.erase(unit);
 		const AIFloat3& uPos = unit->GetPos(frame);
 		const CCircuitDef* cdef = unit->GetCircuitDef();
-		if ((leadSec > 0.f) && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
+		const bool isBlastKeep = IsBlastOutranged(unit, target);
+		if ((leadSec > 0.f) && !isBlastKeep && (uPos.SqDistance2D(target->GetPos()) > SQUARE(cdef->GetMaxRange()))) {
 			unit->Attack(GetLeadPos(target, uPos, cdef->GetSpeed()), target, -1, timeout);
 		} else if (isRepeatAttack || (unit->GetTarget() != target) || (unit->GetTargetTile() != targetTile)) {
-			unit->Attack(target, targetTile, timeout, IsShieldDive(unit, target));
+			if (isBlastKeep) {
+				LogBlastKeep(unit, target);
+				unit->AttackInRange(target, targetTile, timeout);
+			} else {
+				unit->Attack(target, targetTile, timeout,  // past the cap (closeOverflow): from range
+						IsCloseIn(unit, target) && (closeOverflow.find(unit) == closeOverflow.end()));
+			}
 		}
 	}
 }

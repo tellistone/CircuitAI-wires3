@@ -458,6 +458,8 @@ public:
 	bool HasScoutStints() const { return !scoutStints.empty(); }
 	bool IsScouting(const CCircuitUnit* unit) const;  // on a scout task or a raid stint
 	bool IsQuotaScout(const CCircuitDef* cdef) const;  // scouts through the scout attribute, not its own role
+	// quota.scout_to_raid: an armed ground scout that sees an undefended enemy building joins the raiders for good
+	bool IsScoutToRaid() const { return isScoutToRaid; }
 	// quota.raider (+ bonus): factories build a raider while we have fewer raider units (main role raider or bound
 	// to it, not scouting; alive plus queued) than this. 0 = no floor
 	unsigned int GetMinRaiders(const CCircuitDef* cdef) const { return raiderQuota.Get(cdef->GetMobileId()); }
@@ -515,11 +517,15 @@ public:
 	// quota.raid_skip_home_raiders: while raid defence is on, as off our ground everywhere, our ground and the base
 	// defence radius too (wins over raid_home_raiders)
 	bool IsRaidSkipHomeRaiders() const { return isRaidSkipHomeRaiders; }
+	// quota.raid_clear_way, elmos (0 = off): those rules (and raid defence's tracked raids) let a raid group pick an
+	// enemy raider or scout in its way, within the longer range + this of its route ahead (CRaidTask::IsInTheWay)
+	float GetRaidClearWay() const { return raidClearWay; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
 	void AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attackerDefId, float damage);
 	void AddRaidEscape() { ++raidEscapes; }
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
+	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm
@@ -728,9 +734,11 @@ private:
 	void ReadPlantThreats(int frame);  // plantThreats: the "plant".threats enemies that count now
 	enum class PlantReason: char {NONE, TARGET, THREAT};  // (a) a target in reach, (b) a threat has it in range
 	PlantReason GetPlantReason(CCircuitUnit* unit, int frame, bool isLight);
-	// "light_plant": must the unit be free to move (its task a retreat, its group running, its spot too threatened)?
-	// Keeps SPlant::isStepBack
-	bool IsLightPlantReleased(CCircuitUnit* unit, int frame);
+	// "light_plant": free to move whatever it can hit: its task is a retreat, or its group runs (IsEscaping)
+	bool IsLightPlantFree(CCircuitUnit* unit, int frame) const;
+	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin). Keeps
+	// SPlant::isStepBack
+	bool IsLightStepBack(CCircuitUnit* unit, int frame);
 	// Response gates and income multipliers (response.<role>.territory_max, unlock_after, income_curve), every 2 s
 	void UpdateResponseGates();
 	void UpdateAllyResponse();
@@ -941,11 +949,14 @@ private:
 	float dangerMarginMod = 1.f;  // quota.danger_margin[1]
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
+	bool isScoutToRaid = false;  // quota.scout_to_raid
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
+	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log
 	int raidEscapes = 0;  // AddRaidEscape since the last log
 	int raidHomeSkips = 0;  // AddRaidHomeSkip since the last log
+	int raidWayPasses = 0;  // AddRaidWayPass since the last log
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold
@@ -986,6 +997,7 @@ private:
 		int holdFrames;  // "plant".hold_sec in frames: a planted unit stays this long after the reason last held
 		int idleFrames;  // "plant".idle_sec in frames: planted for a target only, weapon ready this long: (a) muted
 		float lightDanger;  // "light_plant".danger: x the task's escape strength where the unit stands (too threatened)
+		float lightReach;  // "light_plant".reach: as "plant".reach, for light_plant units (at least their firing spots')
 	} plantCfg;
 	std::vector<CEnemyUnit*> plantThreats;  // UpdatePlant: the threats that count now
 	bool isPlantThreats = false;  // a "plant" type and "plant".threats exist: plantThreats is read

@@ -47,6 +47,7 @@ public:
 	bool IsAntiHeavy() const { return isAntiHeavy; }
 	bool IsFleeing() const { return isFleeing; }
 	virtual bool IsEscaping(int frame) const override { return isFleeing; }
+	virtual int GetMoveState(CCircuitUnit* unit) const override { return 0; }  // hold position (AssignTo)
 	// CSetPiece::ForEachArty: a firing spot on the running set piece's members (FindFireSpot), here or to walk to; none
 	// found: not looked for again for 6 s
 	bool HasSetPieceSpot(CCircuitUnit* unit);
@@ -69,10 +70,7 @@ private:
 	// ready shots kill; none while it stands in threat (IsThreatOk). enemyPositions: the members of the highest rank
 	// present that it can hit, in range too, for its firing spots
 	CEnemyInfo* FindSetPieceTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);
-	// Before the set piece's go: return fire (no shot of its own at a member that may not be shelled yet); its own
-	// fire state otherwise
-	void SetSetPieceHold(CCircuitUnit* unit, bool isOn);
-	int GetFireState(CCircuitUnit* unit) const;  // return fire while an anti-heavy attack or the hold is on, else its own
+	int GetFireState(CCircuitUnit* unit) const;  // return fire while an anti-heavy attack is on, else its own
 	CEnemyInfo* FindTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // in range, else fills enemyPositions
 	CEnemyInfo* FindHeavyTarget(CCircuitUnit* unit, const springai::AIFloat3& pos);  // FindTarget, anti-heavy mode
 	static bool IsShieldTarget(CEnemyInfo* enemy, CCircuitDef* edef, int frame);  // FindTarget: an armed shielded mobile seen
@@ -201,7 +199,6 @@ private:
 	int fleeFrame = 0;  // re-plan the flee after this frame
 	const bool isAntiHeavy;  // heavies instead of buildings
 	bool isAttacking = false;  // our attack order is live, kept through a scoot (StopAttack)
-	bool isSetPieceHold = false;  // SetSetPieceHold is on
 	int stopFrame = -1;  // our last Stop (HoldHere, StopAttack): the idle it brings keeps the task (OnUnitIdle)
 	springai::AIFloat3 attackPos;  // where the target of our attack order was (scoot direction)
 	int shotFrame = -1;  // a shot's first frame, until its scoot starts; -1 = none

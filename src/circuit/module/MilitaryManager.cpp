@@ -659,6 +659,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_attack_factor must be true or false, using true", cfgName.c_str());
 	}
 	isRaidAttackFactor = qraidFactor.isBool() ? qraidFactor.asBool() : true;
+	const Json::Value& qscoutRaid = quotas.get("scout_to_raid", false);
+	if (!qscoutRaid.isBool()) {
+		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
+	}
+	isScoutToRaid = qscoutRaid.isBool() && qscoutRaid.asBool();
 	auto readRaiderRule = [&](const char* key) {
 		const Json::Value& value = quotas.get(key, false);
 		if (!value.isBool()) {
@@ -674,6 +679,11 @@ void CMilitaryManager::ReadConfig()
 	};
 	isRaidHomeRaiders = readRaiderRule("raid_home_raiders");
 	isRaidSkipHomeRaiders = readRaiderRule("raid_skip_home_raiders");
+	raidClearWay = readAttackNum("raid_clear_way", 0.f, 0.f, 2000.f);
+	if ((raidClearWay > 0.f) && circuit->GetSetupManager()->IsChickenGame()) {
+		raidClearWay = 0.f;  // as the raider rules it is an exception to: off
+		circuit->DLOG("CONFIG %s: quota.raid_clear_way off in a chicken game", cfgName.c_str());
+	}
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
 		// that map: the ally that built it first decides the value for all
@@ -868,9 +878,6 @@ void CMilitaryManager::ReadConfig()
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.isInterposeFirst = flag("interpose_first");
 			cfg.isMoveAtOnce = flag("move_at_once");
-			cfg.isInterdict = flag("interdict");
-			cfg.isConverge = flag("converge");
-			cfg.isRelocate = flag("relocate");
 			cfg.roleMask = roles("roles", CCircuitDef::RoleMask::RAIDER);
 			cfg.enemyRoleMask = roles("enemy_roles", CCircuitDef::RoleMask::RAIDER);
 			const std::string blipAs = q.get("blip_as", "shieldraid").asString();
@@ -890,15 +897,18 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotKeep = int(num("riot_keep", float(cfg.riotKeep), 0.f, 20.f));
 			cfg.cofAttack = num("cof_attack", cfg.cofAttack, 0.1f, 10.f);
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
-			cfg.cofWithdraw = std::min(num("cof_withdraw", cfg.cofWithdraw, 0.f, 10.f), cfg.cofFight);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
-			cfg.attackKeepFrames = frames("attack_keep_sec", cfg.attackKeepFrames, 0.f, 60.f);
-			cfg.screenMarginSec = num("screen_margin_sec", cfg.screenMarginSec, 0.f, 30.f);
-			cfg.screenValuePow = num("screen_value_power", cfg.screenValuePow, 0.f, 2.f);
+			cfg.convergeCoolFrames = frames("converge_cooldown_sec", cfg.convergeCoolFrames, 0.f, 60.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
 			cfg.anchorMoveDist = num("anchor_move_dist", cfg.anchorMoveDist, 0.f, 1000.f);
 			cfg.repathDist = num("repath_dist", cfg.repathDist, 0.f, 1000.f);
+			cfg.mergeDist = num("merge_dist", cfg.mergeDist, 0.f, 3000.f);
+			cfg.mergeCountDist = num("merge_count_dist", cfg.mergeCountDist, 0.f, 3000.f);
 			cfg.riotLeash = num("riot_leash", cfg.riotLeash, 0.f, 2.f);
+			cfg.isRiotMelee = flag("riot_melee");
+			cfg.isRiotFree = flag("riot_ignore_raiders");
+			cfg.isPicketShortfall = flag("picket_shortfall");
+			cfg.concentration = num("concentration", cfg.concentration, 0.f, 1.f);
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
@@ -908,9 +918,10 @@ void CMilitaryManager::ReadConfig()
 			cfg.interposeNearSec = num("interpose_near_sec", cfg.interposeNearSec, 0.f, 60.f);
 			cfg.interposeFarSec = num("interpose_far_sec", cfg.interposeFarSec, 0.f, 60.f);
 			cfg.buildSec = num("strongpoint_build_sec", cfg.buildSec, 0.f, 600.f);
+			cfg.fortifyMax = int(num("fortify_max", float(cfg.fortifyMax), 0.f, 20.f));
 			cfg.maxSites = size_t(num("max_sites", float(cfg.maxSites), 1.f, 20.f));
 			cfg.siteMergeDist = num("site_merge_dist", cfg.siteMergeDist, 0.f, 3000.f);
-			cfg.disperseFrames = frames("disperse_sec", cfg.disperseFrames, -1.f, 600.f);
+			cfg.builderJoinDist = num("builder_join_dist", cfg.builderJoinDist, 0.f, 3000.f);
 			cfg.siegeMin = num("siege_min", cfg.siegeMin, 0.f, 50.f);
 			cfg.siegeHoldFrames = frames("siege_hold_sec", cfg.siegeHoldFrames, 0.f, 120.f);
 			cfg.siegePrevent = num("siege_prevent", cfg.siegePrevent, 0.f, 10.f);
@@ -1385,6 +1396,7 @@ void CMilitaryManager::ReadConfig()
 	plantCfg.idleFrames = int(std::max(1.f, plantJson.get("idle_sec", 8.f).asFloat()) * FRAMES_PER_SEC);
 	const Json::Value& lightPlantJson = root["light_plant"];
 	plantCfg.lightDanger = std::max(lightPlantJson.get("danger", 1.f).asFloat(), 0.01f);
+	plantCfg.lightReach = lightPlantJson.get("reach", 0.95f).asFloat();
 	for (const Json::Value& name : plantJson["threats"]) {
 		CCircuitDef* cdef = circuit->GetCircuitDef(name.asCString());
 		if (cdef == nullptr) {
@@ -3840,7 +3852,11 @@ void CMilitaryManager::LogRaidStats()
 {
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
-	if (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0)) {
+	if (!circuit->IsDebugLog()
+		|| (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)))
+	{
+		raidDamage.clear();  // debug off (no line to build, CLAUDE.md) or nothing to report: start the next minute clean
+		raidEscapes = raidHomeSkips = raidWayPasses = 0;
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
@@ -3866,12 +3882,14 @@ void CMilitaryManager::LogRaidStats()
 	if (byDamage.size() > MAX_TYPES) {
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
-	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i raid groups"
-			" now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips,
+	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
+			" one in their way past the raider rules, %i raid groups now; damage to raid and scout units %.0f: %s",
+			raidEscapes, raidHomeSkips, raidWayPasses,
 			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
 	raidHomeSkips = 0;
+	raidWayPasses = 0;
 }
 
 float CMilitaryManager::GetBaseThrBonus(float sqDistToBase) const
@@ -5403,7 +5421,8 @@ void CMilitaryManager::UpdateResign()
  *   a) its target or an armed enemy (IsCounted) in LOS that it can hit (its target category), not a mobile building
  *      (a stream of Claw mines), is within reach: for a
  *      Cannon the engine's height-adjusted range on a clear low arc (ballistics::IsShotClear, as static guns check),
- *      else its flat range; either x "plant".reach, so it walks on into range instead of stopping at the edge. A
+ *      else its flat range; either x "plant".reach, so it walks on into range instead of stopping at the edge (once
+ *      planted: x 1, so an enemy edging out but still in range doesn't move it). A
  *      planted unit whose weapon stands ready for "plant".idle_sec with only (a) holding isn't hitting: (a) is muted
  *      that long, so its task can move it, or
  *   b) a "plant".threats enemy that can fight, in LOS or on radar and in LOS within "plant".keep_sec (a recloaked
@@ -5441,20 +5460,20 @@ void CMilitaryManager::UpdatePlant()
 		CCircuitUnit::SPlant& plant = unit->GetPlant();
 		const bool isPlanted = unit->IsPlanted();
 		const bool isPlayer = (unit->GetTask() == nullptr) || (unit->GetTask()->GetType() == IUnitTask::Type::PLAYER);
-		const PlantReason reason = isPlayer ? PlantReason::NONE : GetPlantReason(unit, frame, isLight);
-
-		// "light_plant": free to move (retreat, the group runs, a step back): unplant now. Only asked when it is or
-		// would be planted; out of reach a step back is over
-		if (isLight && !isPlayer) {
-			if (!isPlanted && (reason == PlantReason::NONE)) {
-				plant.isStepBack = false;
-			} else if (IsLightPlantReleased(unit, frame)) {
-				plant.idleFrame = -1;
-				if (isPlanted) {
-					Unplant(unit, false);
-				}
-				continue;
+		const bool isLightAi = isLight && !isPlayer;
+		// "light_plant": free to move while it retreats or its group runs: unplant now, no reach query
+		const bool isFree = isLightAi && IsLightPlantFree(unit, frame);
+		const PlantReason reason = (isPlayer || isFree) ? PlantReason::NONE : GetPlantReason(unit, frame, isLight);
+		// "light_plant" step back from a too-threatened spot: only asked when it is or would be planted; out of reach a
+		// step back is over
+		if (isLightAi && !isFree && !isPlanted && (reason == PlantReason::NONE)) {
+			plant.isStepBack = false;
+		} else if (isFree || (isLightAi && IsLightStepBack(unit, frame))) {
+			plant.idleFrame = -1;
+			if (isPlanted) {
+				Unplant(unit, false);
 			}
+			continue;
 		}
 
 		// Idle watchdog: planted for a target only, and its weapon stands ready (not firing) for idle_sec
@@ -5490,8 +5509,12 @@ void CMilitaryManager::UpdatePlant()
 void CMilitaryManager::Unplant(CCircuitUnit* unit, bool isPlayer)
 {
 	unit->GetPlant().frame = -1;
+	// Its task's move state (artillery and a parked anti-heavy squad hold), else its def's
+	const IUnitTask* task = unit->GetTask();
+	const int moveState = ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))
+			? static_cast<const IFighterTask*>(task)->GetMoveState(unit) : unit->GetCircuitDef()->GetDefaultMoveState();
 	TRY_UNIT(circuit, unit,
-		unit->GetUnit()->SetMoveState(unit->GetCircuitDef()->GetDefaultMoveState());
+		unit->GetUnit()->SetMoveState(moveState);
 		if (!isPlayer) {  // a player's own set-target stays
 			unit->CmdCancelTarget();
 		}
@@ -5515,23 +5538,22 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 	}
 }
 
-bool CMilitaryManager::IsLightPlantReleased(CCircuitUnit* unit, int frame)
+bool CMilitaryManager::IsLightPlantFree(CCircuitUnit* unit, int frame) const
 {
-	IUnitTask* task = unit->GetTask();
-	if (task->GetType() == IUnitTask::Type::RETREAT) {
-		return true;
-	}
-	if (task->GetType() != IUnitTask::Type::FIGHTER) {
-		return false;  // builder tasks (a commander): only a retreat
-	}
-	const IFighterTask* fighter = static_cast<IFighterTask*>(task);
-	if (fighter->IsEscaping(frame)) {
-		return true;
-	}
-	// Step back: from the danger line, until under it x quota.danger_margin
+	const IUnitTask* task = unit->GetTask();
+	return (task->GetType() == IUnitTask::Type::RETREAT)
+		|| ((task->GetType() == IUnitTask::Type::FIGHTER) && static_cast<const IFighterTask*>(task)->IsEscaping(frame));
+}
+
+bool CMilitaryManager::IsLightStepBack(CCircuitUnit* unit, int frame)
+{
+	// From the danger line, until under it x quota.danger_margin. Not in a builder task (a commander)
 	CCircuitUnit::SPlant& plant = unit->GetPlant();
-	const float share = plantCfg.lightDanger * (plant.isStepBack ? dangerMargin : 1.f);
-	plant.isStepBack = !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
+	const IUnitTask* task = unit->GetTask();
+	const IFighterTask* fighter = (task->GetType() == IUnitTask::Type::FIGHTER) ? static_cast<const IFighterTask*>(task) : nullptr;
+	const float danger = std::max(unit->GetCircuitDef()->GetLightPlantDanger(plantCfg.lightDanger), 0.01f);
+	const float share = danger * (plant.isStepBack ? dangerMargin : 1.f);
+	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
 	return plant.isStepBack;
 }
 
@@ -5551,8 +5573,13 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 		}
 	}
 
-	// a) we can hit its target or an armed enemy in LOS from here
-	const float maxRange = cdef->GetMaxRange() * plantCfg.reach;
+	// a) we can hit its target or an armed enemy in LOS from here. Plants within reach (light_plant: by default out to
+	// its firing spots' band, 0.9-0.95 x range, so a unit at its spot plants); once planted it stays out to the full
+	// range, so an enemy edging out past reach but still being hit doesn't move it (the idle watchdog frees it if the
+	// weapon can't actually reach)
+	const float reach = unit->IsPlanted() ? 1.f
+			: isLight ? utils::clamp(cdef->GetLightPlantReach(plantCfg.lightReach), 0.1f, 1.f) : plantCfg.reach;
+	const float maxRange = cdef->GetMaxRange() * reach;
 	if ((maxRange <= 0.f) || (frame < unit->GetPlant().muteFrame)) {
 		return PlantReason::NONE;
 	}
@@ -5581,7 +5608,7 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 			continue;
 		}
 		const AIFloat3& ePos = enemy->GetPos();
-		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, ePos)) * plantCfg.reach;
+		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, ePos)) * reach;
 		if (range <= 0.f) {
 			continue;
 		}

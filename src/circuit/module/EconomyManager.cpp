@@ -499,14 +499,18 @@ void CEconomyManager::Init()
 		// mex_escort: missing = 300 s
 		const float escortSec = CMilitaryManager::ReadMapSeconds(circuit, econ["mex_escort"], "mex_escort", 300.f);
 		mexEscortFrame = escortSec * FRAMES_PER_SEC;
-		// opening: {"time": <seconds or curve>, "log": <OPENING lines>}; time 0 = no opening rules
+		// opening: {"fair_share": <ally team's mexes / its fair share of spots>, "time": <seconds or curve>,
+		// "log": <OPENING lines>}; both 0 = no opening rules
 		const Json::Value& opening = econ["opening"];
-		const float openingSec = CMilitaryManager::ReadMapSeconds(circuit, opening["time"], "opening.time", 300.f);
-		openingEnd = openingSec * FRAMES_PER_SEC;
-		isOpening = (openingEnd > 0) && (spSize > 0);
-		openingLogEnd = (isOpening && opening.get("log", true).asBool()) ? openingEnd : -1;
-		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds", mapSize, escortSec,
-				isOpening ? openingSec : 0.f);
+		openingFairShare = std::max(opening.get("fair_share", 0.68f).asFloat(), 0.f);
+		const float openingSec = CMilitaryManager::ReadMapSeconds(circuit, opening["time"], "opening.time", 0.f);
+		openingEnd = openingSec * FRAMES_PER_SEC;  // 0 = no time limit
+		isOpening = ((openingEnd > 0) || (openingFairShare > 0.f)) && (spSize > 0);
+		// The log runs until the opening ends (UpdateOpening cuts it short)
+		openingLogEnd = (isOpening && opening.get("log", true).asBool())
+				? ((openingEnd > 0) ? openingEnd : std::numeric_limits<int>::max() / 2) : -1;
+		circuit->DLOG("mex_escort: map size %.1f -> %.0f seconds; opening %.0f seconds, fair share %.2f", mapSize,
+				escortSec, isOpening ? openingSec : 0.f, isOpening ? openingFairShare : 0.f);
 	}
 
 	const Json::Value& pull = econ["ms_pull"];
@@ -1193,11 +1197,29 @@ void CEconomyManager::UpdateOpening()
 	const bool isAnySpot = (openSpotCount > 0) || circuit->GetBuilderManager()->GetMexBoard()->IsHolding();
 	noSpotFrame = isAnySpot ? -1 : (noSpotFrame < 0) ? frame : noSpotFrame;
 	const bool isSpotless = (noSpotFrame >= 0) && (frame - noSpotFrame >= OPENING_NO_SPOT);
-	if (isSpotless || (frame >= openingEnd)) {
+	// Our ally team's finished mexes over fair_share of its fair share: the map's spots over the ally teams in the
+	// start script (0.68 = 34% of the spots with two)
+	const CSetupData& setupData = circuit->GetGameAttribute()->GetSetupData();
+	int allyTeams = 0;
+	for (int i = 0; i < setupData.GetAllyTeamCount(); ++i) {
+		allyTeams += (setupData.GetAllyTeam(i)->GetSize() > 0) ? 1 : 0;
+	}
+	CMetalManager* metalMgr = circuit->GetMetalManager();
+	metalMgr->MarkAllyMexes();
+	const float fairSpots = float(spots.size()) / std::max(allyTeams, 1);
+	const bool isMexShare = (openingFairShare > 0.f) && (metalMgr->GetMexCount() > openingFairShare * fairSpots);
+	const bool isTimeUp = (openingEnd > 0) && (frame >= openingEnd);
+	if (isSpotless || isMexShare || isTimeUp) {
 		// Builders keep their jobs: nothing is picked again for it
 		isOpening = false;
-		circuit->DLOG("OPENING ends at %i:%02i (%s)", frame / FRAMES_PER_SEC / 60, frame / FRAMES_PER_SEC % 60,
-				isSpotless ? "no open spot left" : "time");
+		if (openingLogEnd >= 0) {
+			// The OPENING lines stop with the next minute's ("opening over"), not at the time cap
+			const int minute = FRAMES_PER_SEC * 60;
+			openingLogEnd = std::min(openingLogEnd, (frame / minute + 1) * minute);
+		}
+		circuit->DLOG("OPENING ends at %i:%02i (%s; ally mexes %i of %i spots)", frame / FRAMES_PER_SEC / 60,
+				frame / FRAMES_PER_SEC % 60, isSpotless ? "no open spot left" : isMexShare ? "fair_share" : "time",
+				metalMgr->GetMexCount(), int(spots.size()));
 	}
 }
 
@@ -1979,14 +2001,18 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
 	}
-	if ((factoryPower >= factoryFactor) && !isSwitchTime) {
+	// No factory at all (the plop failed, or the only factory died with no rebuild owed): one is due now, whatever the
+	// income. The build power test below compares income with nano power only, so under ~10 m/s it would wait for the
+	// switch timer (9 to 13 min), with nothing to build units or constructors meanwhile
+	const bool isNoFactory = (factoryMgr->GetFactoryCount() == 0);
+	if ((factoryPower >= factoryFactor) && !isSwitchTime && !isNoFactory) {
 		return nullptr;
 	}
 
 	/*
 	 * check nanos
 	 */
-	if (!isSwitchTime) {
+	if (!isSwitchTime && !isNoFactory) {
 		CCircuitUnit* factory = factoryMgr->NeedUpgrade();
 		if ((factory != nullptr) && assistDef->IsAvailable(frame)) {
 			AIFloat3 buildPos = factory->GetPos(frame);
@@ -2621,7 +2647,13 @@ void CEconomyManager::StartCommander(ICoreUnit::Id unitId, int retries)
 			IBuilderTask* task = builderMgr->EnqueueFactory(IBuilderTask::Priority::NOW, facDef, buildPos,
 															SQUARE_SIZE, true, true, 0);
 			static_cast<ITaskManager*>(builderMgr)->AssignTask(unit, task);
+			circuit->DLOG("PLOP %s queued at (%.0f, %.0f) on frame %i", facDef->GetDef()->GetName(), buildPos.x, buildPos.z,
+					frame);
+		} else {
+			circuit->DLOG("PLOP none: no factory type fits at (%.0f, %.0f)", pos.x, pos.z);
 		}
+	} else {
+		circuit->DLOG("PLOP none: the commander has no facplop on frame %i", frame);
 	}
 
 	if (!isStart) {

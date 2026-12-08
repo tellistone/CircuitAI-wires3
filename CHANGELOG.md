@@ -7,35 +7,91 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **Raid defence: `interdict` and `attack_keep_sec` (both off by default, under test).**
-  - `interdict`: the main body and detachments go straight for their raid (each group to where it meets it), pick
-    the raid they reach soonest (one engaged or hitting our assets still first), and reach any raid on our ground,
-    not just those within `horizon_sec`. Off: the interpose post, the raid soonest at a site, within `horizon_sec`.
-  - `attack_keep_sec`: once the main body attacks a raid it keeps it this long, whatever else (only the withdraw,
-    or the raid being forgotten, ends it sooner). In 80 games the main body changed posture 16 times a game, 38%
-    of them within 5 s of the last, mostly attack to screen and back.
-  - Debug log `RAIDDEF drop`: why an attack ended (gone, untracked, left to the strongpoints, out of reach, ...).
-  - New keys: `interdict`, `attack_keep_sec`.
+- **Constructors are defended where they stand, and bare ones get pickets first.** A constructor's site is where it
+  is, following it as it walks (it was its job's spot), still worth its cost plus its job's. It joins another site
+  only within `builder_join_dist` (350; it was 600, which energy keeps). Sites are made again every second (was 2 s).
+  A post where a constructor stands out of turret cover with no riot and no picket there gets the next free picket
+  first, and is the rebalance's target (still only while 2 apart).
 
-- **Raid defence: `converge` (off by default, under test): pickets that converge on need, no main body.** The defence
-  units stay pickets. A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest
-  (under `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there
-  before the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`.
-  They go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
-  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. New key: `converge`.
+- **Fortify stops at 4 turrets around a factory (`fortify_max`, 4).** No new fortify job while that many turrets of
+  ours or our allies' (finished, any that hits land, the base planner's too) stand within the turret's range of the
+  factory; 0: no fortify.
 
-- **Raid defence: `relocate` (off by default, under test): pickets re-spread at once after a dispatch.** Without it
-  one unit a second moves from the post with the most pickets to the post with the fewest, only while they are 2
-  apart. With it, all the moves that takes happen together (after a converge pulls pickets, the rest re-spread at the
-  same time), and a unit also moves at a gap of 1 when a raid reaches the emptier post within `horizon_sec` and none
-  reaches the other within 1.5 x that, so threatened posts are held first. New key: `relocate`.
-  In 20 six-minute games with `converge` on it lost more than `converge` alone (700 against 611 metal, 5.0
-  against 4.1 mexes; the spread is about 130 metal), with no sign of a gain.
-  - A move at a gap of 1 now needs the unit to reach the threatened post before its raid, and the post it leaves
-    to have no raid within 1.5 x the threatened post's time (so no post is left open to a raid while units move).
-  - Each move is a chain of short hops: the post with the most passes a unit to its neighbour, that one to the
-    next, and so on to the gap (the path with the least sum of squared hops, through posts with a calm picket and no
-    raid within `horizon_sec`), so the gap is filled from nearby and no unit crosses the whole base.
+- **A raided factory's turrets spread around it and always cover it.** Each fortify turret goes on the factory's side
+  with the least turret cover a turret's range out (of the 8 compass points; the nearest the raid among equals), on
+  the nearest open site from there that still covers the whole factory (by the turret's longest range, so a torpedo
+  turret by a water factory too), even under the raid's threat. The job sits at that site, so the constructors pulled
+  to it are timed to the real walk. Before, every one went toward the raid,
+  and the site search, which skips ground under threat, could push it far off, leaving the factory partly uncovered.
+
+- **Pickets concentrate on the raided posts (`concentration`, 0.5).** That share of the pickets goes to the posts by
+  the threat reaching each (the raids T counts, each at every post it reaches within 1.5x `horizon_sec`, so a raid
+  between two posts loads both and its moves don't flip the shares), the rest spread evenly over the posts as before.
+  With no raid on they spread evenly; 0 (or missing) keeps the even spread; near 1 the posts no raid reaches go bare.
+
+- **Raid defence groups fighting together count each other.** Within 300 elmos of its leader a defence group judges
+  a fight (its target picks, fight hold and escape) with its partners: the defence groups, not fleeing, that defend
+  the same site (a post's pickets and a converge on it) or are sent against the same raid, each counting fully within
+  300 elmos of its leader and fading out at 750, and the site's anchored riots and called commander within 600 elmos.
+  Before, pickets from different posts on one raid each judged it alone, and a picket ignored the riot and commander
+  beside it. A converge's count at the raided post now has that post's own pickets too. Debug log `RAIDDEF share`
+  when a group's shared fight starts.
+
+- **Raid defence groups merge only when their leaders are within `merge_dist` (1000 elmos, as before).** 400 was
+  tried, so that units far off don't count in a fight they haven't reached, but more raids got through: in six-minute
+  games against raidrush a factory was lost in 19% of 198 games at 400 against 7% of 99 at 1000. Instead a member
+  counts in its group's strength (its fights, and the plan's count) only within `merge_count_dist` (500) of its
+  leader.
+
+- **Bolder riots in raid defence (off by default).** `riot_melee`: an anchored riot closes in on its target as a
+  melee unit does (close spots, no kiting). `riot_ignore_raiders`: it reads the enemy raiders (not a rush) as no
+  threat where it picks targets and firing spots. Riots only; skirmishers and other solo hunters are unchanged.
+
+- **No anchored riot parks beside a riot guarding a constructor.** Raid defence's site picks for its riots now count
+  a riot on a constructor's guard slot as a riot at the site nearest it (within `anchor_leash`), as they count the
+  anchored ones.
+
+- **An anchored riot doesn't leave a site a raid is coming to.** It used to move to a better tier (a riotless
+  constructor out of turret cover, or a short site with no riot and no turrets) even from a factory under attack:
+  the tiers ignore how big the raid is. Now it stays while a tracked raid makes for its own site: it reaches it
+  within `horizon_sec`, and no later than the attractive site it reaches soonest (converge's guess of its target).
+
+- **Rebalancing doesn't take a picket from a post a raid is making for.** One picket moves from the post with the
+  most to the post with the fewest while they are 2 apart; now from the post with the most that no raid makes for
+  (as for riots above).
+
+- **`picket_shortfall` (off by default): pickets go where defence is short.** The posts are filled, and rebalanced,
+  by what they hold steadily by power (turrets, riots wherever they stand, guards within `anchor_leash`, pickets)
+  instead of by head count, so a post with turrets or a riot gets fewer pickets than a bare one. The called
+  commander, and whether a riot is in time, are left out: they change from second to second and would move pickets
+  back and forth. The fewest are counted in whole pickets (our raiders' mean power), so among posts within one picket
+  of each other the soonest raided still gets the next one. Debug log `RAIDDEF rebalance` for each picket moved.
+
+- **Raid defence: converge only; the central reserve is gone.** The defence units are always pickets at the posts.
+  A tracked raid that beats the pickets, cover, riots and commander at the site it reaches soonest (under
+  `cof_fight`) gets pickets from the other posts (not a post some raid reaches first), those that get there before
+  the raid first, till the site holds `cof_attack`, unless all of them still wouldn't make it hold `cof_fight`. They
+  go to the site's post and fight the raid as a detachment, then return to the posts once the raid is gone,
+  untracked, left to the strongpoints or no longer beaten. Debug log `RAIDDEF converge`. The central reserve (one main
+  body that screened, attacked, withdrew to fire sacks and split off detachments) never ran with converge on and
+  tested within noise of it, so its code, about 600 lines, is removed. Retired keys, ignored if a config still has
+  them: `converge` (always on now), `disperse_sec`, `screen_margin_sec`, `screen_value_power`, `cof_withdraw`; the
+  debug logs `RAIDDEF posture`, `drop`, `hold` and `pair` are gone.
+
+- **Converge doesn't flip-flop: `converge_cooldown_sec` (5).** A raid whose converge ended gets no new one for this
+  long. A converge's keep test counts only its own units, so a top-up sized to what the site lacked often ended in a
+  second or two and started again: about a quarter of converges restarted within 5 s of ending. With the cooldown none
+  do. Making converges last longer instead (keeping them on the site's whole strength, or sending only full-strength
+  ones) lost about a mex a game in each of four versions tested. New key: `converge_cooldown_sec` (0: off).
+
+- **Each post gets the free picket nearest it.** The free units (new recruits, units back from a converge, a dropped
+  post's) still go a unit at a time to the post with the fewest, the soonest raided first, but each time it is the
+  free unit that gets there soonest, not the next in the list. The posts no raid is due at within `horizon_sec` then
+  swap those units among themselves while a swap cuts their total travel: units no longer cross the base to swap posts.
+
+- **Raid defence code tidied; the switches that tested no better are gone.** `interdict`, `attack_keep_sec` and
+  `relocate` (the arrival check and chain moves) were each within noise or worse over 38 to 76 six-minute games, so
+  their code is removed; the keys are ignored if a config still has them.
 
 - **The shipped configs are the production ones.** `behaviour.json`, `build_chain.json`, `commander.json`,
   `economy.json`, `factory.json` and `response.json` now carry Tully's production values (`block_map.json` was
@@ -43,13 +99,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `missileskirm`, `transport`, `cloaked_raider` and `bomber` responses, the land factories' `air` tiers and two
   `water` tiers of factoryhover, `porcupine.superweapon.energy_first`, commander `hide.latch`, and economy
   `link_stuck_sec`, `overflow`, `mex_rebuild` and `builder_jobs.big_assist_ally`.
-
-- **`screen_value_power` (1, unchanged): how much a site's value counts against its soonness in the screen.** The
-  screen weights each site's lateness by its value as a share of the most valuable site's, ^ this. A lone mex is
-  worth about a fifth of the factory, so at 1 it must be about 5x later to draw the screen as much; at 0.5, about
-  2.2x; at 0, lateness alone. New key: `screen_value_power`. At 0.5 (77 games, with the distance blend, `margin`
-  0.5) it did worse than 1 on nearly every count: metal lost to raiders 699 against 600, mexes lost 4.8 against 4.4,
-  counterattack kills off our ground 169 m against 242 m; so the default stays 1.
 
 - **Raid defence groups wait for a far raid at its interpose spot instead of chasing it.**
   - A defence group heads for where it meets its plan's raid (the lead curve) while our travel time to it is at most
@@ -791,6 +840,31 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **The commander's plop no longer fails at the start.** The factory site search gave up on a facing when the nearest
+  site it found had no room in front of the exit (often because the commander itself stood there), and with all four
+  facings failed the plop went to patrol about a random base mid-map, so no first factory came. About 1 start in 3
+  hit it on the first try; most recovered, but some never built a factory and lost in 6 to 9 minutes. The exit test
+  is now part of the search, which goes on to the next site.
+
+- **A first factory is no longer held back by low income.** With no factory at all, the factory job waited until
+  metal income outgrew a caretaker's build power (about 10 m/s) or the 9 to 13 minute switch timer ran out. Now one is
+  queued whenever none exists.
+
+- **Fixed a crash in the caretakers' repair job.** It took its target from the friendly unit list, then asked for the
+  caretakers' next jobs, which rebuild that list and free the target, and then read the target again. It now
+  refreshes the list first, so later refreshes in the same frame don't happen.
+
+- **Melee spread and blasts now reach raid groups on moving targets.** A raid group chasing a moving target
+  (`ISquadTask::IsMoving`) sent every unit a direct attack, so its melee units (Pyro, Scorcher, Dirtbag, Flea) all
+  walked onto that one target, a moving commander included, and `attack_melee_max` and `attack_melee_blast` never
+  applied. Now melee units over the target's cap go to a safe close spot by another enemy there too, and one on a
+  blast it outranges attacks it from weapon range (`CCircuitUnit::AttackInRange`) instead of walking onto it.
+- **Melee units on a blast no longer stand inside it.** Their normal firing spot came from the fire band, which
+  reaches down to 0.6x their range: a Pyro's own spot 150 elmos from a commander (blast 210) passed. Spots inside
+  the blast plus the unit's body are left out, and a unit only fires from range when 0.9x its range clears that.
+- Debug log (`debug_log`): `MELEE` lines when a melee unit goes to another target over the cap, or fires at a
+  blast from range.
+
 - **Raid defence's commander call: only a commander is called, and its stand ends with the call.** The call took the
   first of the builder manager's flee states, which holds every ground builder with the flee on, so a constructor could
   be called and set to guard a mex or solar. And the guard job outlived the call: a builder standing at its job keeps
@@ -941,6 +1015,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **Scouts raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false). Any unit on a
+  scout task that is armed and on the ground (a raid stint's gate: dedicated scouts such as Dart, Flea and Kodachi,
+  and raiders on scout duty such as Glaive, Duck, Bandit and Dagger; not the bombs, which have no weapon, nor air
+  scouts), that has an enemy building in its own LOS radius and in LOS, which it can hit and reach, and that no armed
+  enemy reaches (no plain-view threat on it), joins a raid group of its own on its next update, as a raid stint does
+  but with no stint: it never goes back to scouting (until a new task is made for it, e.g. after a retreat). A
+  raider on scout duty frees its scout slot, so the next such unit to get a task becomes a scout. Not while fleeing.
+  The `SCOUT ... raids for good` debug line names the unit and its prey.
 - **A unit can be a riot for raid defence (`"attribute": ["solo_hunt"]`, new; none by default).** A unit with it is a
   `quota.solo_hunt` hunter whatever its role, so raid defence uses it as a riot: it anchors at a site, its plain power
   comes off the reserve's target, and it is never one of the reserve's raiders (nor counted for `min_share`). It needs

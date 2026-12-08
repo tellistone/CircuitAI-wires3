@@ -68,7 +68,8 @@ public:
 									 const springai::AIFloat3& pos,
 									 float searchRadius,
 									 int facing,
-									 TerrainPredicate& predicate);
+									 TerrainPredicate& predicate,
+									 bool isSafe = true);  // false: sites under enemy threat too
 	// turret.*: the build site at pos (shifted one block square at most), open on the blocking map (lanes and queued
 	// jobs block it) and buildable there; -RgtVector if none
 	springai::AIFloat3 FindSiteAt(CCircuitDef* cdef, const springai::AIFloat3& pos, int facing);
@@ -112,20 +113,23 @@ private:
 										const springai::AIFloat3& pos,
 										float searchRadius,
 										int facing,
-										TerrainPredicate& predicate);
+										TerrainPredicate& predicate,
+										bool isSafe);
 	springai::AIFloat3 FindBuildSiteByMask(CCircuitDef* cdef,
 										   const springai::AIFloat3& pos,
 										   float searchRadius,
 										   int facing,
 										   IBlockMask* mask,
-										   TerrainPredicate& predicate);
+										   TerrainPredicate& predicate,
+										   bool isSafe);
 	// NOTE: Low-resolution build site is 40-80% faster on fail and 20-50% faster on success (with large objects). But has lower precision.
 	springai::AIFloat3 FindBuildSiteByMaskLow(CCircuitDef* cdef,
 											  const springai::AIFloat3& pos,
 											  float searchRadius,
 											  int facing,
 											  IBlockMask* mask,
-											  TerrainPredicate& predicate);
+											  TerrainPredicate& predicate,
+											  bool isSafe);
 
 	int allyZoneCells;  // side of a square
 	SBlockingMap blockingMap;
@@ -211,7 +215,7 @@ public:
 	// position must be valid
 	bool CanBeBuiltAt(CCircuitDef* cdef, const springai::AIFloat3& position, const float range);  // NOTE: returns false if the area was too small to be recorded
 	bool CanBeBuiltAt(CCircuitDef* cdef, const springai::AIFloat3& position);
-	bool CanBeBuiltAtSafe(CCircuitDef* cdef, const springai::AIFloat3& position);
+	bool CanBeBuiltAtSafe(CCircuitDef* cdef, const springai::AIFloat3& position, bool isSafe = true);  // false: no threat test
 	// CanBeBuiltAt, and the engine finds room for the footprint there (facing south)
 	bool CanBuildAt(CCircuitDef* cdef, const springai::AIFloat3& position);
 	bool CanReachAt(CCircuitUnit* unit, const springai::AIFloat3& destination, const float range);

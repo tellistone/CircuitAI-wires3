@@ -376,7 +376,26 @@ void CCircuitUnit::CmdJumpTo(const AIFloat3& pos, short options, int timeout)
 
 void CCircuitUnit::CmdAttackGround(const AIFloat3& pos, short options, int timeout)
 {
+	if (IsPlanted()) {
+		return;
+	}
 	unit->ExecuteCustomCommand(CMD_ATTACK_GROUND, {pos.x, pos.y, pos.z}, options, timeout);
+}
+
+void CCircuitUnit::CmdAttack(CEnemyInfo* enemy, short options, int timeout)
+{
+	if (IsPlantHeld(enemy)) {
+		return;
+	}
+	unit->Attack(enemy->GetUnit(), options, timeout);
+}
+
+void CCircuitUnit::CmdPatrolTo(const AIFloat3& pos, short options, int timeout)
+{
+	if (IsPlanted()) {
+		return;
+	}
+	unit->PatrolTo(pos, options, timeout);
 }
 
 void CCircuitUnit::CmdWantedSpeed(float speed)
@@ -487,13 +506,24 @@ void CCircuitUnit::CmdTerraform(std::vector<float>&& params)
 
 void CCircuitUnit::Attack(CEnemyInfo* enemy, int timeout, bool isCloseIn)
 {
+	AttackCmd(enemy, timeout, isCloseIn || circuitDef->IsAttrMelee());
+}
+
+void CCircuitUnit::AttackInRange(CEnemyInfo* enemy, int tile, int timeout)
+{
+	targetTile = tile;
+	AttackCmd(enemy, timeout, false);
+}
+
+void CCircuitUnit::AttackCmd(CEnemyInfo* enemy, int timeout, bool isCloseIn)
+{
 	target = enemy;
 	if (IsPlantHeld(enemy)) {
 		return;
 	}
 	TRY_UNIT(manager->GetCircuit(), this,
 		const AIFloat3& pos = enemy->GetPos();
-		if (isCloseIn || circuitDef->IsAttrMelee()) {
+		if (isCloseIn) {
 			CmdMoveOrJumpTo(pos, timeout);
 			unit->Attack(enemy->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 		} else {
