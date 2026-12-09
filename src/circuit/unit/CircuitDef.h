@@ -127,7 +127,8 @@ public:
 	 *            site and cuts the reserve's target, and it is never one of the reserve's raiders
 	 * ALWAYS_MELEE: an enemy of this type is closed in on: our armed ground scouts, raiders, assaults and riots attack
 	 *            it as if they had MELEE (close firing spots right next to it; IFighterTask::IsCloseIn), up to the melee
-	 *            cap (quota.attack_melee_max; the rest from range). Not on aircraft; "kite" on the same type wins
+	 *            cap (quota.attack_melee_max; the rest from range). Its death blast is ignored (quota.attack_melee_blast),
+	 *            for melee units too. Not on aircraft; "kite" on the same type wins
 	 */
 	enum class AttrType: RoleT {NONE = -1,
 		MELEE = 0, BOOST, NO_JUMP, NO_STRAFE,

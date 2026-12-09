@@ -161,7 +161,8 @@ protected:
 	// Melee close spots: both bodies + quota.attack_melee_spot (never beyond the fire range); 0 if that is < 0 (off)
 	float GetCloseRange(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// Is enemy's death explosion a blast for this melee unit (quota.attack_melee_blast): it deals at least that x the
-	// unit's health and reaches its close spots. Never for a mobile bomb, whose own death is its weapon
+	// unit's health and reaches its close spots. Never for a mobile bomb, whose own death is its weapon, nor on an
+	// "always_melee" type (closed in on whatever its blast)
 	bool IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// An armed ground assault, riot, scout or raider closes in as a melee unit does (IsCloseSpot) on a ground enemy type
 	// with the "always_melee" attribute, or on one with a shield and no weapon (shield constructor) whose shield its
