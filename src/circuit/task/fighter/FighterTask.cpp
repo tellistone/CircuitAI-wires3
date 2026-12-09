@@ -592,7 +592,7 @@ bool IFighterTask::IsMeleeBlast(CCircuitUnit* unit, const CEnemyInfo* enemy) con
 	const float share = manager->GetCircuit()->GetMilitaryManager()->GetAttackMeleeBlast();
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	CCircuitDef* edef = enemy->GetCircuitDef();
-	return (share >= 0.f) && (edef != nullptr) && !cdef->IsDeathBomb()
+	return (share >= 0.f) && (edef != nullptr) && !cdef->IsDeathBomb() && !edef->IsAttrAlwaysMelee()
 		&& (edef->GetDeathDamage() > 0.f) && (edef->GetDeathDamage() >= share * cdef->GetHealth())
 		&& (edef->GetDeathAoe() > GetCloseRange(unit, enemy) * FIRE_RADIUS);  // reaches its close spots
 }
