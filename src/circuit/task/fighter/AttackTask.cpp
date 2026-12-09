@@ -3509,8 +3509,7 @@ float CAttackTask::GetStayRadius(const CCircuitDef* cdef) const
 	// No direction: the disc doesn't swing across the group as it turns. An escort that outranges the group still
 	// stands behind the core: firing spots lie at about 0.9x its range from the target, on the side facing it
 	const CMilitaryManager::SEscortCfg& cfg = GetMilitaryMgr()->GetEscortCfg();
-	const float range = std::max(cdef->GetMaxRange(CCircuitDef::RangeType::LAND),
-			cdef->GetMaxRange(CCircuitDef::RangeType::WATER));
+	const float range = cdef->GetGroundRange();
 	return cfg.stayRadius + std::min(cfg.offsetCap, std::max(0.f, range - GetGroundFireRange()));
 }
 
@@ -3520,8 +3519,7 @@ float CAttackTask::GetEscortReach(const CCircuitDef* cdef) const
 	if (fireRange <= 0.f) {
 		return 1.f;
 	}
-	const float range = std::max(cdef->GetMaxRange(CCircuitDef::RangeType::LAND),
-			cdef->GetMaxRange(CCircuitDef::RangeType::WATER));
+	const float range = cdef->GetGroundRange();
 	return std::min(1.f, (range + GetMilitaryMgr()->GetEscortCfg().stayRadius) / fireRange);
 }
 

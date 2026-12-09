@@ -1491,8 +1491,7 @@ bool CArtilleryTask::IsQuarryIgnored(CCircuitUnit* unit, CEnemyInfo* enemy) cons
 		return true;  // it can't shoot back
 	}
 	const float range = cdef->GetMaxRange();
-	const float eRange = std::max(edef->GetMaxRange(CCircuitDef::RangeType::LAND),
-			edef->GetMaxRange(CCircuitDef::RangeType::WATER));
+	const float eRange = edef->GetGroundRange();
 	if (eRange < range) {
 		return true;  // we out-range it
 	}

@@ -23,7 +23,8 @@ namespace circuit {
  *   chases a bigger group. A member counts in the group's strength (its fights, and the plan's count) only within
  *   merge_count_dist of the leader, so a merge doesn't count units that haven't reached the fight
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
- *   stands); any in its protect ward's zone. A scout's group takes none
+ *   stands: within the longer of our range and its own, at most our sight, + CONTACT_SLACK, so one outranging us is
+ *   fought back); any in its protect ward's zone. A scout's group takes none
  * - preferred targets: the raid's, and enemies that hit our mexes, constructors or factories in the last 5 s
  * - escape: off in a fight the plan ordered (an attack, the hold at a fire sack that holds), unless committed to a ward;
  *   else it runs to the nearest fire sack short of the raid's haven with no more threat than there, else that haven

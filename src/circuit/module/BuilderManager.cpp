@@ -2936,8 +2936,7 @@ void CBuilderManager::UpdateCommDangers()
 		} else if ((edef != nullptr) && !edef->IsMobile() && edef->IsAttacker() && !enemy->IsHidden()
 			&& !enemy->IsBeingBuilt() && (edef->HasAntiLand() || edef->HasAntiWater()))
 		{
-			range = std::max(edef->GetMaxRange(CCircuitDef::RangeType::LAND),
-					edef->GetMaxRange(CCircuitDef::RangeType::WATER));
+			range = edef->GetGroundRange();
 			isSeen = false;
 			isStatic = true;
 		} else {

@@ -905,9 +905,7 @@ bool ISquadTask::IsRunningAway(CEnemyInfo* enemy, const AIFloat3& pos, float sqS
 float ISquadTask::GetTargetGroundRange() const
 {
 	CCircuitDef* edef = target->GetCircuitDef();
-	return (edef != nullptr)
-			? std::max(edef->GetMaxRange(CCircuitDef::RangeType::LAND), edef->GetMaxRange(CCircuitDef::RangeType::WATER))
-			: 0.f;
+	return (edef != nullptr) ? edef->GetGroundRange() : 0.f;
 }
 
 AIFloat3 ISquadTask::GetScootSpot(CCircuitUnit* unit, const AIFloat3& uPos, float margin) const
