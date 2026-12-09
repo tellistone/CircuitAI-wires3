@@ -1348,11 +1348,14 @@ bool CRaidTask::IsFightOn(int frame) const
 
 bool CRaidTask::IsInContact(const CEnemyInfo* enemy, bool isCurrent) const
 {
-	// By the longer of the leader's range and the enemy's own (one that outranges us is shooting us: we fight back);
-	// the current target a little farther, so it isn't dropped at the edge
+	// By the longer of the leader's range and the enemy's own, that at most our sight (one that outranges us is
+	// shooting us: we fight back; artillery far off doesn't pull us away); the current target a little farther, so it
+	// isn't dropped at the edge
+	const CCircuitDef* cdef = leader->GetCircuitDef();
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
-	const float reach = std::max(leader->GetCircuitDef()->GetMaxRange(), eRange) + CONTACT_SLACK;
+	const float eRange = (edef != nullptr)
+			? std::min(edef->GetMaxRange(CCircuitDef::RangeType::LAND), cdef->GetLosRadius()) : 0.f;
+	const float reach = std::max(cdef->GetMaxRange(), eRange) + CONTACT_SLACK;
 	const float contact = reach * (isCurrent ? TARGET_KEEP : 1.f);
 	return leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos()) <= SQUARE(contact);
 }
