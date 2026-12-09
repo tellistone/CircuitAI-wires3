@@ -56,7 +56,8 @@ protected:
 	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact
 	// or in our way, and quota.raid_skip_home_raiders and raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
-	// In contact: within the leader's range + CONTACT_SLACK (our current target out to TARGET_KEEP x that)
+	// In contact: within the longer of the leader's range and the enemy's (land) + CONTACT_SLACK (our current target
+	// out to TARGET_KEEP x that)
 	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
 	static constexpr float CONTACT_SLACK = 100.f;
 	static constexpr float TARGET_KEEP = 1.25f;

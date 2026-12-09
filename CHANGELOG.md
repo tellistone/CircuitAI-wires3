@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Pickets and converges fight back against enemies that outrange them.** "In contact" (`CRaidTask::IsInContact`)
+  was within the leader's range + 100, so a skirmisher shooting a defence group from its own longer range was never
+  its target and the group stood under fire. It is now within the longer of the leader's
+  range and the enemy's land range + 100, the rule raid groups already use for enemy raiders away from home. The
+  target pick's odds still apply; a group that can't take it falls to its escape check. A raid group may also now
+  attack a raid defence's tracked raider that outranges it.
+
 - **Raid defence: fewer factory turrets (`fortify_share`, 0.67).** A factory gets its raid turret when its shortfall
   is at least one raider; the shortfall now counts this share of the enemy force there (was all of it), less what
   holds it in time (turret cover, anchored riots, the called commander and pickets). The commander's call still uses
