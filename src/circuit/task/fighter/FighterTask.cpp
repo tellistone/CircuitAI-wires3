@@ -1356,7 +1356,7 @@ bool IFighterTask::IsGroundDangerDef(CCircuitDef* edef, bool isGunship, float& o
 	{
 		return false;  // static, unarmed, flying or anti-air only
 	}
-	outRange = std::max(edef->GetMaxRange(CCircuitDef::RangeType::LAND), edef->GetMaxRange(CCircuitDef::RangeType::WATER));
+	outRange = edef->GetGroundRange();
 	return true;
 }
 
