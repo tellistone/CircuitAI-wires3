@@ -305,6 +305,8 @@ public:
 	float GetMinRange() const { return minRange; }
 	float GetMaxRange(RangeType type) const { return maxRange[static_cast<RangeT>(type)]; }
 	float GetMaxRange() const { return maxRange[static_cast<RangeT>(maxRangeType)]; }
+	// Its reach at units on the ground: the longer of its land and water ranges
+	float GetGroundRange() const { return std::max(GetMaxRange(RangeType::LAND), GetMaxRange(RangeType::WATER)); }
 	int GetThreatRange(ThreatType type) const { return threatRange[static_cast<ThreatT>(type)]; }
 	// A dynamic commander's fitted weapons (rules params comm_weapon_id_1 and _2, comm_weapon_manual_N; its def's own
 	// weapons aren't the fitted ones), for its fire range, its time to kill (CCircuitUnit::GetFireRange,

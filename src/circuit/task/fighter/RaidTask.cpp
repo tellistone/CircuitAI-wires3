@@ -751,7 +751,7 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 		return true;
 	}
 	const CCircuitDef* edef = enemy->GetCircuitDef();
-	const float eRange = (edef != nullptr) ? edef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
+	const float eRange = (edef != nullptr) ? edef->GetGroundRange() : 0.f;
 	// quota.raid_defence: its groups deal with the raids it tracks; a raid group leaves them be unless in contact or in
 	// its way, and goes on its own way out
 	if (GetMilitaryMgr()->GetRaidDefence()->IsTrackedMember(enemy->GetId()) && !IsInContact(enemy, isCurrent)
@@ -777,11 +777,9 @@ bool CRaidTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCur
 		auto it = homeRaiderFrames.find(enemy->GetId());
 		return (it != homeRaiderFrames.end()) && (frame < it->second + HOME_RAIDER_KEEP);
 	}
-	// AWAY: only in contact, within our unit's or its own range + CONTACT_SLACK of any of our units (the group spreads
-	// well past its leader)
+	// AWAY: only in contact, within GetContactReach of any of our units (the group spreads well past its leader)
 	for (CCircuitUnit* unit : units) {
-		const float reach = std::max(unit->GetCircuitDef()->GetMaxRange(), eRange) + CONTACT_SLACK;
-		if (unit->GetPos(frame).SqDistance2D(ePos) <= SQUARE(reach)) {
+		if (unit->GetPos(frame).SqDistance2D(ePos) <= SQUARE(GetContactReach(unit->GetCircuitDef(), edef))) {
 			return true;
 		}
 	}
@@ -1348,16 +1346,15 @@ bool CRaidTask::IsFightOn(int frame) const
 
 bool CRaidTask::IsInContact(const CEnemyInfo* enemy, bool isCurrent) const
 {
-	// By the longer of the leader's range and the enemy's own, that at most our sight (one that outranges us is
-	// shooting us: we fight back; artillery far off doesn't pull us away); the current target a little farther, so it
-	// isn't dropped at the edge
-	const CCircuitDef* cdef = leader->GetCircuitDef();
-	const CCircuitDef* edef = enemy->GetCircuitDef();
-	const float eRange = (edef != nullptr)
-			? std::min(edef->GetMaxRange(CCircuitDef::RangeType::LAND), cdef->GetLosRadius()) : 0.f;
-	const float reach = std::max(cdef->GetMaxRange(), eRange) + CONTACT_SLACK;
+	const float reach = GetContactReach(leader->GetCircuitDef(), enemy->GetCircuitDef());
 	const float contact = reach * (isCurrent ? TARGET_KEEP : 1.f);
 	return leader->GetPos(manager->GetCircuit()->GetLastFrame()).SqDistance2D(enemy->GetPos()) <= SQUARE(contact);
+}
+
+float CRaidTask::GetContactReach(const CCircuitDef* cdef, const CCircuitDef* edef)
+{
+	const float eRange = (edef != nullptr) ? std::min(edef->GetGroundRange(), cdef->GetLosRadius()) : 0.f;
+	return std::max(cdef->GetMaxRange(), eRange) + CONTACT_SLACK;
 }
 
 bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const

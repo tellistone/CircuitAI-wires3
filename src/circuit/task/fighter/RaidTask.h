@@ -56,9 +56,11 @@ protected:
 	// still apply), but not a member of a raid that raid defence tracks (its groups deal with those) unless in contact
 	// or in our way, and quota.raid_skip_home_raiders and raid_home_raiders for enemy raiders and scouts (see raiderRule)
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const;
-	// In contact: within the longer of the leader's range and the enemy's (land; at most the leader's sight) +
-	// CONTACT_SLACK (our current target out to TARGET_KEEP x that)
+	// In contact: within the leader's GetContactReach (our current target out to TARGET_KEEP x that)
 	bool IsInContact(const CEnemyInfo* enemy, bool isCurrent) const;
+	// The longer of our unit type's range and the enemy's ground range, that at most our sight (one that outranges us
+	// is shooting us; artillery far off isn't), + CONTACT_SLACK
+	static float GetContactReach(const CCircuitDef* cdef, const CCircuitDef* edef);
 	static constexpr float CONTACT_SLACK = 100.f;
 	static constexpr float TARGET_KEEP = 1.25f;
 	// A preferred target: the nearest one wins over the most threatening. Default: CMilitaryManager::IsRaidPreferred
