@@ -81,8 +81,18 @@ float CRaidDefendTask::GetPlanBoost(const AIFloat3& pos) const
 
 ISquadTask* CRaidDefendTask::GetRaidMergeTask()
 {
-	// A new recruit starts alone: while waiting, merge often (there are few defence groups)
-	return isParked ? GetMergeTask(MERGE_PARK_UPDATES) : GetMergeTask();
+	// Often, waiting or moving (there are few defence groups, and each that fights alone is weaker); IsSafeMergeLine
+	// decides where, not the influence where it stands
+	return (updCount % MERGE_UPDATES == 1) ? CheckMergeTask() : nullptr;
+}
+
+bool CRaidDefendTask::IsSafeMergeLine(const ISquadTask* host) const
+{
+	// Within FIGHT_RADIUS of the other's leader: always (they fight side by side anyway); else on our ground with a
+	// safe line to it
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	return (leader->GetPos(frame).SqDistance2D(host->GetLeaderPos(frame)) <= SQUARE(CRaidDefence::FIGHT_RADIUS))
+			|| (IsMergeSafe() && CRaidTask::IsSafeMergeLine(host));
 }
 
 bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const
