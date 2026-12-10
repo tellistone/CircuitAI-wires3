@@ -1153,6 +1153,7 @@ void CRaidDefence::UpdateConverge(int frame)
 		convergeEnds[id] = frame;
 		it = detachments.erase(it);
 	}
+	emptied.clear();
 	std::erase_if(convergeEnds, [this, frame](const auto& kv) { return frame - kv.second >= cfg.convergeCoolFrames; });
 	// Debug: why each raid gets no pickets (the loss line shows it)
 	const bool isLog = circuit->IsDebugLog();
@@ -1232,12 +1233,14 @@ void CRaidDefence::UpdateConverge(int frame)
 				for (const SGroup& g : groups) {
 					left += ((PostOf(g) == k) && !g.task->IsDead()) ? g.task->GetAssignees().size() : 0;
 				}
-				bare += (left == 0) ? 1 : 0;
+				if ((left == 0) && (std::find(emptied.begin(), emptied.end(), k) == emptied.end())) {
+					emptied.push_back(k);
+					++bare;
+				}
 			}
 			++convergeStarts;
-			convergeBare += bare;
 			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts, "
-					"%i of them left bare", r.id, r.force, s.id, held, taken, bare);
+					"%i of them emptied", r.id, r.force, s.id, held, taken, bare);
 		} else {
 			note(r, i, "no units to take");
 		}
@@ -1290,6 +1293,7 @@ void CRaidDefence::UpdatePickets()
 	const int frame = circuit->GetLastFrame();
 	const std::vector<int> posts = GetPosts();
 	if (posts.empty()) {
+		emptied.clear();
 		return;
 	}
 	const float one = (cfg.isPicketShortfall && (raiderPower > 0.f)) ? raiderPower / raiderCount : 0.f;
@@ -1426,11 +1430,13 @@ void CRaidDefence::UpdatePickets()
 		}
 	}
 	std::vector<std::vector<CCircuitUnit*>> sends(sites.size());
+	std::vector<CCircuitUnit*> moving;  // no arrival joins a group led by one of these (it is leaving)
 	int passed = 0;  // debug: standing pickets passing along
 	float longest = 0.f;
 	for (size_t m = 0; m < moves.size(); ++m) {
 		if (moves[m].to != moves[m].home) {
 			sends[moves[m].to].push_back(moves[m].unit);
+			moving.push_back(moves[m].unit);
 			passed += (m >= firstStanding) ? 1 : 0;
 			longest = std::max(longest, sec(m, moves[m].to));
 		}
@@ -1441,9 +1447,14 @@ void CRaidDefence::UpdatePickets()
 	}
 	for (size_t i = 0; i < sites.size(); ++i) {
 		if (!sends[i].empty()) {
-			MoveUnits(sends[i], GetPicketOrder(i));
+			MoveUnits(sends[i], GetPicketOrder(i), moving);
 		}
 	}
+	// The minute line: posts a converge emptied this second that this deal left without a picket
+	for (int k : emptied) {
+		convergeBare += (isPost[k] && (count[k] == 0)) ? 1 : 0;
+	}
+	emptied.clear();
 }
 
 std::vector<float> CRaidDefence::GetPicketShares(const std::vector<int>& posts) const
@@ -2148,16 +2159,18 @@ CRaidDefendTask* CRaidDefence::NewGroup(const SOrder& order)
 	return group;
 }
 
-void CRaidDefence::MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order)
+void CRaidDefence::MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order,
+		const std::vector<CCircuitUnit*>& moving)
 {
 	// A post's picket joins a calm group of that post's whose leader is within SHARE_FULL_DIST of it (one that moves
 	// like it); the rest go into a new group
 	const int frame = circuit->GetLastFrame();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	auto findHost = [&](CCircuitUnit* unit) -> CRaidDefendTask* {
-		for (const SGroup& g : groups) {
-			CCircuitUnit* leader = g.task->GetLeader();
-			if (IsPicketBody(order.body) && (g.body == order.body) && !g.task->IsDead() && (leader != nullptr)
+		for (const SGroup& g : groups) {  // this second's groups, read as they stand now (earlier moves changed them)
+			CCircuitUnit* leader = g.task->IsDead() ? nullptr : g.task->GetLeader();
+			if (IsPicketBody(order.body) && (leader != nullptr) && (g.task->GetOrder().body == order.body)
+				&& (std::find(moving.begin(), moving.end(), leader) == moving.end())
 				&& IsCalm(g.task, frame)
 				&& (leader->GetPos(frame).SqDistance2D(unit->GetPos(frame)) <= SQUARE(SHARE_FULL_DIST))
 				&& g.task->IsMoveCompatible(unit, militaryMgr->GetAttackMerge().speedRatio))

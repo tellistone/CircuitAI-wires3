@@ -88,10 +88,12 @@ ISquadTask* CRaidDefendTask::GetRaidMergeTask()
 
 bool CRaidDefendTask::IsSafeMergeLine(const ISquadTask* host) const
 {
-	// Within FIGHT_RADIUS of the other's leader: always (they fight side by side anyway); else on our ground with a
-	// safe line to it
+	// Within FIGHT_RADIUS of the other's leader, both calm (no target, not fleeing, not committed): always; else on
+	// our ground with a safe line to it. A group in a fight or running from one isn't merged into a state flip
 	const int frame = manager->GetCircuit()->GetLastFrame();
-	return (leader->GetPos(frame).SqDistance2D(host->GetLeaderPos(frame)) <= SQUARE(CRaidDefence::FIGHT_RADIUS))
+	const bool isNear = leader->GetPos(frame).SqDistance2D(host->GetLeaderPos(frame))
+			<= SQUARE(CRaidDefence::FIGHT_RADIUS);
+	return (isNear && CRaidDefence::IsCalm(this, frame) && CRaidDefence::IsCalm(host, frame))
 			|| (IsMergeSafe() && CRaidTask::IsSafeMergeLine(host));
 }
 

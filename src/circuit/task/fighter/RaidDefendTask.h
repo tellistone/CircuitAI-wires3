@@ -19,10 +19,10 @@ namespace circuit {
  * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
  * firing spots. Its hooks (CRaidTask):
  * - merges only with defence groups of the same body (a post's pickets, a detachment) or the same protect commit, their
- *   leaders within merge_dist, checked every MERGE_UPDATES updates, waiting or moving: within FIGHT_RADIUS always,
- *   farther on our ground with a safe line; never in a raid rally, never chases a bigger group. A member counts in the
- *   group's strength (its fights, and the plan's count) only within merge_count_dist of the leader, so a merge doesn't
- *   count units that haven't reached the fight
+ *   leaders within merge_dist, checked every MERGE_UPDATES updates, waiting or moving: within FIGHT_RADIUS when both
+ *   are calm, else on our ground with a safe line; never in a raid rally, never chases a bigger group. A member counts
+ *   in the group's strength (its fights, and the plan's count) only within merge_count_dist of the leader, so a merge
+ *   doesn't count units that haven't reached the fight
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands: within the longer of our range and its own, at most our sight, + CONTACT_SLACK, so one outranging us is
  *   fought back); any in its protect ward's zone. A scout's group takes none

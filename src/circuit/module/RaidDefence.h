@@ -97,13 +97,13 @@ class ISquadTask;
  * Converge: a tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time
  * (its pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
  * soonest), those that get to the site before it first, till the site holds cof_ideal or none is left in time; not when
- * all of them would leave it under cof_attack. They are a detachment: they head for the post of the attractive site
- * the raid reaches soonest (switching once another is FOLLOW_SEC sooner) and may attack the raid, a fight the plan
- * ordered (their escape off), till it is gone, untracked or left to the strongpoints (COF without us of cof_attack
- * while it isn't hitting our assets), or they no longer hold cof_fight against it where it is; then a plain order
- * (their escape back) till dealt to the posts, and that raid gets no new converge for converge_cooldown_sec. The
- * minute line counts the converges and the posts they took every picket from. A rush: only engaged at a strongpoint,
- * while the set piece isn't on it.
+ * all of them would leave it under cof_attack. They are a detachment: they head for the post of the attractive site the
+ * raid reaches soonest (switching once another is FOLLOW_SEC sooner) and may attack the raid, a fight the plan ordered
+ * (their escape off), till it is gone, untracked or left to the strongpoints (COF without us of cof_attack while it
+ * isn't hitting our assets), or they no longer hold cof_fight against it where it is; then a plain order (their escape
+ * back) till dealt to the posts, and that raid gets no new converge for converge_cooldown_sec. The minute line counts
+ * the converges and the posts they took every picket from that the deal left without one. A rush: only engaged at a
+ * strongpoint, while the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
  *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
@@ -173,6 +173,7 @@ class ISquadTask;
  */
 class CRaidDefence {
 public:
+	static bool IsCalm(const ISquadTask* group, int frame);  // no target, not fleeing, not committed
 	struct SConfig {
 		bool isEnabled = false;
 		bool isRaidFactor = false;  // raid_factor: our units count x their raid_thr_mod (GetUnitPowerMod)
@@ -209,8 +210,10 @@ public:
 		// power), not by head count
 		bool isPicketShortfall = false;
 		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by threat
-		float rebalanceShare = 0.34f;  // rebalance_share: at most this share of the posts' pickets rebalance a second
-		float lostShare = 0.25f;  // lost_share: a raid out of sight closes in on this share of the sites, the nearest
+		// rebalance_share: at most this share of the posts' pickets rebalance a second (rounded down, at least one)
+		float rebalanceShare = 0.51f;
+		// lost_share: a raid out of sight closes in on this share of the sites, the nearest (rounded up)
+		float lostShare = 0.51f;
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
@@ -563,12 +566,12 @@ private:
 	void ReleaseAll(int frame);
 	void ReleaseGroup(CRaidDefendTask* group, int frame);
 	CRaidDefendTask* NewGroup(const SOrder& order);
-	// Into a new group; a post's picket near a calm group of that post's joins it
-	void MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order);
+	// Into a new group; a post's picket near a calm group of that post's joins it, not one led by a unit of moving
+	void MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order,
+			const std::vector<CCircuitUnit*>& moving = {});
 	std::vector<CCircuitUnit*> TakeUnits(ISquadTask* group, const springai::AIFloat3& pos, float need, float wholeMod,
 			float& outStrength) const;
 	bool IsReleased(const CCircuitUnit* unit, int frame) const;  // released within RELEASE_IMMUNE_FRAMES
-	static bool IsCalm(const ISquadTask* group, int frame);  // no target, not fleeing, not committed
 
 	void LogState(int frame);
 	void LogLoss(CCircuitUnit* unit, const CEnemyInfo* attacker) const;  // RAIDDEF loss: why we didn't get there first
@@ -633,7 +636,8 @@ private:
 	float shareSum;  // the share of our raid-role units in defence groups, summed per second
 	int shareSamples;
 	int convergeStarts;  // converges sent
-	int convergeBare;  // posts a converge took every picket from
+	int convergeBare;  // posts a converge took every picket from, still bare after that second's deal
+	std::vector<int> emptied;  // this second's posts a converge took every picket from (UpdatePickets counts them)
 };
 
 } // namespace circuit
