@@ -4011,6 +4011,40 @@ AIFloat3 CMilitaryManager::GetRaidPosition(CCircuitUnit* unit)
 //	return (bestIndex != -1) ? clusters[bestIndex].position : AIFloat3(-RgtVector);
 }
 
+AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self)
+{
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = unit->GetPos(frame);
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	AIFloat3 best = -RgtVector;
+	float minSqDist = std::numeric_limits<float>::max();
+	auto consider = [&](const AIFloat3& p, float strength) {
+		const float sqDist = pos.SqDistance2D(p);
+		if ((strength > pursuit) && (sqDist < minSqDist) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			minSqDist = sqDist;
+			best = p;
+		}
+	};
+	using FT = IFighterTask::FightType;
+	for (FT type : {FT::RAID, FT::RAID_DEFEND, FT::ATTACK}) {
+		for (IFighterTask* t : GetTasks(type)) {
+			const ISquadTask* g = static_cast<ISquadTask*>(t);  // attack and raid tasks are squads
+			if ((t != self) && (g->GetLeader() != nullptr) && !g->IsEscaping(frame)) {
+				consider(g->GetLeaderPos(frame), g->GetSafeThreat());
+			}
+		}
+	}
+	for (auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* u = kv.second;
+		const CCircuitDef* cdef = u->GetCircuitDef();
+		if (!cdef->IsMobile() && cdef->IsAttacker() && cdef->HasAntiLand() && !u->GetUnit()->IsBeingBuilt()) {
+			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
+			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
+		}
+	}
+	return best;
+}
+
 void CMilitaryManager::FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions)
 {
 	outPositions.clear();

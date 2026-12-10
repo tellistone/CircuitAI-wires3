@@ -7,6 +7,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Scouts and raid groups flee towards a stronger friend.** A fleeing raid group ran for the closest haven (a
+  caretaker by a factory), else our base; a scout ran to whichever spot out of the threat was cheapest to reach,
+  wherever that led, so a chased scout was herded along the threat's edge, into enemy ground or a corner. Both now
+  run for a refuge: the nearest of our raid groups, raid defence groups and attack groups (not escaping) and finished
+  land turrets whose strength beats the threat where the fleeing unit stands, else the closest haven, else our base
+  (`CMilitaryManager::GetFleeRefuge`). A scout takes only flee spots on the map (a ring spot off it was clamped to the
+  edge) and no farther from the refuge than it is, else any clear spot. A raid group keeps running 4 s after the
+  danger was last read (was 2 s, `CRaidTask::FLEE_HOLD_SEC`).
+
 - **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
   before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
   shoot, so a lender now counts if it gets there within this share of the raid's time to kill all of the site's

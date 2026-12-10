@@ -1365,6 +1365,11 @@ bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* ed
 AIFloat3 CRaidTask::GetFleeHaven() const
 {
 	CCircuitAI* circuit = manager->GetCircuit();
+	const AIFloat3& pos = leader->GetPos(circuit->GetLastFrame());
+	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	if (utils::is_valid(refuge)) {
+		return refuge;
+	}
 	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(leader);
 	return utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
 }
@@ -1391,7 +1396,7 @@ bool CRaidTask::Flee(int frame)
 			GetMilitaryMgr()->BlockRaidSpot(raidSpot, FRAMES_PER_SEC * 10);
 		}
 	}
-	fleeFrame = frame + FRAMES_PER_SEC * 2;
+	fleeFrame = frame + FRAMES_PER_SEC * FLEE_HOLD_SEC;
 	if (wasFleeing && (frame < fleePathFrame + FRAMES_PER_SEC)) {
 		return true;  // escape path is fresh
 	}

@@ -294,6 +294,10 @@ public:
 	void ReleaseRaidSpot(const CCircuitUnit* leader);
 	bool IsRaidSpotOn() const { return isRaiderSpot; }  // quota.raider_spot given
 	springai::AIFloat3 GetRaidPosition(CCircuitUnit* unit);
+	// Where a fleeing scout or raid group runs: the nearest of our raid and attack groups (not self, not escaping) and
+	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to; else
+	// -RgtVector
+	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);
 	// Defence points of every metal cluster we hold (queued or finished, not on enemy ground) the unit can reach
 	void FillFriendlyClusterPos(CCircuitUnit* unit, F3Vec& outPositions);

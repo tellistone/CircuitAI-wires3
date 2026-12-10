@@ -74,10 +74,12 @@ protected:
 	virtual springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed) const;
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
 	virtual void OnNoTarget(bool isContestedAllowed) { FallbackRaid(isContestedAllowed); }
-	// Where the escape runs to. Default: the closest haven (FactoryManager), else our base. No escape within
+	// Where the escape runs to. Default: the nearest of our groups and turrets stronger than the threat where we stand
+	// (CMilitaryManager::GetFleeRefuge), else the closest haven (FactoryManager), else our base. No escape within
 	// FLEE_HOME_DIST of it: running gets us nowhere
 	virtual springai::AIFloat3 GetFleeHaven() const;
 	static constexpr float FLEE_HOME_DIST = 400.f;
+	static constexpr int FLEE_HOLD_SEC = 4;  // an escape keeps running this long after the danger was last read
 	// Is the escape off (a fight it was ordered into)? Default: no
 	virtual bool IsEscapeOff() const { return false; }
 
