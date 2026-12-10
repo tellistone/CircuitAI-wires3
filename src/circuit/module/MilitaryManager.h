@@ -852,8 +852,8 @@ private:
 		float mex;        // bonus x stale term: a known enemy mex no known defence covers, in a cluster nobody else of
 		                  // this kind is heading to; only for pickers that can hit land targets (0 = off)
 		float zone;       // enemy_zone: until every metal spot of the enemy's zone has been seen once, pick only among
-		                  // those (when one passes the checks). In the zone: its distance to the enemy start is at most
-		                  // zone x its distance to ours (1 = the enemy's half; 0 = off)
+		                  // those (unclaimed, when one passes the checks). In the zone: its distance to the enemy
+		                  // start is at most zone x its distance to ours (1 = the enemy's half; 0 = off)
 	} scoutSpot, raiderSpot;
 	bool isRaiderSpot = false;  // quota.raider_spot given
 	springai::AIFloat3 PickSpot(CCircuitUnit* unit, float safeThreat, const SSpotCfg& cfg, IFighterTask::FightType type,

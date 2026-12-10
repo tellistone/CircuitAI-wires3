@@ -3554,7 +3554,7 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 	// Best unclaimed spot, else the best claimed one (every safe spot is taken: share it)
 	int bestIdx[2] = {-1, -1};  // [isClaimed]
 	float bestScore[2] = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
-	// The zone's pass first; if no spot of it passes, all spots
+	// The zone's pass first; if no unclaimed spot of it passes, all spots
 	for (int pass = isZoneOnly ? 0 : 1; (pass < 2) && (bestIdx[0] < 0) && (bestIdx[1] < 0); ++pass) {
 		const bool isZonePass = (pass == 0);
 		for (unsigned i = 0; i < spots.size(); ++i) {
@@ -3566,7 +3566,10 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 			if ((frame < claims.blocked[i]) || !terrainMgr->CanMoveToPos(area, spot)) {
 				continue;
 			}
-			if (isZonePass && ((i >= scoutMetalCount) || (scoutSeen[i] >= 0) || !IsInEnemyZone(spot, cfg.zone))) {
+			// The zone's pass takes no claimed spot: two pickers don't share the last unseen one while others are free
+			if (isZonePass && ((i >= scoutMetalCount) || (scoutSeen[i] >= 0) || isClaimed(i)
+				|| !IsInEnemyZone(spot, cfg.zone)))
+			{
 				continue;
 			}
 
