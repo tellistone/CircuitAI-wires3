@@ -1108,6 +1108,31 @@ std::vector<int> CRaidDefence::GetPosts() const
 	return posts;
 }
 
+float CRaidDefence::GetDwellSec(const SRaid& r, const SSite& site) const
+{
+	// dwell_share x the raid's time to kill all of the site's statics (it stands there to shoot them): their full
+	// health over the members' DPS (blip_as for a fast blip); 0: off, no statics or no known DPS
+	if ((cfg.dwellShare <= 0.f) || site.statics.empty()) {
+		return 0.f;
+	}
+	const CEnemyManager::EnemyUnits& hostiles = circuit->GetMapManager()->GetHostileUnits();
+	float dps = 0.f;
+	for (ICoreUnit::Id id : r.members) {
+		auto it = hostiles.find(id);
+		const CCircuitDef* edef = (it != hostiles.end()) ? GetGuessDef(it->second) : nullptr;
+		dps += (edef != nullptr) ? edef->GetDps() : 0.f;
+	}
+	if (dps <= 0.f) {
+		return 0.f;
+	}
+	float health = 0.f;
+	for (const auto& st : site.statics) {
+		const CCircuitUnit* unit = circuit->GetTeamUnit(st.first);
+		health += (unit != nullptr) ? unit->GetCircuitDef()->GetHealth() : 0.f;
+	}
+	return cfg.dwellShare * health / dps;
+}
+
 int CRaidDefence::FindSoonestHeld(const SRaid& r) const
 {
 	// The attractive site the raid reaches soonest; -1: none
@@ -1119,12 +1144,13 @@ void CRaidDefence::UpdateConverge(int frame)
 {
 	// A tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time (its
 	// pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
-	// soonest), those that get to the site before it first, till the site holds cof_ideal or none is left in time; not
-	// when all of them would leave it under cof_attack (the pickets keep their own escape). They are a detachment:
-	// they head for the post of the attractive site the raid reaches soonest (it follows the raid, switching site once
-	// another is FOLLOW_SEC sooner) and fight the raid; back to the posts (UpdatePickets: free, with escape, once calm)
-	// once it is gone, untracked, left to the strongpoints or no longer beaten by all of them (COF under cof_fight
-	// where it is). That raid gets no new converge for converge_cooldown_sec
+	// soonest), those that get to the site before it first (or within dwell_share of its time to kill the site's
+	// statics: GetDwellSec), till the site holds cof_ideal or none is left in time; not when all of them would leave
+	// it under cof_attack (the pickets keep their own escape). They are a detachment: they head for the post of the
+	// attractive site the raid reaches soonest (it follows the raid, switching site once another is FOLLOW_SEC sooner)
+	// and fight the raid; back to the posts (UpdatePickets: free, with escape, once calm) once it is gone, untracked,
+	// left to the strongpoints or no longer beaten by all of them (COF under cof_fight where it is). That raid gets no
+	// new converge for converge_cooldown_sec
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const int id = it->first;
 		float total = 0.f;
@@ -1187,6 +1213,7 @@ void CRaidDefence::UpdateConverge(int frame)
 			continue;
 		}
 		std::vector<std::pair<float, const SGroup*>> lenders;  // arrival, picket group
+		const float deadline = r.siteSec[i] + GetDwellSec(r, s);  // the raid there, and its time on target
 		float total = 0.f;
 		float raided = 0.f;  // debug: pickets left out at raided posts ...
 		float slow = 0.f;  // ... and too slow to beat the raid there
@@ -1200,7 +1227,7 @@ void CRaidDefence::UpdateConverge(int frame)
 				continue;
 			}
 			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
-			if (sec < r.siteSec[i]) {
+			if (sec < deadline) {
 				lenders.push_back({sec, &g});
 				total += g.strength;
 			} else {
@@ -1209,7 +1236,7 @@ void CRaidDefence::UpdateConverge(int frame)
 		}
 		if (held + total < cfg.cofAttack * r.force) {
 			note(r, i, utils::string_format("too few: held %.1f + %.1f in time < %.1f (%.1f at raided posts, %.1f too "
-					"slow for its %.0f s)", held, total, cfg.cofAttack * r.force, raided, slow, r.siteSec[i]));
+					"slow for its %.0f s)", held, total, cfg.cofAttack * r.force, raided, slow, deadline));
 			continue;
 		}
 		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
+  before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
+  shoot, so a lender now counts if it gets there within this share of the raid's time to kill all of the site's
+  statics (their full health over the raid members' DPS). 0: before the raid, as before.
+
 - **Pickets rotate along the posts, and rebalance faster (`rebalance_share`, 0.51).** The rebalance moved at most
   one picket a second; it now moves up to this share of the posts' pickets a second (rounded down, at least one; 0:
   none). The

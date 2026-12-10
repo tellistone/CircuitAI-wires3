@@ -912,6 +912,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.concentration = num("concentration", cfg.concentration, 0.f, 1.f);
 			cfg.rebalanceShare = num("rebalance_share", cfg.rebalanceShare, 0.f, 1.f);
 			cfg.lostShare = num("lost_share", cfg.lostShare, 0.f, 1.f);
+			cfg.dwellShare = num("dwell_share", cfg.dwellShare, 0.f, 2.f);
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);
