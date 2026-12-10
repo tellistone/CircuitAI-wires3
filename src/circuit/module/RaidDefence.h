@@ -48,7 +48,8 @@ class ISquadTask;
  *   mobile riot: a rush; mobile, not flying, armed against land or water, seen within horizon_sec and fading to half
  *   weight every FADE_FRAMES out of sight), each with the count bonus. A raid keeps the id of one a second ago that it
  *   shares at least half of the smaller one's members with. tE, its time to a site: the site's travel map at its spot
- *   at its fastest member's speed, less the time it has been out of sight (a lost raid closes on every site). Tracked:
+ *   at its fastest member's speed, less the time it has been out of sight at the lost_share of the sites it is nearest
+ *   (a lost raid closes on those, at least one). Tracked:
  *   it reaches a site within horizon_sec (TRACK_KEEP x horizon_sec once tracked), or it is hitting our assets (a member
  *   hit our mex, constructor or factory within ATTACKER_FRAMES; a merged site's far mex too). A rush is the set piece's
  *   (CSetPiece): not in T, and a converge's target only at a strongpoint while the set piece isn't on it.
@@ -76,29 +77,33 @@ class ISquadTask;
  *   min_share of our raiders of the roles, rounded up to whole units.
  * Pickets: the defence units spread a unit at a time over the posts (the attractive sites; none: every site): each free
  * one (a new recruit, back from a converge, a gone post's; not one fighting or fleeing) to the post with the fewest,
- * the soonest raided (or phantom) first, the free unit that gets there soonest (the posts no raid is due at within
- * horizon_sec then swap them for the least total travel), and one (not fighting) from the post with the most that no
- * raid makes for (SSite::isTarget) to that one while they are 2 apart. A post with a constructor of ours out of turret
- * cover (SSite::isBareBuilder) and no riot or picket there counts as the fewest first. With picket_shortfall the fewest
- * and the most are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by power
- * over our raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so the
- * soonest raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power). With
- * concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every post
- * within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under or
- * over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's
- * pickets (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC)
- * reaches the site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it
- * toward its soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest
- * raid). They may attack that raid once it is tracked, and keep their own escape; they count at the site if interposed
- * in time.
- * Converge: a tracked raid (not a rush) that, at the attractive site it reaches soonest, beats that site's pickets in
- * time with its cover, anchors and commander (COF under cof_fight) gets the pickets of the other posts (not one a
- * tracked raid reaches soonest), those that get to the site before it first, till the site holds cof_attack; not when
- * all of them would leave it under cof_fight. They are a detachment: they head for the site's post and may attack the
- * raid, a fight the plan ordered (their escape off), till it is gone, untracked or left to the strongpoints (COF
- * without us of cof_attack while it isn't hitting our assets), or they no longer hold cof_fight against it where it
- * is; then back to the posts, and that raid gets no new converge for converge_cooldown_sec. A rush: only engaged at
- * a strongpoint, while the set piece isn't on it.
+ * the soonest raided (or phantom) first, the free unit that gets there soonest; then one (not fighting) from the post
+ * with the most that no raid makes for (SSite::isTarget) to the fewest while they are 2 apart, at most rebalance_share
+ * of the pickets a second (at least one). Then help and rotate: the calm pickets standing at the posts no raid is due
+ * at within horizon_sec join those moves, and two trade posts while that cuts the sum of their squared arrival times
+ * and no raided post gets its unit later, so a gap is filled by its neighbour's picket and none crosses the base. A
+ * picket arriving within SHARE_FULL_DIST of a calm group of its post joins it. A post with a constructor of ours out of
+ * turret cover (SSite::isBareBuilder) and no riot or picket there counts as the fewest first. With picket_shortfall the
+ * fewest and the most are by what a post holds steadily (turrets, riots wherever they stand, guards and pickets), by
+ * power over our raiders' mean, so a post with turrets or a riot gets fewer pickets; the fewest are whole pickets, so
+ * the soonest raided still goes first among posts within one of each other (2 apart: 2 of the moving unit's power).
+ * With concentration, that share of the pickets goes to the posts by the threat reaching each (T's raids, each at every
+ * post within TRACK_KEEP x horizon_sec), the rest evenly: the fewest and the most are then by how far a post is under
+ * or over its share (no such raid: evenly, as with 0; near 1 the posts no raid reaches are left bare). A post's pickets
+ * (a body of their own) are its tripwire while no raid in sight (or radar; or lost under WATCH_LOST_SEC) reaches the
+ * site within horizon_sec (once back, till none within TRACK_KEEP x that): they watch watch_dist outside it toward its
+ * soonest approach (the phantom; at most at it). Else they wait at its post spot (towards its earliest raid). They may
+ * attack that raid once it is tracked, and keep their own escape; they count at the site if interposed in time.
+ * Converge: a tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time
+ * (its pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
+ * soonest), those that get to the site before it first, till the site holds cof_ideal or none is left in time; not when
+ * all of them would leave it under cof_attack. They are a detachment: they head for the post of the attractive site
+ * the raid reaches soonest (switching once another is FOLLOW_SEC sooner) and may attack the raid, a fight the plan
+ * ordered (their escape off), till it is gone, untracked or left to the strongpoints (COF without us of cof_attack
+ * while it isn't hitting our assets), or they no longer hold cof_fight against it where it is; then a plain order
+ * (their escape back) till dealt to the posts, and that raid gets no new converge for converge_cooldown_sec. The
+ * minute line counts the converges and the posts they took every picket from. A rush: only engaged at a strongpoint,
+ * while the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
  *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
@@ -186,8 +191,10 @@ public:
 		int riotCalmFrames = FRAMES_PER_SEC * 45;  // riot_release_sec: calm this long frees riots; 0 = never
 		float riotCalmRaiders = 1.f;  // riot_release_raiders
 		int riotKeep = 1;  // riot_keep: riots never freed
-		float cofAttack = 0.66f;
-		float cofFight = 0.5f;
+		float cofAttack = 0.66f;  // cof_attack: the least a converge goes in with (held + lenders in time)
+		float cofFight = 0.5f;  // cof_fight: a converge keeps on while it holds this against its raid
+		// cof_ideal: a converge takes lenders till its site holds this; a site holding it gets none
+		float cofIdeal = 1.5f;
 		int holdFrames = FRAMES_PER_SEC * 2;  // posture_hold_sec: a released commander isn't called again this soon
 		int convergeCoolFrames = FRAMES_PER_SEC * 5;  // converge_cooldown_sec: no new converge for a raid this soon
 		float anchorLeash = 460.f;
@@ -202,6 +209,8 @@ public:
 		// power), not by head count
 		bool isPicketShortfall = false;
 		float concentration = 0.f;  // concentration: this share of the pickets goes to the raided posts, by threat
+		float rebalanceShare = 0.34f;  // rebalance_share: at most this share of the posts' pickets rebalance a second
+		float lostShare = 0.25f;  // lost_share: a raid out of sight closes in on this share of the sites, the nearest
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
@@ -373,6 +382,8 @@ private:
 	static constexpr int CALL_RELEASE_FRAMES = FRAMES_PER_SEC * 10;  // a called commander covered this long goes back
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
+	static constexpr float FOLLOW_SEC = 2.f;  // a converge switches to a site its raid reaches this much sooner
+	static constexpr int ROTATE_PASSES = 16;  // the rotation's trade passes a second, at most
 	// the site maps' movement type changes once another outnumbers it this much
 	static constexpr float REP_SWITCH = 1.5f;
 	static constexpr float RECRUIT_SHORT = 0.8f;
@@ -513,7 +524,9 @@ private:
 	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
 	void UpdatePickets();
 	std::vector<float> GetPicketShares(const std::vector<int>& posts) const;  // by site; concentration
-	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos) const;  // calm; nullptr: none
+	// Its calm picket nearest pos, not one of skip; nullptr: none
+	CCircuitUnit* GetNearestPicket(int site, const springai::AIFloat3& pos,
+			const std::vector<CCircuitUnit*>& skip) const;
 	SOrder GetPicketOrder(size_t site) const;
 	// The strength of the body's groups (not fleeing) interposed in time at the site
 	float GetBodyAt(const SSite& site, int body) const;
@@ -550,7 +563,8 @@ private:
 	void ReleaseAll(int frame);
 	void ReleaseGroup(CRaidDefendTask* group, int frame);
 	CRaidDefendTask* NewGroup(const SOrder& order);
-	void MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order);  // into a new group
+	// Into a new group; a post's picket near a calm group of that post's joins it
+	void MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrder& order);
 	std::vector<CCircuitUnit*> TakeUnits(ISquadTask* group, const springai::AIFloat3& pos, float need, float wholeMod,
 			float& outStrength) const;
 	bool IsReleased(const CCircuitUnit* unit, int frame) const;  // released within RELEASE_IMMUNE_FRAMES
@@ -618,6 +632,8 @@ private:
 	float groundKills;  // enemy raider metal killed on our ground by anything of ours (turrets, riots, commander too)
 	float shareSum;  // the share of our raid-role units in defence groups, summed per second
 	int shareSamples;
+	int convergeStarts;  // converges sent
+	int convergeBare;  // posts a converge took every picket from
 };
 
 } // namespace circuit

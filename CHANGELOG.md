@@ -7,6 +7,30 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Pickets rotate along the posts, and rebalance faster (`rebalance_share`, 0.34).** The rebalance moved at most
+  one picket a second; it now moves up to this share of the posts' pickets a second (at least one; 0: none). The
+  free units and rebalanced pickets are dealt as before; then the calm pickets standing at quiet posts (no raid due
+  within `horizon_sec`) join those moves, and two units trade destinations while that cuts the sum of their squared
+  arrival times and no raided post gets its unit later. A gap is filled by its neighbour's picket, that one's by the
+  next, so no unit crosses the base. Debug log `RAIDDEF rotate`.
+
+- **Converges aim for 1.5x the raid (`cof_ideal`) and follow it.** A converge takes pickets till its site holds
+  `cof_ideal` of the raid (or none is left in time), and still goes in when it can reach `cof_attack`. A site that
+  already holds `cof_ideal` gets none (was `cof_fight`). The detachment heads for the post of the attractive site its
+  raid reaches soonest, switching once another is 2 s sooner (it kept the first site's post), and keeps the lead and
+  interpose blend toward the raid. When a converge ends, its groups get a plain order, so their own escape is back
+  at once (they kept the fight order till dealt to a post). The minute line counts the converges sent and the posts
+  they took every picket from.
+
+- **A lost raid closes in on the nearest sites only (`lost_share`, 0.25).** A raid out of sight had its time out of
+  sight taken off its time to every site, so after a few seconds every post looked raided. Now only the nearest
+  share of the sites (at least one) are.
+
+- **Defence groups merge more.** A defence group checks merges every 4 updates, waiting or moving (it was every 32
+  while moving), and wherever it stands: within 600 elmos of the other group's leader always, farther on our ground
+  with no threat on the line (it needed our ground where it stood). A picket that reaches within 300 elmos of a calm
+  group of its post joins it at once.
+
 - **Pickets and converges fight back against enemies that outrange them.** "In contact" (`CRaidTask::IsInContact`)
   was within the leader's range + 100, so a skirmisher shooting a defence group from its own longer range was never
   its target and the group stood under fire. It is now within the longer of the leader's range and the enemy's

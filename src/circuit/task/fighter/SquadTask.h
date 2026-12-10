@@ -133,8 +133,6 @@ private:
 	// Formation on in config, allowed by the task, ROAM, and the leader walks a path (the line follows it)
 	bool IsFormationActive(int frame) const;
 
-	bool IsMergeSafe() const;
-
 public:
 	// The group led by unit moves like ours: top speeds within speedRatio of each other, its leader no worse a mover
 	// than ours (a smaller terrain area: it would take the lead (FindLeader) and drag the group back, or get stranded on
@@ -154,6 +152,7 @@ private:
 	float GetLineThreatAt(springai::AIFloat3& p) const;  // corrects p onto the map, then our threat there
 
 protected:
+	bool IsMergeSafe() const;  // our leader stands on our ground (influence)
 	// Nearest same-type task this one may join (no ground/influence check, see GetMergeTask)
 	ISquadTask* CheckMergeTask();
 	// Is the straight line from our leader to the host's leader safe to walk for merging?

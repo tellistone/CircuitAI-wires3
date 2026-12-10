@@ -897,6 +897,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.riotKeep = int(num("riot_keep", float(cfg.riotKeep), 0.f, 20.f));
 			cfg.cofAttack = num("cof_attack", cfg.cofAttack, 0.1f, 10.f);
 			cfg.cofFight = std::min(num("cof_fight", cfg.cofFight, 0.1f, 10.f), cfg.cofAttack);
+			cfg.cofIdeal = std::max(num("cof_ideal", cfg.cofIdeal, 0.1f, 10.f), cfg.cofAttack);
 			cfg.holdFrames = frames("posture_hold_sec", cfg.holdFrames, 0.f, 60.f);
 			cfg.convergeCoolFrames = frames("converge_cooldown_sec", cfg.convergeCoolFrames, 0.f, 60.f);
 			cfg.anchorLeash = num("anchor_leash", cfg.anchorLeash, 0.f, 3000.f);
@@ -909,6 +910,8 @@ void CMilitaryManager::ReadConfig()
 			cfg.isRiotFree = flag("riot_ignore_raiders");
 			cfg.isPicketShortfall = flag("picket_shortfall");
 			cfg.concentration = num("concentration", cfg.concentration, 0.f, 1.f);
+			cfg.rebalanceShare = num("rebalance_share", cfg.rebalanceShare, 0.f, 1.f);
+			cfg.lostShare = num("lost_share", cfg.lostShare, 0.f, 1.f);
 			cfg.riotSpreadDist = num("riot_spread_dist", cfg.riotSpreadDist, 0.f, 3000.f);
 			cfg.watchDist = num("watch_dist", cfg.watchDist, 0.f, 5000.f);
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 1.f, 120.f);

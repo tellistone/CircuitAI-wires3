@@ -19,9 +19,10 @@ namespace circuit {
  * raid group's own: threat-aware routes under its strength, target pick and fight check, flee grace, scoots, regroup,
  * firing spots. Its hooks (CRaidTask):
  * - merges only with defence groups of the same body (a post's pickets, a detachment) or the same protect commit, their
- *   leaders within merge_dist, checked every MERGE_PARK_UPDATES updates while it waits; never in a raid rally, never
- *   chases a bigger group. A member counts in the group's strength (its fights, and the plan's count) only within
- *   merge_count_dist of the leader, so a merge doesn't count units that haven't reached the fight
+ *   leaders within merge_dist, checked every MERGE_UPDATES updates, waiting or moving: within FIGHT_RADIUS always,
+ *   farther on our ground with a safe line; never in a raid rally, never chases a bigger group. A member counts in the
+ *   group's strength (its fights, and the plan's count) only within merge_count_dist of the leader, so a merge doesn't
+ *   count units that haven't reached the fight
  * - targets: the members of the enemy group its order names, and anything it is in contact with (the fight where it
  *   stands: within the longer of our range and its own, at most our sight, + CONTACT_SLACK, so one outranging us is
  *   fought back); any in its protect ward's zone. A scout's group takes none
@@ -53,7 +54,8 @@ public:
 
 protected:
 	virtual bool HasRoom() const override { return false; }  // units join only by the plan (recruits, merges)
-	virtual ISquadTask* GetRaidMergeTask() override;
+	virtual ISquadTask* GetRaidMergeTask() override;  // every MERGE_UPDATES, wherever it stands
+	virtual bool IsSafeMergeLine(const ISquadTask* host) const override;
 	virtual bool IsChaseAllowed() const override { return false; }
 	virtual bool IsEscapeOff() const override { return order.isFight && !IsCommitted(); }
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
@@ -69,7 +71,7 @@ protected:
 	virtual float GetUnitPowerMod(CCircuitUnit* unit) const override;
 
 private:
-	static constexpr int MERGE_PARK_UPDATES = 4;  // while it waits, merges are checked this often (new recruits)
+	static constexpr int MERGE_UPDATES = 4;  // merges are checked this often
 
 	CRaidDefence::SOrder order;
 	bool isInterposed = false;  // its leader came within INTERPOSE_DIST of its goal since sent against its raid
