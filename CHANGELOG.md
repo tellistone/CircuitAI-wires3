@@ -13,7 +13,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (or none of them passes the usual danger and claim checks) the pick works as before. In the zone: no farther from
   the enemy's start than `enemy_zone` x the distance from ours (1: the enemy's half). The enemy's start is its first
   factory we see, else our start mirrored through the map centre. Flee and the rest of the scout task are unchanged.
-  The same key works in `raider_spot`.
+  `quota.raider_spot.enemy_zone` (1) does the same for raid groups with nothing to hunt: they roam only among those
+  spots until all have been seen (contested clusters still come first).
 
 - **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
   before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
