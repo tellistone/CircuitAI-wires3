@@ -7,6 +7,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A raid group passes on a held target for 5 s, not 10.** A target with no safe firing spot in reach, or one the
+  group fled from, was skipped by its picks for 10 s (`CRaidTask::HELD_SEC`).
+
 - **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
   before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
   shoot, so a lender now counts if it gets there within this share of the raid's time to kill all of the site's
