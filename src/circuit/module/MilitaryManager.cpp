@@ -600,6 +600,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.rangeMult = get("static_range_mult", 1.f);
 			cfg.homeRatio = get("home_ratio", 0.5f);
 			cfg.mex = std::max(get("mex", 0.f), 0.f);
+			cfg.zone = std::max(get("enemy_zone", 0.f), 0.f);
 			return isObject;
 		};
 		readSpot("scout_spot", scoutSpot);
@@ -1667,6 +1668,10 @@ void CMilitaryManager::Init()
 		if (aaPicker->IsEnabled()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAATurretPicker::Update, aaPicker.get()),
 					aaPicker->GetIntervalFrames(), offset + 2);
+		}
+		if ((scoutSpot.zone > 0.f) || (raiderSpot.zone > 0.f)) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateScoutSeen, this),
+					FRAMES_PER_SEC, offset + 1);
 		}
 		if ((scoutQuota.perMex > 0.f) || (raiderQuota.perMex > 0.f)) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateScoutQuota, this), FRAMES_PER_SEC * 15, offset + 3);
@@ -3387,6 +3392,27 @@ void CMilitaryManager::UpdateScoutSpots()
 	raidClaims.Resize(scoutSpots.size());
 }
 
+void CMilitaryManager::UpdateScoutSeen()
+{
+	UpdateScoutSpots();
+	CMapManager* mapMgr = circuit->GetMapManager();
+	const int frame = circuit->GetLastFrame();
+	for (unsigned i = 0; i < scoutMetalCount; ++i) {
+		if (mapMgr->IsInLOS(scoutSpots[i])) {
+			scoutSeen[i] = frame;
+		}
+	}
+}
+
+bool CMilitaryManager::IsInEnemyZone(const AIFloat3& spot, float zone) const
+{
+	const AIFloat3& start = circuit->GetSetupManager()->GetStartPos();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const AIFloat3 home = utils::is_valid(enemyHome) ? enemyHome
+			: AIFloat3(terrainMgr->GetTerrainWidth() - start.x, start.y, terrainMgr->GetTerrainHeight() - start.z);
+	return spot.distance2D(home) <= zone * spot.distance2D(start);
+}
+
 bool CMilitaryManager::IsScoutSpotOurs(unsigned idx) const
 {
 	if (idx < scoutMetalCount) {
@@ -3449,6 +3475,9 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 			continue;
 		}
 		anchors.push_back(enemy->GetPos());
+		if (!utils::is_valid(enemyHome) && edef->IsBuilder()) {
+			enemyHome = enemy->GetPos();  // scout_spot.enemy_zone: its first factory
+		}
 		if (isMexBonus && edef->IsMex()) {
 			const int idx = metalMgr->FindNearestSpot(enemy->GetPos());  // as MarkAllyMexes: idx < scoutMetalCount
 			if (idx >= 0) {
@@ -3517,53 +3546,65 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 		return (cluster < 0) || !isClusterTaken[cluster];
 	};
 
+	// <kind>_spot.enemy_zone: a first pass among the metal spots of the enemy's zone never seen, while there are any
+	bool isZoneOnly = false;
+	for (unsigned i = 0; (cfg.zone > 0.f) && !isZoneOnly && (i < scoutMetalCount); ++i) {
+		isZoneOnly = (scoutSeen[i] < 0) && IsInEnemyZone(spots[i], cfg.zone);
+	}
 	// Best unclaimed spot, else the best claimed one (every safe spot is taken: share it)
 	int bestIdx[2] = {-1, -1};  // [isClaimed]
 	float bestScore[2] = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
-	for (unsigned i = 0; i < spots.size(); ++i) {
-		const AIFloat3& spot = spots[i];
-		if (mapMgr->IsInLOS(spot)) {
-			scoutSeen[i] = frame;
-			continue;  // already watched
-		}
-		if ((frame < claims.blocked[i]) || !terrainMgr->CanMoveToPos(area, spot)) {
-			continue;
-		}
+	// The zone's pass first; if no spot of it passes, all spots
+	for (int pass = isZoneOnly ? 0 : 1; (pass < 2) && (bestIdx[0] < 0) && (bestIdx[1] < 0); ++pass) {
+		const bool isZonePass = (pass == 0);
+		for (unsigned i = 0; i < spots.size(); ++i) {
+			const AIFloat3& spot = spots[i];
+			if (mapMgr->IsInLOS(spot)) {
+				scoutSeen[i] = frame;
+				continue;  // already watched
+			}
+			if ((frame < claims.blocked[i]) || !terrainMgr->CanMoveToPos(area, spot)) {
+				continue;
+			}
+			if (isZonePass && ((i >= scoutMetalCount) || (scoutSeen[i] >= 0) || !IsInEnemyZone(spot, cfg.zone))) {
+				continue;
+			}
 
-		float minSqAnchor = std::numeric_limits<float>::max();
-		for (const AIFloat3& a : anchors) {
-			minSqAnchor = std::min(minSqAnchor, a.SqDistance2D(spot));
-		}
-		const float anchorDist = sqrtf(minSqAnchor);
-		if (basePos.distance2D(spot) < cfg.homeRatio * anchorDist) {
-			continue;  // our side of the map: much nearer our base than any sign of the enemy
-		}
-		const float enemyTerm = 1.f - std::min(anchorDist / mapDiag, 1.f);
-		const float staleTerm = (scoutSeen[i] < 0) ? 1.f
-				: std::min(float(frame - scoutSeen[i]) / std::max(cfg.staleTime, 1), 1.f);
-		const float travelTerm = pos.distance2D(spot) / mapDiag;
-		float score = cfg.enemy * enemyTerm + cfg.stale * staleTerm - cfg.travel * travelTerm;
-		// A free enemy mex: a bonus that grows as the spot goes stale, as the stale term does. Just seen = no bonus,
-		// so a scout doesn't bounce between two known mexes instead of looking around
-		const float mexBonus = isMexFree(i) ? cfg.mex * staleTerm : 0.f;
+			float minSqAnchor = std::numeric_limits<float>::max();
+			for (const AIFloat3& a : anchors) {
+				minSqAnchor = std::min(minSqAnchor, a.SqDistance2D(spot));
+			}
+			const float anchorDist = sqrtf(minSqAnchor);
+			if (basePos.distance2D(spot) < cfg.homeRatio * anchorDist) {
+				continue;  // our side of the map: much nearer our base than any sign of the enemy
+			}
+			const float enemyTerm = 1.f - std::min(anchorDist / mapDiag, 1.f);
+			const float staleTerm = (scoutSeen[i] < 0) ? 1.f
+					: std::min(float(frame - scoutSeen[i]) / std::max(cfg.staleTime, 1), 1.f);
+			const float travelTerm = pos.distance2D(spot) / mapDiag;
+			float score = cfg.enemy * enemyTerm + cfg.stale * staleTerm - cfg.travel * travelTerm;
+			// A free enemy mex: a bonus that grows as the spot goes stale, as the stale term does. Just seen = no
+			// bonus, so a scout doesn't bounce between two known mexes instead of looking around
+			const float mexBonus = isMexFree(i) ? cfg.mex * staleTerm : 0.f;
 
-		const int c = isClaimed(i) ? 1 : 0;
-		// The costlier checks only for a spot that would become the best: same pick, far fewer checks
-		if ((score + mexBonus <= bestScore[c]) || IsScoutSpotOurs(i)) {
-			continue;  // not better (even with the bonus), or our territory
+			const int c = isClaimed(i) ? 1 : 0;
+			// The costlier checks only for a spot that would become the best: same pick, far fewer checks
+			if ((score + mexBonus <= bestScore[c]) || IsScoutSpotOurs(i)) {
+				continue;  // not better (even with the bonus), or our territory
+			}
+			const float danger = getDanger(spot);
+			if (danger >= safeThreat / GetThrDistMod(type, spot)) {  // thr_mod.distance.<scout|raid> at the spot
+				continue;  // defended
+			}
+			if (danger <= 0.f) {
+				score += mexBonus;  // no bonus for a mex any known enemy defence covers
+			}
+			if (score <= bestScore[c]) {
+				continue;
+			}
+			bestScore[c] = score;
+			bestIdx[c] = i;
 		}
-		const float danger = getDanger(spot);
-		if (danger >= safeThreat / GetThrDistMod(type, spot)) {  // thr_mod.distance.<scout|raid> at the spot
-			continue;  // defended
-		}
-		if (danger <= 0.f) {
-			score += mexBonus;  // no bonus for a mex any known enemy defence covers
-		}
-		if (score <= bestScore[c]) {
-			continue;
-		}
-		bestScore[c] = score;
-		bestIdx[c] = i;
 	}
 	const int idx = (bestIdx[0] >= 0) ? bestIdx[0] : bestIdx[1];
 	if (idx < 0) {

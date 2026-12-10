@@ -7,6 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Scouts look over the enemy's side first (`quota.scout_spot.enemy_zone`, 1; 0 = off).** Our scouts spent the
+  opening mid-map: by minute 4 against raidrush we had seen under 3 of the enemy's 5 to 6 mexes. While a metal spot
+  in the enemy's zone has never been in our LOS, scout spot picks consider only those spots; once all have been seen
+  (or none of them passes the usual danger and claim checks) the pick works as before. In the zone: no farther from
+  the enemy's start than `enemy_zone` x the distance from ours (1: the enemy's half). The enemy's start is its first
+  factory we see, else our start mirrored through the map centre. Flee and the rest of the scout task are unchanged.
+  The same key works in `raider_spot`.
+
 - **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
   before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
   shoot, so a lender now counts if it gets there within this share of the raid's time to kill all of the site's
