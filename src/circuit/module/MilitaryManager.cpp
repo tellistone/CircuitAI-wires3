@@ -1760,11 +1760,18 @@ void CMilitaryManager::Release()
 	attackRally.startFrame = -1;  // no new rally host while every task ends
 	raidRally.startFrame = -1;
 	for (IUnitTask* task : fightUpdates) {
-		AbortTask(task);
+		// Not a task already stopped: it waits here for the update pass to delete it, and stopping it again reads what it
+		// pointed to, which can be gone by now (a repair job's target unit, deleted once it died)
+		if (!task->IsDead()) {
+			AbortTask(task);
+		}
 		// NOTE: Do not delete task as other AbortTask may ask for it
 	}
 	for (IUnitTask* task : fightUpdates) {
-		task->ClearRelease();
+		// Every task is stopped by now. A unit can still point at one that was already stopped above (it joined after the
+		// stop); it is moved to the idle task before the delete, so a later manager's Release that reads its task (a
+		// repair job's Cancel reads its target's) finds a live one
+		ReleaseDeadTask(task);
 	}
 	fightUpdates.clear();
 }
@@ -5121,12 +5128,13 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 	} else {
 		// Any configured role may take a free guard slot (a constructor under threat now), unless it is a raider beside
 		// a tracked raid (quota.raid_defence: it joins the main body, staying for that fight) or a solo hunter while a
-		// raid is on (it anchors at a site); else, quota.raid_defence (tier 1): while the reserve is short, a new
-		// raider defends, and a scout takes a free approach
+		// raid is on (it anchors at a site; not one with no_raid_defence); else, quota.raid_defence (tier 1): while the
+		// reserve is short, a new raider defends, and a scout takes a free approach
 		const bool isSoloHunter = IsSoloHuntRole(cdef) && IFighterTask::IsArmedUnit(cdef);
 		const bool isRaidNear = raidDefence->IsRole(cdef)
 				&& raidDefence->IsRaidNear(unit->GetPos(circuit->GetLastFrame()));
-		task = (isRaidNear || (isSoloHunter && raidDefence->IsRaidOn())) ? nullptr : FindGuardTask(unit);
+		const bool isAnchor = isSoloHunter && raidDefence->IsRaidOn() && !cdef->IsAttrNoRaidDef();
+		task = (isRaidNear || isAnchor) ? nullptr : FindGuardTask(unit);
 		if (task == nullptr) {
 			task = raidDefence->MakeTask(unit, isRaidNear);
 		}

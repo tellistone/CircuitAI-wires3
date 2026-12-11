@@ -150,8 +150,9 @@ bool CRaidDefence::IsRole(const CCircuitDef* cdef) const
 	const CCircuitDef::RoleT mainRole = cdef->GetMainRole();
 	const CCircuitDef::RoleM mask = CCircuitDef::GetMask(mainRole)
 			| CCircuitDef::GetMask(circuit->GetBindedRole(mainRole));
-	// solo_hunt: a riot
-	return !cdef->IsAbleToFly() && !IsScout(cdef) && !cdef->IsAttrSoloHunt() && ((cfg.roleMask & mask) != 0);
+	// solo_hunt: a riot; no_raid_defence: never ours
+	return !cdef->IsAbleToFly() && !IsScout(cdef) && !cdef->IsAttrSoloHunt() && !cdef->IsAttrNoRaidDef()
+			&& ((cfg.roleMask & mask) != 0);
 }
 
 bool CRaidDefence::IsScout(const CCircuitDef* cdef) const
@@ -1718,7 +1719,9 @@ void CRaidDefence::UpdateAnchors()
 	if (!militaryMgr->IsSoloHuntOver()) {
 		for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::DEFEND)) {
 			const CDefendTask* task = static_cast<const CDefendTask*>(t);
-			if (task->IsSolo() && !task->IsDead() && (task->GetLeader() != nullptr)) {
+			if (task->IsSolo() && !task->IsDead() && (task->GetLeader() != nullptr)
+				&& !task->GetLeader()->GetCircuitDef()->IsAttrNoRaidDef())  // no_raid_defence: hunts, never anchored
+			{
 				hunters.insert(task->GetLeader()->GetId());
 			}
 		}

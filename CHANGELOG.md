@@ -911,6 +911,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **Fixed a crash when wires resigns.** On resigning, every job of the factory, builder and military managers was
+  stopped, including jobs that had already stopped and were waiting to be deleted. Stopping a repair job again read its
+  target unit, which had died and been deleted already, so a resign within a few frames of a repaired unit dying
+  crashed. Jobs that have already stopped are now skipped, and a unit still on one (it joined after the stop) is moved
+  to idle before the job is deleted.
+
 - **The commander's plop no longer fails at the start.** The factory site search gave up on a facing when the nearest
   site it found had no room in front of the exit (often because the commander itself stood there), and with all four
   facings failed the plop went to patrol about a random base mid-map, so no first factory came. About 1 start in 3
@@ -1085,6 +1091,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   nothing.
 
 ### Added
+
+- **A unit type can be kept out of raid defence (`"attribute": ["no_raid_defence"]`, new; none by default).** A type
+  with it is never a picket, converge or recruit, and is never anchored at a site as a riot (as a solo hunter it still
+  hunts).
 
 - **Scouts raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false). Any unit on a
   scout task that is armed and on the ground (a raid stint's gate: dedicated scouts such as Dart, Flea and Kodachi,
