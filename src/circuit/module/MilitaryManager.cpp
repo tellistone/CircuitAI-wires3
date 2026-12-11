@@ -6,6 +6,7 @@
  */
 
 #include "module/MilitaryManager.h"
+#include "module/FactoryManager.h"
 #include "module/AATurretPicker.h"
 #include "module/AllyCover.h"
 #include "module/AttackBalance.h"
@@ -4016,8 +4017,10 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	AIFloat3 best = -RgtVector;
-	float minSqDist = std::numeric_limits<float>::max();
+	// A friend no nearer than home is no refuge: home is
+	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
+	AIFloat3 best = utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
+	float minSqDist = pos.SqDistance2D(best);
 	auto consider = [&](const AIFloat3& p, float strength) {
 		const float sqDist = pos.SqDistance2D(p);
 		if ((strength > pursuit) && (sqDist < minSqDist) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {

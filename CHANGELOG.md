@@ -11,8 +11,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   caretaker by a factory), else our base; a scout ran to whichever spot out of the threat was cheapest to reach,
   wherever that led, so a chased scout was herded along the threat's edge, into enemy ground or a corner. Both now
   run for a refuge: the nearest of our raid groups, raid defence groups and attack groups (not escaping) and finished
-  land turrets whose strength beats the threat where the fleeing unit stands, else the closest haven, else our base
-  (`CMilitaryManager::GetFleeRefuge`). A scout takes only flee spots on the map (a ring spot off it was clamped to the
+  land turrets whose strength beats the threat where the fleeing unit stands, if nearer than the closest haven, else
+  that haven, else our base (`CMilitaryManager::GetFleeRefuge`; so a picket near home still runs home, not to a group
+  at the front). A scout takes only flee spots on the map (a ring spot off it was clamped to the
   edge) and no farther from the refuge than it is, else any clear spot. A raid group keeps running 4 s after the
   danger was last read (was 2 s, `CRaidTask::FLEE_HOLD_SEC`).
 

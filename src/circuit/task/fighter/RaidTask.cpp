@@ -1364,14 +1364,8 @@ bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* ed
 
 AIFloat3 CRaidTask::GetFleeHaven() const
 {
-	CCircuitAI* circuit = manager->GetCircuit();
-	const AIFloat3& pos = leader->GetPos(circuit->GetLastFrame());
-	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
-	if (utils::is_valid(refuge)) {
-		return refuge;
-	}
-	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(leader);
-	return utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
+	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	return GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
 }
 
 bool CRaidTask::Flee(int frame)

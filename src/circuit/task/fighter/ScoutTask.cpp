@@ -10,7 +10,6 @@
 #include "task/TaskManager.h"
 #include "map/MapManager.h"
 #include "map/ThreatMap.h"
-#include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
@@ -819,18 +818,12 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	lastFleeFrame = frame;
 	CCircuitAI* circuit = manager->GetCircuit();
 
-	// Run towards a refuge: the nearest of our groups and turrets stronger than the threat here, else the closest
-	// haven, else our base. Spots on the map (an edge spot is a corner to be caught in), well clear of the threat
-	// (under half the safe level, so the scout doesn't stop right at its edge) and no farther from the refuge than we
-	// are; else any such clear spot; else the least dangerous spot around
+	// Run towards a refuge: the nearest of our groups and turrets stronger than the threat here, if nearer than the
+	// closest haven, else that haven, else our base. Spots on the map (an edge spot is a corner to be caught in), well
+	// clear of the threat (under half the safe level, so the scout doesn't stop right at its edge) and no farther from
+	// the refuge than we are; else any such clear spot; else the least dangerous spot around
 	const float pursuit = circuit->GetThreatMap()->GetThreatAt(unit, pos);
-	AIFloat3 refuge = circuit->GetMilitaryManager()->GetFleeRefuge(unit, pursuit, this);
-	if (!utils::is_valid(refuge)) {
-		refuge = circuit->GetFactoryManager()->GetClosestHaven(unit);
-	}
-	if (!utils::is_valid(refuge)) {
-		refuge = circuit->GetSetupManager()->GetBasePos();
-	}
+	const AIFloat3 refuge = circuit->GetMilitaryManager()->GetFleeRefuge(unit, pursuit, this);
 	const float sqRefugeDist = pos.SqDistance2D(refuge);
 	static F3Vec clearSpots;  // NOTE: micro-opt
 	static F3Vec awaySpots;  // NOTE: micro-opt
