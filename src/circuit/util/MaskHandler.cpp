@@ -96,7 +96,7 @@ std::vector<std::string> CMaskHandler::GetMaskNames(Mask bits) const
 
 	names.reserve(masks.size());
 
-	for (unsigned int bit = 1; bit != 0; bit = (bit << 1)) {
+	for (Mask bit = 1; bit != 0; bit = (bit << 1)) {
 		if ((bit & bits) == 0) {
 			continue;
 		}

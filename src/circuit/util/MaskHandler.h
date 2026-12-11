@@ -18,7 +18,7 @@ namespace circuit {
 class CMaskHandler {
 public:
 	using Type = int;
-	using Mask = uint32_t;
+	using Mask = uint64_t;  // role masks: up to 64 roles (20 built-in + custom ones from role.as)
 	struct TypeMask {
 		TypeMask() : TypeMask(-1, 0) {}
 		TypeMask(Type t, Mask m) : type(t), mask(m) {}
@@ -44,7 +44,7 @@ public:
 
 	Mask GetMask(const std::string& name) { return GetTypeMask(name).mask; }
 
-	static Mask GetMask(Type type) { return (1 << type); }
+	static Mask GetMask(Type type) { return (Mask(1) << type); }
 
 	std::string GetName(Type type) const;
 

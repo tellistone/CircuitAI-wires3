@@ -92,8 +92,8 @@ void CCircuitDef::InitStatic(CCircuitAI* circuit, CMaskHandler* roleMasker)
 	for (auto& kv : roles) {
 		CMaskHandler::TypeMask tm = roleMasker->GetTypeMask(kv.first);
 		if ((tm.type != kv.second.type) || (tm.mask != kv.second.mask)) {
-			circuit->LOG("RoleError: %s = (%i, 0x%08X) != (%i, 0x%08X)", kv.first.c_str(),
-						 kv.second.type, kv.second.mask, tm.type, tm.mask);
+			circuit->LOG("RoleError: %s = (%i, 0x%016llX) != (%i, 0x%016llX)", kv.first.c_str(),
+						 kv.second.type, (unsigned long long)kv.second.mask, tm.type, (unsigned long long)tm.mask);
 		}
 	}
 
