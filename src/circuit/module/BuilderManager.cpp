@@ -630,7 +630,11 @@ void CBuilderManager::Release()
 	// NOTE: Release expected to be called on CCircuit::Release.
 	//       It doesn't stop scheduled GameTasks for that reason.
 	for (IUnitTask* task : buildUpdates) {
-		AbortTask(task);
+		// Not a task already stopped: it waits here for the update pass to delete it, and stopping it again reads what it
+		// pointed to, which can be gone by now (a repair job's target unit, deleted once it died)
+		if (!task->IsDead()) {
+			AbortTask(task);
+		}
 		// NOTE: Do not delete task as other AbortTask may ask for it
 	}
 	for (IUnitTask* task : buildUpdates) {

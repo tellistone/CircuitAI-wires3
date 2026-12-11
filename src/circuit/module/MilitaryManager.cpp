@@ -1760,7 +1760,11 @@ void CMilitaryManager::Release()
 	attackRally.startFrame = -1;  // no new rally host while every task ends
 	raidRally.startFrame = -1;
 	for (IUnitTask* task : fightUpdates) {
-		AbortTask(task);
+		// Not a task already stopped: it waits here for the update pass to delete it, and stopping it again reads what it
+		// pointed to, which can be gone by now (a repair job's target unit, deleted once it died)
+		if (!task->IsDead()) {
+			AbortTask(task);
+		}
 		// NOTE: Do not delete task as other AbortTask may ask for it
 	}
 	for (IUnitTask* task : fightUpdates) {

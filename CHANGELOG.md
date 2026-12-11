@@ -911,6 +911,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **Fixed a crash when wires resigns.** On resigning, every job of the factory, builder and military managers was
+  stopped, including jobs that had already stopped and were waiting to be deleted. Stopping a repair job again read its
+  target unit, which had died and been deleted already, so a resign within a few frames of a repaired unit dying
+  crashed. Jobs that have already stopped are now skipped.
+
 - **The commander's plop no longer fails at the start.** The factory site search gave up on a facing when the nearest
   site it found had no room in front of the exit (often because the commander itself stood there), and with all four
   facings failed the plop went to patrol about a random base mid-map, so no first factory came. About 1 start in 3
