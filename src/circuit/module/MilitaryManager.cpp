@@ -5121,12 +5121,13 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 	} else {
 		// Any configured role may take a free guard slot (a constructor under threat now), unless it is a raider beside
 		// a tracked raid (quota.raid_defence: it joins the main body, staying for that fight) or a solo hunter while a
-		// raid is on (it anchors at a site); else, quota.raid_defence (tier 1): while the reserve is short, a new
-		// raider defends, and a scout takes a free approach
+		// raid is on (it anchors at a site; not one with no_raid_defence); else, quota.raid_defence (tier 1): while the
+		// reserve is short, a new raider defends, and a scout takes a free approach
 		const bool isSoloHunter = IsSoloHuntRole(cdef) && IFighterTask::IsArmedUnit(cdef);
 		const bool isRaidNear = raidDefence->IsRole(cdef)
 				&& raidDefence->IsRaidNear(unit->GetPos(circuit->GetLastFrame()));
-		task = (isRaidNear || (isSoloHunter && raidDefence->IsRaidOn())) ? nullptr : FindGuardTask(unit);
+		const bool isAnchor = isSoloHunter && raidDefence->IsRaidOn() && !cdef->IsAttrNoRaidDef();
+		task = (isRaidNear || isAnchor) ? nullptr : FindGuardTask(unit);
 		if (task == nullptr) {
 			task = raidDefence->MakeTask(unit, isRaidNear);
 		}
