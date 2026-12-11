@@ -19,7 +19,8 @@
 		"stale_time": 45,   // seconds until a seen spot counts as fully stale (default 90)
 		"claim_time": 10,   // seconds a picked spot stays reserved for that scout (default 20)
 		"static_range_mult": 1.0,  // scales enemy defence ranges when judging if a spot is defended (default 1.0)
-		"mex": 1.0          // bonus x stale term for a known enemy mex no enemy defence covers, in a metal cluster no other scout works; anti-land scouts only (default 0 = off)
+		"mex": 1.0,         // bonus x stale term for a known enemy mex no enemy defence covers, in a metal cluster no other scout works; anti-land scouts only (default 0 = off)
+		"enemy_zone": 1.0   // until every metal spot in the enemy's zone has been seen once, pick only among those (unclaimed; all spots when none passes the checks). In the zone: no farther from the enemy's start (its first factory seen, else our start mirrored) than this x the distance from ours; 1 = the enemy's half (default 0 = off)
 	},  
         "target_dist_mod": {"comm": 0.5},
 	// Second multiplier on that bonus: this curve at the map size, divided by all players. Points are
@@ -49,7 +50,8 @@
 		"stale_time": 90,   // seconds until a seen spot counts as fully stale (default 90)
 		"claim_time": 20,   // seconds a picked spot stays reserved for that group (default 20)
 		"static_range_mult": 1.0,  // scales enemy defence ranges when judging if a spot is defended (default 1.0)
-		"mex": 1.0          // bonus x stale term for a known enemy mex no enemy defence covers, in a metal cluster no other scout works; anti-land scouts only (default 0 = off)
+		"mex": 1.0,         // bonus x stale term for a known enemy mex no enemy defence covers, in a metal cluster no other scout works; anti-land scouts only (default 0 = off)
+		"enemy_zone": 1.0   // as scout_spot.enemy_zone, for raid groups with nothing to hunt: until every metal spot in the enemy's zone has been seen once, roam only among those (contested clusters still come first)
 	},
 	"raider_map_size": [[8, 1.0], [20, 8.0]],  // the raider bonus's map size curve, as scout_map_size; missing = use scout_map_size
 	// Raid groups with no enemies known roam between scored spots (same scoring as scout_spot, own claims; the
