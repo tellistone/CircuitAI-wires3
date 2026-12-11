@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Faster scout flee.** A scout's flee looks at about 190 points on rings around it. A point off the scout's
+  terrain area was moved to the area's nearest sector by a search over all of the area's sectors (36 us a point),
+  most of the flee's cost (0.75 ms a call, about 10% of the AI's time against raidrush). Such a point is now dropped (a
+  neighbouring point stands in): 0.15 ms a call. The scout's exploring uses the same rings.
+
 - **Scouts and raid groups flee towards a stronger friend.** A fleeing raid group ran for the closest haven (a
   caretaker by a factory), else our base; a scout ran to whichever spot out of the threat was cheapest to reach,
   wherever that led, so a chased scout was herded along the threat's edge, into enemy ground or a corner. Both now
