@@ -1326,23 +1326,36 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 	const SFactoryDef& facDef = it->second;
 
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	const float metalIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome()) * economyMgr->GetEcoFactor();
+	const float rawIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome());
+	const float metalIncome = rawIncome * economyMgr->GetEcoFactor();
 	const bool isWaterMap = circuit->GetTerrainManager()->IsWaterMap();
 	const bool isAir = circuit->GetEnemyManager()->GetEnemyCost(ROLE_TYPE(AIR)) > 1.f;
 	const SFactoryDef::Tiers& tiers = isAir ? facDef.airTiers : isWaterMap ? facDef.waterTiers : facDef.landTiers;
-	auto facIt = tiers.begin();
-	if ((metalIncome >= facDef.incomes[facIt->first]) && !(facDef.isRequireEnergy && economyMgr->IsEnergyEmpty())) {
-		while (facIt != tiers.end()) {
-			if (metalIncome < facDef.incomes[facIt->first]) {
-				break;
+	auto tierAt = [&](float income) {
+		auto facIt = tiers.begin();
+		if ((income >= facDef.incomes[facIt->first]) && !(facDef.isRequireEnergy && economyMgr->IsEnergyEmpty())) {
+			while (facIt != tiers.end()) {
+				if (income < facDef.incomes[facIt->first]) {
+					break;
+				}
+				++facIt;
 			}
-			++facIt;
+			if (facIt == tiers.end()) {
+				--facIt;
+			}
 		}
-		if (facIt == tiers.end()) {
-			--facIt;
+		return facIt;
+	};
+	// Tier by perceived income (x ecoFactor, economy.eps_step/eps_ramp), but constructors keep the weight of the tier
+	// raw income reaches: the eps ramp must not change how many constructors are built
+	static std::vector<float> probs;  // NOTE: micro-opt
+	probs = tierAt(metalIncome)->second;
+	const std::vector<float>& rawProbs = tierAt(rawIncome)->second;
+	for (unsigned i = 0; (i < facDef.buildDefs.size()) && (i < probs.size()) && (i < rawProbs.size()); ++i) {
+		if (facDef.buildDefs[i]->GetMainRole() == ROLE_TYPE(BUILDER)) {
+			probs[i] = rawProbs[i];
 		}
 	}
-	const std::vector<float>& probs = facIt->second;
 
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();

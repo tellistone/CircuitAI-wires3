@@ -81,6 +81,11 @@
 	// Scales metal income
 	// ecoFactor = teamSize*eps_step+(1-eps_step)
 	"eps_step": 0.0,
+	// eps_ramp: blends ecoFactor over game time from the eps_step factor above to x allied team size (alive allies).
+	// [[<seconds>, <share 0..1 of the way>], ...], linear between points and clamped at the ends; [] = eps_step only.
+	// Add points for an S-shaped ramp, e.g. [[0, 0], [300, 0.1], [600, 0.5], [900, 0.9], [1200, 1]].
+	// Constructor counts (buildpower ratio, factory tier weight for constructors) keep using raw income
+	"eps_ramp": [[0, 0.0], [1200, 1.0]],
 
 	// Mobile buildpower to metal income ratio
 	"buildpower": 1.2,
