@@ -65,7 +65,8 @@ private:
 	void RunScoutQuery(CCircuitUnit* unit);
 	const F3Vec& GetSafeFrontPos(CCircuitUnit* unit);  // FillFrontPos: safe ones, not where we stand (scratch)
 	// Reachable spots on rings around pos (250 to 3000 elmos, 16 directions, nearest ring first; scratch)
-	const F3Vec& GetRingSpots(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	// isOnMap: drop the points off the map (else clamped to its edge)
+	const F3Vec& GetRingSpots(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isOnMap = false) const;
 	// No safe route to the picked spot, or none picked: an armed ground scout raids for a while (a raid stint,
 	// CMilitaryManager::SetScoutStint) and then looks again; others (and right after a stint ended at danger) explore
 	void OnNoSafeRoute(CCircuitUnit* unit);

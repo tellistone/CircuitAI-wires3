@@ -651,7 +651,7 @@ const F3Vec& CScoutTask::GetSafeFrontPos(CCircuitUnit* unit)
 	return frontPositions;
 }
 
-const F3Vec& CScoutTask::GetRingSpots(CCircuitUnit* unit, const AIFloat3& pos) const
+const F3Vec& CScoutTask::GetRingSpots(CCircuitUnit* unit, const AIFloat3& pos, bool isOnMap) const
 {
 	CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
 	STerrainMapArea* area = unit->GetArea();
@@ -665,8 +665,12 @@ const F3Vec& CScoutTask::GetRingSpots(CCircuitUnit* unit, const AIFloat3& pos) c
 		const float offset = (ring % 2) * 0.5f;  // stagger the rings
 		for (int i = 0; i < DIRS; ++i) {
 			const float angle = 2.f * static_cast<float>(M_PI) * (i + offset) / DIRS;
-			AIFloat3 p(utils::clamp(pos.x + radius * cosf(angle), 1.f, width - 1.f), pos.y,
-					   utils::clamp(pos.z + radius * sinf(angle), 1.f, height - 1.f));
+			const float x = pos.x + radius * cosf(angle);
+			const float z = pos.z + radius * sinf(angle);
+			if (isOnMap && ((x < 1.f) || (x > width - 1.f) || (z < 1.f) || (z > height - 1.f))) {
+				continue;
+			}
+			AIFloat3 p(utils::clamp(x, 1.f, width - 1.f), pos.y, utils::clamp(z, 1.f, height - 1.f));
 			p = terrainMgr->GetMovePosition(area, p);
 			if (utils::is_valid(p) && terrainMgr->CanMoveToPos(area, p)) {
 				spots.push_back(p);
@@ -814,20 +818,30 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	lastFleeFrame = frame;
 	CCircuitAI* circuit = manager->GetCircuit();
 
-	// Spots well clear of the threat (under half the safe level, so the scout doesn't stop right at its edge), else the
-	// least dangerous spot around
+	// Run towards a refuge: the nearest of our groups and turrets stronger than the threat here, if nearer than the
+	// closest haven, else that haven, else our base. Spots on the map (an edge spot is a corner to be caught in), well
+	// clear of the threat (under half the safe level, so the scout doesn't stop right at its edge) and no farther from
+	// the refuge than we are; else any such clear spot; else the least dangerous spot around
+	const float pursuit = circuit->GetThreatMap()->GetThreatAt(unit, pos);
+	const AIFloat3 refuge = circuit->GetMilitaryManager()->GetFleeRefuge(unit, pursuit, this);
+	const float sqRefugeDist = pos.SqDistance2D(refuge);
 	static F3Vec clearSpots;  // NOTE: micro-opt
+	static F3Vec awaySpots;  // NOTE: micro-opt
 	clearSpots.clear();
+	awaySpots.clear();
 	AIFloat3 leastSpot = -RgtVector;
 	float leastRatio = std::numeric_limits<float>::max();
-	for (const AIFloat3& p : GetRingSpots(unit, pos)) {
+	for (const AIFloat3& p : GetRingSpots(unit, pos, /*isOnMap*/ true)) {
 		const float ratio = GetDangerRatio(unit, p);
 		if (ratio < 0.5f) {
-			clearSpots.push_back(p);
+			(p.SqDistance2D(refuge) <= sqRefugeDist ? clearSpots : awaySpots).push_back(p);
 		} else if (ratio < leastRatio) {
 			leastRatio = ratio;
 			leastSpot = p;
 		}
+	}
+	if (clearSpots.empty()) {
+		clearSpots.swap(awaySpots);
 	}
 	if (clearSpots.empty()) {
 		if (!utils::is_valid(leastSpot)) {

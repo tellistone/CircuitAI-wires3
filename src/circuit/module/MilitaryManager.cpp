@@ -6,6 +6,7 @@
  */
 
 #include "module/MilitaryManager.h"
+#include "module/FactoryManager.h"
 #include "module/AATurretPicker.h"
 #include "module/AllyCover.h"
 #include "module/AttackBalance.h"
@@ -4053,6 +4054,42 @@ AIFloat3 CMilitaryManager::GetRaidPosition(CCircuitUnit* unit)
 //		}
 //	}
 //	return (bestIndex != -1) ? clusters[bestIndex].position : AIFloat3(-RgtVector);
+}
+
+AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self)
+{
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = unit->GetPos(frame);
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	// A friend no nearer than home is no refuge: home is
+	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
+	AIFloat3 best = utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
+	float minSqDist = pos.SqDistance2D(best);
+	auto consider = [&](const AIFloat3& p, float strength) {
+		const float sqDist = pos.SqDistance2D(p);
+		if ((strength > pursuit) && (sqDist < minSqDist) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			minSqDist = sqDist;
+			best = p;
+		}
+	};
+	using FT = IFighterTask::FightType;
+	for (FT type : {FT::RAID, FT::RAID_DEFEND, FT::ATTACK}) {
+		for (IFighterTask* t : GetTasks(type)) {
+			const ISquadTask* g = static_cast<ISquadTask*>(t);  // attack and raid tasks are squads
+			if ((t != self) && (g->GetLeader() != nullptr) && !g->IsEscaping(frame)) {
+				consider(g->GetLeaderPos(frame), g->GetSafeThreat());
+			}
+		}
+	}
+	for (auto& kv : circuit->GetTeamUnits()) {
+		CCircuitUnit* u = kv.second;
+		const CCircuitDef* cdef = u->GetCircuitDef();
+		if (!cdef->IsMobile() && cdef->IsAttacker() && cdef->HasAntiLand() && !u->GetUnit()->IsBeingBuilt()) {
+			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
+			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
+		}
+	}
+	return best;
 }
 
 void CMilitaryManager::FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions)
