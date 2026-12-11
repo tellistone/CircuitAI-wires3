@@ -1086,6 +1086,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **A unit type can be kept out of raid defence (`"attribute": ["no_raid_defence"]`, new; none by default).** A type
+  with it is never a picket, converge or recruit, is never anchored at a site as a riot (as a solo hunter it still
+  hunts), and as a commander is never called to a site.
+
 - **Scouts raid for good once they find prey** (`quota.scout_to_raid`, shipped true, default false). Any unit on a
   scout task that is armed and on the ground (a raid stint's gate: dedicated scouts such as Dart, Flea and Kodachi,
   and raiders on scout duty such as Glaive, Duck, Bandit and Dagger; not the bombs, which have no weapon, nor air

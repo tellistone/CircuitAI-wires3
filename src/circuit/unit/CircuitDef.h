@@ -129,12 +129,15 @@ public:
 	 *            it as if they had MELEE (close firing spots right next to it; IFighterTask::IsCloseIn), up to the melee
 	 *            cap (quota.attack_melee_max; the rest from range). Its death blast is ignored (quota.attack_melee_blast),
 	 *            for melee units too. Not on aircraft; "kite" on the same type wins
+	 * NO_RAID_DEF: never part of raid defence (quota.raid_defence): not a picket, converge or recruit, not anchored as
+	 *            a riot (a solo hunter still hunts), and a commander of this type is never called to a site
 	 */
 	enum class AttrType: RoleT {NONE = -1,
 		MELEE = 0, BOOST, NO_JUMP, NO_STRAFE,
 		STOCK, SIEGE, RET_HOLD, RET_FIGHT,
 		JUMP, DG_COST, DG_STILL, ANTI_STAT,
-		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT, LIGHT_PLANT, ALWAYS_MELEE, _SIZE_};
+		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT,
+		LIGHT_PLANT, ALWAYS_MELEE, NO_RAID_DEF, _SIZE_};
 	enum AttrMask: RoleM {
 		MELEE = 0x00000001, BOOST   = 0x00000002, NO_JUMP  = 0x00000004, NO_STRAFE = 0x00000008,
 		STOCK = 0x00000010, SIEGE   = 0x00000020, RET_HOLD = 0x00000040, RET_FIGHT = 0x00000080,
@@ -142,7 +145,7 @@ public:
 		REARM = 0x00001000, NO_DGUN = 0x00002000, PRIO_REPAIR = 0x00004000, GUARDED = 0x00008000,
 		RAID_TARGET = 0x00010000, NO_FORM = 0x00020000, CLOAK_ROUTE = 0x00040000,
 		PLANT = 0x00080000, KITE = 0x00100000, PROTECT = 0x00200000, SOLO_HUNT = 0x00400000,
-		LIGHT_PLANT = 0x00800000, ALWAYS_MELEE = 0x01000000};
+		LIGHT_PLANT = 0x00800000, ALWAYS_MELEE = 0x01000000, NO_RAID_DEF = 0x02000000};
 	using AttrT = std::underlying_type<AttrType>::type;
 	using AttrM = std::underlying_type<AttrMask>::type;
 
@@ -239,6 +242,7 @@ public:
 	bool IsAttrProtect()    const { return attr & AttrMask::PROTECT; }
 	bool IsAttrSoloHunt()   const { return attr & AttrMask::SOLO_HUNT; }
 	bool IsAttrAlwaysMelee() const { return attr & AttrMask::ALWAYS_MELEE; }
+	bool IsAttrNoRaidDef()  const { return attr & AttrMask::NO_RAID_DEF; }
 	bool IsAttrAny(AttrM value) const { return (attr & value) != 0; }
 
 	bool IsHoldFire()   const { return fireState == FireType::HOLD; }
