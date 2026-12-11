@@ -33,6 +33,8 @@ TypeMask ROLE8   = aiAddRole("disarmplane",     RT::BOMBER);
 TypeMask ROLE9   = aiAddRole("minearty",        RT::AH);
 TypeMask ROLE10  = aiAddRole("moderator",       RT::AH);
 TypeMask ROLE11  = aiAddRole("capcar",          RT::SKIRM);
+TypeMask ROLE12  = aiAddRole("minearty",        RT::SKIRM);
+TypeMask ROLE13  = aiAddRole("bullshit_skirm",  RT::SKIRM);
 
 }
 
