@@ -1338,13 +1338,20 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 				[&](const SFactoryDef::Tiers::value_type& t) { return income < facDef.incomes[t.first]; });
 		return (it == tiers.end()) ? std::prev(it) : it;
 	};
-	// Tier weights by perceived income (x ecoFactor), but a constructor's by raw income: eps_step must not change how
-	// many constructors are built
+	// Tier weights by perceived income (x ecoFactor), but constructors keep their share of the tier raw income reaches
+	// (their raw weight x the rest's perceived / raw weight): eps_step must not change how many constructors are built
 	const std::vector<float>& tierProbs = tierAt(metalIncome)->second;
 	const std::vector<float>& rawProbs = tierAt(rawIncome)->second;
-	auto weight = [&](unsigned i) {
-		return (facDef.buildDefs[i]->GetMainRole() == ROLE_TYPE(BUILDER)) ? rawProbs[i] : tierProbs[i];
-	};
+	auto isBuilder = [&](unsigned i) { return facDef.buildDefs[i]->GetMainRole() == ROLE_TYPE(BUILDER); };
+	float tierRest = 0.f, rawRest = 0.f;
+	for (unsigned i = 0; i < facDef.buildDefs.size(); ++i) {
+		if (!isBuilder(i)) {
+			tierRest += tierProbs[i];
+			rawRest += rawProbs[i];
+		}
+	}
+	const float builderMult = (rawRest > 0.f) ? tierRest / rawRest : 1.f;
+	auto weight = [&](unsigned i) { return isBuilder(i) ? rawProbs[i] * builderMult : tierProbs[i]; };
 
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();

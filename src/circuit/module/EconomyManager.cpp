@@ -300,7 +300,14 @@ void CEconomyManager::ReadConfig()
 	const Json::Value& root = circuit->GetSetupManager()->GetConfig();
 	const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
 	const Json::Value& econ = root["economy"];
-	ecoTeamSize = circuit->GetAllyTeam()->GetSize();
+	// eps_step: a number, or [[<seconds>, <eps_step>], ...] over game time; missing = 0.25
+	const Json::Value& eps = econ["eps_step"];
+	if (eps.isNumeric()) {
+		ecoStepCurve = {{0.f, eps.asFloat()}};
+	} else {
+		CMilitaryManager::ReadCurve(circuit, eps, "economy.eps_step", "seconds", ecoStepCurve);
+	}
+	UpdateEcoFactor();
 	metalMod = (1.f - econ.get("excess", -1.f).asFloat());
 	const Json::Value& recl = econ["reclaim"];
 	reclaimValueExp = recl.get("value_exp", 0.5f).asFloat();
@@ -581,9 +588,6 @@ void CEconomyManager::Init()
 		}
 		const bool isBuildSec = buildSec.isObject();
 		buildSecCurve = readCurve(isBuildSec ? buildSec["curve"] : Json::Value(), "economy.build_sec.curve", {});
-		// eps_step: a number, or [[<seconds>, <eps_step>], ...] over game time
-		const Json::Value& eps = econ["eps_step"];
-		ecoStepCurve = eps.isNumeric() ? decltype(ecoStepCurve){{0.f, eps.asFloat()}} : readCurve(eps, "economy.eps_step", {{0.f, 0.25f}});
 		pylonIncCurve = readCurve(econ["energy"]["pylon_inc_time"], "economy.energy.pylon_inc_time", {});
 		buildSecFrame = std::max(isBuildSec ? buildSec.get("since", 0.f).asFloat() : 0.f, 0.f) * FRAMES_PER_SEC;
 		isChat = circuit->IsDebugLog() && econ.get("chat", false).asBool();  // debug_log false: off
@@ -624,9 +628,7 @@ void CEconomyManager::Init()
 			// FIXME: DEBUG
 		}
 
-		scheduler->RunTaskEvery(std::make_shared<CGameTask>([this]() {
-			ecoTeamSize = std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
-		}), FRAMES_PER_SEC * 10, FRAMES_PER_SEC * 10);
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CEconomyManager::UpdateEcoFactor, this), FRAMES_PER_SEC * 10);
 
 		const int interval = allyTeam->GetSize() * FRAMES_PER_SEC;
 		auto update = static_cast<IBuilderTask* (CEconomyManager::*)(void)>(&CEconomyManager::UpdateFactoryTasks);
@@ -1463,7 +1465,7 @@ IBuilderTask* CEconomyManager::UpdateGeoTasks(const AIFloat3& position, CCircuit
 
 	// Same income test as other energy, but always with the full time budget: the stall budget (a quarter)
 	// needs an income only a late game has, which is why a stall never queued a geo
-	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor * GetEcoFactor();
+	const float income = std::min(GetAvgMetalIncome(), GetAvgEnergyIncome()) * energyFactor * ecoFactor;
 	const int frame = circuit->GetLastFrame();
 	for (const auto& engy : energyDefs.GetInfos()) {
 		if (!IsGeoDef(engy.cdef) || !engy.cdef->IsAvailable(frame) || (engy.cdef->GetCount() >= engy.data.limit) ||
@@ -1504,7 +1506,7 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// with the shortage and caps energy at 1-2 jobs. ZK's high build priority gives energy jobs the scarce energy
 	// first, so in a shortage budget by metal income instead: enough jobs to soak up the energy and spare metal.
 	// Not while metal stalls too: that metal is short as well, and energy jobs would take it from mex jobs.
-	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * GetEcoFactor();
+	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * ecoFactor;
 	if (isEnergyStalling && !IsMetalStall()) {
 		metalIncome = std::max(metalIncome, GetAvgMetalIncome());
 	}
@@ -1921,7 +1923,7 @@ void CEconomyManager::UpdateGeoMorph()
 		}
 		geoMorphing = nullptr;  // stopped or refused: that geo isn't retried, let another one try
 	}
-	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() * GetEcoFactor() < geoMorphIncome) ||
+	if (geoMorphees.empty() || (frame < geoMorphFrame) || (GetAvgMetalIncome() * ecoFactor < geoMorphIncome) ||
 		IsMetalEmpty() || IsEnergyStalling() ||
 		std::any_of(geoMorphees.begin(), geoMorphees.end(), isMorphing))
 	{
@@ -1998,7 +2000,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() * GetEcoFactor() >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
+			&& (GetEcoMetalIncome() * ecoFactor >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
@@ -2059,7 +2061,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
 			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
-					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), GetEcoFactor(), factoryIncome);
+					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
 		}
 	};
 
@@ -2301,7 +2303,7 @@ bool CEconomyManager::IsAllowedAt(CCircuitDef* cdef, const AIFloat3& pos) const
 void CEconomyManager::UpdateLinkerPieces()
 {
 	const int frame = circuit->GetLastFrame();
-	const bool isRush = IsEnergyOverflow() && (overflow.highInc >= 0.f) && (GetAvgEnergyIncome() * GetEcoFactor() >= overflow.highInc);
+	const bool isRush = IsEnergyOverflow() && (overflow.highInc >= 0.f) && (GetAvgEnergyIncome() * ecoFactor >= overflow.highInc);
 	for (IBuilderTask* task : circuit->GetBuilderManager()->GetTasks(IBuilderTask::BuildType::PYLON)) {
 		CBPylonTask* pylonTask = static_cast<CBPylonTask*>(task);
 		IGridLink* link = pylonTask->GetLink();
@@ -2335,7 +2337,7 @@ IBuilderTask* CEconomyManager::UpdatePylonTasks()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if (metalIncome * GetEcoFactor() < pylonLinkInc) {
+	if (metalIncome * ecoFactor < pylonLinkInc) {
 		return nullptr;
 	}
 
@@ -2598,7 +2600,7 @@ void CEconomyManager::UpdateMorph()
 
 	const float energyIncome = GetAvgEnergyIncome();
 	const float metalIncome = std::min(GetAvgMetalIncome(), energyIncome);
-	if ((metalIncome * GetEcoFactor() < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
+	if ((metalIncome * ecoFactor < 10) || !IsExcessed() || !IsMetalFull() || (GetMetalPull() * 0.8f > metalIncome)) {
 		return;
 	}
 
@@ -2710,9 +2712,11 @@ float CEconomyManager::GetPylonIncMult() const
 	return utils::eval_curve(pylonIncCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC);
 }
 
-float CEconomyManager::GetEcoFactor() const
+void CEconomyManager::UpdateEcoFactor()
 {
-	return (ecoTeamSize - 1.f) * utils::eval_curve(ecoStepCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC, 0.f) + 1.f;
+	// Allies alive (a resigned AI ally stops counting) and eps_step at this game second
+	const float allies = std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
+	ecoFactor = (allies - 1.f) * utils::eval_curve(ecoStepCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC, 0.25f) + 1.f;
 }
 
 float CEconomyManager::GetMaxBuildSec() const

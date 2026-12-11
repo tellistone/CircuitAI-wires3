@@ -77,7 +77,6 @@ public:
 	// An energypylon from the grid linker or a build chain's "pylon" (not the grid link watchdog): avg metal income
 	// x ecoFactor at least minMetalInc, and avg energy income x ecoFactor at least economy.energy.pylon_energy_inc
 	bool CanAffordPylon(float minMetalInc) {
-		const float ecoFactor = GetEcoFactor();
 		return (GetAvgMetalIncome() * ecoFactor >= minMetalInc) && (GetAvgEnergyIncome() * ecoFactor >= pylonEnergyInc);
 	}
 	// The energy planner's limit for this def on this map type (economy.energy.land/water), 0 = not built
@@ -96,9 +95,9 @@ public:
 	float GetEcoMetalIncome() const;
 	float GetTeamMetalIncome() const;  // the ally team's mex, overdrive and misc metal (ZK's overdrive gadget), else ours
 	float GetAvgEnergyIncome() const { return energyIncome; }
-	// Perceived income multiplier, (allies alive - 1) x eps_step + 1, eps_step a curve over game seconds. Constructor
-	// counts and the assist / abandoned-job size cap (build_sec) use raw income
-	float GetEcoFactor() const;
+	// Perceived income multiplier: (allies alive - 1) x eps_step + 1, every 10 s. Constructor counts and build_sec use
+	// raw income
+	float GetEcoFactor() const { return ecoFactor; }
 	// Seconds of income a job may cost and still be repaired or assisted (MAX_BUILD_SEC x economy.build_sec curve)
 	float GetMaxBuildSec() const;
 	float GetPullMtoS() const { return pullMtoS; }
@@ -343,7 +342,8 @@ private:
 	std::unordered_map<CCircuitDef*, int> engyLimits;
 
 	std::vector<std::pair<float, float>> ecoStepCurve;  // economy.eps_step: x = game seconds
-	float ecoTeamSize;  // allies alive, every 10 s
+	float ecoFactor;
+	void UpdateEcoFactor();
 	int switchTime;
 	int lastFacFrame;
 	float factoryIncome;  // factory_income: at least floor(metal income without reclaim / this) factories, 0 = off
