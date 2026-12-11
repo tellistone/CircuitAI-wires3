@@ -1399,6 +1399,9 @@ void CBuilderManager::DropTargetJobs(CCircuitUnit* unit)
 		}
 	}
 	for (IBuilderTask* task : orphans) {
+		if (task->IsDead()) {
+			continue;  // already dequeued by an earlier abort in this loop: a second Stop is the repair-crash pattern (#292)
+		}
 		circuit->DLOG("BUILDER job dropped with its target: type %i, priority %i, target %s #%i, %i builders",
 				static_cast<int>(task->GetBuildType()), static_cast<int>(task->GetPriority()),
 				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
