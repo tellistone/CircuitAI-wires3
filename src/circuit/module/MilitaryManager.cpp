@@ -5510,6 +5510,39 @@ void CMilitaryManager::UpdateResign()
 	}
 }
 
+namespace {
+
+// An enemy the unit can aim at: its type known, in LOS, not hidden, in the unit's target category, and not a mobile
+// building (a stream of Claw mines, or a silo's missile, never plants it)
+bool IsPlantEnemy(const CCircuitDef* cdef, const CEnemyInfo* enemy)
+{
+	const CCircuitDef* edef = (enemy == nullptr) ? nullptr : enemy->GetCircuitDef();
+	return (edef != nullptr) && enemy->IsInLOS() && !enemy->IsHidden()
+		&& ((edef->GetCategory() & cdef->GetTargetCategory()) != 0) && !edef->IsMobileBuilding();
+}
+
+// edef's weapon range against rt (0: it can't hit that kind) plus slack reaches pos from ePos
+bool IsInReachOf(const CCircuitDef* edef, const AIFloat3& ePos, const AIFloat3& pos, CCircuitDef::RangeType rt,
+		float slack)
+{
+	const float range = edef->GetMaxRange(rt);
+	return (range > 0.f) && (pos.SqDistance2D(ePos) <= SQUARE(range + slack));
+}
+
+// "light_plant": a one-unit squad's escape is its own step back. Artillery keeps its own flee (artillery_flee_margin)
+bool IsLoneSquad(const IFighterTask* fighter)
+{
+	return (fighter->GetFightType() != IFighterTask::FightType::ARTY) && (fighter->GetAssignees().size() <= 1);
+}
+
+// "light_plant" step back's reach slack: 64 elmos more while stepping back, so it doesn't flip at the edge
+float GetStepBackSlack(const CCircuitUnit::SPlant& plant)
+{
+	return plant.isStepBack ? SQUARE_SIZE * 8 : 0.f;
+}
+
+}  // namespace
+
 /*
  * "plant" attribute (per unit, behaviour.json; Crabe): the unit never moves while
  *   a) its target or an armed enemy (IsCounted) in LOS that it can hit (its target category), not a mobile building
@@ -5530,13 +5563,15 @@ void CMilitaryManager::UpdateResign()
  * same "plant" reach, hold_sec and idle_sec, and in (a) any mobile enemy counts, armed or not (a constructor, a
  * paralysed unit). It plants on the first check that finds one in reach and stays planted unless it must move
  * (IsLightPlantReleased), then it unplants at once:
- *   - its task is a retreat (health), or its group runs (IFighterTask::IsEscaping: an attack or raid escape, low
- *     shields, a squad or artillery flee): until that ends;
+ *   - its task is a retreat (health), or its group of two or more runs (IFighterTask::IsEscaping: an attack or raid
+ *     escape, low shields, a squad flee), or its artillery task flees (any size): until that ends;
  *   - step back: the threat where it stands reaches its task's escape line for the group's strength x
- *     "light_plant".danger (IFighterTask::IsUnitInDanger: the danger the squad pulls endangered units back for),
- *     and an enemy can actually reach it (IsInEnemyReach: its weapon range, plus 2 s of its walk), unless the group
- *     stands its ground (IsStandingGround: a fight in the base radius). It plants again once under that line x
- *     quota.danger_margin or 64 elmos out of reach, so one hit doesn't release it again.
+ *     "light_plant".danger (IFighterTask::IsUnitInDanger: the danger the squad pulls endangered units back for), or
+ *     it is a one-unit group that runs (its group's escape is its own step back), and in both cases an enemy can
+ *     actually reach it (FindEnemyReaching: its weapon range, plus 2 s of its walk), unless the group stands its
+ *     ground (IsStandingGround: a fight in the base radius). It plants again once under that line x
+ *     quota.danger_margin or 64 elmos out of reach, so one hit doesn't release it again. The threat map can't tell
+ *     alone: it pads a turret's range by 190-250 elmos, so a unit that outranges it would never plant on it.
  * A unit with both attributes is a "plant" one.
  */
 void CMilitaryManager::UpdatePlant()
@@ -5565,7 +5600,8 @@ void CMilitaryManager::UpdatePlant()
 		if (isLightAi && !isFree && !isPlanted && (reason == PlantReason::NONE)) {
 			plant.isStepBack = false;
 			if (isLog) {
-				LogLightPlant(unit, frame, (frame < plant.muteFrame) ? "muted (idle watchdog)" : "beyond reach");
+				LogLightPlant(unit, frame, (frame < plant.muteFrame) ? "muted (idle watchdog)"
+						: "beyond reach or no clear shot");
 			}
 		} else if (isFree || (isLightAi && IsLightStepBack(unit, frame))) {
 			plant.idleFrame = -1;
@@ -5573,8 +5609,9 @@ void CMilitaryManager::UpdatePlant()
 				Unplant(unit, false);
 			}
 			if (isLog) {
-				LogLightPlant(unit, frame, !isFree ? "step back"
-						: (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT) ? "retreat" : "group escape");
+				const bool isRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
+				LogLightPlant(unit, frame, !isFree ? "step back" : isRetreat ? "retreat" : "group escape",
+						isFree ? nullptr : FindEnemyReaching(unit, unit->GetPos(frame), GetStepBackSlack(plant)));
 			}
 			continue;
 		}
@@ -5588,7 +5625,7 @@ void CMilitaryManager::UpdatePlant()
 				plant.idleFrame = -1;
 				Unplant(unit, false);
 				if (isLog) {
-					LogLightPlant(unit, frame, "idle watchdog: planted with its weapon ready for idle_sec", false);
+					LogLightPlant(unit, frame, "idle watchdog: planted with its weapon ready for idle_sec", nullptr, false);
 				}
 				continue;
 			}
@@ -5608,7 +5645,7 @@ void CMilitaryManager::UpdatePlant()
 				plant.startFrame = frame;
 			} else if (isLog && (frame - plant.startFrame >= FRAMES_PER_SEC)) {
 				// a second to brake: still driving after it means an order got past the plant
-				LogLightPlant(unit, frame, "planted, yet it drives (an order got past the plant)");
+				LogLightPlant(unit, frame, "planted, yet moving (pushed, or an order got past the plant)");
 			}
 		} else if (isPlanted && (isPlayer || (frame - plant.frame >= plantCfg.holdFrames))) {
 			Unplant(unit, isPlayer);
@@ -5616,17 +5653,21 @@ void CMilitaryManager::UpdatePlant()
 	}
 }
 
-void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* why, bool isMovingOnly)
+void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* why, const CEnemyInfo* reacher,
+		bool isMovingOnly)
 {
 	CCircuitUnit::SPlant& plant = unit->GetPlant();
-	if ((plant.logFrame >= 0) && (frame < plant.logFrame + FRAMES_PER_SEC * 2)) {
-		return;
+	if (isMovingOnly) {
+		if (frame < plant.logFrame) {
+			return;
+		}
+		plant.logFrame = frame + FRAMES_PER_SEC;  // checked: the next check in a second
 	}
 	const float speed = unit->GetUnit()->GetVel().Length2D() * FRAMES_PER_SEC;  // elmos per second
 	if (isMovingOnly && (speed < 10.f)) {
 		return;  // standing: it isn't driving past anything
 	}
-	// The nearest enemy it can hit (its target category, not a mobile building) in LOS within its weapon range
+	// The nearest enemy it can hit in LOS within its weapon range
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	const AIFloat3& pos = unit->GetPos(frame);
 	CEnemyInfo* nearest = nullptr;
@@ -5634,13 +5675,10 @@ void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* 
 	float nearestRange = 0.f;
 	for (int eId : circuit->GetCallback()->GetEnemyUnitIdsIn(pos, cdef->GetMaxRange(), false)) {
 		CEnemyInfo* enemy = (eId == -1) ? nullptr : circuit->GetEnemyInfo(eId);
-		const CCircuitDef* edef = (enemy == nullptr) ? nullptr : enemy->GetCircuitDef();
-		if ((edef == nullptr) || !enemy->IsInLOS() || enemy->IsHidden()
-			|| ((edef->GetCategory() & cdef->GetTargetCategory()) == 0) || edef->IsMobileBuilding())
-		{
+		if (!IsPlantEnemy(cdef, enemy)) {
 			continue;
 		}
-		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, enemy->GetPos()));
+		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(enemy->GetCircuitDef(), enemy->GetPos()));
 		const float dist = pos.distance2D(enemy->GetPos());
 		if ((dist <= range) && (dist < nearestDist)) {
 			nearest = enemy;
@@ -5651,7 +5689,7 @@ void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* 
 	if (nearest == nullptr) {
 		return;
 	}
-	plant.logFrame = frame;
+	plant.logFrame = frame + FRAMES_PER_SEC * 2;
 	static const char* const taskNames[] = {"nil", "player", "idle", "wait", "retreat", "builder", "factory", "fighter"};
 	static const char* const fightNames[] = {"rally", "guard", "defend", "scout", "raid", "attack", "bomb", "melee",
 			"arty", "aa", "ah", "support", "super", "raid_defend"};
@@ -5665,9 +5703,11 @@ void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* 
 	const float reach = cdef->GetLightPlantReach(plantCfg.lightReach);
 	// GetPlantReason skips a static enemy that can't fight (eco, nanoframe, paralysed) unless it is the unit's target
 	const bool isSkipped = !nearest->IsCounted() && !nearest->GetCircuitDef()->IsMobile() && (nearest != unit->GetTarget());
-	circuit->DLOG("LIGHT_PLANT: frame %i | %s (%i) at speed %.0f: %s | task %s | %s (%i)%s at %.0f of"
-			" range %.0f (reach %.0f) | health %.0f%% | threat here %.1f | mute %.1f s",
-			frame, cdef->GetDef()->GetName(), unit->GetId(), speed, why, taskName,
+	circuit->DLOG("LIGHT_PLANT: frame %i | %s (%i) at speed %.0f: %s | reached by %s (%i) | task %s (%i units) |"
+			" %s (%i)%s at %.0f of range %.0f (reach %.0f) | health %.0f%% | threat here %.1f | mute %.1f s",
+			frame, cdef->GetDef()->GetName(), unit->GetId(), speed, why,
+			(reacher != nullptr) ? reacher->GetCircuitDef()->GetDef()->GetName() : "-",
+			(reacher != nullptr) ? reacher->GetId() : -1, taskName, static_cast<int>(task->GetAssignees().size()),
 			nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), isSkipped ? " (unarmed static: no plant)" : "",
 			nearestDist, nearestRange,
 			nearestRange * reach, unit->GetHealthPercent() * 100.f,
@@ -5710,8 +5750,11 @@ void CMilitaryManager::ReadPlantThreats(int frame)
 bool CMilitaryManager::IsLightPlantFree(CCircuitUnit* unit, int frame) const
 {
 	const IUnitTask* task = unit->GetTask();
-	return (task->GetType() == IUnitTask::Type::RETREAT)
-		|| ((task->GetType() == IUnitTask::Type::FIGHTER) && static_cast<const IFighterTask*>(task)->IsEscaping(frame));
+	if (task->GetType() != IUnitTask::Type::FIGHTER) {
+		return task->GetType() == IUnitTask::Type::RETREAT;
+	}
+	const IFighterTask* fighter = static_cast<const IFighterTask*>(task);
+	return !IsLoneSquad(fighter) && fighter->IsEscaping(frame);  // a lone one's escape is a step back
 }
 
 bool CMilitaryManager::IsLightStepBack(CCircuitUnit* unit, int frame)
@@ -5722,16 +5765,17 @@ bool CMilitaryManager::IsLightStepBack(CCircuitUnit* unit, int frame)
 	const IFighterTask* fighter = (task->GetType() == IUnitTask::Type::FIGHTER) ? static_cast<const IFighterTask*>(task) : nullptr;
 	const float danger = std::max(unit->GetCircuitDef()->GetLightPlantDanger(plantCfg.lightDanger), 0.01f);
 	const float share = danger * (plant.isStepBack ? dangerMargin : 1.f);
-	// The threat map's danger reaches 130+ elmos past a turret's range (slack_mod.all and .static): a unit that
-	// outranges it would read as endangered right where it fires from safely, be released there, and its task would
-	// walk it in. So the spot must also be in an enemy's reach, 64 elmos more while it steps back (no flip at the edge)
-	const float slack = plant.isStepBack ? SQUARE_SIZE * 8 : 0.f;
-	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share)
-			&& IsInEnemyReach(unit, unit->GetPos(frame), slack);
+	// The threat map pads a turret's range by 190-250 elmos (its 64-elmo squares, slack_mod.all and .static, rounded
+	// up): a unit that outranges it reads as endangered right where it fires from safely, and would be released there
+	// for its task to walk it in. So the spot must also be in an enemy's reach. A one-unit group's escape (the same
+	// padded danger) is its own step back, with the same test
+	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame)
+			&& (fighter->IsUnitInDanger(unit, frame, share) || (IsLoneSquad(fighter) && fighter->IsEscaping(frame)))
+			&& (FindEnemyReaching(unit, unit->GetPos(frame), GetStepBackSlack(plant)) != nullptr);
 	return plant.isStepBack;
 }
 
-bool CMilitaryManager::IsInEnemyReach(CCircuitUnit* unit, const AIFloat3& pos, float slack) const
+const CEnemyInfo* CMilitaryManager::FindEnemyReaching(CCircuitUnit* unit, const AIFloat3& pos, float slack) const
 {
 	static constexpr float CLOSE_SEC = 2.f;  // a mobile enemy's walk in this time counts: it reaches pos before we leave
 	const CCircuitDef::RangeType rt = CCircuitDef::GetRangeType(unit->GetCircuitDef(), pos);
@@ -5741,12 +5785,11 @@ bool CMilitaryManager::IsInEnemyReach(CCircuitUnit* unit, const AIFloat3& pos, f
 			continue;
 		}
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		const float range = edef->GetMaxRange(rt);
-		if ((range > 0.f) && (pos.SqDistance2D(enemy->GetPos()) <= SQUARE(range + edef->GetSpeed() * CLOSE_SEC + slack))) {
-			return true;
+		if (IsInReachOf(edef, enemy->GetPos(), pos, rt, edef->GetSpeed() * CLOSE_SEC + slack)) {
+			return enemy;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* unit, int frame, bool isLight)
@@ -5758,8 +5801,7 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 	const CCircuitDef::RangeType ourRt = CCircuitDef::GetRangeType(cdef, pos);
 	if (!isLight) {
 		for (CEnemyUnit* enemy : plantThreats) {
-			const float range = enemy->GetCircuitDef()->GetMaxRange(ourRt);
-			if ((range > 0.f) && (pos.SqDistance2D(enemy->GetPos()) <= SQUARE(range))) {
+			if (IsInReachOf(enemy->GetCircuitDef(), enemy->GetPos(), pos, ourRt, 0.f)) {
 				return PlantReason::THREAT;
 			}
 		}
@@ -5786,17 +5828,15 @@ CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* uni
 	auto groundAt = [terrainMgr](float x, float z) {
 		return std::max(terrainMgr->GetHeightAt(x, z), 0.f);  // shells fly over water
 	};
-	const int canTargetCat = cdef->GetTargetCategory();
 	const CEnemyInfo* target = unit->GetTarget();
 	const std::vector<int> enemies = circuit->GetCallback()->GetEnemyUnitIdsIn(pos, maxRange, false);
 	for (int eId : enemies) {
 		CEnemyInfo* enemy = (eId == -1) ? nullptr : circuit->GetEnemyInfo(eId);
-		const CCircuitDef* edef = (enemy == nullptr) ? nullptr : enemy->GetCircuitDef();
-		// mobilebuilding: a stream of Claw mines (or a silo's missile) never plants it
-		if ((edef == nullptr) || !enemy->IsInLOS() || enemy->IsHidden() || ((edef->GetCategory() & canTargetCat) == 0)
-			|| edef->IsMobileBuilding()
-			|| (!enemy->IsCounted() && (enemy != target) && !(isLight && edef->IsMobile())))
-		{
+		if (!IsPlantEnemy(cdef, enemy)) {
+			continue;
+		}
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		if (!enemy->IsCounted() && (enemy != target) && !(isLight && edef->IsMobile())) {
 			continue;
 		}
 		const AIFloat3& ePos = enemy->GetPos();

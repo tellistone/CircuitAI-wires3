@@ -111,7 +111,7 @@ public:
 		int muteFrame = -1;  // a target doesn't plant it before this frame (the idle watchdog fired)
 		bool isStepBack = false;  // "light_plant": released from a too-threatened spot, until under the margin line
 		int startFrame = -1;  // debug_log: the frame it last planted (its Stop was sent)
-		int logFrame = -1;  // debug_log: the frame of its last LIGHT_PLANT line; -1 = none
+		int logFrame = 0;  // debug_log: no LIGHT_PLANT check before this frame (1 s after a check, 2 s after a line)
 	};
 	SPlant& GetPlant() { return plant; }
 	bool IsPlanted() const { return plant.frame >= 0; }

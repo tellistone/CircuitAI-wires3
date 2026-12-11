@@ -469,12 +469,13 @@
 // "reach", else the values below) = as "plant" (a) only, in any task (attack, raid defence, solo hunt, ...): it
 // stops (within ~0.25 s) as soon as its target, an armed enemy or any mobile enemy (a constructor, a paralysed unit)
 // in LOS is within "reach" ("plant" hold_sec and idle_sec apply; "plant".threats don't), UNLESS it must move:
-// its task is a health retreat or its group runs (attack/raid escape, low shields, anti-air/anti-heavy flee,
-// artillery flee), until that ends; or it steps back: the threat where it stands reaches its group's escape line
-// (the threat the squad pulls endangered units back from) x "danger" AND an armed enemy's weapon range (plus 2 s of
-// its walk) reaches it (not while an attack group holds ground in the base defence radius), until under that line x
-// quota.danger_margin[0] or 64 elmos out of reach, so one hit doesn't release it again. So a unit that outranges a
-// turret plants and fires from outside its range, though the threat map pads that range by 130+ elmos.
+// its task is a health retreat or its group of two or more runs (attack/raid escape, low shields, anti-air/anti-heavy
+// flee) or its artillery task flees, until that ends; or it steps back: the threat where it stands reaches its group's
+// escape line (the threat the squad pulls endangered units back from) x "danger", or it is a one-unit group that runs,
+// AND an armed enemy's weapon range (plus 2 s of its walk) reaches it (not while an attack group holds ground in the
+// base defence radius), until under that line x quota.danger_margin[0] or 64 elmos out of reach, so one hit doesn't
+// release it again. So a unit that outranges a turret plants and fires from outside its range, though the threat map
+// pads that range by 190-250 elmos.
 // Groups with no escape (defend, guard, rally, support) release it only on a health retreat. A unit with both
 // attributes is a "plant" one
 "light_plant": {

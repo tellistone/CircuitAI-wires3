@@ -738,17 +738,21 @@ private:
 	void ReadPlantThreats(int frame);  // plantThreats: the "plant".threats enemies that count now
 	enum class PlantReason: char {NONE, TARGET, THREAT};  // (a) a target in reach, (b) a threat has it in range
 	PlantReason GetPlantReason(CCircuitUnit* unit, int frame, bool isLight);
-	// "light_plant": free to move whatever it can hit: its task is a retreat, or its group runs (IsEscaping)
+	// "light_plant": free to move whatever it can hit: its task is a retreat, or its group of two or more runs
+	// (IsEscaping)
 	bool IsLightPlantFree(CCircuitUnit* unit, int frame) const;
-	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin) and an
-	// enemy can reach it (IsInEnemyReach). Keeps SPlant::isStepBack
+	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin) or its
+	// one-unit group runs, and an enemy can reach it (FindEnemyReaching). Keeps SPlant::isStepBack
 	bool IsLightStepBack(CCircuitUnit* unit, int frame);
 	// An armed enemy (IsCounted) not hidden whose weapon range against unit, plus what it closes in 2 s (mobile) and
-	// slack, reaches pos: the threat map pads every range (slack_mod), so it alone can't tell if pos can be shot
-	bool IsInEnemyReach(CCircuitUnit* unit, const springai::AIFloat3& pos, float slack) const;
+	// slack, reaches pos (the threat map pads every range by 190-250 elmos, so it alone can't tell if pos can be
+	// shot); nullptr = none
+	const CEnemyInfo* FindEnemyReaching(CCircuitUnit* unit, const springai::AIFloat3& pos, float slack) const;
 	// debug_log: a light_plant unit drives (or, isMovingOnly false, stands) with an enemy it can hit in LOS within its
-	// weapon range, and why it isn't planted there: one LIGHT_PLANT line, at most every 2 s per unit
-	void LogLightPlant(CCircuitUnit* unit, int frame, const char* why, bool isMovingOnly = true);
+	// weapon range, and why it isn't planted there (reacher: the enemy that reached it, for a step back). One
+	// LIGHT_PLANT line at most every 2 s per unit; a moving unit is checked at most once a second
+	void LogLightPlant(CCircuitUnit* unit, int frame, const char* why, const CEnemyInfo* reacher = nullptr,
+			bool isMovingOnly = true);
 	// Response gates and income multipliers (response.<role>.territory_max, unlock_after, income_curve), every 2 s
 	void UpdateResponseGates();
 	void UpdateAllyResponse();
