@@ -17,6 +17,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   edge) and no farther from the refuge than it is, else any clear spot. A raid group keeps running 4 s after the
   danger was last read (was 2 s, `CRaidTask::FLEE_HOLD_SEC`).
 
+- **A raid group passes on a held target for 5 s, not 10.** A target with no safe firing spot in reach, or one the
+  group fled from, was skipped by its picks for 10 s (`CRaidTask::HELD_SEC`).
+
+- **Scouts look over the enemy's side first (`quota.scout_spot.enemy_zone`, 1; 0 = off).** Our scouts spent the
+  opening mid-map: by minute 4 against raidrush we had seen under 3 of the enemy's 5 to 6 mexes. While a metal spot
+  in the enemy's zone has never been in our LOS, scout spot picks consider only those spots; once all have been seen
+  (or none of them passes the usual danger and claim checks) the pick works as before. In the zone: no farther from
+  the enemy's start than `enemy_zone` x the distance from ours (1: the enemy's half). The enemy's start is its first
+  factory we see, else our start mirrored through the map centre. Flee and the rest of the scout task are unchanged.
+  `quota.raider_spot.enemy_zone` (1) does the same for raid groups with nothing to hunt: they roam only among those
+  spots until all have been seen (contested clusters still come first).
+
 - **Converges count the raid's time on target (`dwell_share`, 0.5).** A converge's lenders had to reach the site
   before the raid did, so against a raid stronger than the nearby pickets no converge could start. Raiders stop to
   shoot, so a lender now counts if it gets there within this share of the raid's time to kill all of the site's

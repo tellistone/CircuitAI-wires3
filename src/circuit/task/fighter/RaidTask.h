@@ -197,7 +197,8 @@ protected:
 	int fleeQueryId;  // pending escape path request (-1: none), not superseded by the 1 s refresh
 	springai::AIFloat3 fleeDest;  // haven (or base) of the current escape: straight-move fallback when no path is found
 	bool isFightPending;
-	std::map<ICoreUnit::Id, int> heldTargets;  // targets with no safe firing spot in reach, and when: skipped for 10 s
+	std::map<ICoreUnit::Id, int> heldTargets;  // targets with no safe firing spot in reach, or fled from, and when
+	static constexpr int HELD_SEC = 5;  // a held target is skipped this long
 	bool isContestedRoute;  // the pending target route goes only to enemies in contested clusters
 	int contestedFailFrame;  // when such a route last came back empty: all goals again for 10 s
 	bool isContestedDest;  // 'position' is a contested cluster picked by FallbackRaid

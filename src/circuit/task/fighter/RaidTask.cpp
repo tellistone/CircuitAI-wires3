@@ -277,7 +277,8 @@ void CRaidTask::Update()
 		return;
 	}
 	// Fleeing from a fight the pick still accepts: for a turret just seen, the flee grace (quota.raid_flee_grace)
-	// re-spots first; if the group flees anyway, it passes on the target for 10 s, or the next pick sends it straight back
+	// re-spots first; if the group flees anyway, it passes on the target for HELD_SEC, or the next pick sends it
+	// straight back
 	const bool isMismatch = isInDanger && (frame >= fleeFrame) && IsFightOn(frame);
 	const bool isGrace = IsInFleeGrace(frame, isMismatch, GetMilitaryMgr()->GetRaidFleeGrace(), fleeShare);
 	if (isInDanger && !isGrace && !IsEscapeOff()) {
@@ -614,8 +615,8 @@ bool CRaidTask::FindTarget()
 		}
 		auto itHeld = heldTargets.find(enemy->GetId());
 		if (itHeld != heldTargets.end()) {
-			if (circuit->GetLastFrame() < itHeld->second + FRAMES_PER_SEC * 10) {
-				continue;  // no safe firing spot last time: pass on it for 10 s
+			if (circuit->GetLastFrame() < itHeld->second + FRAMES_PER_SEC * HELD_SEC) {
+				continue;  // no safe firing spot last time, or fled from it: pass on it for a while
 			}
 			heldTargets.erase(itHeld);
 		}
