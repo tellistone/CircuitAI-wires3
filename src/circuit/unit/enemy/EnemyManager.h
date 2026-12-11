@@ -14,6 +14,7 @@
 #include "util/MaskHandler.h"
 
 #include <string>
+#include <unordered_map>
 
 namespace circuit {
 
@@ -74,6 +75,11 @@ public:
 	}
 	float GetEnemyThreat(CCircuitDef::RoleT type) const {
 		return enemyInfos[type].threat;
+	}
+	// Known enemy metal of one unit type, counted as GetEnemyCost (response.<role>.vs naming a unit def)
+	float GetEnemyDefCost(CCircuitDef::Id defId) const {
+		auto it = enemyDefCosts.find(defId);
+		return (it != enemyDefCosts.end()) ? it->second : 0.f;
 	}
 	void AddEnemyCost(const CEnemyUnit* e);
 	void DelEnemyCost(const CEnemyUnit* e);
@@ -182,6 +188,7 @@ private:
 		float threat;
 	};
 	std::array<SEnemyInfo, CMaskHandler::GetMaxMasks()> enemyInfos;
+	std::unordered_map<CCircuitDef::Id, float> enemyDefCosts;  // GetEnemyDefCost
 
 	struct SBlobCache {  // GetBlobs
 		std::vector<SEnemyBlob> blobs;
