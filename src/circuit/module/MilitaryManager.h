@@ -743,6 +743,9 @@ private:
 	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin). Keeps
 	// SPlant::isStepBack
 	bool IsLightStepBack(CCircuitUnit* unit, int frame);
+	// debug_log: a light_plant unit drives (or, isMovingOnly false, stands) with an enemy it can hit in LOS within its
+	// weapon range, and why it isn't planted there: one LIGHT_PLANT line, at most every 2 s per unit
+	void LogLightPlant(CCircuitUnit* unit, int frame, const char* why, bool isMovingOnly = true);
 	// Response gates and income multipliers (response.<role>.territory_max, unlock_after, income_curve), every 2 s
 	void UpdateResponseGates();
 	void UpdateAllyResponse();

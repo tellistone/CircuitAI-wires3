@@ -5555,6 +5555,7 @@ void CMilitaryManager::UpdatePlant()
 		const bool isPlanted = unit->IsPlanted();
 		const bool isPlayer = (unit->GetTask() == nullptr) || (unit->GetTask()->GetType() == IUnitTask::Type::PLAYER);
 		const bool isLightAi = isLight && !isPlayer;
+		const bool isLog = isLightAi && circuit->IsDebugLog();
 		// "light_plant": free to move while it retreats or its group runs: unplant now, no reach query
 		const bool isFree = isLightAi && IsLightPlantFree(unit, frame);
 		const PlantReason reason = (isPlayer || isFree) ? PlantReason::NONE : GetPlantReason(unit, frame, isLight);
@@ -5562,10 +5563,17 @@ void CMilitaryManager::UpdatePlant()
 		// step back is over
 		if (isLightAi && !isFree && !isPlanted && (reason == PlantReason::NONE)) {
 			plant.isStepBack = false;
+			if (isLog) {
+				LogLightPlant(unit, frame, (frame < plant.muteFrame) ? "muted (idle watchdog)" : "beyond reach");
+			}
 		} else if (isFree || (isLightAi && IsLightStepBack(unit, frame))) {
 			plant.idleFrame = -1;
 			if (isPlanted) {
 				Unplant(unit, false);
+			}
+			if (isLog) {
+				LogLightPlant(unit, frame, !isFree ? "step back"
+						: (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT) ? "retreat" : "group escape");
 			}
 			continue;
 		}
@@ -5578,6 +5586,9 @@ void CMilitaryManager::UpdatePlant()
 				plant.muteFrame = frame + plantCfg.idleFrames;
 				plant.idleFrame = -1;
 				Unplant(unit, false);
+				if (isLog) {
+					LogLightPlant(unit, frame, "idle watchdog: planted with its weapon ready for idle_sec", false);
+				}
 				continue;
 			}
 		} else {
@@ -5593,11 +5604,74 @@ void CMilitaryManager::UpdatePlant()
 				)
 				unit->ClearTarget();  // its task orders it again: an attack becomes set-target now
 				unit->ForceUpdate(frame);
+				plant.startFrame = frame;
+			} else if (isLog && (frame - plant.startFrame >= FRAMES_PER_SEC)) {
+				// a second to brake: still driving after it means an order got past the plant
+				LogLightPlant(unit, frame, "planted, yet it drives (an order got past the plant)");
 			}
 		} else if (isPlanted && (isPlayer || (frame - plant.frame >= plantCfg.holdFrames))) {
 			Unplant(unit, isPlayer);
 		}
 	}
+}
+
+void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* why, bool isMovingOnly)
+{
+	CCircuitUnit::SPlant& plant = unit->GetPlant();
+	if ((plant.logFrame >= 0) && (frame < plant.logFrame + FRAMES_PER_SEC * 2)) {
+		return;
+	}
+	const float speed = unit->GetUnit()->GetVel().Length2D() * FRAMES_PER_SEC;  // elmos per second
+	if (isMovingOnly && (speed < 10.f)) {
+		return;  // standing: it isn't driving past anything
+	}
+	// The nearest enemy it can hit (its target category, not a mobile building) in LOS within its weapon range
+	CCircuitDef* cdef = unit->GetCircuitDef();
+	const AIFloat3& pos = unit->GetPos(frame);
+	CEnemyInfo* nearest = nullptr;
+	float nearestDist = std::numeric_limits<float>::max();
+	float nearestRange = 0.f;
+	for (int eId : circuit->GetCallback()->GetEnemyUnitIdsIn(pos, cdef->GetMaxRange(), false)) {
+		CEnemyInfo* enemy = (eId == -1) ? nullptr : circuit->GetEnemyInfo(eId);
+		const CCircuitDef* edef = (enemy == nullptr) ? nullptr : enemy->GetCircuitDef();
+		if ((edef == nullptr) || !enemy->IsInLOS() || enemy->IsHidden()
+			|| ((edef->GetCategory() & cdef->GetTargetCategory()) == 0) || edef->IsMobileBuilding())
+		{
+			continue;
+		}
+		const float range = cdef->GetMaxRange(CCircuitDef::GetRangeType(edef, enemy->GetPos()));
+		const float dist = pos.distance2D(enemy->GetPos());
+		if ((dist <= range) && (dist < nearestDist)) {
+			nearest = enemy;
+			nearestDist = dist;
+			nearestRange = range;
+		}
+	}
+	if (nearest == nullptr) {
+		return;
+	}
+	plant.logFrame = frame;
+	static const char* const taskNames[] = {"nil", "player", "idle", "wait", "retreat", "builder", "factory", "fighter"};
+	static const char* const fightNames[] = {"rally", "guard", "defend", "scout", "raid", "attack", "bomb", "melee",
+			"arty", "aa", "ah", "support", "super", "raid_defend"};
+	static_assert(sizeof(fightNames) / sizeof(fightNames[0]) == static_cast<size_t>(IFighterTask::FightType::_SIZE_),
+			"fightNames");
+	const IUnitTask* task = unit->GetTask();
+	const IFighterTask* fighter = (task->GetType() == IUnitTask::Type::FIGHTER) ? static_cast<const IFighterTask*>(task)
+			: nullptr;
+	const char* taskName = (fighter != nullptr) ? fightNames[static_cast<IFighterTask::FT>(fighter->GetFightType())]
+			: taskNames[static_cast<int>(task->GetType())];
+	const float reach = cdef->GetLightPlantReach(plantCfg.lightReach);
+	// GetPlantReason skips a static enemy that can't fight (eco, nanoframe, paralysed) unless it is the unit's target
+	const bool isSkipped = !nearest->IsCounted() && !nearest->GetCircuitDef()->IsMobile() && (nearest != unit->GetTarget());
+	circuit->DLOG("LIGHT_PLANT: frame %i | %s (%i) at speed %.0f: %s | task %s | %s (%i)%s at %.0f of"
+			" range %.0f (reach %.0f) | health %.0f%% | threat here %.1f | mute %.1f s",
+			frame, cdef->GetDef()->GetName(), unit->GetId(), speed, why, taskName,
+			nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), isSkipped ? " (unarmed static: no plant)" : "",
+			nearestDist, nearestRange,
+			nearestRange * reach, unit->GetHealthPercent() * 100.f,
+			(fighter != nullptr) ? fighter->GetTaskThreatAt(unit, pos) : 0.f,
+			std::max(0.f, float(plant.muteFrame - frame) / FRAMES_PER_SEC));
 }
 
 void CMilitaryManager::Unplant(CCircuitUnit* unit, bool isPlayer)
