@@ -926,6 +926,7 @@ void CMilitaryManager::ReadConfig()
 			}
 			cfg.blipSpeed = num("blip_speed", cfg.blipSpeed, 0.f, 1000.f);
 			cfg.mexShare = num("mex_share", cfg.mexShare, 0.f, 1.f);
+			cfg.maxFrames = frames("max_sec", cfg.maxFrames, 0.f, 7200.f);
 			cfg.margin = num("margin", cfg.margin, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", cfg.maxShare, 0.f, 1.f);
 			cfg.minShare = num("min_share", cfg.minShare, 0.f, 1.f);

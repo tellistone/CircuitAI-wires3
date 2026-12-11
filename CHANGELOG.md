@@ -1092,6 +1092,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **Raid defence can end at a game time (`quota.raid_defence.max_sec`, new; 0 = no cap, shipped 0).** It switches off
+  for good once the ally team's finished mexes reach `mex_share` of the map's spots or the game time reaches
+  `max_sec`, whichever comes first. The `RAIDDEF over` log line says which.
+
 - **A unit type can be kept out of raid defence (`"attribute": ["no_raid_defence"]`, new; none by default).** A type
   with it is never a picket, converge or recruit, and is never anchored at a site as a riot (as a solo hunter it still
   hunts).

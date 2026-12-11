@@ -239,17 +239,19 @@ void CRaidDefence::Update()
 
 void CRaidDefence::CheckWindow(int frame)
 {
-	// One-off, as quota.solo_hunt's switch: once the ally team's finished mexes reach mex_share of the map's spots
+	// One-off, as quota.solo_hunt's switch: once the ally team's finished mexes reach mex_share of the map's spots,
+	// or at max_sec
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	metalMgr->MarkAllyMexes();
 	const int spotCount = metalMgr->GetSpots().size();
 	const float share = (spotCount > 0) ? (float)metalMgr->GetMexCount() / spotCount : 1.f;
-	if (share < cfg.mexShare) {
+	const bool isTimeUp = (cfg.maxFrames > 0) && (frame >= cfg.maxFrames);
+	if ((share < cfg.mexShare) && !isTimeUp) {
 		return;
 	}
 	isOver = true;
-	circuit->DLOG("RAIDDEF over at %i s: ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
-			metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
+	circuit->DLOG("RAIDDEF over at %i s (%s): ally mexes %i / %i = %.2f, mex_share %.2f", frame / FRAMES_PER_SEC,
+			isTimeUp ? "max_sec" : "mex", metalMgr->GetMexCount(), spotCount, share, cfg.mexShare);
 	ReleaseAll(frame);
 	raids.clear();
 	phantoms.clear();
