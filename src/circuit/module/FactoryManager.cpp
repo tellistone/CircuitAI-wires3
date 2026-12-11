@@ -1333,23 +1333,32 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 	const SFactoryDef& facDef = it->second;
 
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	const float metalIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome()) * economyMgr->GetEcoFactor();
+	const float rawIncome = std::min(economyMgr->GetAvgMetalIncome(), economyMgr->GetAvgEnergyIncome());
+	const float metalIncome = rawIncome * economyMgr->GetEcoFactor();
 	const bool isWaterMap = circuit->GetTerrainManager()->IsWaterMap();
 	const bool isAir = circuit->GetEnemyManager()->GetEnemyCost(ROLE_TYPE(AIR)) > 1.f;
 	const SFactoryDef::Tiers& tiers = isAir ? facDef.airTiers : isWaterMap ? facDef.waterTiers : facDef.landTiers;
-	auto facIt = tiers.begin();
-	if ((metalIncome >= facDef.incomes[facIt->first]) && !(facDef.isRequireEnergy && economyMgr->IsEnergyEmpty())) {
-		while (facIt != tiers.end()) {
-			if (metalIncome < facDef.incomes[facIt->first]) {
-				break;
-			}
-			++facIt;
-		}
-		if (facIt == tiers.end()) {
-			--facIt;
+	// The first tier whose income_tier is above the income, else the last; the first while short of energy
+	const bool isEnergyEmpty = facDef.isRequireEnergy && economyMgr->IsEnergyEmpty();
+	auto tierAt = [&](float income) {
+		auto it = isEnergyEmpty ? tiers.begin() : std::find_if(tiers.begin(), tiers.end(),
+				[&](const SFactoryDef::Tiers::value_type& t) { return income < facDef.incomes[t.first]; });
+		return (it == tiers.end()) ? std::prev(it) : it;
+	};
+	// Tier weights by perceived income (x ecoFactor), but constructors keep their share of the tier raw income reaches
+	// (their raw weight x the rest's perceived / raw weight): eps_step must not change how many constructors are built
+	const std::vector<float>& tierProbs = tierAt(metalIncome)->second;
+	const std::vector<float>& rawProbs = tierAt(rawIncome)->second;
+	auto isBuilder = [&](unsigned i) { return facDef.buildDefs[i]->GetMainRole() == ROLE_TYPE(BUILDER); };
+	float tierRest = 0.f, rawRest = 0.f;
+	for (unsigned i = 0; i < facDef.buildDefs.size(); ++i) {
+		if (!isBuilder(i)) {
+			tierRest += tierProbs[i];
+			rawRest += rawProbs[i];
 		}
 	}
-	const std::vector<float>& probs = facIt->second;
+	const float builderMult = (rawRest > 0.f) ? tierRest / rawRest : 1.f;
+	auto weight = [&](unsigned i) { return isBuilder(i) ? rawProbs[i] * builderMult : tierProbs[i]; };
 
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
@@ -1425,8 +1434,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 		for (unsigned i = 0; i < facDef.buildDefs.size(); ++i) {
 			CCircuitDef* bd = facDef.buildDefs[i];
 			if (militaryMgr->IsRaider(bd) && (raiders < militaryMgr->GetMinRaiders(bd)) && isBuildable(bd)) {
-				candidates.push_back(std::make_pair(bd, probs[i]));
-				magnitude += probs[i];
+				candidates.push_back(std::make_pair(bd, weight(i)));
+				magnitude += weight(i);
 			}
 		}
 		if (!candidates.empty()) {
@@ -1446,8 +1455,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 		if ((bd->GetCostM() > maxCost) || !isBuildable(bd)) {
 			continue;
 		}
-		// (probs[i] + response_weight) hints preferable buildDef within same role
-		float prob = militaryMgr->RoleProbability(bd) * (probs[i] + reWeight);
+		// (tier weight + response_weight) hints preferable buildDef within same role
+		float prob = militaryMgr->RoleProbability(bd) * (weight(i) + reWeight);
 		if (prob > 0.f) {
 			candidates.push_back(std::make_pair(bd, prob));
 			magnitude += prob;
@@ -1460,8 +1469,8 @@ CRecruitTask* CFactoryManager::UpdateFirePower(CCircuitUnit* unit)
 		for (unsigned i = 0; i < facDef.buildDefs.size(); ++i) {
 			CCircuitDef* bd = facDef.buildDefs[i];
 			if (isBuildable(bd) && (!isGated || militaryMgr->IsRoleAllowed(bd))) {
-				candidates.push_back(std::make_pair(bd, probs[i]));
-				magnitude += probs[i];
+				candidates.push_back(std::make_pair(bd, weight(i)));
+				magnitude += weight(i);
 			}
 		}
 	};
@@ -2012,7 +2021,7 @@ CFactoryManager::SAssistJob CFactoryManager::PickAssistJob(CCircuitUnit* nano)
 
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	CCircuitDef* terraDef = builderMgr->GetTerraDef();
-	const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome() * economyMgr->GetEcoFactor();
+	const float maxCost = economyMgr->GetMaxBuildSec() * economyMgr->GetAvgMetalIncome();
 	CAllyUnit* buildTarget = nullptr;
 	float curCost = std::numeric_limits<float>::max();
 	bool isBuildHigh = false;

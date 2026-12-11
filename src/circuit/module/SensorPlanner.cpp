@@ -174,8 +174,7 @@ bool CSensorPlanner::IsHeavyReady(CCircuitDef* builderDef) const
 {
 	const int frame = circuit->GetLastFrame();
 	if ((heavyDef == nullptr) || !heavyDef->IsAvailable(frame) || !builderDef->CanBuild(heavyDef)
-		|| (circuit->GetEconomyManager()->GetTeamMetalIncome() * circuit->GetEconomyManager()->GetEcoFactor()
-			< circuit->GetChokeMap()->GetConfig().heavyIncome))
+		|| (circuit->GetEconomyManager()->GetTeamMetalIncome() < circuit->GetChokeMap()->GetConfig().heavyIncome))  // team already
 	{
 		return false;
 	}

@@ -95,6 +95,8 @@ public:
 	float GetEcoMetalIncome() const;
 	float GetTeamMetalIncome() const;  // the ally team's mex, overdrive and misc metal (ZK's overdrive gadget), else ours
 	float GetAvgEnergyIncome() const { return energyIncome; }
+	// Perceived income multiplier: (allies alive - 1) x eps_step + 1, every 10 s. Constructor counts and build_sec use
+	// raw income
 	float GetEcoFactor() const { return ecoFactor; }
 	// Seconds of income a job may cost and still be repaired or assisted (MAX_BUILD_SEC x economy.build_sec curve)
 	float GetMaxBuildSec() const;
@@ -339,8 +341,9 @@ private:
 	CAvailList<SEnergyExt> energyDefs;
 	std::unordered_map<CCircuitDef*, int> engyLimits;
 
-	float ecoStep;
+	std::vector<std::pair<float, float>> ecoStepCurve;  // economy.eps_step: x = game seconds
 	float ecoFactor;
+	void UpdateEcoFactor();
 	int switchTime;
 	int lastFacFrame;
 	float factoryIncome;  // factory_income: at least floor(metal income without reclaim / this) factories, 0 = off

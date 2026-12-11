@@ -2708,7 +2708,7 @@ void CBuilderManager::Watchdog()
 	}
 
 	// find unfinished abandoned buildings
-	float maxCost = economyMgr->GetMaxBuildSec() * std::min(economyMgr->GetAvgMetalIncome(), buildPower) * economyMgr->GetEcoFactor();
+	float maxCost = economyMgr->GetMaxBuildSec() * std::min(economyMgr->GetAvgMetalIncome(), buildPower);
 	// TODO: Include special units
 	for (auto& kv : circuit->GetTeamUnits()) {
 		CCircuitUnit* unit = kv.second;

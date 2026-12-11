@@ -300,8 +300,14 @@ void CEconomyManager::ReadConfig()
 	const Json::Value& root = circuit->GetSetupManager()->GetConfig();
 	const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
 	const Json::Value& econ = root["economy"];
-	ecoStep = econ.get("eps_step", 0.25f).asFloat();
-	ecoFactor = (circuit->GetAllyTeam()->GetSize() - 1.0f) * ecoStep + 1.0f;
+	// eps_step: a number, or [[<seconds>, <eps_step>], ...] over game time; missing = 0.25
+	const Json::Value& eps = econ["eps_step"];
+	if (eps.isNumeric()) {
+		ecoStepCurve = {{0.f, eps.asFloat()}};
+	} else {
+		CMilitaryManager::ReadCurve(circuit, eps, "economy.eps_step", "seconds", ecoStepCurve);
+	}
+	UpdateEcoFactor();
 	metalMod = (1.f - econ.get("excess", -1.f).asFloat());
 	const Json::Value& recl = econ["reclaim"];
 	reclaimValueExp = recl.get("value_exp", 0.5f).asFloat();
@@ -622,9 +628,7 @@ void CEconomyManager::Init()
 			// FIXME: DEBUG
 		}
 
-		scheduler->RunTaskAfter(std::make_shared<CGameTask>([this]() {
-			ecoFactor = (circuit->GetAllyTeam()->GetAliveSize() - 1.0f) * ecoStep + 1.0f;
-		}), FRAMES_PER_SEC * 10);
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CEconomyManager::UpdateEcoFactor, this), FRAMES_PER_SEC * 10);
 
 		const int interval = allyTeam->GetSize() * FRAMES_PER_SEC;
 		auto update = static_cast<IBuilderTask* (CEconomyManager::*)(void)>(&CEconomyManager::UpdateFactoryTasks);
@@ -2706,6 +2710,13 @@ void CEconomyManager::OpenStrategy(const CCircuitDef* facDef, const AIFloat3& po
 float CEconomyManager::GetPylonIncMult() const
 {
 	return utils::eval_curve(pylonIncCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC);
+}
+
+void CEconomyManager::UpdateEcoFactor()
+{
+	// Allies alive (a resigned AI ally stops counting) and eps_step at this game second
+	const float allies = std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
+	ecoFactor = (allies - 1.f) * utils::eval_curve(ecoStepCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC, 0.25f) + 1.f;
 }
 
 float CEconomyManager::GetMaxBuildSec() const
