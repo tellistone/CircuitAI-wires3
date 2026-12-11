@@ -766,6 +766,7 @@
 		// "anti_stat" - only static targets
 		// "no_dgun" - do not use DGun
 		// "always_melee" - our armed ground scouts, raiders, assaults and riots attack this enemy type as if they had "melee" (close firing spots right next to it, quota.attack_melee_spot); past quota.attack_melee_max they fight it from range. Its death blast is ignored (quota.attack_melee_blast), for melee units too. Ignored on aircraft; "kite" on the same type wins
+		// "no_raid_defence" - never part of raid defence (quota.raid_defence): never a picket, converge or recruit, never anchored as a riot (a solo hunter of this type still hunts)
 //		"attribute": ["boost", "no_strafe"],
  
 		// Fire state (open by default)
