@@ -410,7 +410,7 @@ public:
 	float GetArmyCost() const { return armyCost; }
 	const std::set<CCircuitUnit*>& GetArmy() const { return army; }
 	// Response roll weight of the unit: the larger of its main role's response (response.<role>) and its own
-	// (response.<unit def>, if given); 0 while either one's gates are closed
+	// (response.<unit def>, if given), each under its own max_percent; 0 while either one's gates are closed
 	float RoleProbability(const CCircuitDef* cdef) const;
 	// The main role's response gates (response.<role>.territory_max, unlock_after), and the unit's own
 	// (response.<unit def>) if given, let it be built now: false keeps it out of both the response roll and the
@@ -879,7 +879,7 @@ private:
 	std::vector<SRaidPoint> raidPath;  // list of cluster ids
 
 	struct SRoleInfo {
-		float cost = 0.f;  // this AI's finished army and builders of the response role (of the unit def, for defInfos)
+		float cost = 0.f;  // this AI's finished army and builders of the response role (defInfos: ownDefCosts instead)
 		float allyCost = 0.f;  // allied teams' finished mobile units of the role (UpdateAllyResponse, every 2 s)
 		float maxPerc;
 		float densityMult;  // density_curve at the map player density (missing = 1): scales the response amount
@@ -896,33 +896,44 @@ private:
 		int flipHold = 0;  // consecutive samples the wanted isAllowed differed from the current one
 		std::vector<std::pair<float, float>> incomeCurve;  // income_curve: [income, multiplier] points; empty = 1
 		float incomeMult = 1.f;  // incomeCurve at the last sample: scales the response amount
-		// One entry of response.<role>.vs: what to count (a role, a unit def, or the whole army "_army_") and whose
-		// units (the enemy's, or with "own" this AI's own)
+		// One response.<key>.vs entry: what it counts (GetVsMetal) and how much of it the response wants
 		struct SVsInfo {
-			enum class Target : char { ROLE, DEF, ARMY };
-			SVsInfo(Target tg, CCircuitDef::RoleT t, CCircuitDef::Id d, bool o, float r, float i)
-				: target(tg), role(t), defId(d), isOwn(o), ratio(r), importance(i) {}
+			enum class Target : char { ROLE, DEF, ARMY };  // a role, a unit def, "_army_"
 			Target target;
-			CCircuitDef::RoleT role;  // Target::ROLE
-			CCircuitDef::Id defId;  // Target::DEF
-			bool isOwn;  // count this AI's own units, not the enemy's
+			int id;  // role type (ROLE) or unit def id (DEF)
+			bool isOwn;  // "own": this AI's units, not the enemy's
 			float ratio;
 			float importance;
 		};
 		std::vector<SVsInfo> vs;
 	};
 	std::vector<SRoleInfo> roleInfos;
-	std::unordered_map<CCircuitDef::Id, SRoleInfo> defInfos;  // response.<unit def>: cost = this AI's units of the def
-	float ResponseProbability(const SRoleInfo& info, const CCircuitDef* cdef) const;  // one response's roll weight
+	std::unordered_map<CCircuitDef::Id, SRoleInfo> defInfos;  // response.<unit def>
+	template<class F> void ForEachResponse(F f) {  // roleInfos, then defInfos
+		for (SRoleInfo& info : roleInfos) {
+			f(info);
+		}
+		for (auto& kv : defInfos) {
+			f(kv.second);
+		}
+	}
+	const SRoleInfo* GetDefInfo(const CCircuitDef* cdef) const;  // response.<unit def>, nullptr if none
+	// One response's roll weight for a unit costing addCost; cost = this AI's metal of the response's units
+	float ResponseProbability(const SRoleInfo& info, float cost, float addCost) const;
 	bool isResponseGates = false;  // some role has a gate or an income curve: UpdateResponseGates runs
 	int responseSamples = 0;  // UpdateResponseGates calls so far (every 30th logs)
 
-	// Metal of the vs entry's target: the enemy's known units, or this AI's finished army and builders (own)
+	// Metal of the vs entry's target: the enemy's known units (GetEnemyCost, GetEnemyDefCost, GetEnemyMobileCost), or
+	// this AI's finished army and builders (own: ownRoleCosts, ownDefCosts, armyCost)
 	float GetVsMetal(const SRoleInfo::SVsInfo& vs) const;
+	float GetOwnDefCost(CCircuitDef::Id defId) const;
 
 	std::set<CCircuitUnit*> army;
 	float armyCost;
-	std::unordered_map<CCircuitDef::Id, float> ownDefCosts;  // this AI's response units by def (AddResponse)
+	// This AI's finished army and builders (AddResponse) by unit def, and by role: any role of the unit's role list
+	// (as the enemy's are counted) or attribute list
+	std::unordered_map<CCircuitDef::Id, float> ownDefCosts;
+	std::array<float, CMaskHandler::GetMaxMasks()> ownRoleCosts{};
 	struct SCapturedUnit {
 		int controllerId;  // our unit that captured it
 		float cost;

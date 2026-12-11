@@ -513,8 +513,8 @@ void CMilitaryManager::ReadConfig()
 			isResponseGates = true;
 		}
 
-		// vs entry: a role name, else a unit def name, else "_army_" (all army metal). "own": true (every entry) or
-		// [bool, ...] (per entry, like ratio) counts this AI's own units instead of the enemy's
+		// vs entry: a role, else a unit def, else "_army_". "own": true (every entry) or [bool, ...] (per entry, like
+		// ratio) counts this AI's own units instead of the enemy's
 		const Json::Value& vs = response["vs"];
 		const Json::Value& ratio = response["ratio"];
 		const Json::Value& importance = response["importance"];
@@ -522,34 +522,29 @@ void CMilitaryManager::ReadConfig()
 		if (!own.isNull() && !own.isBool() && !own.isArray()) {
 			circuit->LOG("CONFIG %s: response.%s.own must be true/false or [true/false, ...], ignored", cfgName.c_str(), key.c_str());
 		}
+		using Target = SRoleInfo::SVsInfo::Target;
 		for (unsigned i = 0; i < vs.size(); ++i) {
 			const std::string& name = vs[i].asString();
-			using Target = SRoleInfo::SVsInfo::Target;
 			Target target = Target::ROLE;
-			CCircuitDef::RoleT role = ROLE_TYPE(NONE);
-			CCircuitDef::Id defId = -1;
+			int id = -1;
 			auto it = roleNames.find(name);
 			if (it != roleNames.end()) {
-				role = it->second.type;
+				id = it->second.type;
 			} else if (name == "_army_") {
 				target = Target::ARMY;
-			} else {
-				CCircuitDef* vsDef = circuit->GetCircuitDef(name.c_str());
-				if (vsDef == nullptr) {
-					circuit->LOG("CONFIG %s: response %s vs unknown role or unit '%s'", cfgName.c_str(), key.c_str(), name.c_str());
-					continue;
-				}
+			} else if (CCircuitDef* vsDef = circuit->GetCircuitDef(name.c_str())) {
 				target = Target::DEF;
-				defId = vsDef->GetId();
+				id = vsDef->GetId();
+			} else {
+				circuit->LOG("CONFIG %s: response %s vs unknown role or unit '%s'", cfgName.c_str(), key.c_str(), name.c_str());
+				continue;
 			}
-			const bool isOwn = own.isBool() ? own.asBool() : (own.isArray() && own.get(i, false).asBool());
-			float rat = ratio.get(i, 1.0f).asFloat();
-			float imp = importance.get(i, 1.0f).asFloat();
-			info.vs.push_back(SRoleInfo::SVsInfo(target, role, defId, isOwn, rat, imp));
+			const Json::Value& o = own.isArray() ? own[i] : own;
+			const bool isOwn = o.isBool() && o.asBool();
+			info.vs.push_back({target, id, isOwn, ratio.get(i, 1.0f).asFloat(), importance.get(i, 1.0f).asFloat()});
 			if (isOwn || (target != Target::ROLE)) {
-				circuit->DLOG("RESPONSE: %s vs %s %s '%s' ratio %g importance %g", key.c_str(),
-						isOwn ? "own" : "enemy", (target == Target::DEF) ? "unit" : (target == Target::ARMY) ? "army" : "role",
-						name.c_str(), rat, imp);
+				circuit->DLOG("RESPONSE: %s vs %s '%s' ratio %g importance %g", key.c_str(), isOwn ? "own" : "enemy",
+						name.c_str(), info.vs.back().ratio, info.vs.back().importance);
 			}
 		}
 	};
@@ -563,12 +558,12 @@ void CMilitaryManager::ReadConfig()
 			continue;
 		}
 		CCircuitDef* respDef = circuit->GetCircuitDef(key.c_str());
-		if (respDef == nullptr) {
-			circuit->LOG("CONFIG %s: response.%s is neither a role nor a unit, ignored", cfgName.c_str(), key.c_str());
+		if ((respDef == nullptr) || !respDef->IsMobile()) {
+			circuit->LOG("CONFIG %s: response.%s is neither a role nor a mobile unit, ignored", cfgName.c_str(), key.c_str());
 			continue;
 		}
 		readResponse(key, responses[key], defInfos[respDef->GetId()]);
-		circuit->DLOG("RESPONSE: unit %s has its own response (%u vs)", key.c_str(), (unsigned)defInfos[respDef->GetId()].vs.size());
+		circuit->DLOG("RESPONSE: %s has its own response", key.c_str());
 	}
 
 	const Json::Value& quotas = root["quota"];
@@ -4473,16 +4468,16 @@ void CMilitaryManager::AddResponse(CCircuitUnit* unit)
 	const CCircuitDef::RoleT roleSize = CCircuitDef::GetRoleNames().size();
 	assert(roleInfos.size() == roleSize);
 	for (CCircuitDef::RoleT type = 0; type < roleSize; ++type) {
-		if (cdef->IsRespRoleAny(CCircuitDef::GetMask(type))) {
+		const CCircuitDef::RoleM mask = CCircuitDef::GetMask(type);
+		if (cdef->IsRespRoleAny(mask)) {
 			roleInfos[type].cost += cost;
 			roleInfos[type].units.insert(unit);
 		}
+		if (cdef->IsRespRoleAny(mask) || cdef->IsEnemyRoleAny(mask)) {
+			ownRoleCosts[type] += cost;
+		}
 	}
 	ownDefCosts[cdef->GetId()] += cost;
-	auto it = defInfos.find(cdef->GetId());
-	if (it != defInfos.end()) {
-		it->second.cost += cost;
-	}
 }
 
 void CMilitaryManager::DelResponse(CCircuitUnit* unit)
@@ -4492,27 +4487,24 @@ void CMilitaryManager::DelResponse(CCircuitUnit* unit)
 	const CCircuitDef::RoleT roleSize = CCircuitDef::GetRoleNames().size();
 	assert(roleInfos.size() == roleSize);
 	for (CCircuitDef::RoleT type = 0; type < roleSize; ++type) {
-		if (cdef->IsRespRoleAny(CCircuitDef::GetMask(type))) {
+		const CCircuitDef::RoleM mask = CCircuitDef::GetMask(type);
+		if (cdef->IsRespRoleAny(mask)) {
 			float& metal = roleInfos[type].cost;
 			metal = std::max(metal - cost, .0f);
 			roleInfos[type].units.erase(unit);
 		}
+		if (cdef->IsRespRoleAny(mask) || cdef->IsEnemyRoleAny(mask)) {
+			ownRoleCosts[type] = std::max(ownRoleCosts[type] - cost, .0f);
+		}
 	}
 	float& defMetal = ownDefCosts[cdef->GetId()];
 	defMetal = std::max(defMetal - cost, .0f);
-	auto it = defInfos.find(cdef->GetId());
-	if (it != defInfos.end()) {
-		it->second.cost = std::max(it->second.cost - cost, .0f);
-	}
 }
 
 bool CMilitaryManager::IsRoleAllowed(const CCircuitDef* cdef) const
 {
-	if (!roleInfos[cdef->GetMainRole()].isAllowed) {
-		return false;
-	}
-	auto it = defInfos.find(cdef->GetId());
-	return (it == defInfos.end()) || it->second.isAllowed;
+	const SRoleInfo* defInfo = GetDefInfo(cdef);
+	return roleInfos[cdef->GetMainRole()].isAllowed && ((defInfo == nullptr) || defInfo->isAllowed);
 }
 
 void CMilitaryManager::UpdateResponseGates()
@@ -4563,29 +4555,18 @@ void CMilitaryManager::UpdateResponseGates()
 			}
 		}
 	};
-	for (SRoleInfo& info : roleInfos) {
-		updateGates(info);
-	}
-	for (auto& kv : defInfos) {
-		updateGates(kv.second);
-	}
+	ForEachResponse(updateGates);
 
 	// Once a minute, for tuning thresholds against real games
 	if (responseSamples % 30 == 0) {
 		std::string locked, closed;
-		auto addGate = [&](const SRoleInfo& info) {
+		ForEachResponse([&](const SRoleInfo& info) {
 			if (!info.isUnlocked) {
 				locked += " " + info.name;
 			} else if (!info.isAllowed) {
 				closed += " " + info.name;
 			}
-		};
-		for (const SRoleInfo& info : roleInfos) {
-			addGate(info);
-		}
-		for (const auto& kv : defInfos) {
-			addGate(kv.second);
-		}
+		});
 		circuit->DLOG("RESPONSE: frame %i share %.2f (%i / %i) income %.1f (no reclaim %.1f) locked [%s ] closed [%s ]",
 				frame, share, metalMgr->GetMexCount(), spotCount, income, unlockIncome, locked.c_str(), closed.c_str());
 	}
@@ -4597,12 +4578,7 @@ void CMilitaryManager::UpdateAllyResponse()
 	// Allies' response metal, so the response check weighs the enemy against the whole ally team's units of the role.
 	// Counted as AddResponse counts ours (every response role of the def), finished mobile units only: our own
 	// count has no turrets or nanoframes either
-	for (SRoleInfo& info : roleInfos) {
-		info.allyCost = 0.f;
-	}
-	for (auto& kv : defInfos) {
-		kv.second.allyCost = 0.f;
-	}
+	ForEachResponse([](SRoleInfo& info) { info.allyCost = 0.f; });
 	circuit->UpdateFriendlyUnits();
 	const int teamId = circuit->GetTeamId();
 	const CCircuitDef::RoleT roleSize = roleInfos.size();
@@ -4630,57 +4606,56 @@ void CMilitaryManager::UpdateAllyResponse()
 float CMilitaryManager::GetVsMetal(const SRoleInfo::SVsInfo& vs) const
 {
 	using Target = SRoleInfo::SVsInfo::Target;
-	if (vs.isOwn) {
-		switch (vs.target) {
-			case Target::ROLE: return roleInfos[vs.role].cost;
-			case Target::DEF: {
-				auto it = ownDefCosts.find(vs.defId);
-				return (it != ownDefCosts.end()) ? it->second : 0.f;
-			}
-			case Target::ARMY: return armyCost;
-		}
-	}
-	CEnemyManager* enemyMgr = circuit->GetEnemyManager();
+	const CEnemyManager* enemyMgr = circuit->GetEnemyManager();
 	switch (vs.target) {
-		case Target::ROLE: return enemyMgr->GetEnemyCost(vs.role);
-		case Target::DEF: return enemyMgr->GetEnemyDefCost(vs.defId);
-		case Target::ARMY: return enemyMgr->GetEnemyMobileCost();
+		case Target::ROLE: return vs.isOwn ? ownRoleCosts[vs.id] : enemyMgr->GetEnemyCost(vs.id);
+		case Target::DEF: return vs.isOwn ? GetOwnDefCost(vs.id) : enemyMgr->GetEnemyDefCost(vs.id);
+		case Target::ARMY: return vs.isOwn ? armyCost : enemyMgr->GetEnemyMobileCost();
 	}
 	return 0.f;
 }
 
-float CMilitaryManager::RoleProbability(const CCircuitDef* cdef) const
+float CMilitaryManager::GetOwnDefCost(CCircuitDef::Id defId) const
 {
-	// Both gates must be open (the main role's and the unit's own); then either response can call for the unit
-	const SRoleInfo& info = roleInfos[cdef->GetMainRole()];
-	if (!info.isAllowed) {
-		return 0.f;
-	}
-	auto it = defInfos.find(cdef->GetId());
-	if (it == defInfos.end()) {
-		return ResponseProbability(info, cdef);
-	}
-	if (!it->second.isAllowed) {
-		return 0.f;
-	}
-	return std::max(ResponseProbability(info, cdef), ResponseProbability(it->second, cdef));
+	auto it = ownDefCosts.find(defId);
+	return (it != ownDefCosts.end()) ? it->second : 0.f;
 }
 
-float CMilitaryManager::ResponseProbability(const SRoleInfo& info, const CCircuitDef* cdef) const
+const CMilitaryManager::SRoleInfo* CMilitaryManager::GetDefInfo(const CCircuitDef* cdef) const
 {
+	auto it = defInfos.find(cdef->GetId());
+	return (it != defInfos.end()) ? &it->second : nullptr;
+}
+
+float CMilitaryManager::RoleProbability(const CCircuitDef* cdef) const
+{
+	// The main role's response and the unit's own (response.<unit def>) if given: the gates of both hold, then the one
+	// that wants the unit more sets its weight
+	if (!IsRoleAllowed(cdef)) {
+		return 0.f;
+	}
+	const SRoleInfo& roleInfo = roleInfos[cdef->GetMainRole()];
+	const float prob = ResponseProbability(roleInfo, roleInfo.cost, cdef->GetCostM());
+	const SRoleInfo* defInfo = GetDefInfo(cdef);
+	return (defInfo == nullptr) ? prob
+			: std::max(prob, ResponseProbability(*defInfo, GetOwnDefCost(cdef->GetId()), cdef->GetCostM()));
+}
+
+float CMilitaryManager::ResponseProbability(const SRoleInfo& info, float cost, float addCost) const
+{
+	// max_percent caps our own share of our own army
+	if (cost + addCost > (armyCost + addCost) * info.maxPerc) {
+		return 0.f;
+	}
 	float maxProb = 0.f;
 	for (const SRoleInfo::SVsInfo& vs : info.vs) {
 		const float vsMetal = GetVsMetal(vs);
-		// Enemy team's metal vs the ally team's (ours + allies'); max_percent caps our own share of our own army.
-		// An own entry weighs this AI's own units against this AI's own units of the role: allies keep their own ratios
-		const float teamMetal = vs.isOwn ? info.cost : (info.cost + info.allyCost);
-		const float nextMetal = info.cost + cdef->GetCostM();
+		// Enemy team's metal vs the ally team's (ours + allies'). An own entry weighs this AI's units against this
+		// AI's units of the response: allies keep their own ratios
+		const float teamMetal = vs.isOwn ? cost : (cost + info.allyCost);
 		const float prob = vsMetal / (teamMetal + 1.f) * vs.importance;
 		// income_curve and density_curve scale the amount wanted (not the roll weight)
-		if ((prob > maxProb) &&
-			(vsMetal * vs.ratio * info.incomeMult * info.densityMult >= teamMetal + cdef->GetCostM()) &&
-			(nextMetal <= (armyCost + cdef->GetCostM()) * info.maxPerc))
-		{
+		if ((prob > maxProb) && (vsMetal * vs.ratio * info.incomeMult * info.densityMult >= teamMetal + addCost)) {
 			maxProb = prob;
 		}
 	}
