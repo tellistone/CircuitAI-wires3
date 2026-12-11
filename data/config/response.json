@@ -5,6 +5,16 @@
 //
 // Probability of UnitDef for AA role depends on income tier: (tierN[UnitDef]+_weight_)*enemy_air_metal/aa_metal*importance
 // armjeth probability for tier 1: (0.00+10.00)*enemy_air_metal*600.0
+//
+// Response keys: a role (units whose first role it is) or a mobile unit's def name (that unit alone, e.g.
+// "shieldscout"). A unit with its own response is held back while either its role's or its own gates (territory_max,
+// unlock_after) are closed; otherwise the response that wants it more, each under its own max_percent, sets its weight.
+// vs entries: a role, a unit def name (e.g. "cloaksnipe"), or "_army_": all known mobile enemy units, or our army.
+// "own": true counts our own units instead of the enemy's for every vs entry; [false, true, ...] sets it per entry,
+// like ratio. Our units count for a role in their role or attribute list. An own entry compares this AI's units only
+// (allies keep their own ratios). It is a floor: below ratio it is built, above it the tier weights still may.
+// e.g. support worth at least 10% of our army's metal: "support": {"vs": ["_army_"], "own": true, "ratio": [0.1]}
+// Own metal (a whole army) is often larger than an enemy role's: lower importance keeps its roll weight comparable.
 "response": {
 	"_weight_": 0.5,  // base weight of response probability, default=0.5
 

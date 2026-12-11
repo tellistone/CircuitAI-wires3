@@ -494,6 +494,7 @@ void CEnemyManager::AddEnemyCost(const CEnemyUnit* e)
 			info.threat += cdef->GetThreat();
 		}
 	}
+	enemyDefCosts[cdef->GetId()] += e->GetCost();
 	if (cdef->IsMobile()) {
 		mobileThreat += cdef->GetThreat() * initThrMod.inMobile;
 		enemyMobileCost += e->GetCost();
@@ -515,6 +516,8 @@ void CEnemyManager::DelEnemyCost(const CEnemyUnit* e)
 			info.threat = std::max(info.threat - cdef->GetThreat(), 0.f);
 		}
 	}
+	float& defCost = enemyDefCosts[cdef->GetId()];
+	defCost = std::max(defCost - e->GetCost(), 0.f);
 	if (cdef->IsMobile()) {
 		mobileThreat = std::max(mobileThreat - cdef->GetThreat() * initThrMod.inMobile, 0.f);
 		enemyMobileCost = std::max(enemyMobileCost - e->GetCost(), 0.f);
