@@ -7,6 +7,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A raid group passes on a held target for 5 s, not 10.** A target with no safe firing spot in reach, or one the
+  group fled from, was skipped by its picks for 10 s (`CRaidTask::HELD_SEC`).
+
 - **Scouts look over the enemy's side first (`quota.scout_spot.enemy_zone`, 1; 0 = off).** Our scouts spent the
   opening mid-map: by minute 4 against raidrush we had seen under 3 of the enemy's 5 to 6 mexes. While a metal spot
   in the enemy's zone has never been in our LOS, scout spot picks consider only those spots; once all have been seen
