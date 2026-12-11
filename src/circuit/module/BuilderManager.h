@@ -368,6 +368,8 @@ public:
 
 	virtual IUnitTask* MakeTask(CCircuitUnit* unit) override;
 	virtual void AbortTask(IUnitTask* task) override;
+	// CCircuitAI::UnregisterTeamUnit: abort every queued job still aimed at a unit that is going away
+	void DropTargetJobs(CCircuitUnit* unit);
 	virtual void DoneTask(IUnitTask* task) override;
 	virtual void FallbackTask(CCircuitUnit* unit) override;
 

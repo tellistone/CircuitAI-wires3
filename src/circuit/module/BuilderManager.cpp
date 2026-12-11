@@ -921,6 +921,9 @@ IBuilderTask* CBuilderManager::EnqueueRepair(IBuilderTask::Priority priority,
 											 CCircuitUnit* target,
 											 int timeout)
 {
+	if (target->IsDead()) {
+		return nullptr;  // gone: kept in memory only while its own task lets go of it (CCircuitAI::UnregisterTeamUnit)
+	}
 	if (priority == IBuilderTask::Priority::NOW) {
 		auto itl = leashUntil.find(target->GetId());
 		if (itl != leashUntil.end()) {
@@ -1160,6 +1163,9 @@ IBuilderTask* CBuilderManager::EnqueueReclaim(IBuilderTask::Priority priority,
 											  CCircuitUnit* target,
 											  int timeout)
 {
+	if (target->IsDead()) {
+		return nullptr;  // gone (CCircuitAI::UnregisterTeamUnit)
+	}
 	auto it = reclaimedUnits.find(target);
 	if (it != reclaimedUnits.end()) {
 		return it->second;
@@ -1377,6 +1383,28 @@ bool CBuilderManager::IsBuilderInArea(CCircuitDef* buildDef, const AIFloat3& pos
 IUnitTask* CBuilderManager::MakeTask(CCircuitUnit* unit)
 {
 	return DefaultMakeTask(unit);
+}
+
+void CBuilderManager::DropTargetJobs(CCircuitUnit* unit)
+{
+	// UnitDestroyed aborts the jobs found by unfinishedUnits, repairedUnits and reclaimedUnits. A job on this unit
+	// that none of them holds (made after that, or its entry taken by another job) would keep a pointer to a deleted
+	// unit: drop it too
+	std::vector<IBuilderTask*> orphans;
+	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
+		for (IBuilderTask* task : tasks) {
+			if (task->GetTarget() == unit) {
+				orphans.push_back(task);
+			}
+		}
+	}
+	for (IBuilderTask* task : orphans) {
+		circuit->DLOG("BUILDER job dropped with its target: type %i, priority %i, target %s #%i, %i builders",
+				static_cast<int>(task->GetBuildType()), static_cast<int>(task->GetPriority()),
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
+				static_cast<int>(task->GetAssignees().size()));
+		AbortTask(task);
+	}
 }
 
 void CBuilderManager::AbortTask(IUnitTask* task)
