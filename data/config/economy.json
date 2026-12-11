@@ -78,14 +78,11 @@
         "chat": false,
 	// ms_pull chat line when ms_pull has moved by this share since the last one; only with "chat": true
 	"ms_pull_chat": 0.25,
-	// Scales metal income
-	// ecoFactor = teamSize*eps_step+(1-eps_step)
-	"eps_step": 0.0,
-	// eps_ramp: blends ecoFactor over game time from the eps_step factor above to x allied team size (alive allies).
-	// [[<seconds>, <share 0..1 of the way>], ...], linear between points and clamped at the ends; [] = eps_step only.
-	// Add points for an S-shaped ramp, e.g. [[0, 0], [300, 0.1], [600, 0.5], [900, 0.9], [1200, 1]].
-	// Constructor counts (buildpower ratio, factory tier weight for constructors) keep using raw income
-	"eps_ramp": [[0, 0.0], [1200, 1.0]],
+	// Scales metal income as the AI perceives it: ecoFactor = (allies alive - 1) x eps_step + 1, so eps_step 0 = own
+	// income, 1 = x allied team size. A number, or [[<seconds>, <eps_step>], ...] over game time, linear between points
+	// and clamped at the ends (more points for an S-curve). Everything that reads income x ecoFactor follows it, except
+	// constructor counts (buildpower ratio, and a constructor's factory tier weight) and build_sec, on raw income
+	"eps_step": [[0, 0.0], [1200, 1.0]],
 
 	// Mobile buildpower to metal income ratio
 	"buildpower": 1.2,
@@ -94,7 +91,7 @@
         "buildpower_army": {"ratio": 0.225, "since": 480},
 
 	// build_sec: a multiplier on the 40 s cap on what is worth helping finish: a job can cost at most
-	// 40 x <multiplier> seconds of metal income (x ecoFactor). It applies to caretakers picking a unit to repair or
+	// 40 x <multiplier> seconds of metal income. It applies to caretakers picking a unit to repair or
 	// assist (and static repair when metal is full), and to constructors finishing our abandoned buildings (else they
 	// reclaim them). Not to the energy planner's quick-to-build test, nor to reclaim. x = game seconds; before <since>
 	// seconds the multiplier is 1. "curve": [[<seconds>, <multiplier>], ...], linear between points and clamped at the

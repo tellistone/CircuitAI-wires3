@@ -300,7 +300,6 @@ void CEconomyManager::ReadConfig()
 	const Json::Value& root = circuit->GetSetupManager()->GetConfig();
 	const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
 	const Json::Value& econ = root["economy"];
-	ecoStep = econ.get("eps_step", 0.25f).asFloat();
 	ecoTeamSize = circuit->GetAllyTeam()->GetSize();
 	metalMod = (1.f - econ.get("excess", -1.f).asFloat());
 	const Json::Value& recl = econ["reclaim"];
@@ -582,8 +581,9 @@ void CEconomyManager::Init()
 		}
 		const bool isBuildSec = buildSec.isObject();
 		buildSecCurve = readCurve(isBuildSec ? buildSec["curve"] : Json::Value(), "economy.build_sec.curve", {});
-		// eps_ramp: GetEcoFactor's share of the way from the eps_step factor to the allied team size, by game second
-		ecoRampCurve = readCurve(econ["eps_ramp"], "economy.eps_ramp", {{0.f, 0.f}, {1200.f, 1.f}});
+		// eps_step: a number, or [[<seconds>, <eps_step>], ...] over game time
+		const Json::Value& eps = econ["eps_step"];
+		ecoStepCurve = eps.isNumeric() ? decltype(ecoStepCurve){{0.f, eps.asFloat()}} : readCurve(eps, "economy.eps_step", {{0.f, 0.25f}});
 		pylonIncCurve = readCurve(econ["energy"]["pylon_inc_time"], "economy.energy.pylon_inc_time", {});
 		buildSecFrame = std::max(isBuildSec ? buildSec.get("since", 0.f).asFloat() : 0.f, 0.f) * FRAMES_PER_SEC;
 		isChat = circuit->IsDebugLog() && econ.get("chat", false).asBool();  // debug_log false: off
@@ -624,7 +624,6 @@ void CEconomyManager::Init()
 			// FIXME: DEBUG
 		}
 
-		// Allies alive, for GetEcoFactor: every 10 s (a resigned ally stops counting)
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>([this]() {
 			ecoTeamSize = std::max(circuit->GetAllyTeam()->GetAliveSize(), 1);
 		}), FRAMES_PER_SEC * 10, FRAMES_PER_SEC * 10);
@@ -2713,10 +2712,7 @@ float CEconomyManager::GetPylonIncMult() const
 
 float CEconomyManager::GetEcoFactor() const
 {
-	// eps_step factor at the start, x allied team size by the end of economy.eps_ramp (default 1200 s)
-	const float stepFactor = (ecoTeamSize - 1.0f) * ecoStep + 1.0f;
-	const float share = utils::eval_curve(ecoRampCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC, 0.f);
-	return stepFactor + (ecoTeamSize - stepFactor) * share;
+	return (ecoTeamSize - 1.f) * utils::eval_curve(ecoStepCurve, (float)circuit->GetLastFrame() / FRAMES_PER_SEC, 0.f) + 1.f;
 }
 
 float CEconomyManager::GetMaxBuildSec() const
