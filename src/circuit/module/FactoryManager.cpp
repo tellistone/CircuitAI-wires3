@@ -831,7 +831,10 @@ void CFactoryManager::Release()
 		// NOTE: Do not delete task as other AbortTask may ask for it
 	}
 	for (IUnitTask* task : updateTasks) {
-		task->ClearRelease();
+		// Every task is stopped by now. A unit can still point at one that was already stopped above (it joined after the
+		// stop); it is moved to the idle task before the delete, so a later manager's Release that reads its task (a
+		// repair job's Cancel reads its target's) finds a live one
+		ReleaseDeadTask(task);
 	}
 	updateTasks.clear();
 }
