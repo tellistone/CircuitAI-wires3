@@ -1893,9 +1893,6 @@ void CRaidDefence::UpdateCall(int frame)
 	// itself when it can't reach that (a spot over a cliff or water); a site it can reach neither of isn't called, and
 	// the call is released at once
 	CCircuitUnit* comm = GetCommander();
-	if ((comm != nullptr) && comm->GetCircuitDef()->IsAttrNoRaidDef()) {
-		comm = nullptr;  // no_raid_defence: never called
-	}
 	const IUnitTask* task = (comm != nullptr) ? comm->GetTask() : nullptr;
 	if ((comm == nullptr) || ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER))) {
 		if (call.commId >= 0) {

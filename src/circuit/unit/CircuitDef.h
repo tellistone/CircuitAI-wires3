@@ -130,7 +130,7 @@ public:
 	 *            cap (quota.attack_melee_max; the rest from range). Its death blast is ignored (quota.attack_melee_blast),
 	 *            for melee units too. Not on aircraft; "kite" on the same type wins
 	 * NO_RAID_DEF: never part of raid defence (quota.raid_defence): not a picket, converge or recruit, not anchored as
-	 *            a riot (a solo hunter still hunts), and a commander of this type is never called to a site
+	 *            a riot (a solo hunter still hunts)
 	 */
 	enum class AttrType: RoleT {NONE = -1,
 		MELEE = 0, BOOST, NO_JUMP, NO_STRAFE,
