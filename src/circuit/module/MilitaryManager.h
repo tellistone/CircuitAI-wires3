@@ -740,9 +740,12 @@ private:
 	PlantReason GetPlantReason(CCircuitUnit* unit, int frame, bool isLight);
 	// "light_plant": free to move whatever it can hit: its task is a retreat, or its group runs (IsEscaping)
 	bool IsLightPlantFree(CCircuitUnit* unit, int frame) const;
-	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin). Keeps
-	// SPlant::isStepBack
+	// "light_plant": step back, its spot too threatened (IsUnitInDanger; hysteresis by quota.danger_margin) and an
+	// enemy can reach it (IsInEnemyReach). Keeps SPlant::isStepBack
 	bool IsLightStepBack(CCircuitUnit* unit, int frame);
+	// An armed enemy (IsCounted) not hidden whose weapon range against unit, plus what it closes in 2 s (mobile) and
+	// slack, reaches pos: the threat map pads every range (slack_mod), so it alone can't tell if pos can be shot
+	bool IsInEnemyReach(CCircuitUnit* unit, const springai::AIFloat3& pos, float slack) const;
 	// debug_log: a light_plant unit drives (or, isMovingOnly false, stands) with an enemy it can hit in LOS within its
 	// weapon range, and why it isn't planted there: one LIGHT_PLANT line, at most every 2 s per unit
 	void LogLightPlant(CCircuitUnit* unit, int frame, const char* why, bool isMovingOnly = true);

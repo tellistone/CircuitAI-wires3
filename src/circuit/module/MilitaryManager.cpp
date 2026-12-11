@@ -5534,8 +5534,9 @@ void CMilitaryManager::UpdateResign()
  *     shields, a squad or artillery flee): until that ends;
  *   - step back: the threat where it stands reaches its task's escape line for the group's strength x
  *     "light_plant".danger (IFighterTask::IsUnitInDanger: the danger the squad pulls endangered units back for),
- *     unless the group stands its ground (IsStandingGround: a fight in the base radius). It plants again once under
- *     that line x quota.danger_margin, so one hit doesn't release it again.
+ *     and an enemy can actually reach it (IsInEnemyReach: its weapon range, plus 2 s of its walk), unless the group
+ *     stands its ground (IsStandingGround: a fight in the base radius). It plants again once under that line x
+ *     quota.danger_margin or 64 elmos out of reach, so one hit doesn't release it again.
  * A unit with both attributes is a "plant" one.
  */
 void CMilitaryManager::UpdatePlant()
@@ -5721,8 +5722,31 @@ bool CMilitaryManager::IsLightStepBack(CCircuitUnit* unit, int frame)
 	const IFighterTask* fighter = (task->GetType() == IUnitTask::Type::FIGHTER) ? static_cast<const IFighterTask*>(task) : nullptr;
 	const float danger = std::max(unit->GetCircuitDef()->GetLightPlantDanger(plantCfg.lightDanger), 0.01f);
 	const float share = danger * (plant.isStepBack ? dangerMargin : 1.f);
-	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share);
+	// The threat map's danger reaches 130+ elmos past a turret's range (slack_mod.all and .static): a unit that
+	// outranges it would read as endangered right where it fires from safely, be released there, and its task would
+	// walk it in. So the spot must also be in an enemy's reach, 64 elmos more while it steps back (no flip at the edge)
+	const float slack = plant.isStepBack ? SQUARE_SIZE * 8 : 0.f;
+	plant.isStepBack = (fighter != nullptr) && !fighter->IsStandingGround(frame) && fighter->IsUnitInDanger(unit, frame, share)
+			&& IsInEnemyReach(unit, unit->GetPos(frame), slack);
 	return plant.isStepBack;
+}
+
+bool CMilitaryManager::IsInEnemyReach(CCircuitUnit* unit, const AIFloat3& pos, float slack) const
+{
+	static constexpr float CLOSE_SEC = 2.f;  // a mobile enemy's walk in this time counts: it reaches pos before we leave
+	const CCircuitDef::RangeType rt = CCircuitDef::GetRangeType(unit->GetCircuitDef(), pos);
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* enemy = kv.second;
+		if (enemy->IsHidden() || !enemy->IsCounted()) {  // IsCounted: armed, finished, its type known
+			continue;
+		}
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		const float range = edef->GetMaxRange(rt);
+		if ((range > 0.f) && (pos.SqDistance2D(enemy->GetPos()) <= SQUARE(range + edef->GetSpeed() * CLOSE_SEC + slack))) {
+			return true;
+		}
+	}
+	return false;
 }
 
 CMilitaryManager::PlantReason CMilitaryManager::GetPlantReason(CCircuitUnit* unit, int frame, bool isLight)
