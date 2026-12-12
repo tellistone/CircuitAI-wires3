@@ -81,15 +81,13 @@ void CMoveAction::Update(CCircuitAI* circuit)
 				unit->CmdMoveTo(pos, options, lastFrame + FRAMES_PER_SEC * 60);
 			}
 		} else {
-			const AIFloat3& pos = pPath->posPath[step];
-			unit->CmdMoveTo(pos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, lastFrame + FRAMES_PER_SEC * 60);
+			unit->CmdMoveTo(GetStepPos(circuit, step, pathMaxIndex), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, lastFrame + FRAMES_PER_SEC * 60);
 		}
 		unit->CmdWantedSpeed(stepSpeed);
 
 		for (int i = 2; (step < pathMaxIndex) && (i < 3); ++i) {
 			step = std::min(step + increment, pathMaxIndex);
-			const AIFloat3& pos = pPath->posPath[step];
-			unit->CmdMoveTo(pos, options, lastFrame + FRAMES_PER_SEC * 60 * i);
+			unit->CmdMoveTo(GetStepPos(circuit, step, pathMaxIndex), options, lastFrame + FRAMES_PER_SEC * 60 * i);
 		}
 	)
 }

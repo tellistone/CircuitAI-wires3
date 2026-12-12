@@ -69,6 +69,7 @@
  
 "reload_threat_min": 7.0,  // seconds: an enemy whose every weapon (shields and fake weapons aside) reloads for longer than this counts as no threat on the threat map (routes, fleeing, firing spots, squad threat and unit count) from just after it fires (its burst done) until it is reload_threat_ready reloaded, on every weapon at once. Read in LOS only; out of LOS the last read stands (a weapon seen reloading cannot fire before it is reloaded), and a unit never seen firing counts in full. Not for dynamic commanders, nor for Lua-scripted reloads (Angler, Trident). 0 = off (default)
 "reload_threat_ready": 0.75,  // 0..1: the share of its reload (the engine's, slow included) after which such an enemy counts in full again (default 0.75)
+"spider_high_ground": 0.2,  // 0..0.5: all-terrain units (spiders; not Weavers or Imps) prefer small local ridges. Each path cell on a ridge (its mean height 40 elmos or more above the ground about 256 elmos around) costs up to this much less than flat ground (which costs 1 plus slope and threat), on every route: attack, raid, retreat, scouting and the rest. Their slope cost uses a cell's mean slope in place of its steepest. Move orders go to the crest (highest point) of ridge cells along the path, and firing spots off a ridge cost up to this many ranges of walk more, ring spots moving up to the crest of their cell. 0 or missing = off
  
  
  

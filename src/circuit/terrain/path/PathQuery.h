@@ -61,6 +61,9 @@ public:
 	void SetThreatAllowance(std::vector<float>&& allowByDist, float step, const springai::AIFloat3& basePos,
 			int pathMapXSize, int squareSize, bool isDynamic, float maxWeight, float margin, float marginMod);
 	float GetThreatFloor() const { return threatFloor; }
+	// spider_high_ground (CPathFinder::FillMapData): straighten by summed cost (CMicroPather::RefinePath)
+	bool IsSumRefine() const { return isSumRefine; }
+	void SetSumRefine(bool value) { isSumRefine = value; }
 	const FloatVec& GetHeightMap() const { return heightMap; }
 
 	CCircuitUnit* GetUnit() const { return unit; }
@@ -82,6 +85,7 @@ protected:
 	NSMicroPather::CostFunc moveFun;  // AREA_UPDATE_RATE
 	NSMicroPather::CostFunc threatFun;  // THREAT_UPDATE_RATE
 	float threatFloor = 0.f;
+	bool isSumRefine = false;
 
 	CCircuitUnit* unit;  // optional, non-safe
 

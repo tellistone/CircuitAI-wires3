@@ -927,12 +927,13 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		float dist;  // walking distance / range
 		float walkPeak = -1.f;  // worst threat of a dangerous walk there, 0: safe walk; < 0: not walked yet
 		float cost = 0.f;  // with a safe walk
+		float ground = 0.f;  // spider_high_ground: off a ridge (hiGround below)
 	};
 	// Melee close spots: a crowding claim costs CROWD_CLOSE of walk on its own, not scaled by attack_spot_threat as
 	// for ranged spots, whose walk is normalised by a much longer range (there it is worth only a few elmos here)
 	const float crowdCost = isClose ? CROWD_CLOSE : wThreat * CROWD_WEIGHT;
 	auto costOf = [&](const SCandidate& c, float worst) {
-		return wThreat * worst / strength + crowdCost * c.crowd + SPREAD_COST * c.spread + c.dist;
+		return wThreat * worst / strength + crowdCost * c.crowd + SPREAD_COST * c.spread + c.dist + c.ground;
 	};
 	// With lifts (GetUnitSightLifts), only spots with a line of fire to the target, judged from the ground there:
 	// stricter than the pick's (sectors' highest points), so a unit at its spot never reads the target as out of sight.
@@ -942,6 +943,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	float aimLift, targetLift;
 	const bool isSight = GetUnitSightLifts(unit, enemy, aimLift, targetLift);
 	const float keptLift = IsFineLof() ? LOF_KEPT_LIFT : 0.f;  // the sector test has no grazing line to flip on
+	// spider_high_ground (CTerrainManager::GetHighGround), not for close spots: a spot off a ridge costs up to this many
+	// ranges of walk more (SCandidate::ground), and ring spots move up to the crest of their cell
+	const float hiGround = isClose ? 0.f : terrainMgr->GetHighGround(unit->GetCircuitDef());
 	std::vector<SCandidate> cands;
 	// Melee close spots sit on a small ring: crowding by a body's width (else every spot on it crowds every other),
 	// and a wider arc, so units on one target spread round it rather than queue up on one side
@@ -1014,6 +1018,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		const float side = !isSide ? 0.f
 				: SIDE_WEIGHT * radius * utils::angle_diff(atan2f(p.z - tPos.z, p.x - tPos.x), sideBearing);
 		SCandidate c{p, GetTaskThreatAt(unit, p), crowd, countSpread(p, isHeld), (p.distance2D(uPos) + side) / range};
+		c.ground = hiGround * (1.f - terrainMgr->GetRidgeShare(p));
 		c.cost = costOf(c, std::max(c.threat, 0.f));
 		cands.push_back(c);
 	};
@@ -1040,7 +1045,13 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	for (int i = -arcSteps; i <= arcSteps; ++i) {
 		const float angle = bearing + i * static_cast<float>(M_PI) * arcSpan / arcSteps;
 		// Against an enemy above, each ranged spot comes in to the range from its own ground (GetRingPoint)
-		const AIFloat3 p = GetRingPoint(tPos, angle, radius, unit->GetCircuitDef(), isClose ? 0.f : range);
+		AIFloat3 p = GetRingPoint(tPos, angle, radius, unit->GetCircuitDef(), isClose ? 0.f : range);
+		if (hiGround > 0.f) {  // the crest of its cell, if as far in as the ring from its height
+			const AIFloat3 crest = terrainMgr->GetCrestPos(p);
+			if (crest.distance2D(tPos) <= radius * GetFireRangeFrom(unit, enemy, range, crest.y) / range) {
+				p = crest;
+			}
+		}
 		if (terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
 			add(p, false);
 		}

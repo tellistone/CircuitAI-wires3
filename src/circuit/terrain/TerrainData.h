@@ -23,6 +23,7 @@
 
 #include "AIFloat3.h"
 
+#include <algorithm>
 #include <map>
 #include <vector>
 #include <atomic>
@@ -81,6 +82,7 @@ struct STerrainMapArea {
 };
 
 #define MAP_AREA_LIST_SIZE	50
+#define SPIDER_SLOPE		0.99f  // STerrainMapMobileType::maxSlope above this: all-terrain
 
 struct STerrainMapMobileType {
 	using Id = int;
@@ -119,9 +121,18 @@ struct STerrainMapSector {
 		maxElevation(.0f),
 		maxSlope(.0f)
 	{};
+	static constexpr float RIDGE_HEIGHT = 40.f;  // elmos of prominence for a full ridge (GetRidgeShare)
 
 	bool isWater;  // (Water = true) (Land = false)
 	springai::AIFloat3 position;  // center of the sector, same as unit positions
+
+	// Local relief, for behaviour.json "spider_high_ground" (CTerrainData::ReadRelief, UpdateProminence)
+	float meanSlope = 0.f;
+	float meanHeight = 0.f;  // water counts as 0
+	float prominence = 0.f;  // meanHeight less the mean around it (about 256 elmos)
+	springai::AIFloat3 crest;  // its highest point
+	// 0 on flat ground, slopes and hollows, 1 on a ridge RIDGE_HEIGHT or more above its surroundings
+	float GetRidgeShare() const { return std::min(std::max(prominence / RIDGE_HEIGHT, 0.f), 1.f); }
 
 	// only used during initialization
 	float percentLand;   // 0-100
@@ -219,6 +230,8 @@ private:
 private:
 	void EnqueueUpdate();
 	void UpdateAreas();
+	void ReadRelief(STerrainMapSector& s, int x, int z, const FloatVec& heightMap) const;  // of sector (x, z)
+	void UpdateProminence(std::vector<STerrainMapSector>& sector) const;  // every sector: one changed moves its neighbours'
 	void ScheduleUsersUpdate();
 public:
 	void OnAreaUsersUpdated();
