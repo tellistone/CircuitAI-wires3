@@ -162,6 +162,9 @@ private:
 		SOpener(float p, const std::vector<CCircuitDef::RoleT>& q) : prob(p), queue(q) {}
 		float prob;
 		std::vector<CCircuitDef::RoleT> queue;
+		// [[density, mult], ...] from the opener's optional 3rd element {"density_curve": ...}: scales prob by
+		// map player density at pick time (as response.json density_curve); empty = x1
+		std::vector<std::pair<float, float>> densityCurve;
 	};
 	struct SStart {
 		std::map<CCircuitDef::Id, std::vector<SOpener>> openers;  // fac: openers

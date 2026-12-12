@@ -12,45 +12,45 @@
 			"start": {
 				"factory": {
 					"factorycloak": [
-						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
-						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
+						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...]}] (3rd element optional; density_curve scales weight by map player density, as response.json)
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"]],
-						[0.5, ["scout", "builder","scout"]]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryamph": [
-						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
-						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
-						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryhover": [
-						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
-						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"]],
-						[0.5, ["anti_air"]]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"]],
-						[0.5, ["scout", "builder", "scout", "builder"]]
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"]],
-						[0.5, ["builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "builder", "raider", "scout","builder"]],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -129,45 +129,45 @@
 			"start": {
 				"factory": {
 					"factorycloak": [
-						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
-						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
+						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...]}] (3rd element optional; density_curve scales weight by map player density, as response.json)
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"]],
-						[0.5, ["scout", "builder","scout"]]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryamph": [
-						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
-						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
-						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryhover": [
-						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
-						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"]],
-						[0.5, ["anti_air"]]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"]],
-						[0.5, ["scout", "builder", "scout", "builder"]]
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"]],
-						[0.5, ["builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "builder", "raider", "scout","builder"]],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -246,45 +246,45 @@
 			"start": {
 				"factory": {
 					"factorycloak": [
-						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
-						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
+						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...]}] (3rd element optional; density_curve scales weight by map player density, as response.json)
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"]],
-						[0.5, ["scout", "builder","scout"]]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryamph": [
-						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
-						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
-						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryhover": [
-						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
-						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"]],
-						[0.5, ["anti_air"]]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"]],
-						[0.5, ["scout", "builder", "scout", "builder"]]
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"]],
-						[0.5, ["builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "builder", "raider", "scout","builder"]],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -360,45 +360,45 @@
 			"start": {
 				"factory": {
 					"factorycloak": [
-						// [<weight>, [<role>, <role>, ...]]
-						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"]],
-						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"]]
+						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...]}] (3rd element optional; density_curve scales weight by map player density, as response.json)
+						[0.9, ["raider", "builder", "raider", "raider", "builder", "raider", "riot"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["raider","raider", "builder", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"]],
-						[0.5, ["scout", "builder","scout"]]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryamph": [
-						[0.1, ["raider", "builder", "raider", "riot", "builder"]],
-						[0.9, ["builder", "raider", "raider", "raider", "builder"]]
+						[0.1, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["builder", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryveh": [
-						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"]],
-						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"]]
+						[0.1, ["scout", "scout", "scout", "builder", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.9, ["scout", "scout", "scout", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryhover": [
-						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"]],
-						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"]]
+						[0.9, ["builder", "raider", "raider", "raider", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.1, ["builder", "raider", "raider", "raider", "raider", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"]],
-						[0.5, ["anti_air"]]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"]],
-						[0.5, ["scout", "builder", "scout", "builder"]]
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"]],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"]]
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"]],
-						[0.5, ["builder", "raider", "raider", "raider"]]
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factoryjump": [
-						[0.5, ["scout", "builder", "raider", "scout","builder"]],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"]]
+						[0.5, ["scout", "builder", "raider", "scout","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
