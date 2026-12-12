@@ -258,7 +258,6 @@ void CRaidDefence::CheckWindow(int frame)
 	sites.clear();
 	detachments.clear();
 	convergeEnds.clear();
-	fillFrames.clear();
 	anchors.clear();
 	call = SCall();
 	siege = SSiege();
@@ -1398,14 +1397,17 @@ void CRaidDefence::UpdatePickets()
 		add(*it, -1, i);
 		free.erase(it);
 	}
-	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight; 1 apart when the
-	// taker is a raid's target that raids reach FOLLOW_SEC before the giver, and the giver got no picket that way in
-	// FILL_HOLD_FRAMES (a target never gives; a raid wavering between the two, or turning on the post just left, moves
-	// nothing back; once the raid is gone 2 apart holds the unit there)
-	std::erase_if(fillFrames, [frame](const auto& kv) { return frame - kv.second >= FILL_HOLD_FRAMES; });
-	auto isFill = [&](int from, int to) {
-		return sites[to].isTarget && (sites[to].early + FOLLOW_SEC <= sites[from].early)
-				&& !fillFrames.contains(sites[from].id);
+	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight. 1 apart when a
+	// tracked raid (not a rush) makes for the taker (converge's guess, within horizon_sec), FOLLOW_SEC before the
+	// giver (one wavering between the two moves nothing), and the unit gets there by converge's deadline (its arrival
+	// and dwell): a target never gives, and once the raid is gone 2 apart holds the unit there
+	auto isFill = [&](int from, int to, CCircuitUnit* unit) {
+		const float sec = GetArriveSec(sites[to], unit);
+		return std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) {
+			return r.isTracked && !r.isRush && (r.siteSec[to] <= cfg.horizonSec) && (FindSoonestHeld(r) == to)
+					&& (r.siteSec[to] + FOLLOW_SEC <= r.siteSec[from])
+					&& (sec <= r.siteSec[to] + GetDwellSec(r, sites[to]));
+		});
 	};
 	size_t pickets = 0;
 	for (int i : posts) {
@@ -1422,15 +1424,12 @@ void CRaidDefence::UpdatePickets()
 		const int from = (k >= 0) ? posts[k] : to;
 		const float diff = gap(from, to);
 		CCircuitUnit* nearest = (diff > 0.f) ? GetNearestPicket(from, sites[to].pos, rebalanced) : nullptr;
-		if ((nearest == nullptr) || (diff < (isFill(from, to) ? 1.f : 2.f) * weight(nearest))) {
+		if ((nearest == nullptr) || (diff < (isFill(from, to, nearest) ? 1.f : 2.f) * weight(nearest))) {
 			break;
 		}
 		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f of %.1f and %.1f of %.1f)",
 				nearest->GetCircuitDef()->GetDef()->GetName(), nearest->GetId(), sites[from].id, sites[to].id,
 				load[from], share[from] * total, load[to], share[to] * total);
-		if (diff < 2.f * weight(nearest)) {
-			fillFrames[sites[to].id] = frame;
-		}
 		add(nearest, from, to);
 		rebalanced.push_back(nearest);
 	}

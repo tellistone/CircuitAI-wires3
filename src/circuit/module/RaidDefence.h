@@ -391,7 +391,6 @@ private:
 	static constexpr float WATCH_LOST_SEC = 5.f;  // a raid lost from sight this long no longer keeps pickets off watch
 	static constexpr float BOOST_CHANGE = 0.1f;
 	static constexpr float FOLLOW_SEC = 2.f;  // a converge switches to a site its raid reaches this much sooner
-	static constexpr int FILL_HOLD_FRAMES = 3 * FRAMES_PER_SEC;  // a post a 1-apart rebalance filled gives none back
 	static constexpr int ROTATE_PASSES = 16;  // the rotation's trade passes a second, at most
 	// the site maps' movement type changes once another outnumbers it this much
 	static constexpr float REP_SWITCH = 1.5f;
@@ -633,7 +632,6 @@ private:
 	int surplusFrame;  // R > D / RELEASE_RATIO since this frame; -1: no surplus
 	int calmFrame;  // calm (ReleaseRiots) since this frame; -1: not calm
 	std::unordered_map<ICoreUnit::Id, int> releasedFrames;  // unit id -> the frame it was released
-	std::unordered_map<int, int> fillFrames;  // site id -> the frame a 1-apart rebalance last sent it a picket
 	std::unordered_map<int, std::string> convergeWhy;  // debug: raid id -> why converge sent it no pickets
 
 	// RAIDDEF minute
