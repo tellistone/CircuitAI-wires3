@@ -1397,7 +1397,16 @@ void CCircuitAI::UnregisterTeamUnit(CCircuitUnit* unit)
 	teamUnits.erase(unit->GetId());
 	unit->GetCircuitDef()->Dec();
 
-	(unit->GetTask() == nullptr) ? DeleteTeamUnit(unit) : unit->Dead();
+	// From here on no new job takes it as a target (CBuilderManager::EnqueueRepair, EnqueueReclaim), not even one
+	// made while the jobs below are stopped
+	unit->Dead();
+	// No builder job may outlive its target: one left on a deleted unit crashes the next job pick (IsWorthTrip)
+	if (builderManager != nullptr) {
+		builderManager->DropTargetJobs(unit);
+	}
+	if (unit->GetTask() == nullptr) {
+		DeleteTeamUnit(unit);
+	}
 }
 
 void CCircuitAI::DeleteTeamUnit(CCircuitUnit* unit)
