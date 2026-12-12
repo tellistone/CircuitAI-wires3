@@ -1310,12 +1310,12 @@ void CRaidDefence::UpdatePickets()
 {
 	// The free defence units (a new recruit, back from a converge, a gone post's; calm) go a unit at a time to the post
 	// with the fewest, the soonest raided first, each the unit that gets there soonest. Then the rebalance: while the
-	// post with the most that no raid makes for is 2 apart from the fewest, its calm picket nearest that one moves
-	// there, at most rebalance_share of the posts' pickets a second (at least one; 0: none). Then the rotation (help
-	// and rotate): the calm pickets standing at the quiet posts (no raid due within horizon_sec) join those moves, and
-	// two trade posts while one of them moves, no post that isn't quiet gets its unit later, and that cuts the sum of
-	// their squared arrival times: a gap is filled by its neighbour's picket, that one's by the next, and none crosses
-	// the base.
+	// post with the most that no raid makes for is 2 apart from the fewest (1 when that one is a raid's target), its
+	// calm picket nearest that one moves there, at most rebalance_share of the posts' pickets a second (at least one;
+	// 0: none). Then the rotation (help and rotate): the calm pickets standing at the quiet posts (no raid due within
+	// horizon_sec) join those moves, and two trade posts while one of them moves, no post that isn't quiet gets its
+	// unit later, and that cuts the sum of their squared arrival times: a gap is filled by its neighbour's picket, that
+	// one's by the next, and none crosses the base.
 	// picket_shortfall counts what a post holds steadily by power (GetSteady and its units, in our raiders' mean), the
 	// fewest in whole pickets. With concentration the fewest and the most are against each post's share
 	// (GetPicketShares). A post with a bare builder (SSite::isBareBuilder) and no riot or picket goes first. No posts
@@ -1397,7 +1397,18 @@ void CRaidDefence::UpdatePickets()
 		add(*it, -1, i);
 		free.erase(it);
 	}
-	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight
+	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight. 1 apart when a
+	// tracked raid (not a rush) makes for the taker (converge's guess, within horizon_sec), FOLLOW_SEC before the
+	// giver (one wavering between the two moves nothing), and the unit gets there by converge's deadline (its arrival
+	// and dwell): a target never gives, and once the raid is gone 2 apart holds the unit there
+	auto isFill = [&](int from, int to, CCircuitUnit* unit) {
+		const float sec = GetArriveSec(sites[to], unit);
+		return std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) {
+			return r.isTracked && !r.isRush && (r.siteSec[to] <= cfg.horizonSec) && (FindSoonestHeld(r) == to)
+					&& (r.siteSec[to] + FOLLOW_SEC <= r.siteSec[from])
+					&& (sec <= r.siteSec[to] + GetDwellSec(r, sites[to]));
+		});
+	};
 	size_t pickets = 0;
 	for (int i : posts) {
 		pickets += count[i];
@@ -1413,7 +1424,7 @@ void CRaidDefence::UpdatePickets()
 		const int from = (k >= 0) ? posts[k] : to;
 		const float diff = gap(from, to);
 		CCircuitUnit* nearest = (diff > 0.f) ? GetNearestPicket(from, sites[to].pos, rebalanced) : nullptr;
-		if ((nearest == nullptr) || (diff < 2.f * weight(nearest))) {
+		if ((nearest == nullptr) || (diff < (isFill(from, to, nearest) ? 1.f : 2.f) * weight(nearest))) {
 			break;
 		}
 		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f of %.1f and %.1f of %.1f)",
