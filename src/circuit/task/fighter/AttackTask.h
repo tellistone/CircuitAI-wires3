@@ -562,17 +562,11 @@ private:
 	void Engage(int frame);
 	// quota.fight_stall: the group stalled on its target (IFighterTask::UpdateStalls). A cell target in view (a building
 	// or a parked mobile): the side the leader stands on is out STALL_REJECT_FRAMES, doubling for each stall on it in a
-	// row (stallLevels; the planned side too), and the target needs a line of fire while current (IsStallLifted); else
-	// a held ban (a pass)
+	// row (CountStall; the planned side too), and the target is unseen till a unit hits it (IsStallUnseen); else a held
+	// ban (a pass)
 	void RespondToStall(int frame);
-	bool IsStallLifted(ICoreUnit::Id id, int frame) const;
-	ICoreUnit::Id stallTargetId = -1;
-	int stallUntil = 0;
-	struct SStallLevel {
-		int level;  // 0, 1, 2: the side out 30, 60, 120 s
-		int frame;  // of the last stall on it: the level resets 240 s after
-	};
-	std::map<ICoreUnit::Id, SStallLevel> stallLevels;
+	// While the side is out after a stall on target id and no unit hit it since: not in contact or in range
+	bool IsStallUnseen(ICoreUnit::Id id, int frame) const;
 	// Nothing to go to: hold at the quietest reachable spot within 2x our range (never head home), avoiding the spot
 	// we were last hit at while holding; isHolding, retry next decision. Stay (in line where we can) unless a spot has
 	// at most HOLD_SWITCH_SHARE of the threat here, then go there: within 256 elmos straight (in line: a facing block

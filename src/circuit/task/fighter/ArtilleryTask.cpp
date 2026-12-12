@@ -69,6 +69,9 @@ CArtilleryTask::CArtilleryTask(ITaskManager* mgr, bool isAntiHeavy)
 	position = manager->GetCircuit()->GetSetupManager()->GetBasePos();
 	// Anti-heavy: no firing spot it allows (IsFireSpotAllowed) = shoot from where it stands, never walk in to one
 	isHoldAttack = isAntiHeavy;
+	// At a firing spot: fight from it with the target set, never let the engine walk it in to range (its spots are
+	// threat-checked, the engine's walk isn't)
+	isFireSpotChase = false;
 	if (isAntiHeavy) {
 		spreadRadius = manager->GetCircuit()->GetMilitaryManager()->GetAntiHeavyCfg().groupSpacing;  // other groups
 	}

@@ -59,8 +59,10 @@ bool WalkGrid(float x0, float z0, float x1, float z1, float size, int maxX, int 
 }
 
 /*
- * The straight line from (x0, y0, z0) to (x1, y1, z1), checked up to stopShort short of (x1, z1) (the target's own
- * footprint), blocked where it runs under the ground. The ground: heightAt(ix, iz), one height per heightmap square
+ * The line from (x0, y0, z0) to (x1, y1, z1), checked up to stopShort short of (x1, z1) (the target's own
+ * footprint), blocked where it runs under the ground. arc >= 0 bows it up into a parabola through both ends,
+ * arc x t(1 - t) above the straight line at t (a Cannon's shell: arc = its drop coefficient x the distance^2; 0: straight).
+ * Every test below takes the lower end of a stretch, which is exact for a straight line and for a parabola that bows up. The ground: heightAt(ix, iz), one height per heightmap square
  * (squareSize wide, xSquares x zSquares of them), with water at its surface (never below 0). sectorMax(sx, sz): the
  * highest square in a sector (sectorSize wide, a whole number of squares): a sector whose highest point is under the
  * line where it enters and leaves is passed without reading its squares, so open ground costs about a sector walk.
@@ -68,7 +70,7 @@ bool WalkGrid(float x0, float z0, float x1, float z1, float size, int maxX, int 
  * are checked too
  */
 template<typename HeightAt, typename SectorMax>
-bool IsLineClear(float x0, float y0, float z0, float x1, float y1, float z1, float stopShort,
+bool IsLineClear(float x0, float y0, float z0, float x1, float y1, float z1, float stopShort, float arc,
 		float squareSize, int xSquares, int zSquares, float sectorSize, float mapMax,
 		HeightAt&& heightAt, SectorMax&& sectorMax)
 {
@@ -81,7 +83,7 @@ bool IsLineClear(float x0, float y0, float z0, float x1, float y1, float z1, flo
 	const float tEnd = (len - stopShort) / len;  // the checked stretch: t = 0..tEnd of the whole line
 	const float ex = x0 + dx * tEnd;
 	const float ez = z0 + dz * tEnd;
-	auto lineY = [&](float t) { return y0 + (y1 - y0) * t; };  // t along the whole line
+	auto lineY = [&](float t) { return y0 + (y1 - y0) * t + arc * t * (1.f - t); };  // t along the whole line
 	const int xSectors = std::max(static_cast<int>(xSquares * squareSize / sectorSize), 1);
 	const int zSectors = std::max(static_cast<int>(zSquares * squareSize / sectorSize), 1);
 	const float lineEndY = lineY(tEnd);
@@ -91,7 +93,7 @@ bool IsLineClear(float x0, float y0, float z0, float x1, float y1, float z1, flo
 		const float tb = s1 * tEnd;
 		const float ya = lineY(ta);
 		const float yb = lineY(tb);
-		if (std::min(ya, lineEndY) > mapMax) {  // straight: above at both ends of the rest, above all of it
+		if (std::min(ya, lineEndY) > mapMax) {  // above at both ends of the rest, so above all of it
 			isAbove = true;
 			return false;
 		}

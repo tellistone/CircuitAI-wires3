@@ -1288,11 +1288,10 @@ bool CTerrainManager::IsLineClear(const AIFloat3& from, const AIFloat3& to, floa
 }
 
 bool CTerrainManager::IsLineClearFine(const AIFloat3& from, const AIFloat3& to, float aimLift, float targetLift,
-		float stopShort) const
+		float stopShort, float arc) const
 {
 	const std::vector<STerrainMapSector>& sectors = areaData->sector;
-	if (lofArea != areaData) {
-		lofArea = areaData;
+	if (lofMapMax < 0.f) {  // the area data was swapped (UpdateAreaUsers): its highest sector again
 		lofMapMax = 0.f;
 		for (const STerrainMapSector& sector : sectors) {
 			lofMapMax = std::max(lofMapMax, sector.maxElevation);
@@ -1303,7 +1302,7 @@ bool CTerrainManager::IsLineClearFine(const AIFloat3& from, const AIFloat3& to, 
 	const int zSquares = GetTerrainHeight() / SQUARE_SIZE;
 	const FloatVec& heightMap = areaData->heightMap;
 	return lof::IsLineClear(from.x, GetGroundHeight(from) + aimLift, from.z, to.x, GetGroundHeight(to) + targetLift, to.z,
-			stopShort, SQUARE_SIZE, xSquares, zSquares, GetConvertStoP(), lofMapMax,
+			stopShort, arc, SQUARE_SIZE, xSquares, zSquares, GetConvertStoP(), lofMapMax,
 			[&heightMap, xSquares](int ix, int iz) { return heightMap[iz * xSquares + ix]; },
 			[&sectors, sectorXSize](int sx, int sz) { return sectors[sz * sectorXSize + sx].maxElevation; });
 }
@@ -1681,6 +1680,7 @@ void CTerrainManager::UpdateAreaUsers(int interval)
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
 
 	areaData = terrainData->GetNextAreaData();
+	lofMapMax = -1.f;  // IsLineClearFine reads the new heights' highest point
 	const int frame = circuit->GetLastFrame();
 	for (auto& kv : circuit->GetTeamUnits()) {
 		CCircuitUnit* unit = kv.second;

@@ -692,8 +692,8 @@ public:
 	// quota.fight_stall: groups (attack, raid, anti-heavy) whose units stand on their target without firing at it
 	struct SFightStall {
 		bool isOn;  // the stall check (IFighterTask::UpdateStalls); off: only IsAllHolding
-		// The fine line-of-fire test (CTerrainManager::IsLineClearFine) for firing spots and cells, and the range
-		// shortened against a target above (CCircuitDef::GetRangeAbove); off: the sector test and flat range
+		// The fine line-of-fire test (CTerrainManager::IsLineClearFine; a Cannon's arc) for firing spots and cells, and
+		// the range by the height difference as the engine's (CCircuitDef::GetRangeAt); off: the sector test, flat range
 		bool isFineLof;
 		int stallFrames;  // a unit ordered on the target, still, not firing and not hitting it this long is stalled
 		int stallHitFrames;  // the same once it was damaged since it stopped

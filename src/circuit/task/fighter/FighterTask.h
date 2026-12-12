@@ -9,6 +9,7 @@
 #define SRC_CIRCUIT_TASK_FIGHTER_FIGHTERTASK_H_
 
 #include "task/UnitTask.h"
+#include "unit/CoreUnit.h"
 #include "util/Defines.h"
 
 #include <limits>
@@ -231,49 +232,55 @@ protected:
 	// false (default): no line of fire needed. With lifts, firing spots must have one judged from the ground there, and
 	// a direct walk there up or down a cliff (FindFireSpot, IsAllHolding; CTerrainManager::IsLineClear, IsWalkClear)
 	virtual bool GetSightLifts(const CEnemyInfo* enemy, float& outAimLift, float& outTargetLift) const { return false; }
-	// The same for one unit: false too if its weapon arcs over terrain (CCircuitDef::IsHighTrajectory), as it fires
-	// from below, unseen
+	// The same for one unit, aimed from half its own height: false too if its weapon arcs over terrain
+	// (CCircuitDef::IsHighTrajectory), as it fires from below, unseen
 	bool GetUnitSightLifts(CCircuitUnit* unit, const CEnemyInfo* enemy, float& outAimLift, float& outTargetLift) const;
-	// quota.fight_stall.fine_lof: the fine line-of-fire test and the range shortened against a target above
+	// quota.fight_stall.fine_lof: the fine line-of-fire test and the height-aware range
 	bool IsFineLof() const;
 	// Line of fire from a unit of type cdef standing at pos to enemy at tPos, with GetUnitSightLifts' lifts: the fine
-	// test over every heightmap square (IsFineLof, CTerrainManager::IsLineClearFine), else the exact sector test. The
-	// fine test stops short of the enemy by its footprint, or by half cdef's splash radius if more: the engine fires
-	// when the ground its shot hits is within the splash radius of the target, and half still does about half damage
+	// test over every heightmap square (IsFineLof, CTerrainManager::IsLineClearFine), else the exact sector test. As the
+	// engine tests it: a Cannon's shell on its low arc (ballistics::ArcTan) over the first 15/16 of the distance
+	// (CCannon::HaveFreeLineOfFire); else a straight line that stops short by half cdef's splash radius (the engine
+	// fires when the ground its shot hits is within the splash radius). Never nearer than the enemy's footprint
 	bool IsFireLineClear(const springai::AIFloat3& pos, CCircuitDef* cdef, const CEnemyInfo* enemy,
 			const springai::AIFloat3& tPos, float aimLift, float targetLift) const;
 	bool IsFireLineClear(const springai::AIFloat3& pos, CCircuitUnit* unit, const CEnemyInfo* enemy, float aimLift,
 			float targetLift) const;
-	// GetFireRange from ground at height y: with IsFineLof, shorter against an enemy above it, as the engine's range test
-	// (CCircuitDef::GetRangeAbove); else flat. The second form takes the flat range
+	// GetFireRange from ground at height y: with IsFineLof, against the enemy's height as the engine's range test
+	// (CCircuitDef::GetRangeAt); else flat. The second form takes the flat range
 	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float y) const {
 		return GetFireRangeFrom(unit, enemy, GetFireRange(unit, enemy), y);
 	}
 	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float range, float y) const;
-	// The point at angle on the ring of radius round tPos, on the ground. With IsFineLof, against a target above that
-	// ground, the radius shrinks by the range left from there (CCircuitDef::GetRangeAbove of cdef's range) over range:
-	// firing spots and firing cells, each point by its own ground
+	// The point at angle on the ring of radius round tPos, on the ground. With IsFineLof, the radius shrinks by the
+	// range left from that ground (CCircuitDef::GetRangeAt of cdef's range) over range: firing spots and firing cells,
+	// each point by its own ground
 	springai::AIFloat3 GetRingPoint(const springai::AIFloat3& tPos, float angle, float radius, CCircuitDef* cdef,
 			float range) const;
+	// The planned inner cell (GetPlannedFireCell) is a firing spot for this unit: it needs a line of fire
+	// (GetUnitSightLifts) and isn't artillery or anti-heavy, which keep their range
+	bool IsPlannedCellFor(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
 	// A unit IsAllHolding and the stall check count: one Attack orders with a spot range, not busy, not a straggler, not
 	// an escort
 	bool IsSpotOrdered(CCircuitUnit* unit, int frame) const;
 	// The target is within its height-aware range (GetFireRangeFrom) of a unit standing at pos
 	bool IsInFireRange(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
-	// quota.fight_stall, for attack, raid and anti-heavy groups (IsStallChecked): units ordered on the target that stand
-	// in range without firing at it or hitting it. Each Attack pass first reads every counted unit (IsSpotOrdered, on
-	// the target, not scooting, in range): one still (within STALL_STILL of where it stopped) that hasn't hit the
-	// target and whose weapon hasn't been reloading for stall_sec (stall_sec_hit once hit since it stopped; at least
-	// 1.5 reloads of its slowest weapon if it has several) is stalled. Disabled units (paralysed, disarmed, a
-	// shield-drain unit's empty shield) don't count, nor units beyond the weapon their reload is read from unless they
-	// have hit the target (their longer weapon may fire unseen). The group is stalled when stalled units hold
-	// stall_share of the counted power and no unit hit the target for stall_sec: the task then responds (attack:
-	// another side or a pass; raid and anti-heavy: a pass) and calls ResetStalls. Else each stalled unit's spot is out
-	// for it (spot_ban_sec) and it is re-spotted in that pass, again every stall_sec while it stays stalled
+	// quota.fight_stall (behaviour.json has the rules), for attack, raid and anti-heavy groups: units ordered on the
+	// target, in range, still and neither firing nor hitting it. UpdateStalls decides the group first (the task then
+	// responds and calls ResetStalls), else re-spots each stalled unit
 	bool IsStallChecked() const;
 	void UpdateStalls(int frame);
 	bool IsGroupStalled() const { return isGroupStalled; }
 	void ResetStalls(int frame);
+	// The group stalled on target id again (count-th time within STALL_COUNT_RESET of the last): frames to skip it,
+	// baseFrames doubling up to maxShift times (arty::FailSkipFrames). Kept across targets
+	int CountStall(ICoreUnit::Id id, int frame, int baseFrames, int maxShift);
+	struct SStallCount {
+		int count;
+		int frame;  // of the last stall
+		int until;  // frame + the skip
+	};
+	std::map<ICoreUnit::Id, SStallCount> stallCounts;
 	// A spot within STALL_SPOT_BAN of p is out for this unit (it stalled there)
 	bool IsSpotBanned(CCircuitUnit* unit, const springai::AIFloat3& p, int frame) const;
 public:
@@ -389,9 +396,8 @@ protected:
 		springai::AIFloat3 pos;
 		int until;
 	};
-	std::vector<SSpotBan> spotBans;
-	const CEnemyInfo* stallTarget = nullptr;  // the target the stamps are for (only compared)
-	int groupHitFrame = -1;  // a unit of the group last damaged stallTarget
+	std::vector<SSpotBan> spotBans;  // all reset with the target (SetTarget)
+	int groupHitFrame = -1;  // a unit of the group last damaged the target
 	bool isGroupStalled = false;
 	// Other enemies with no safe close spot by them lately, until when (AttackMeleeOther; pointers only compared)
 	std::map<const CEnemyInfo*, int> meleeBans;

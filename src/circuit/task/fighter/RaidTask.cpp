@@ -285,7 +285,7 @@ void CRaidTask::Update()
 		const ICoreUnit::Id fledId = isMismatch ? target->GetId() : -1;  // Flee lets it go
 		if (Flee(frame)) {
 			if (isMismatch) {
-				heldTargets[fledId] = frame;
+				heldTargets[fledId] = frame + FRAMES_PER_SEC * HELD_SEC;
 			}
 			return;
 		}
@@ -411,11 +411,13 @@ void CRaidTask::Update()
 				if (IsAllHolding()) {
 					// Every ranged unit holds (no safe spot in range) while the target is out of reach: the group would
 					// stand still for as long as FindTarget keeps choosing it. Pass on it for a while instead.
-					heldTargets[target->GetId()] = frame;
+					heldTargets[target->GetId()] = frame + FRAMES_PER_SEC * HELD_SEC;
 				} else if (IsGroupStalled()) {
-					// Stalled on it (quota.fight_stall: in range, not firing): the same pass
-					circuit->DLOG("STALL raid #%i: passed", leader->GetId());
-					heldTargets[target->GetId()] = frame;
+					// Stalled on it (quota.fight_stall: in range, not firing): the same pass, longer each stall in a row
+					// (5, 10, 20, 40 s), so a fast raid doesn't come straight back to stand there again
+					const int skip = CountStall(target->GetId(), frame, FRAMES_PER_SEC * HELD_SEC, HELD_STALL_SHIFT);
+					circuit->DLOG("STALL raid #%i: passed for %i s", leader->GetId(), skip / FRAMES_PER_SEC);
+					heldTargets[target->GetId()] = frame + skip;
 					ResetStalls(frame);
 				}
 			}
@@ -620,7 +622,7 @@ bool CRaidTask::FindTarget()
 		}
 		auto itHeld = heldTargets.find(enemy->GetId());
 		if (itHeld != heldTargets.end()) {
-			if (circuit->GetLastFrame() < itHeld->second + FRAMES_PER_SEC * HELD_SEC) {
+			if (circuit->GetLastFrame() < itHeld->second) {
 				continue;  // no safe firing spot last time, or fled from it: pass on it for a while
 			}
 			heldTargets.erase(itHeld);

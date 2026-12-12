@@ -49,12 +49,10 @@ using namespace springai;
 static constexpr int MAX_TARGET_ROUTES = 3;
 // A target dropped for an unsafe route approach, or that an empty route couldn't reach, isn't picked again for this long
 static constexpr int REJECTED_TARGET_FRAMES = FRAMES_PER_SEC * 6;
-// quota.fight_stall: the side a stalled group stood on (RespondToStall) is out this long, doubling (up to
-// STALL_REJECT_MAX_LEVEL) each stall on the same target within STALL_LEVEL_RESET_FRAMES of the last; while it is out the
-// current target needs a line of fire as any other (IsSeenByUnits)
+// quota.fight_stall: the side a stalled group stood on (RespondToStall) is out this long, doubling up to
+// STALL_REJECT_MAX_SHIFT times for each stall on the same target in a row (CountStall)
 static constexpr int STALL_REJECT_FRAMES = FRAMES_PER_SEC * 30;
-static constexpr int STALL_REJECT_MAX_LEVEL = 2;
-static constexpr int STALL_LEVEL_RESET_FRAMES = FRAMES_PER_SEC * 240;
+static constexpr int STALL_REJECT_MAX_SHIFT = 2;
 // Goals of one target route
 static constexpr size_t MAX_TARGET_GOALS = 16;
 // For this long after an escape, targets are picked (and their approach checked) at CAUTIOUS_POWER x our strength
@@ -2136,9 +2134,11 @@ bool CAttackTask::IsSeenByUnits(const CEnemyInfo* enemy, const AIFloat3& pos, fl
 	bool isSeen = false;
 	if (pos.SqDistance2D(leader->GetPos(frame)) <= SQUARE(contactSpread + range)) {  // else beyond every unit we count
 		float aimLift = 0.f, targetLift = 0.f;
-		// The current target needs none while engaged or walking in, unless the group stalled on it (RespondToStall)
+		// The current target needs none while engaged or walking in. Once the group stalled on it (RespondToStall), it
+		// is unseen till a unit hits it: our test said its line was clear, so the engine sees what we don't
+		const bool isUnseen = isCurrent && IsStallUnseen(enemy->GetId(), frame);
 		const bool isSight = GetSightLifts(enemy, aimLift, targetLift)
-				&& !(isCurrent && ((State::ENGAGE == state) || IsApproaching()) && !IsStallLifted(enemy->GetId(), frame));
+				&& !(isCurrent && ((State::ENGAGE == state) || IsApproaching()));
 		CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
 		// A building (or a parked mobile at its anchor) with fine_lof: the fine test, as its firing spots and cells
 		// are judged (a unit at one must read it as seen); else the sector test
@@ -2149,7 +2149,7 @@ bool CAttackTask::IsSeenByUnits(const CEnemyInfo* enemy, const AIFloat3& pos, fl
 		for (const SContactUnit& u : contactUnits) {
 			const float sqDist = pos.SqDistance2D(u.pos);
 			minSqDist = std::min(minSqDist, sqDist);
-			isSeen = isSeen || ((sqDist < sqRange) && (!isSight || u.isHighTrajectory
+			isSeen = isSeen || (!isUnseen && (sqDist < sqRange) && (!isSight || u.isHighTrajectory
 				|| (isFine ? IsFireLineClear(u.pos, ldef, enemy, enemy->GetFightPos(), aimLift, targetLift)
 					: terrainMgr->IsLineClear(u.pos, pos, aimLift, targetLift, false))));
 		}
@@ -3147,17 +3147,11 @@ void CAttackTask::RespondToStall(int frame)
 	AIFloat3 anchor;
 	int epoch;
 	if (target->IsInRadarOrLOS() && GetCellAnchor(target, frame, anchor, epoch)) {
-		// A cell target in view: the side the leader stands on is out a while (and the planned side, if another), so
-		// the next pick routes to another side's firing cell, or passes on it if none is left. Until then it needs a
-		// line of fire while current (so the group, out of contact, keeps it only by stickiness against no better).
-		// Again on it soon: longer, so a target with no working side is passed for good rather than tried in turn
-		for (auto it = stallLevels.begin(); it != stallLevels.end();) {
-			it = (frame >= it->second.frame + STALL_LEVEL_RESET_FRAMES) ? stallLevels.erase(it) : std::next(it);
-		}
-		auto lit = stallLevels.find(id);
-		const int level = (lit == stallLevels.end()) ? 0 : std::min(lit->second.level + 1, STALL_REJECT_MAX_LEVEL);
-		stallLevels[id] = {level, frame};
-		const int rejectFrames = STALL_REJECT_FRAMES << level;
+		// A cell target in view: the side the leader stands on is out a while (and the planned side, if another), and
+		// till a unit hits it the target is unseen (IsStallUnseen: not in contact or range), so the next pick routes to
+		// another side's firing cell, or passes on it if none is left. Again on it soon: longer, so a target with no
+		// working side is passed for good rather than tried in turn
+		const int rejectFrames = CountStall(id, frame, STALL_REJECT_FRAMES, STALL_REJECT_MAX_SHIFT);
 		const CMilitaryManager::SAttackCells& cfg = GetMilitaryMgr()->GetAttackCells();
 		const AIFloat3 d = leader->GetPos(frame) - anchor;
 		const float twoPi = 2.f * static_cast<float>(M_PI);
@@ -3171,10 +3165,8 @@ void CAttackTask::RespondToStall(int frame)
 		if (lastRoute.IsCell() && (lastRoute.targetId == id) && (lastRoute.sector != sector)) {
 			rejectedUntil[{id, lastRoute.sector}] = {until, epoch};
 		}
-		stallTargetId = id;
-		stallUntil = until;
 		circuit->DLOG("STALL attack #%i on %s: side %i out for %i s (stall %i in a row), another side or another target",
-				leader->GetId(), name, sector, rejectFrames / FRAMES_PER_SEC, level + 1);
+				leader->GetId(), name, sector, rejectFrames / FRAMES_PER_SEC, stallCounts[id].count);
 		return;
 	}
 	// A mobile target, or one out of view: pass on it, as when every unit holds off it
@@ -3184,9 +3176,10 @@ void CAttackTask::RespondToStall(int frame)
 	}
 }
 
-bool CAttackTask::IsStallLifted(ICoreUnit::Id id, int frame) const
+bool CAttackTask::IsStallUnseen(ICoreUnit::Id id, int frame) const
 {
-	return (id == stallTargetId) && (frame < stallUntil);
+	auto it = stallCounts.find(id);
+	return (it != stallCounts.end()) && (frame < it->second.until) && (groupHitFrame < it->second.frame);
 }
 
 void CAttackTask::HoldPosition(bool isWalk)
