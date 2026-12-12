@@ -1093,7 +1093,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Added
 
 - **Spiders prefer small local ridges (`spider_high_ground`, new; shipped 0.2, default 0 = off).** All-terrain units
-  (not amphibious, not builders, not suicide units: so not Weavers or Imps) route over ridges where it costs little:
+  (spiders and Weavers; not amphibious or suicide units, so not Imps) route over ridges where it costs little:
   a path cell whose mean height stands 40 elmos or more above the ground about 256 elmos around costs up to this much
   less (flat ground costs as before, so open-ground searches are no slower), on every route. Their slope cost uses the
   cell's mean slope instead of its steepest, which matches the engine's uphill slowdown and keeps a ridge's flanks from

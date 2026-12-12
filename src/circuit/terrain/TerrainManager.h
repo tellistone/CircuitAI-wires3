@@ -43,7 +43,7 @@ private:
 
 public:
 	// behaviour.json "spider_high_ground" for a unit of this type (CCircuitDef::IsHighGround: all-terrain, not
-	// amphibious, not a builder or suicide unit), else 0: its ridge discount on routes (CPathFinder::FillMapData) and
+	// amphibious, not a suicide unit), else 0: its ridge discount on routes (CPathFinder::FillMapData) and
 	// firing spots (IFighterTask::FindFireSpot)
 	float GetHighGround(const CCircuitDef* cdef) const { return cdef->IsHighGround() ? spiderHighGround : 0.f; }
 	float GetRidgeShare(const springai::AIFloat3& pos) const;  // STerrainMapSector::GetRidgeShare at pos

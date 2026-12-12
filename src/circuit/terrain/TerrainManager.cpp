@@ -137,9 +137,8 @@ void CTerrainManager::ReadConfig()
 	}
 	for (CCircuitDef& cdef : circuit->GetCircuitDefs()) {
 		const STerrainMapMobileType* mt = GetMobileTypeById(cdef.GetMobileId());
-		// IsBuilder, not IsRoleBuilder: roles are assigned later (CFactoryManager)
 		cdef.SetHighGround((mt != nullptr) && (mt->maxSlope > SPIDER_SLOPE) && !cdef.IsAmphibious()
-				&& !cdef.IsBuilder() && !cdef.GetDef()->IsAbleToKamikaze());
+				&& !cdef.GetDef()->IsAbleToKamikaze());
 	}
 	SBlockingMap::StructTypes& structTypes = SBlockingMap::GetStructTypes();
 	SBlockingMap::StructMasks& structMasks = SBlockingMap::GetStructMasks();
