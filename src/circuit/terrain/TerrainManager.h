@@ -169,6 +169,12 @@ public:
 	// finer ray: looser than this, so a pick by one could fail the other at the same spot
 	bool IsLineClear(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
 			bool isExact) const;
+	// The fine test (lof::IsLineClear): the straight line from aimLift above the ground under 'from' to targetLift above
+	// the ground under 'to', over every heightmap square it crosses, the ends' own sectors included, up to stopShort
+	// short of 'to' (the target's footprint). For a unit that stands where it is checked: firing spots, firing cells and
+	// a group's line of fire to a structure. About 0.5 us a 400-elmo line where it has to read squares
+	bool IsLineClearFine(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
+			float stopShort) const;
 	bool CanMoveToPos(STerrainMapArea* area, const springai::AIFloat3& destination);
 	// A unit of the area walks straight from 'from' to 'to', not the long way round a cliff or a lake: the sectors on
 	// the line ('from''s own excluded) are ones it can move on (CanMoveToPos). Where the ground at the ends differs by
@@ -239,6 +245,9 @@ public:
 private:
 	SAreaData* areaData;
 	CTerrainData* terrainData;
+	// The highest sector of lofArea (IsLineClearFine), found again when the area data is swapped after an update
+	mutable const SAreaData* lofArea = nullptr;
+	mutable float lofMapMax = 0.f;
 
 public:
 	bool IsEnemyInArea(STerrainMapArea* area) const {

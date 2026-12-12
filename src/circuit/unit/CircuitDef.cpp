@@ -491,6 +491,8 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 			if (landRange > mr) {
 				mr = landRange;
 				isHighTrajectory = circuit->GetWeaponDef(wd->GetWeaponDefId())->IsHighTrajectory();
+				landHeightMod = wd->GetHeightMod();
+				landCylinder = wd->GetCylinderTargetting();
 			}
 			if (mr > maxRange[static_cast<RangeT>(maxRangeType)]) {
 				maxRangeType = RangeType::LAND;
@@ -551,6 +553,7 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 	}
 	if (bestWpRange < std::numeric_limits<float>::max()) {
 		weaponMount = bestWpMnt;
+		reloadWeaponRange = bestWpRange;
 	}
 
 	fireAoe = (fireDps > 0.) ? static_cast<float>(fireAoeDps / fireDps) : 0.f;

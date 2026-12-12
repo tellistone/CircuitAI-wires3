@@ -8,6 +8,7 @@
 #include "terrain/TerrainManager.h"
 #include "terrain/BlockRectangle.h"
 #include "terrain/BlockCircle.h"
+#include "terrain/LineOfFire.h"
 #include "terrain/path/PathFinder.h"
 #include "map/ThreatMap.h"
 #include "module/EconomyManager.h"
@@ -1284,6 +1285,27 @@ bool CTerrainManager::IsLineClear(const AIFloat3& from, const AIFloat3& to, floa
 	const int2 f = GetSectorXY(from);
 	const int2 t = GetSectorXY(to);
 	return IsLineClear(sectors, sectorXSize, f, t, heightAt(from, f) + aimLift, heightAt(to, t) + targetLift);
+}
+
+bool CTerrainManager::IsLineClearFine(const AIFloat3& from, const AIFloat3& to, float aimLift, float targetLift,
+		float stopShort) const
+{
+	const std::vector<STerrainMapSector>& sectors = areaData->sector;
+	if (lofArea != areaData) {
+		lofArea = areaData;
+		lofMapMax = 0.f;
+		for (const STerrainMapSector& sector : sectors) {
+			lofMapMax = std::max(lofMapMax, sector.maxElevation);
+		}
+	}
+	const int sectorXSize = GetSectorXSize();
+	const int xSquares = GetTerrainWidth() / SQUARE_SIZE;
+	const int zSquares = GetTerrainHeight() / SQUARE_SIZE;
+	const FloatVec& heightMap = areaData->heightMap;
+	return lof::IsLineClear(from.x, GetGroundHeight(from) + aimLift, from.z, to.x, GetGroundHeight(to) + targetLift, to.z,
+			stopShort, SQUARE_SIZE, xSquares, zSquares, GetConvertStoP(), lofMapMax,
+			[&heightMap, xSquares](int ix, int iz) { return heightMap[iz * xSquares + ix]; },
+			[&sectors, sectorXSize](int sx, int sz) { return sectors[sz * sectorXSize + sx].maxElevation; });
 }
 
 bool CTerrainManager::CanMoveToPos(STerrainMapArea* area, const AIFloat3& destination)

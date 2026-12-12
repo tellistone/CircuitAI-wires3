@@ -15,6 +15,7 @@
 #include "UnitDef.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 #include <array>
 #include <memory>
@@ -382,6 +383,20 @@ public:
 	bool IsAlwaysHit()  const { return isAlwaysHit; }
 	// Its longest-range ground weapon arcs over terrain (CWeaponDef::IsHighTrajectory: Rogue, Recluse, artillery)
 	bool IsHighTrajectory() const { return isHighTrajectory; }
+	// Its longest-range ground weapon's flat range against a target dh elmos above it, as the engine's range test
+	// (CWeapon::TestRange: heightmod, cylinder targeting) shortens it; range for a target level with it or below
+	float GetRangeAbove(float range, float dh) const {
+		if (dh <= 0.f) {
+			return range;
+		}
+		const float hdh = dh * landHeightMod;
+		if (landCylinder >= 0.01f) {
+			return (landCylinder * range > hdh) ? range : 0.f;
+		}
+		return std::sqrt(std::max(range * range - hdh * hdh, 0.f));
+	}
+	// The range of the weapon a unit's reload is read from (CCircuitUnit::GetReloadFrame: its shortest-range one)
+	float GetReloadWeaponRange() const { return reloadWeaponRange; }
 
 	bool IsMobile()        const { return speed > .1f; }
 	bool IsAbleToFly()     const { return isAbleToFly; }
@@ -557,6 +572,9 @@ private:
 	float threat;  // enemy max threat
 	float rawThreat;  // threat before thr_mod
 	float minRange;
+	float landHeightMod = 0.2f;  // GetRangeAbove: the longest land weapon's heightmod
+	float landCylinder = 0.f;  // and its cylinder targeting (0: a sphere)
+	float reloadWeaponRange = 0.f;  // GetReloadWeaponRange
 	RangeType maxRangeType;
 	std::array<float, static_cast<RangeT>(RangeType::_SIZE_)> maxRange;
 	std::array<int, static_cast<ThreatT>(ThreatType::_SIZE_)> threatRange;
