@@ -7,6 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **A picket moves to the post a raid makes for at a 1-picket gap.** The picket rebalance moved a picket only when
+  the giving post held 2 more than the taker (after each post's share), so a post with 1 picket never gave it to a
+  bare post next door that a raid was heading for; concentration rarely tilted the shares enough, since a raid's
+  threat counts at every post it reaches within 1.5 x horizon_sec. Now 1 apart is enough when the taker is a raid's
+  target that raids reach 2 s (FOLLOW_SEC) before the giver, and the giver got no picket this way in the last 3 s
+  (FILL_HOLD_FRAMES), so a raid wavering between two posts, or turning on the post just left, moves nothing back.
+  A target never gives, and once the raid is gone the 2-apart rule holds the picket where it is.
+
 - **Faster scout flee.** A scout's flee looks at about 190 points on rings around it. A point off the scout's
   terrain area was moved to the area's nearest sector by a search over all of the area's sectors (36 us a point),
   most of the flee's cost (0.75 ms a call, about 10% of the AI's time against raidrush). Such a point is now dropped (a
