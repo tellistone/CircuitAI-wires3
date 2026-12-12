@@ -9,8 +9,10 @@
 #include "CircuitAI.h"
 #include "util/GameAttribute.h"
 #include "util/Utils.h"
+#include "task/static/ArtyMath.h"
 
 #include "spring/SpringCallback.h"
+#include "spring/SpringMap.h"
 
 #include "Unit.h"
 #include "WeaponMount.h"
@@ -458,6 +460,7 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 
 		aoe = std::max(aoe, wd->GetAreaOfEffect());
 		if (!wd->IsManualFire() && !wd->IsShield()) {  // GetFireAoe: its radius weighted by its dps
+			longestReload = std::max(longestReload, int(reloadTime * FRAMES_PER_SEC));
 			const double wpDps = dps - prevDps;
 			fireDps += wpDps;
 			fireAoeDps += wpDps * wd->GetAreaOfEffect();
@@ -491,6 +494,16 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 			if (landRange > mr) {
 				mr = landRange;
 				isHighTrajectory = circuit->GetWeaponDef(wd->GetWeaponDefId())->IsHighTrajectory();
+				landHeightMod = wd->GetHeightMod();
+				landCylinder = wd->GetCylinderTargetting();
+				isLandStarburst = (wt == "StarburstLauncher");
+				landShellSpeed = 0.f;
+				landShellGravity = 0.f;
+				if (wt == "Cannon") {  // myGravity: elmo/frame^2 (ZK sets 120 / 30^2 for every cannon); 0: the map's
+					const float myGravity = wd->GetMyGravity() * SQUARE(FRAMES_PER_SEC);
+					landShellGravity = (myGravity > 0.f) ? myGravity : -circuit->GetMap()->GetGravity() * SQUARE(FRAMES_PER_SEC);
+					landShellSpeed = (landShellGravity > 0.f) ? wd->GetProjectileSpeed() * FRAMES_PER_SEC : 0.f;
+				}
 			}
 			if (mr > maxRange[static_cast<RangeT>(maxRangeType)]) {
 				maxRangeType = RangeType::LAND;
@@ -551,6 +564,7 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 	}
 	if (bestWpRange < std::numeric_limits<float>::max()) {
 		weaponMount = bestWpMnt;
+		reloadWeaponRange = bestWpRange;
 	}
 
 	fireAoe = (fireDps > 0.) ? static_cast<float>(fireAoeDps / fireDps) : 0.f;
@@ -847,6 +861,29 @@ bool CCircuitDef::IsQuarry(const CCircuitDef* edef) const
 	return !(IsAttrAntiStat() && edef->IsMobile())
 		&& ((edef->GetCategory() & targetCategory) != 0)
 		&& !(edef->IsAbleToFly() && !HasAntiAir());
+}
+
+float CCircuitDef::GetRangeAt(float range, float dh) const
+{
+	if (isAbleToFly) {
+		return range;  // it flies above what it shoots
+	}
+	const float hdh = dh * landHeightMod;
+	if (landShellSpeed > 0.f) {
+		if (hdh <= 0.f) {
+			return range;
+		}
+		// Not beyond what the shell reaches on the flat (the engine clamps its range-boost factor at 1)
+		const float flat = std::min(range, SQUARE(landShellSpeed) / landShellGravity);
+		return std::min(ballistics::CannonRange(flat, hdh, landShellSpeed, landShellGravity), range);
+	}
+	if (isLandStarburst) {
+		return std::max(std::min(range + hdh, range), 0.f);
+	}
+	if (landCylinder >= 0.01f) {
+		return (landCylinder * range > std::fabs(hdh)) ? range : 0.f;
+	}
+	return std::sqrt(std::max(range * range - hdh * hdh, 0.f));
 }
 
 } // namespace circuit

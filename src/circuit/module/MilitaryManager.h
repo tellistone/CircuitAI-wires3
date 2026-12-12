@@ -668,7 +668,14 @@ public:
 	// quota.attack_static_cells: attack groups route to safe firing cells around static targets
 	struct SAttackCells {
 		bool isOn;  // false: static targets are routed to like any other (a disc of the group's range)
-		float rings[2];  // ring radii, x the group's fire range: the first is sampled first, the second only if it yields nothing
+		// Ring radii, x the group's fire range (2 to 4): each is sampled only if the ones before it yield nothing. The
+		// third and fourth (inner rings: a cliff top or face, a gap in a wall; not for an artillery or anti-heavy
+		// leader) are routed to as a disc round the cell
+		std::vector<float> rings;
+		float innerGoalRadius;  // that disc's radius (elmos)
+		// A target with no line of fire from any ring point (and none too hot): skipped until its anchor moves or this
+		// many frames pass (not dropped by a threat change)
+		int noLofBanFrames;
 		int angles;  // points per ring
 		int sectors;  // sectors around the target: one cell each at most; a route goal is a wedge of 180 / sectors degrees each side
 		float threatWeight;  // cell score = threatWeight x threat / group strength + distance from the leader / fire range
@@ -682,6 +689,18 @@ public:
 		float siegeBonus;
 	};
 	const SAttackCells& GetAttackCells() const { return attackCells; }
+	// quota.fight_stall: groups (attack, raid, anti-heavy) whose units stand on their target without firing at it
+	struct SFightStall {
+		bool isOn;  // the stall check (IFighterTask::UpdateStalls); off: only IsAllHolding
+		// The fine line-of-fire test (CTerrainManager::IsLineClearFine; a Cannon's arc) for firing spots and cells, and
+		// the range by the height difference as the engine's (CCircuitDef::GetRangeAt); off: the sector test, flat range
+		bool isFineLof;
+		int stallFrames;  // a unit ordered on the target, still, not firing and not hitting it this long is stalled
+		int stallHitFrames;  // the same once it was damaged since it stopped
+		float stallShare;  // stalled units' share of the counted power that makes the group stalled
+		int spotBanFrames;  // a stalled unit's spot (48 elmos round it) is out for it this long
+	};
+	const SFightStall& GetFightStall() const { return fightStall; }
 	// Multiplier on a task's thr_mod by distance from our base (quota.thr_mod.distance.<task> curve; 1 if not
 	// configured) x the map / mex / army_ratio curves (GetThrCurveMult)
 	float GetThrDistMod(IFighterTask::FightType type, const springai::AIFloat3& pos) const;
@@ -1070,6 +1089,7 @@ private:
 	std::set<int> ahReady;  // anti-heavy units whose weapon was ready at the last UpdateAhStats (shots)
 	std::pair<float, float> attackGroupRadius;  // quota.attack_group_radius
 	SAttackCells attackCells;  // quota.attack_static_cells
+	SFightStall fightStall;  // quota.fight_stall
 	using ThrDistCurve = std::vector<std::pair<float, float>>;  // [fraction of map diagonal, thr_mod multiplier], sorted
 	std::vector<ThrDistCurve> thrDistCurves;  // by IFighterTask::FightType
 	float invMapDiagonal;  // 1 / the map's diagonal (thr_mod.distance curves take a fraction of it)

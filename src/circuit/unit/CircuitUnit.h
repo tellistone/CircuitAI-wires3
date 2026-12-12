@@ -211,7 +211,9 @@ public:
 
 private:
 	void AttackCmd(CEnemyInfo* enemy, int timeout, bool isCloseIn);  // Attack, AttackInRange
+public:
 	int GetReloadFrame(int frame);  // main weapon's reload frame, read once a frame; needs weapon != nullptr
+private:
 
 	// NOTE: taskFrame assigned on task change and OnUnitIdle to workaround idle spam.
 	//       Proper fix: do not issue any commands OnUnitIdle, delay them until next frame?

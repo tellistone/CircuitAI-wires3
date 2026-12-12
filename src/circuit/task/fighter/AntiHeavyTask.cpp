@@ -475,7 +475,13 @@ void CAntiHeavyTask::AttackTarget(int frame)
 		auto isInRange = [&](CCircuitUnit* u) {
 			return u->GetPos(frame).SqDistance2D(tPos) <= SQUARE(u->GetCircuitDef()->GetMaxRange());
 		};
-		if (IsAllHolding() && std::none_of(units.begin(), units.end(), isInRange)) {
+		// Stalled on it (quota.fight_stall: in range, not firing): the same skip, units in range or not
+		const bool isStalled = IsGroupStalled();
+		if (isStalled) {
+			manager->GetCircuit()->DLOG("STALL anti-heavy #%i: skipped", leader->GetId());
+			ResetStalls(frame);
+		}
+		if (isStalled || (IsAllHolding() && std::none_of(units.begin(), units.end(), isInRange))) {
 			for (auto it = helds.begin(); it != helds.end();) {  // a skip that ended a while ago is forgotten
 				it = (frame >= it->second.until + HELD_MAX_FRAMES) ? helds.erase(it) : std::next(it);
 			}
