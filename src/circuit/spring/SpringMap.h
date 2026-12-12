@@ -31,6 +31,7 @@ public:
 	int GetWidth() const { return map->GetWidth(); }
 	int GetHeight() const { return map->GetHeight(); }
 	float GetMaxHeight() const { return map->GetMaxHeight(); }  // the highest ground now
+	float GetGravity() const { return map->GetGravity(); }  // elmo/frame^2, below 0
 	const char* GetName() const { return map->GetName(); }
 
 	bool IsPossibleToBuildAt(springai::UnitDef* unitDef, const springai::AIFloat3& pos, int facing) const {

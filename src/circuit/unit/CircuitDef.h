@@ -15,6 +15,7 @@
 #include "UnitDef.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 #include <array>
 #include <memory>
@@ -382,6 +383,18 @@ public:
 	bool IsAlwaysHit()  const { return isAlwaysHit; }
 	// Its longest-range ground weapon arcs over terrain (CWeaponDef::IsHighTrajectory: Rogue, Recluse, artillery)
 	bool IsHighTrajectory() const { return isHighTrajectory; }
+	// Its longest-range ground weapon's flat range against a target dh elmos above it (below: dh < 0), as the engine's
+	// range test shortens it (CWeapon::TestRange, x heightmod): a sphere either way, cylinder targeting, a Cannon's
+	// ballistic range (ballistics::CannonRange; its gain downhill left out), a starburst's linear one (its gain uphill
+	// left out). Never more than range; aircraft: range
+	float GetRangeAt(float range, float dh) const;
+	// The longest-range ground weapon is a Cannon: its shell (elmo/s, elmo/s^2); speed 0: not a Cannon
+	float GetLandShellSpeed() const { return landShellSpeed; }
+	float GetLandShellGravity() const { return landShellGravity; }
+	// The range of the weapon a unit's reload is read from (CCircuitUnit::GetReloadFrame: its shortest-range one)
+	float GetReloadWeaponRange() const { return reloadWeaponRange; }
+	// Frames: the slowest reload of its weapons, manual-fire and shields aside (UpdateStalls waits on it with several)
+	int GetLongestReload() const { return longestReload; }
 
 	bool IsMobile()        const { return speed > .1f; }
 	bool IsAbleToFly()     const { return isAbleToFly; }
@@ -557,6 +570,13 @@ private:
 	float threat;  // enemy max threat
 	float rawThreat;  // threat before thr_mod
 	float minRange;
+	float landHeightMod = 0.2f;  // GetRangeAt: the longest land weapon's heightmod
+	float landCylinder = 0.f;  // and its cylinder targeting (0: a sphere)
+	float landShellSpeed = 0.f;  // a Cannon's shell speed (elmo/s; 0: not a Cannon)
+	float landShellGravity = 0.f;  // and its gravity (elmo/s^2)
+	bool isLandStarburst = false;
+	float reloadWeaponRange = 0.f;  // GetReloadWeaponRange
+	int longestReload = 0;  // GetLongestReload
 	RangeType maxRangeType;
 	std::array<float, static_cast<RangeT>(RangeType::_SIZE_)> maxRange;
 	std::array<int, static_cast<ThreatT>(ThreatType::_SIZE_)> threatRange;
