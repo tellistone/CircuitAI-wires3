@@ -69,6 +69,7 @@
  
 "reload_threat_min": 7.0,  // seconds: an enemy whose every weapon (shields and fake weapons aside) reloads for longer than this counts as no threat on the threat map (routes, fleeing, firing spots, squad threat and unit count) from just after it fires (its burst done) until it is reload_threat_ready reloaded, on every weapon at once. Read in LOS only; out of LOS the last read stands (a weapon seen reloading cannot fire before it is reloaded), and a unit never seen firing counts in full. Not for dynamic commanders, nor for Lua-scripted reloads (Angler, Trident). 0 = off (default)
 "reload_threat_ready": 0.75,  // 0..1: the share of its reload (the engine's, slow included) after which such an enemy counts in full again (default 0.75)
+"spider_high_ground": 0.2,  // all-terrain (spider) units prefer higher ground on every route (attack, raid, retreat, scouting and the rest): each path cell costs up to this much more on the lowest dry ground than on the map's highest (a cell on flat ground costs 1 plus slope and threat terms), so a route over a ridge or plateau wins over a flat one up to about this share longer. Amphibious spiders keep their own height term. 0..2; 0 or missing = off
  
  
  

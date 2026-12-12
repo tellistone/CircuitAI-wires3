@@ -107,6 +107,12 @@ void CTerrainManager::ReadConfig()
 	const Json::Value& root = circuit->GetSetupManager()->GetConfig();
 	const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
 	const Json::Value& block = root["building"];
+
+	spiderHighGround = std::min(std::max(root.get("spider_high_ground", 0.f).asFloat(), 0.f), 2.f);
+	if (spiderHighGround > 0.f) {
+		circuit->LOG("spider_high_ground: %.2f (all-terrain units prefer higher ground on every route)", spiderHighGround);
+	}
+
 	SBlockingMap::StructTypes& structTypes = SBlockingMap::GetStructTypes();
 	SBlockingMap::StructMasks& structMasks = SBlockingMap::GetStructMasks();
 	const std::array<std::string, 2> blockNames = {"rectangle", "circle"};

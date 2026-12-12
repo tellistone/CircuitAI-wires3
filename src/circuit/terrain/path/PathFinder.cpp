@@ -413,20 +413,47 @@ void CPathFinder::FillMapData(IPathQuery* query, CCircuitUnit* unit, CThreatMap*
 	float* threatArray;
 	CostFunc moveFun;
 	CostFunc threatFun;
+
+	// behaviour.json "spider_high_ground": all-terrain (spider) units add hiGround x (1 - height share) to each cell,
+	// the height share being the cell's highest point between sea level (0) and the map's top (1), water at 0.
+	// Amphibious spiders keep their own, stronger height term below.
+	float hiGround = 0.f;
+	if ((mobileTypeId >= 0) && (maxSlope > SPIDER_SLOPE) && !cdef->IsAmphibious() && (unit->GetManager() != nullptr)) {
+		hiGround = unit->GetManager()->GetCircuit()->GetTerrainManager()->GetSpiderHighGround();
+	}
+	const float hiBase = std::max(areaData->minElevation, 0.f);
+	const float hiInvLen = 1.f / std::max(areaData->maxElevation - hiBase, 1e-3f);
+	auto hiCost = [&sectors, hiGround, hiBase, hiInvLen](int index) {
+		const float share = (sectors[index].maxElevation - hiBase) * hiInvLen;
+		return hiGround * (1.f - std::min(std::max(share, 0.f), 1.f));
+	};
+
 	// TODO: Re-organize and pre-calculate moveFun for each move-type
 	if ((unit->GetPos(frame).y < .0f) && !cdef->IsSonarStealth()) {
 		threatArray = amphThreat;  // cloak doesn't work under water
-		moveFun = [&sectors, maxSlope](int index) {
-			return (sectors[index].isWater ? 2.f : 0.f) + 2.f * sectors[index].maxSlope / maxSlope;
-		};
+		if (hiGround > 0.f) {
+			moveFun = [&sectors, maxSlope, hiCost](int index) {
+				return (sectors[index].isWater ? 2.f : 0.f) + 2.f * sectors[index].maxSlope / maxSlope + hiCost(index);
+			};
+		} else {
+			moveFun = [&sectors, maxSlope](int index) {
+				return (sectors[index].isWater ? 2.f : 0.f) + 2.f * sectors[index].maxSlope / maxSlope;
+			};
+		}
 		threatFun = [threatArray](int index) {
 			return 2.f * threatArray[index];
 		};
 	} else if (allowCloak && IFighterTask::IsCloakRouteUnit(unit)) {  // cloaked, and its task trusts the cloak
 		threatArray = threatMap->GetCloakThreatArray();
-		moveFun = [&sectors, maxSlope](int index) {
-			return sectors[index].maxSlope / maxSlope;
-		};
+		if (hiGround > 0.f) {
+			moveFun = [&sectors, maxSlope, hiCost](int index) {
+				return sectors[index].maxSlope / maxSlope + hiCost(index);
+			};
+		} else {
+			moveFun = [&sectors, maxSlope](int index) {
+				return sectors[index].maxSlope / maxSlope;
+			};
+		}
 		threatFun = [threatArray](int index) {
 			return threatArray[index];
 		};
@@ -460,9 +487,15 @@ void CPathFinder::FillMapData(IPathQuery* query, CCircuitUnit* unit, CThreatMap*
 		}
 	} else {
 		threatArray = surfThreat;
-		moveFun = [&sectors, maxSlope](int index) {
-			return sectors[index].isWater ? 0.f : (2.f * sectors[index].maxSlope / maxSlope);
-		};
+		if (hiGround > 0.f) {
+			moveFun = [&sectors, maxSlope, hiCost](int index) {
+				return (sectors[index].isWater ? 0.f : (2.f * sectors[index].maxSlope / maxSlope)) + hiCost(index);
+			};
+		} else {
+			moveFun = [&sectors, maxSlope](int index) {
+				return sectors[index].isWater ? 0.f : (2.f * sectors[index].maxSlope / maxSlope);
+			};
+		}
 		threatFun = [threatArray](int index) {
 			return 2.f * threatArray[index];
 		};

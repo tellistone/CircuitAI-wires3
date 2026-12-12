@@ -39,6 +39,12 @@ public:
 private:
 	CCircuitAI* circuit;
 	void ReadConfig();
+	float spiderHighGround = 0.f;  // behaviour.json "spider_high_ground"
+
+public:
+	// Extra route cost per path cell for all-terrain (spider) units, from 0 on the highest ground to this on the
+	// lowest dry ground (water counts as the lowest); 0 = off
+	float GetSpiderHighGround() const { return spiderHighGround; }
 
 public:
 	static inline int GetTerrainWidth() { return springai::AIFloat3::maxxpos; }
