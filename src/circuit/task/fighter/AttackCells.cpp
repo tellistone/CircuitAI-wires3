@@ -36,6 +36,13 @@ static constexpr int CELL_BAN_MAX_LEVEL = 2;
 // changes by more than CELL_BAN_THREAT_CHANGE (fraction)
 static constexpr int CELL_BAN_RESET_FRAMES = FRAMES_PER_SEC * 60;
 static constexpr float CELL_BAN_THREAT_CHANGE = 0.25f;
+// Rings from this index on are inner rings (a cliff top or face): their cells are routed to as a disc round the cell
+static constexpr size_t CELL_INNER_RING = 2;
+// A no line of fire ban (noLofBans) watches the ground out to this x the group's range round the target, at most
+// CELL_TERRAIN_MAX elmos; a change of more than CELL_TERRAIN_CHANGE elmos in its sum drops the ban
+static constexpr float CELL_TERRAIN_RANGE = 1.f;
+static constexpr float CELL_TERRAIN_MAX = 1024.f;
+static constexpr float CELL_TERRAIN_CHANGE = 1.f;
 
 // Lines of fire aim at half the target's height: a tall strider shows over a low ridge
 static float GetTargetLift(CCircuitDef* edef)
@@ -113,14 +120,16 @@ bool CAttackTask::IsSiegeTarget(const CEnemyInfo* enemy, int frame) const
 }
 
 bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& anchor, float power, float ref,
-		bool nearOnly, std::vector<SFiringCell>& outCells) const
+		bool nearOnly, std::vector<SFiringCell>& outCells, bool& outIsNoLof) const
 {
-	// Points on two rings around the anchor, the outer first (the inner only if the outer yields no cell), and on
-	// each the sectors facing us first (the far ones only if fewer than 2 near sectors yield a cell, and never if
-	// nearOnly). A point is a cell if we can reach it, its threat is below the allowance (the pick's power and
-	// reference) and it sees the target. Each sector keeps its best-scoring point; cells scoring over score_slack
-	// worse than the best one are left out
+	// Points on 2 to 4 rings around the anchor, the outer first (each inner one only if those before it yield no
+	// cell), and on each the sectors facing us first (the far ones only if fewer than 2 near sectors yield a cell, and
+	// never if nearOnly). A point is a cell if we can reach it, its threat is below the allowance (the pick's power and
+	// reference) and it sees the target (the route's hit test, and the fine test: IsCellLineClear). Each sector keeps
+	// its best-scoring point; cells scoring over score_slack worse than the best one are left out. With fine_lof, a
+	// ring against a target above shrinks to the range from the ground there (CCircuitDef::GetRangeAbove)
 	outCells.clear();
+	outIsNoLof = false;
 	const CMilitaryManager::SAttackCells& cfg = GetMilitaryMgr()->GetAttackCells();
 	CCircuitAI* circuit = manager->GetCircuit();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
@@ -137,12 +146,16 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 		CTerrainManager::CorrectPosition(p);
 		return p;
 	};
-	// Fast path: undefended (no threat at it, nor at the outer ring point facing us): a disc
-	if ((GetTaskThreatAt(leader, tPos) <= THREAT_MIN)
-		&& (GetTaskThreatAt(leader, pointAt(bearingUs, fireRange * cfg.rings[0])) <= THREAT_MIN))
+	// Fast path: undefended (no threat at it, nor at the outer ring point facing us) and in sight from that point: a
+	// disc
+	const AIFloat3 facing = pointAt(bearingUs, fireRange * cfg.rings[0]);
+	if ((GetTaskThreatAt(leader, tPos) <= THREAT_MIN) && (GetTaskThreatAt(leader, facing) <= THREAT_MIN)
+		&& IsCellLineClear(enemy, facing, tPos))
 	{
 		return true;
 	}
+	const bool isFineRange = GetMilitaryMgr()->GetFightStall().isFineLof;
+	CCircuitDef* ldef = leader->GetCircuitDef();
 
 	// Sectors facing us: the sector's middle within 90 degrees of our bearing
 	const int sectors = cfg.sectors;
@@ -166,6 +179,7 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 		AIFloat3 pos;
 		float score;  // NO_SCORE: no cell in this sector
 	};
+	bool isInner = false;  // the ring being sampled is an inner one
 	static std::vector<SBest> best;  // by sector; NOTE: micro-opt
 
 	bool isReachable = false;  // some point is reachable (none: an island, plateau or far shore)
@@ -173,7 +187,14 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 	// Point i of the ring at radius: a cell if reachable, below the allowance and in sight of the target; it then
 	// replaces its sector's best if it scores better. true: the first cell of its sector
 	auto tryPoint = [&](int i, float radius) {
-		const AIFloat3 p = pointAt(i * twoPi / angles, radius);
+		const float angle = i * twoPi / angles;
+		AIFloat3 p = pointAt(angle, radius);
+		if (isFineRange) {  // a target above: the ring there shrinks to the range from that ground
+			const float rangeAt = ldef->GetRangeAbove(fireRange, tPos.y - p.y);
+			if ((rangeAt < fireRange) && (rangeAt >= SQUARE_SIZE * 4)) {
+				p = pointAt(angle, radius * rangeAt / fireRange);
+			}
+		}
 		if (!terrainMgr->CanMoveToPos(area, p)) {
 			return false;
 		}
@@ -183,7 +204,7 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 			return false;
 		}
 		isThreatOk = true;
-		if (!hitTest(terrainMgr->GetSectorXY(p), targetXY)) {  // the costly test last
+		if (!hitTest(terrainMgr->GetSectorXY(p), targetXY) || !IsCellLineClear(enemy, p, tPos)) {  // the costly tests last
 			return false;
 		}
 		const float score = cfg.threatWeight * std::max(threat, 0.f) / strength + p.distance2D(lPos) / fireRange;
@@ -194,8 +215,9 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 		}
 		return isFirst;
 	};
-	for (const float ringMod : cfg.rings) {
-		const float radius = fireRange * ringMod;
+	for (size_t ring = 0; ring < cfg.rings.size(); ++ring) {
+		const float radius = fireRange * cfg.rings[ring];
+		isInner = (ring >= CELL_INNER_RING);
 		best.assign(sectors, {AIFloat3(), NO_SCORE});
 		// The near sectors' points first; the far ones' only if fewer than 2 near sectors yield a cell
 		int nearCells = 0;
@@ -219,15 +241,47 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 		if (bestScore < NO_SCORE) {
 			for (int sec = 0; sec < sectors; ++sec) {
 				if (best[sec].score <= bestScore + cfg.scoreSlack) {
-					outCells.push_back({best[sec].pos, sec});
+					outCells.push_back({best[sec].pos, sec, isInner});
 				}
 			}
 			return true;
 		}
 	}
 	// No cell. Nothing reachable (a disc route may still reach ground in range, e.g. a shore) or no line of sight (a
-	// pessimistic test): a disc. Too hot everywhere we can reach: ban
+	// pessimistic test): a disc, or with the fine test the caller's no line of fire ban. Too hot everywhere we can
+	// reach: ban
+	outIsNoLof = isReachable && isThreatOk;
 	return !isReachable || isThreatOk;
+}
+
+bool CAttackTask::IsCellLineClear(const CEnemyInfo* enemy, const AIFloat3& p, const AIFloat3& anchor) const
+{
+	if (!GetMilitaryMgr()->GetFightStall().isFineLof || leader->GetCircuitDef()->IsHighTrajectory()) {
+		return true;
+	}
+	return IsFireLineClear(p, enemy, anchor, GetMilitaryMgr()->GetAttackCells().aimHeight,
+			GetTargetLift(enemy->GetCircuitDef()));
+}
+
+float CAttackTask::GetTerrainSum(const AIFloat3& pos, float radius) const
+{
+	CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
+	const std::vector<STerrainMapSector>& sectors = terrainMgr->GetAreaData()->sector;
+	const int xSize = terrainMgr->GetSectorXSize();
+	const int zSize = terrainMgr->GetSectorZSize();
+	const float size = terrainMgr->GetConvertStoP();
+	const int x0 = utils::clamp(static_cast<int>((pos.x - radius) / size), 0, xSize - 1);
+	const int x1 = utils::clamp(static_cast<int>((pos.x + radius) / size), 0, xSize - 1);
+	const int z0 = utils::clamp(static_cast<int>((pos.z - radius) / size), 0, zSize - 1);
+	const int z1 = utils::clamp(static_cast<int>((pos.z + radius) / size), 0, zSize - 1);
+	float sum = 0.f;
+	for (int z = z0; z <= z1; ++z) {
+		for (int x = x0; x <= x1; ++x) {
+			const STerrainMapSector& sector = sectors[z * xSize + x];
+			sum += sector.maxElevation + sector.minElevation;
+		}
+	}
+	return sum;
 }
 
 bool CAttackTask::CollectFiringCells(const CEnemyInfo* enemy, const AIFloat3& anchor, int epoch, float power,
@@ -236,8 +290,22 @@ bool CAttackTask::CollectFiringCells(const CEnemyInfo* enemy, const AIFloat3& an
 	// Judged at the pick power, as their route's approach will be (not the keep allowance). A parked mobile: near
 	// sectors only
 	const bool isMobile = enemy->GetCircuitDef()->IsMobile();
-	if (!FillFiringCells(enemy, anchor, power, ref, isMobile, outCells) && (planned == nullptr)) {
+	bool isNoLof;
+	if (!FillFiringCells(enemy, anchor, power, ref, isMobile, outCells, isNoLof) && (planned == nullptr)) {
 		Ban(cellBans, enemy, epoch, frame);
+		return false;
+	}
+	// No line of fire from any ring point (fine test on): skip it until it moves, the ground near it changes or
+	// no_lof_ban_sec; not a threat ban (a threat change doesn't help)
+	const CMilitaryManager::SAttackCells& cfg = GetMilitaryMgr()->GetAttackCells();
+	if (outCells.empty() && isNoLof && (planned == nullptr) && (cfg.noLofBanFrames > 0)
+		&& GetMilitaryMgr()->GetFightStall().isFineLof && !leader->GetCircuitDef()->IsHighTrajectory())
+	{
+		const float radius = std::min(GetGroundFireRange() * CELL_TERRAIN_RANGE, CELL_TERRAIN_MAX);
+		noLofBans[enemy->GetId()] = {frame + cfg.noLofBanFrames, epoch, GetTerrainSum(anchor, radius)};
+		CCircuitDef* edef = enemy->GetCircuitDef();
+		manager->GetCircuit()->DLOG("CELLS #%i: no line of fire to %s from any ring point, skipped up to %i s",
+				leader->GetId(), edef->GetDef()->GetName(), cfg.noLofBanFrames / FRAMES_PER_SEC);
 		return false;
 	}
 	// Sides whose walk in was unsafe stay out for a while (RejectGoal); all of them: so does the target. The planned
@@ -249,7 +317,7 @@ bool CAttackTask::CollectFiringCells(const CEnemyInfo* enemy, const AIFloat3& an
 		return (cell.sector == plannedSector) || IsRejected(id, cell.sector, epoch, frame);
 	}), outCells.end());
 	if (planned != nullptr) {
-		outCells.push_back({*planned, plannedSector});
+		outCells.push_back({*planned, plannedSector, lastRoute.isInner});
 	}
 	return !hadCells || !outCells.empty();
 }
@@ -267,6 +335,17 @@ bool CAttackTask::GetPlannedCell(ICoreUnit::Id targetId, float strength, float r
 	}
 	outCell = lastRoute.cell;
 	return true;
+}
+
+bool CAttackTask::GetPlannedFireCell(const CEnemyInfo* enemy, AIFloat3& outPos) const
+{
+	if ((enemy != target) || (target == nullptr) || !lastRoute.isInner || !lastRoute.IsCell()
+		|| (lastRoute.targetId != target->GetId()))
+	{
+		return false;
+	}
+	const float strength = GetKeepStrength(target->GetPos(), GetPickStrength(manager->GetCircuit()->GetLastFrame()));
+	return GetPlannedCell(target->GetId(), strength, scaleRefSqDist, outPos);
 }
 
 bool CAttackTask::GetFireArcBearing(float& outBearing) const
@@ -320,6 +399,16 @@ void CAttackTask::UpdateCellBans(int frame)
 			}
 			it = isDrop ? bans->erase(it) : std::next(it);
 		}
+	}
+	const float radius = std::min(GetGroundFireRange() * CELL_TERRAIN_RANGE, CELL_TERRAIN_MAX);
+	for (auto it = noLofBans.begin(); it != noLofBans.end();) {
+		const SNoLofBan& ban = it->second;
+		const CEnemyInfo* enemy = circuit->GetEnemyInfo(it->first);
+		AIFloat3 anchor;
+		int epoch;
+		const bool isDrop = (enemy == nullptr) || (frame >= ban.until) || !GetCellAnchor(enemy, frame, anchor, epoch)
+				|| (epoch != ban.epoch) || (fabsf(GetTerrainSum(anchor, radius) - ban.terrainSum) > CELL_TERRAIN_CHANGE);
+		it = isDrop ? noLofBans.erase(it) : std::next(it);
 	}
 }
 

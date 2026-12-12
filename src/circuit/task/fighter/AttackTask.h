@@ -96,6 +96,8 @@ protected:
 	virtual bool GetFireArcBearing(float& outBearing) const override;
 	// The leader: units keep their side of it on the firing-spot arc
 	virtual bool GetFireFrontCentre(springai::AIFloat3& outPos) const override;
+	// The planned firing cell of the current target while it is on an inner ring and valid (GetPlannedCell)
+	virtual bool GetPlannedFireCell(const CEnemyInfo* enemy, springai::AIFloat3& outPos) const override;
 
 	/*
 	 * Escorts (quota.escort). Support units (role or "support" attribute) are members like any other: they walk the
@@ -121,6 +123,7 @@ private:
 		springai::AIFloat3 cell = springai::AIFloat3();  // firing cell (IsCell only)
 		int sector = -1;  // >= 0: a firing cell's goal, a wedge of that sector around the target; -1: a disc around it
 		int epoch = -1;  // the anchor's epoch the cell was built under (IsCell only)
+		bool isInner = false;  // the cell is on an inner ring (IsCell only): routed to as a disc round it
 
 		bool IsCell() const { return sector >= 0; }
 	};
@@ -128,6 +131,14 @@ private:
 	struct SFiringCell {
 		springai::AIFloat3 pos;
 		int sector;
+		bool isInner = false;  // on an inner ring (quota.attack_static_cells.rings: the third or fourth)
+	};
+	// A cell target no ring point has a line of fire to (FillFiringCells): skipped until its anchor moves, the ground
+	// near it changes (GetTerrainSum) or 'until'
+	struct SNoLofBan {
+		int until;  // frame
+		int epoch;
+		float terrainSum;
 	};
 	// A cell target with no safe firing cell: skipped beyond LOS range until 'until' (growing while nothing changes)
 	struct SCellBan {
@@ -155,6 +166,7 @@ private:
 		int sector;  // -1: no cell
 		float goalSlack;  // the goal may move this far and the route still counts (routes to groups); else one square
 		int epoch;  // the target anchor's epoch (IsCell only): the planned side holds only under it
+		bool isInner = false;  // its cell is on an inner ring (GetPlannedFireCell)
 
 		bool IsCell() const { return sector >= 0; }
 	};
@@ -477,9 +489,9 @@ private:
 	// The target's cells around anchor, at most one per sector, judged with the pick's power and near-base
 	// reference; nearOnly: the sectors facing us only (parked mobiles). false: every reachable point is above the
 	// allowance (ban it). Else outCells; empty: route to it as a disc (undefended, melee group, nothing reachable,
-	// or no line of sight)
+	// or no line of sight). outIsNoLof: empty because no reachable point under the allowance had a line of fire
 	bool FillFiringCells(const CEnemyInfo* enemy, const springai::AIFloat3& anchor, float power, float ref,
-			bool nearOnly, std::vector<SFiringCell>& outCells) const;
+			bool nearOnly, std::vector<SFiringCell>& outCells, bool& outIsNoLof) const;
 	// The route goals of a cell target beyond range: FillFiringCells minus its rejected sides, with the planned
 	// cell (GetPlannedCell) in place of its sector's. false: skip the target (banned now, or every side
 	// rejected). Else outCells; empty: route to it as a disc
@@ -488,12 +500,15 @@ private:
 	// The cell the last accepted route to this target led to (lastRoute), while the target keeps that route's
 	// anchor, its side isn't rejected and it is below the allowance for strength (the caller's: the keep allowance)
 	bool GetPlannedCell(ICoreUnit::Id targetId, float strength, float refSqDist, springai::AIFloat3& outCell) const;
+	// A line of fire from aimHeight above the ground at p to the target's lift above anchor (FillFiringCells): the
+	// fine test with quota.fight_stall.fine_lof and a direct-fire leader, else true (the route's hit test decides)
+	bool IsCellLineClear(const CEnemyInfo* enemy, const springai::AIFloat3& p, const springai::AIFloat3& anchor) const;
 	using Bans = std::map<ICoreUnit::Id, SCellBan>;
 	static bool IsBanned(const Bans& bans, ICoreUnit::Id id, int frame);
 	// Ban for 6 s, longer (12, 24 s) when banned again with nothing changed. epoch < 0: not tied to an anchor
 	void Ban(Bans& bans, const CEnemyInfo* enemy, int epoch, int frame);
 	// Drops bans whose target died or lost its anchor (cell bans), whose threat changed by more than 25%, or that
-	// started over 60 s ago
+	// started over 60 s ago; no line of fire bans (noLofBans) on their own terms
 	void UpdateCellBans(int frame);
 
 	bool IsOnEnemyGround() const;  // influence at the leader < 0
@@ -549,6 +564,14 @@ private:
 	virtual bool IsOutOfReach(CCircuitUnit* unit, int frame) const override;
 	// Attack (firing spots), and walk stragglers (IsOutOfReach) to the leader if they have no path
 	void Engage(int frame);
+	// quota.fight_stall: the group stalled on its target (IFighterTask::UpdateStalls). A cell target in view (a building
+	// or a parked mobile): the side the leader stands on is out STALL_REJECT_FRAMES (the planned side too), the target
+	// needs a line of fire while current (IsStallLifted) and isn't kept for stickiness once; else a held ban (a pass)
+	void RespondToStall(int frame);
+	bool IsStallLifted(ICoreUnit::Id id, int frame) const;
+	ICoreUnit::Id stallTargetId = -1;
+	int stallUntil = 0;
+	bool isStallUnstick = false;  // the next FindTarget doesn't keep stallTargetId for stickiness
 	// Nothing to go to: hold at the quietest reachable spot within 2x our range (never head home), avoiding the spot
 	// we were last hit at while holding; isHolding, retry next decision. Stay (in line where we can) unless a spot has
 	// at most HOLD_SWITCH_SHARE of the threat here, then go there: within 256 elmos straight (in line: a facing block
@@ -639,6 +662,9 @@ private:
 	std::map<std::pair<ICoreUnit::Id, int>, SRejection> rejectedUntil;
 	Bans cellBans;  // cell targets with no safe firing cell (beyond LOS range only)
 	Bans heldBans;  // targets the whole group held off from (IsAllHolding: no safe firing spot), in range or not
+	std::map<ICoreUnit::Id, SNoLofBan> noLofBans;  // cell targets with no line of fire from any ring point
+	// Sum of the highest and lowest points of the sectors within radius of pos: changes with terraform there
+	float GetTerrainSum(const springai::AIFloat3& pos, float radius) const;
 	// Power-weighted median of the weapon ranges of the units that can hit land / under-water targets, escorts left out
 	float fireRangeLand;
 	float fireRangeWater;

@@ -1149,18 +1149,22 @@ void CMilitaryManager::ReadConfig()
 			circuit->LOG("CONFIG %s: quota.attack_static_cells.on must be true or false, using false", cfgName.c_str());
 		}
 		c.isOn = qon.isBool() && qon.asBool();
-		c.rings[0] = 0.9f;
-		c.rings[1] = 0.7f;
+		c.rings = {0.9f, 0.7f};
 		const Json::Value& qrings = qc["rings"];
-		if (qrings.isArray() && (qrings.size() == 2) && qrings[0u].isNumeric() && qrings[1u].isNumeric()
-			&& (qrings[0u].asFloat() > 0.f) && (qrings[0u].asFloat() <= 1.f)
-			&& (qrings[1u].asFloat() > 0.f) && (qrings[1u].asFloat() <= 1.f))
-		{
-			c.rings[0] = qrings[0u].asFloat();
-			c.rings[1] = qrings[1u].asFloat();
-		} else if (!qrings.isNull()) {
-			circuit->LOG("CONFIG %s: quota.attack_static_cells.rings must be [<0..1>, <0..1>], using [0.9, 0.7]", cfgName.c_str());
+		bool isRingsOk = qrings.isArray() && (qrings.size() >= 2) && (qrings.size() <= 4);
+		for (Json::ArrayIndex i = 0; isRingsOk && (i < qrings.size()); ++i) {
+			isRingsOk = qrings[i].isNumeric() && (qrings[i].asFloat() > 0.f) && (qrings[i].asFloat() <= 1.f);
 		}
+		if (isRingsOk) {
+			c.rings.clear();
+			for (const Json::Value& r : qrings) {
+				c.rings.push_back(r.asFloat());
+			}
+		} else if (!qrings.isNull()) {
+			circuit->LOG("CONFIG %s: quota.attack_static_cells.rings must be 2 to 4 numbers 0..1, using [0.9, 0.7]", cfgName.c_str());
+		}
+		c.innerGoalRadius = num("inner_goal_radius", 96.f, SQUARE_SIZE * 4, 512.f);
+		c.noLofBanFrames = static_cast<int>(num("no_lof_ban_sec", 120.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		c.sectors = static_cast<int>(num("sectors", 8.f, 1.f, 32.f));
 		c.angles = std::max(static_cast<int>(num("angles", 16.f, 1.f, 128.f)), c.sectors);
 		c.threatWeight = num("threat_weight", 1.f, 0.f, std::numeric_limits<float>::max());
@@ -1168,6 +1172,39 @@ void CMilitaryManager::ReadConfig()
 		c.aimHeight = num("cell_aim_height", 16.f, 0.f, 1000.f);
 		c.parkedFrames = static_cast<int>(num("parked_sec", 0.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		c.siegeBonus = num("siege_bonus", 1.f, 1.f, 10.f);
+	}
+	{
+		// Missing object: off. A missing key: its default; a wrong value logs and uses the default
+		const Json::Value& q = quotas["fight_stall"];
+		if (!q.isNull() && !q.isObject()) {
+			circuit->LOG("CONFIG %s: quota.fight_stall must be an object, using defaults (off)", cfgName.c_str());
+		}
+		const Json::Value& qs = q.isObject() ? q : Json::Value::nullSingleton();
+		auto flag = [&](const char* key) {
+			const Json::Value& v = qs[key];
+			if (!v.isNull() && !v.isBool()) {
+				circuit->LOG("CONFIG %s: quota.fight_stall.%s must be true or false, using true", cfgName.c_str(), key);
+			}
+			return q.isObject() && (!v.isBool() || v.asBool());
+		};
+		auto num = [&](const char* key, float def, float lo, float hi) {
+			const Json::Value& v = qs[key];
+			if (v.isNull()) {
+				return def;
+			}
+			if (!v.isNumeric() || (v.asFloat() < lo) || (v.asFloat() > hi)) {
+				circuit->LOG("CONFIG %s: quota.fight_stall.%s must be a number %g..%g, using %g", cfgName.c_str(), key, lo, hi, def);
+				return def;
+			}
+			return v.asFloat();
+		};
+		SFightStall& f = fightStall;
+		f.isOn = flag("on");
+		f.isFineLof = flag("fine_lof");
+		f.stallFrames = static_cast<int>(num("stall_sec", 5.f, 1.f, 60.f) * FRAMES_PER_SEC);
+		f.stallHitFrames = static_cast<int>(num("stall_sec_hit", 2.f, 0.5f, 60.f) * FRAMES_PER_SEC);
+		f.stallShare = num("stall_share", 0.75f, 0.1f, 1.f);
+		f.spotBanFrames = static_cast<int>(num("spot_ban_sec", 20.f, 0.f, 300.f) * FRAMES_PER_SEC);
 	}
 	const Json::Value& raidTargets = quotas["raid_target_roles"];
 	if (!raidTargets.isArray()) {  // legacy: constructors and commanders
@@ -2028,14 +2065,19 @@ IFighterTask* CMilitaryManager::EnqueuePriorityArty()
 
 void CMilitaryManager::OnEnemyDamaged(CEnemyInfo* enemy, int attackerId)
 {
-	if (priorityArtyTasks.empty() || (attackerId < 0)) {
+	if ((priorityArtyTasks.empty() && !fightStall.isOn) || (attackerId < 0)) {
 		return;
 	}
 	CCircuitUnit* unit = circuit->GetTeamUnit(attackerId);
-	if ((unit == nullptr) || (priorityArtyTasks.find(unit->GetTask()) == priorityArtyTasks.end())) {
+	if ((unit == nullptr) || (unit->GetTask() == nullptr)) {
 		return;
 	}
-	static_cast<CPriorityArtyTask*>(unit->GetTask())->OnEnemyDamaged(enemy);
+	IUnitTask* task = unit->GetTask();
+	if (priorityArtyTasks.find(task) != priorityArtyTasks.end()) {
+		static_cast<CPriorityArtyTask*>(task)->OnEnemyDamaged(enemy);
+	} else if (fightStall.isOn && (task->GetType() == IUnitTask::Type::FIGHTER)) {
+		static_cast<IFighterTask*>(task)->OnEnemyHit(unit, enemy, circuit->GetLastFrame());  // the stall check's hit
+	}
 }
 
 IFighterTask* CMilitaryManager::EnqueueDefend(IFighterTask::FightType promote, float power)

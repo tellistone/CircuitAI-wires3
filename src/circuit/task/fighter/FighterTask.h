@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace circuit {
 
@@ -233,6 +234,37 @@ protected:
 	// The same for one unit: false too if its weapon arcs over terrain (CCircuitDef::IsHighTrajectory), as it fires
 	// from below, unseen
 	bool GetUnitSightLifts(CCircuitUnit* unit, const CEnemyInfo* enemy, float& outAimLift, float& outTargetLift) const;
+	// Line of fire from a unit standing at pos to enemy, with GetUnitSightLifts' lifts: the fine test over every
+	// heightmap square up to the enemy's footprint (quota.fight_stall.fine_lof, CTerrainManager::IsLineClearFine), else
+	// the exact sector test
+	bool IsFireLineClear(const springai::AIFloat3& pos, const CEnemyInfo* enemy, float aimLift, float targetLift) const;
+	// The same at tPos (a cell anchor)
+	bool IsFireLineClear(const springai::AIFloat3& pos, const CEnemyInfo* enemy, const springai::AIFloat3& tPos,
+			float aimLift, float targetLift) const;
+	// GetFireRange from ground at height y: with fine_lof, shorter against an enemy above it, as the engine's range test
+	// (CCircuitDef::GetRangeAbove); else flat. The second form takes the flat range
+	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float y) const {
+		return GetFireRangeFrom(unit, enemy, GetFireRange(unit, enemy), y);
+	}
+	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float range, float y) const;
+	// quota.fight_stall: units ordered on the target that stand in range without firing at it or hitting it.
+	// Each Attack pass first reads every unit (UpdateStalls): one still (within STALL_STILL of where it stopped), whose
+	// weapon hasn't fired (its reload frame unchanged) and that hasn't hit the target for stall_sec (stall_sec_hit once
+	// hit since it stopped), counted from when its weapon was last ready, is stalled. Counted: units Attack orders on the target with a spot range, within their
+	// height-aware range of it (out of range they walk or hold: IsAllHolding), and within the range of the weapon their
+	// reload is read from unless they have hit it (its longer weapon may fire unseen). As it stalls, a unit's spot
+	// is out for it (spot_ban_sec) and it is re-spotted in that pass. The group is stalled when stalled units hold
+	// stall_share of the counted power; each task then responds (attack: another side or a pass, raid and anti-heavy:
+	// a pass) and calls ResetStalls
+	void UpdateStalls(int frame);
+	bool IsGroupStalled() const { return isGroupStalled; }
+	void ResetStalls(int frame);
+	// A spot within STALL_SPOT_BAN of p is out for this unit (it stalled there)
+	bool IsSpotBanned(CCircuitUnit* unit, const springai::AIFloat3& p, int frame) const;
+public:
+	// One of our units damaged an enemy (CMilitaryManager::OnEnemyDamaged): the stall check's hit
+	void OnEnemyHit(CCircuitUnit* unit, const CEnemyInfo* enemy, int frame);
+protected:
 	// Sent to a firing spot (isRiskyOnly: a RISKY one) within 3 s: no pull-back
 	bool IsOnFreshSpot(CCircuitUnit* unit, int frame, bool isRiskyOnly) const;
 	// Centre of the firing-spot arc around the target for the whole group (radians, atan2(z, x)); false (default):
@@ -242,6 +274,10 @@ protected:
 	// prefers its own side of the firing-spot arc, as it stood beside the centre (FindFireSpot), so a group fans out
 	// across the arc rather than closing in on the target's bearing
 	virtual bool GetFireFrontCentre(springai::AIFloat3& outPos) const { return false; }
+	// A firing cell the group was routed to off the firing-spot ring (attack groups: an inner ring cell, a cliff top or
+	// face); false (default): none. FindFireSpot adds it and 4 spots round it, walked to on the group's route, and
+	// within PLANNED_CELL_BAND of it a unit is in its fire band
+	virtual bool GetPlannedFireCell(const CEnemyInfo* enemy, springai::AIFloat3& outPos) const { return false; }
 	// For the unit of claims[self]; the other claims crowd spots and back them up. arcBearing: GetFireArcBearing
 	// (nullptr: none), then the unit's own and kept spots count only if on that arc. isClose: melee's close spots
 	// (GetSpotRange), else within weapon range (Attack tries this for melee too when no close spot is safe)
@@ -323,6 +359,25 @@ protected:
 		bool isRisky;
 	};
 	std::map<CCircuitUnit*, SFireSpot> fireSpots;
+	// quota.fight_stall (UpdateStalls), per unit (pointers only compared)
+	struct SStall {
+		springai::AIFloat3 stillPos;  // where it stopped
+		int stillSince;  // frame it stopped
+		int reloadFrame;  // its weapon's reload frame when last read: a change means it fired
+		int firedFrame;  // when that last changed
+		int hitFrame;  // it last damaged the target; -1: not since the target was set
+		int damagedFrame;  // it was last damaged; -1: never
+		bool isStalled;
+	};
+	std::map<CCircuitUnit*, SStall> stalls;
+	struct SSpotBan {
+		CCircuitUnit* unit;  // only compared
+		springai::AIFloat3 pos;
+		int until;
+	};
+	std::vector<SSpotBan> spotBans;
+	const CEnemyInfo* stallTarget = nullptr;  // the target the stamps are for (only compared)
+	bool isGroupStalled = false;
 	// Other enemies with no safe close spot by them lately, until when (AttackMeleeOther; pointers only compared)
 	std::map<const CEnemyInfo*, int> meleeBans;
 	// IsCloseIn units past the target's melee cap at the last AssignMeleeTargets: ranged spots (pointers only compared)

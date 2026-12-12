@@ -412,6 +412,11 @@ void CRaidTask::Update()
 					// Every ranged unit holds (no safe spot in range) while the target is out of reach: the group would
 					// stand still for as long as FindTarget keeps choosing it. Pass on it for a while instead.
 					heldTargets[target->GetId()] = frame;
+				} else if (IsGroupStalled()) {
+					// Stalled on it (quota.fight_stall: in range, not firing): the same pass
+					circuit->DLOG("STALL raid #%i: passed", leader->GetId());
+					heldTargets[target->GetId()] = frame;
+					ResetStalls(frame);
 				}
 			}
 		}

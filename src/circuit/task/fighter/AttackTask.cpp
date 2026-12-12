@@ -49,6 +49,9 @@ using namespace springai;
 static constexpr int MAX_TARGET_ROUTES = 3;
 // A target dropped for an unsafe route approach, or that an empty route couldn't reach, isn't picked again for this long
 static constexpr int REJECTED_TARGET_FRAMES = FRAMES_PER_SEC * 6;
+// quota.fight_stall: the side a stalled group stood on (RespondToStall) is out this long, and while it is the current
+// target needs a line of fire as any other (IsSeenByUnits)
+static constexpr int STALL_REJECT_FRAMES = FRAMES_PER_SEC * 30;
 // Goals of one target route
 static constexpr size_t MAX_TARGET_GOALS = 16;
 // For this long after an escape, targets are picked (and their approach checked) at CAUTIOUS_POWER x our strength
@@ -2130,15 +2133,21 @@ bool CAttackTask::IsSeenByUnits(const CEnemyInfo* enemy, const AIFloat3& pos, fl
 	bool isSeen = false;
 	if (pos.SqDistance2D(leader->GetPos(frame)) <= SQUARE(contactSpread + range)) {  // else beyond every unit we count
 		float aimLift = 0.f, targetLift = 0.f;
+		// The current target needs none while engaged or walking in, unless the group stalled on it (RespondToStall)
 		const bool isSight = GetSightLifts(enemy, aimLift, targetLift)
-				&& !(isCurrent && ((State::ENGAGE == state) || IsApproaching()));
+				&& !(isCurrent && ((State::ENGAGE == state) || IsApproaching()) && !IsStallLifted(enemy->GetId(), frame));
 		CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
+		// A building (or a parked mobile at its anchor) with fine_lof: the fine test, as its firing spots and cells
+		// are judged (a unit at one must read it as seen); else the sector test
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		const bool isFine = isSight && GetMilitaryMgr()->GetFightStall().isFineLof && (edef != nullptr) && !edef->IsMobile();
 		const float sqRange = SQUARE(range);
 		for (const SContactUnit& u : contactUnits) {
 			const float sqDist = pos.SqDistance2D(u.pos);
 			minSqDist = std::min(minSqDist, sqDist);
 			isSeen = isSeen || ((sqDist < sqRange) && (!isSight || u.isHighTrajectory
-				|| terrainMgr->IsLineClear(u.pos, pos, aimLift, targetLift, false)));
+				|| (isFine ? IsFireLineClear(u.pos, enemy, aimLift, targetLift)
+					: terrainMgr->IsLineClear(u.pos, pos, aimLift, targetLift, false))));
 		}
 	}
 	if (outSqDist != nullptr) {
@@ -2487,7 +2496,7 @@ bool CAttackTask::FindTarget()
 		// could shoot it from is too hot
 		cells.clear();
 		if (c.hasAnchor && !isInRange && (cellChecks < MAX_CELL_CHECKS)) {
-			if (IsBanned(cellBans, id, frame)) {
+			if (IsBanned(cellBans, id, frame) || (noLofBans.find(id) != noLofBans.end())) {
 				continue;
 			}
 			++cellChecks;
@@ -2523,7 +2532,7 @@ bool CAttackTask::FindTarget()
 			routeGoals.push_back({id, rangePos, c.key});
 		}
 		for (const SFiringCell& cell : cells) {
-			routeGoals.push_back({id, c.anchor, c.key, cell.pos, cell.sector, c.epoch});
+			routeGoals.push_back({id, c.anchor, c.key, cell.pos, cell.sector, c.epoch, cell.isInner});
 		}
 		if (++targetCount >= MAX_TARGET_GOALS) {
 			break;
@@ -2534,8 +2543,11 @@ bool CAttackTask::FindTarget()
 	// near-equal targets don't flip back and forth between decisions. While engaged or walking in, a current target out
 	// of contact doesn't win over a best in contact (the fight ranks first: a best out of contact means none passed).
 	// Roaming, as any other target
+	// Not right after the group stalled on it (RespondToStall): once, it competes as any other
 	const float sqSticky = SQUARE(STICKY_DIST);
-	const bool isSticky = (prev != nullptr) && (!isFight || prev->isContact || !best->isContact)
+	const bool isUnstick = isStallUnstick && (prev != nullptr) && (prev->enemy->GetId() == stallTargetId);
+	isStallUnstick = false;
+	const bool isSticky = (prev != nullptr) && !isUnstick && (!isFight || prev->isContact || !best->isContact)
 			&& (best->key >= prev->key * sqSticky);
 	// The current target was kept above although really nearer than the best; if stickiness won't keep it
 	// either, leave it out too (all of its goals), or it would take the route
@@ -2612,16 +2624,21 @@ void CAttackTask::RequestTargetPath(const std::vector<STargetGoal>& goals)
 	const float pathRange = std::max(highestRange - eps - GetLeaderLineOffset(), eps);
 
 	// A firing cell's goal: the cell is its node (search heuristic, threat cap); its end nodes are a wedge of its
-	// sector around the target, out to our range, so the route stops about where we engage, on the cell's side
+	// sector around the target, out to our range, so the route stops about where we engage, on the cell's side.
+	// An inner ring's cell (a cliff top or face, well inside our range): a disc of inner_goal_radius round the cell
+	// itself, so the route climbs to it rather than stopping at the cliff foot, inside the wedge
 	const bool isWedge = std::any_of(goals.begin(), goals.end(), [](const STargetGoal& g) { return g.IsCell(); });
-	const float halfAngle = static_cast<float>(M_PI) / GetMilitaryMgr()->GetAttackCells().sectors;
+	const CMilitaryManager::SAttackCells& cellCfg = GetMilitaryMgr()->GetAttackCells();
+	const float halfAngle = static_cast<float>(M_PI) / cellCfg.sectors;
 	F3Vec goalPos;
 	std::vector<SGoalShape> shapes;  // none if no goal is a wedge
 	goalPos.reserve(goals.size());
 	for (const STargetGoal& g : goals) {
 		goalPos.push_back(g.IsCell() ? g.cell : g.pos);
 		if (isWedge) {
-			shapes.push_back(g.IsCell() ? SGoalShape::Wedge(g.pos, pathRange, g.cell, halfAngle) : SGoalShape::Disc());
+			shapes.push_back(!g.IsCell() ? SGoalShape::Disc()
+					: g.isInner ? SGoalShape::Wedge(g.cell, cellCfg.innerGoalRadius, g.cell, static_cast<float>(M_PI))
+					: SGoalShape::Wedge(g.pos, pathRange, g.cell, halfAngle));
 		}
 	}
 	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathMultiQuery(
@@ -2740,6 +2757,7 @@ void CAttackTask::ApplyTargetPath(const CQueryPathMulti* query, const std::vecto
 		// With its cell: the side we'll fight it from; the goal is then its anchor (the wedges' centre). A disc: where
 		// range is measured from (Decide reuses it with the same)
 		KeepRoute(reached->GetId(), (cell != nullptr) ? hit.pos : position, cell, hit.sector, hit.epoch);
+		lastRoute.isInner = (cell != nullptr) && hit.isInner;  // GetPlannedFireCell
 	}
 }
 
@@ -3094,9 +3112,17 @@ void CAttackTask::Engage(int frame)
 	engageFrame = frame;  // IsRallyFighting
 	Attack(frame);
 	// Every unit holds off the target (no safe firing spot) while out of its range: the next pick passes on it
-	// (6, 12, 24 s, as cell bans) instead of the group standing still. Not while banned: no level-up from a re-check
-	if ((target != nullptr) && IsAllHolding() && !IsBanned(heldBans, target->GetId(), frame)) {
-		Ban(heldBans, target, -1, frame);
+	// (6, 12, 24 s, as cell bans) instead of the group standing still. Not while banned: no level-up from a re-check.
+	// The group stalls on it (quota.fight_stall: in range, not firing): RespondToStall
+	if (target != nullptr) {
+		if (IsAllHolding()) {
+			if (!IsBanned(heldBans, target->GetId(), frame)) {
+				Ban(heldBans, target, -1, frame);
+			}
+		} else if (IsGroupStalled()) {
+			RespondToStall(frame);
+			ResetStalls(frame);
+		}
 	}
 	// Stragglers (IsOutOfReach) got no attack order. One without an active path (e.g. it merged in while we were
 	// engaged: it took the leader's waiting travel state) would idle where it is: walk it to the leader, along the
@@ -3109,6 +3135,50 @@ void CAttackTask::Engage(int frame)
 			MoveUnitTo(unit, leaderPos, frame);
 		}
 	}
+}
+
+void CAttackTask::RespondToStall(int frame)
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	const ICoreUnit::Id id = target->GetId();
+	CCircuitDef* edef = target->GetCircuitDef();
+	const char* name = (edef != nullptr) ? edef->GetDef()->GetName() : "blip";
+	AIFloat3 anchor;
+	int epoch;
+	if (target->IsInRadarOrLOS() && GetCellAnchor(target, frame, anchor, epoch)) {
+		// A cell target in view: the side the leader stands on is out a while (and the planned side, if another), so
+		// the next pick routes to another side's firing cell, or passes on it if none is left. Until then it needs a
+		// line of fire while current, and isn't kept for stickiness at the next pick
+		const CMilitaryManager::SAttackCells& cfg = GetMilitaryMgr()->GetAttackCells();
+		const AIFloat3 d = leader->GetPos(frame) - anchor;
+		const float twoPi = 2.f * static_cast<float>(M_PI);
+		float angle = (d.SqLength2D() > 1.f) ? atan2f(d.z, d.x) : 0.f;
+		if (angle < 0.f) {
+			angle += twoPi;
+		}
+		const int sector = std::min(static_cast<int>(angle * cfg.sectors / twoPi), cfg.sectors - 1);
+		const int until = frame + STALL_REJECT_FRAMES;
+		rejectedUntil[{id, sector}] = {until, epoch};
+		if (lastRoute.IsCell() && (lastRoute.targetId == id) && (lastRoute.sector != sector)) {
+			rejectedUntil[{id, lastRoute.sector}] = {until, epoch};
+		}
+		stallTargetId = id;
+		stallUntil = until;
+		isStallUnstick = true;
+		circuit->DLOG("STALL attack #%i on %s: side %i out for %i s, another side or another target", leader->GetId(),
+				name, sector, STALL_REJECT_FRAMES / FRAMES_PER_SEC);
+		return;
+	}
+	// A mobile target, or one out of view: pass on it, as when every unit holds off it
+	if (!IsBanned(heldBans, id, frame)) {
+		Ban(heldBans, target, -1, frame);
+		circuit->DLOG("STALL attack #%i on %s: passed (held ban)", leader->GetId(), name);
+	}
+}
+
+bool CAttackTask::IsStallLifted(ICoreUnit::Id id, int frame) const
+{
+	return (id == stallTargetId) && (frame < stallUntil);
 }
 
 void CAttackTask::HoldPosition(bool isWalk)
