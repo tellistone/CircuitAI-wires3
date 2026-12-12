@@ -242,9 +242,11 @@ CMicroPather::~CMicroPather()
  * New: make sure that moveThreatFun doesn't return values below 0.0
  */
 void CMicroPather::SetMapData(const bool* canMoveArray, const float* threatArray,
-		const CostFunc& moveFun, const CostFunc& threatFun, const FloatVec& heightMap, float threatFloor)
+		const CostFunc& moveFun, const CostFunc& threatFun, const FloatVec& heightMap, float threatFloor,
+		bool isSumRefine)
 {
 	this->threatFloor  = std::max(threatFloor, THREAT_EPSILON);
+	this->isSumRefine  = isSumRefine;
 	this->canMoveArray = canMoveArray;
 	this->threatArray  = threatArray;
 	this->moveFun      = moveFun;
@@ -1041,33 +1043,53 @@ size_t CMicroPather::RefinePath(IndexVec& path)
 
 	const float moveCost = moveFun(path[0]) + MOVE_EPSILON;
 
+	// isSumRefine: a line may replace the path up to path[m] only if it costs no more (summed as the search does,
+	// diagonal steps x SQRT_2). Else no cell on it may cost more than the start's, which a ridge discount would
+	// tie to the cell the unit happens to stand on
+	std::vector<float> pathCost;
+	auto stepCost = [this](int index, bool isDiagonal) {
+		return (COST_BASE + moveFun(index)) * (isDiagonal ? SQRT_2 : 1.f);
+	};
+	if (isSumRefine) {
+		pathCost.resize(path.size(), 0.f);
+		int xa, ya, xb, yb;
+		for (size_t i = 1; i < path.size(); ++i) {
+			graph.PathIndex2MoveXY(path[i - 1], &xa, &ya);
+			graph.PathIndex2MoveXY(path[i], &xb, &yb);
+			pathCost[i] = pathCost[i - 1] + stepCost(path[i], (xa != xb) && (ya != yb));
+		}
+	}
+
 	// All octant line draw
-	auto IsStraightLine = [this, x0, y0, moveCost](int index) {  // threatFloor: THREAT_EPSILON unless set
+	auto IsStraightLine = [this, x0, y0, moveCost, &path, &pathCost, &stepCost](int m) {  // threatFloor: THREAT_EPSILON unless set
 		// TODO: Remove node<->(x,y) conversions;
 		//       Use Bresenham's 1-octant line algorithm
 		int x1, y1;
-		graph.PathIndex2MoveXY(index, &x1, &y1);
+		graph.PathIndex2MoveXY(path[m], &x1, &y1);
 
 		const int dx =  abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 		const int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
 		int err = dx + dy;  // error value e_xy
+		float lineCost = 0.f;
 		for (int x = x0, y = y0;;) {
 			const int e2 = 2 * err;
+			int moves = 0;
 			if (e2 >= dy) {  // e_xy + e_x > 0
 				if (x == x1) break;
-				err += dy; x += sx;
+				err += dy; x += sx; ++moves;
 			}
 			if (e2 <= dx) {  // e_xy + e_y < 0
 				if (y == y1) break;
-				err += dx; y += sy;
+				err += dx; y += sy; ++moves;
 			}
 
 			int idx = CanMoveNode2Index(graph.MoveXY2MoveNode(x, y));
-			if ((idx < 0) || (threatArray[idx] > threatFloor) || (moveFun(idx) > moveCost)) {
+			if ((idx < 0) || (threatArray[idx] > threatFloor) || (!isSumRefine && (moveFun(idx) > moveCost))) {
 				return false;
 			}
+			lineCost += isSumRefine ? stepCost(idx, moves > 1) : 0.f;
 		}
-		return true;
+		return !isSumRefine || (lineCost <= pathCost[m] + MOVE_EPSILON);
 	};
 
 	int l = 1;
@@ -1075,7 +1097,7 @@ size_t CMicroPather::RefinePath(IndexVec& path)
 
 	while (l <= r) {
 		int m = (l + r) / 2;  // floor
-		if (IsStraightLine(path[m])) {
+		if (IsStraightLine(m)) {
 			l = m + 1;  // ignore left half
 		} else {
 			r = m - 1;  // ignore right half

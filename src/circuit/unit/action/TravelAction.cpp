@@ -10,6 +10,7 @@
 #include "unit/CircuitDef.h"
 #include "task/UnitTask.h"
 #include "task/fighter/Formation.h"
+#include "terrain/TerrainManager.h"
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
@@ -112,6 +113,14 @@ int ITravelAction::CalcSpeedStep(float& stepSpeed)
 
 	isForce = false;
 	return pathMaxIndex;
+}
+
+AIFloat3 ITravelAction::GetStepPos(CCircuitAI* circuit, int step, int pathMaxIndex) const
+{
+	const AIFloat3& pos = pPath->posPath[step];
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const CCircuitDef* cdef = static_cast<CCircuitUnit*>(ownerList)->GetCircuitDef();
+	return ((step < pathMaxIndex) && (terrainMgr->GetHighGround(cdef) > 0.f)) ? terrainMgr->GetCrestPos(pos) : pos;
 }
 
 bool ITravelAction::TryFormationOrder(CCircuitAI* circuit)

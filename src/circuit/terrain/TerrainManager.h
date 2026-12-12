@@ -39,6 +39,17 @@ public:
 private:
 	CCircuitAI* circuit;
 	void ReadConfig();
+	float spiderHighGround = 0.f;  // behaviour.json "spider_high_ground"
+
+public:
+	// behaviour.json "spider_high_ground" for a unit of this type (CCircuitDef::IsHighGround: all-terrain, not
+	// amphibious, not a suicide unit), else 0: its ridge discount on routes (CPathFinder::FillMapData) and
+	// firing spots (IFighterTask::FindFireSpot)
+	float GetHighGround(const CCircuitDef* cdef) const { return cdef->IsHighGround() ? spiderHighGround : 0.f; }
+	float GetRidgeShare(const springai::AIFloat3& pos) const;  // STerrainMapSector::GetRidgeShare at pos
+	// The crest of pos's sector if that is a ridge (prominence > 0) rising at least 8 elmos above the centre and not
+	// under one of our structures, else pos
+	springai::AIFloat3 GetCrestPos(const springai::AIFloat3& pos) const;
 
 public:
 	static inline int GetTerrainWidth() { return springai::AIFloat3::maxxpos; }

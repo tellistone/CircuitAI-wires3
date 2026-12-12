@@ -358,6 +358,9 @@ public:
 	// it is no threat on the raid view (CEnemyUnit::UpdateReload)
 	void SetReloadThreat(bool value) { isReloadThreat = value; }
 	bool IsReloadThreat() const { return isReloadThreat; }
+	// Prefers local ridges while behaviour.json "spider_high_ground" is on (CTerrainManager::GetHighGround)
+	void SetHighGround(bool value) { isHighGround = value; }
+	bool IsHighGround() const { return isHighGround; }
 	// A heavy or commander a unit of this type can shoot: role, target category, anti-static, air
 	bool IsQuarry(const CCircuitDef* edef) const;
 	int GetCategory() const { return category; }
@@ -591,6 +594,7 @@ private:
 	SFireWeapon soleFire;  // GetSoleFireWeapon: the last one read
 	int fireCount = 0;
 	bool isReloadThreat = false;  // IsReloadThreat
+	bool isHighGround = false;  // IsHighGround
 	int category;
 	int targetCategory;
 	int noChaseCategory;

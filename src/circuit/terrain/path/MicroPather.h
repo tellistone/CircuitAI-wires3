@@ -227,6 +227,7 @@ namespace NSMicroPather {
 			CostFunc threatFun;
 			const FloatVec* heightMap;
 			float threatFloor = 0.f;  // threat at or below this counts as none when straightening the path
+			bool isSumRefine = false;  // straightening by summed cost (RefinePath)
 
 			int mapSizeX;
 			int mapSizeY;
@@ -240,7 +241,7 @@ namespace NSMicroPather {
 
 			void SetMapData(const bool* canMoveArray, const float* threatArray,
 					const CostFunc& moveFun, const CostFunc& threatFun, const FloatVec& heightMap,
-					float threatFloor = 0.f);
+					float threatFloor = 0.f, bool isSumRefine = false);
 			int FindBestPathToAnyGivenPoint(void* startNode, VoidVec& endNodes, VoidVec& targets, float maxThreat,
 					IndexVec* path, float* cost);
 			int FindBestPathToPointOnRadius(void* startNode, void* endNode, int radius, float maxThreat, TestFunc hitTest,

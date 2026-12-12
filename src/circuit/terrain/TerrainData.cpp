@@ -320,6 +320,7 @@ void CTerrainData::Init(CCircuitAI* circuit)
 			sector[i].percentLand *= 100.0 / (convertStoHM * convertStoHM);
 
 			sector[i].isWater = (sector[i].percentLand <= 50.0);
+			ReadRelief(sector[i], x, z, standardHeightMap);
 
 			for (auto& it : immobileType) {
 				if ((it.canHover && (it.maxElevation >= sector[i].maxElevation) && !waterIsAVoid) ||
@@ -332,6 +333,7 @@ void CTerrainData::Init(CCircuitAI* circuit)
 		}
 	}
 
+	UpdateProminence(sector);
 	percentLand *= 100.0 / (sectorXSize * convertStoHM * sectorZSize * convertStoHM);
 
 	for (auto& it : immobileType) {
@@ -651,6 +653,61 @@ void CTerrainData::DelegateAuthority(CCircuitAI* curOwner)
 	}
 }
 
+void CTerrainData::ReadRelief(STerrainMapSector& s, int x, int z, const FloatVec& heightMap) const
+{
+	const int stoSM = convertStoP / 16;
+	const int stoHM = convertStoP / 8;
+	const int slopeMapXSize = sectorXSize * stoSM;
+	const int heightMapXSize = sectorXSize * stoHM;
+
+	float sum = 0.f;
+	for (int zS = z * stoSM; zS < (z + 1) * stoSM; ++zS) {
+		for (int xS = x * stoSM; xS < (x + 1) * stoSM; ++xS) {
+			sum += slopeMap[zS * slopeMapXSize + xS];
+		}
+	}
+	s.meanSlope = sum / (stoSM * stoSM);
+
+	sum = 0.f;
+	s.crest = s.position;
+	s.crest.y = -std::numeric_limits<float>::max();
+	for (int zH = z * stoHM; zH < (z + 1) * stoHM; ++zH) {
+		for (int xH = x * stoHM; xH < (x + 1) * stoHM; ++xH) {
+			const float h = heightMap[zH * heightMapXSize + xH];
+			sum += std::max(h, 0.f);
+			if (s.crest.y < h) {
+				s.crest = AIFloat3(xH * SQUARE_SIZE, h, zH * SQUARE_SIZE);
+			}
+		}
+	}
+	s.meanHeight = sum / (stoHM * stoHM);
+}
+
+void CTerrainData::UpdateProminence(std::vector<STerrainMapSector>& sector) const
+{
+	// Summed-area table of mean heights: the mean of any box in O(1)
+	const int w = sectorXSize;
+	const int h = sectorZSize;
+	std::vector<double> sat((w + 1) * (h + 1), 0.0);
+	for (int z = 0; z < h; ++z) {
+		for (int x = 0; x < w; ++x) {
+			sat[(z + 1) * (w + 1) + x + 1] = sector[z * w + x].meanHeight
+					+ sat[z * (w + 1) + x + 1] + sat[(z + 1) * (w + 1) + x] - sat[z * (w + 1) + x];
+		}
+	}
+	const int r = std::max(2, 256 / convertStoP);  // cells either side
+	for (int z = 0; z < h; ++z) {
+		const int z0 = std::max(z - r, 0), z1 = std::min(z + r + 1, h);
+		for (int x = 0; x < w; ++x) {
+			const int x0 = std::max(x - r, 0), x1 = std::min(x + r + 1, w);
+			const double box = sat[z1 * (w + 1) + x1] - sat[z0 * (w + 1) + x1] - sat[z1 * (w + 1) + x0]
+					+ sat[z0 * (w + 1) + x0];
+			STerrainMapSector& s = sector[z * w + x];
+			s.prominence = s.meanHeight - box / ((z1 - z0) * (x1 - x0));
+		}
+	}
+}
+
 void CTerrainData::EnqueueUpdate()
 {
 	SCOPED_TIME(*gameAttribute->GetCircuits().begin(), __PRETTY_FUNCTION__);
@@ -792,6 +849,7 @@ void CTerrainData::UpdateAreas()
 			sector[i].percentLand *= 100.0 / (convertStoHM * convertStoHM);
 
 			sector[i].isWater = (sector[i].percentLand <= 50.0);
+			ReadRelief(sector[i], x, z, standardHeightMap);
 
 			for (auto& it : immobileType) {
 				if ((it.canHover && (it.maxElevation >= sector[i].maxElevation) && !waterIsAVoid) ||
@@ -806,6 +864,9 @@ void CTerrainData::UpdateAreas()
 		}
 	}
 
+	if (!changedSectors.empty()) {
+		UpdateProminence(sector);
+	}
 	percentLand = tmpPercentLand * 100.0 / (sectorXSize * convertStoHM * sectorZSize * convertStoHM);
 	isHeightChanged = isHeightChanged || !changedSectors.empty();  // until the main thread takes it
 

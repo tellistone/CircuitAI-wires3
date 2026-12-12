@@ -35,7 +35,6 @@ namespace circuit {
 using namespace springai;
 using namespace NSMicroPather;
 
-#define SPIDER_SLOPE		0.99f
 
 std::vector<int> CPathFinder::blockArray;
 
@@ -413,19 +412,24 @@ void CPathFinder::FillMapData(IPathQuery* query, CCircuitUnit* unit, CThreatMap*
 	float* threatArray;
 	CostFunc moveFun;
 	CostFunc threatFun;
+	// spider_high_ground (CTerrainManager::GetHighGround): the mean slope of a cell in place of its steepest (it
+	// prices climbing time, while the steepest makes a small ridge dearer than flat ground), less a ridge discount below
+	const float hiGround = (unit->GetManager() == nullptr) ? 0.f
+			: unit->GetManager()->GetCircuit()->GetTerrainManager()->GetHighGround(cdef);
+	float STerrainMapSector::* slope = (hiGround > 0.f) ? &STerrainMapSector::meanSlope : &STerrainMapSector::maxSlope;
 	// TODO: Re-organize and pre-calculate moveFun for each move-type
 	if ((unit->GetPos(frame).y < .0f) && !cdef->IsSonarStealth()) {
 		threatArray = amphThreat;  // cloak doesn't work under water
-		moveFun = [&sectors, maxSlope](int index) {
-			return (sectors[index].isWater ? 2.f : 0.f) + 2.f * sectors[index].maxSlope / maxSlope;
+		moveFun = [&sectors, maxSlope, slope](int index) {
+			return (sectors[index].isWater ? 2.f : 0.f) + 2.f * sectors[index].*slope / maxSlope;
 		};
 		threatFun = [threatArray](int index) {
 			return 2.f * threatArray[index];
 		};
 	} else if (allowCloak && IFighterTask::IsCloakRouteUnit(unit)) {  // cloaked, and its task trusts the cloak
 		threatArray = threatMap->GetCloakThreatArray();
-		moveFun = [&sectors, maxSlope](int index) {
-			return sectors[index].maxSlope / maxSlope;
+		moveFun = [&sectors, maxSlope, slope](int index) {
+			return sectors[index].*slope / maxSlope;
 		};
 		threatFun = [threatArray](int index) {
 			return threatArray[index];
@@ -460,15 +464,22 @@ void CPathFinder::FillMapData(IPathQuery* query, CCircuitUnit* unit, CThreatMap*
 		}
 	} else {
 		threatArray = surfThreat;
-		moveFun = [&sectors, maxSlope](int index) {
-			return sectors[index].isWater ? 0.f : (2.f * sectors[index].maxSlope / maxSlope);
+		moveFun = [&sectors, maxSlope, slope](int index) {
+			return sectors[index].isWater ? 0.f : (2.f * sectors[index].*slope / maxSlope);
 		};
 		threatFun = [threatArray](int index) {
 			return 2.f * threatArray[index];
 		};
 	}
 
+	if (hiGround > 0.f) {  // up to hiGround off on ridges: flat ground costs as before (and A* searches it as fast)
+		moveFun = [&sectors, hiGround, fun = std::move(moveFun)](int index) {
+			return fun(index) - hiGround * sectors[index].GetRidgeShare();
+		};
+	}
+
 	query->Init(moveArray, threatArray, std::move(moveFun), std::move(threatFun), unit);
+	query->SetSumRefine(hiGround > 0.f);
 }
 
 void CPathFinder::RunPathSingle(const std::shared_ptr<IPathQuery>& query, PathCallback&& onComplete)
@@ -548,7 +559,8 @@ void CPathFinder::MakePath(IPathQuery* query, NSMicroPather::CMicroPather* micro
 	CTerrainData::CorrectPosition(startPos);
 	CTerrainData::CorrectPosition(endPos);
 
-	micropather->SetMapData(canMoveArray, threatArray, moveFun, threatFun, heightMap, q->GetThreatFloor());
+	micropather->SetMapData(canMoveArray, threatArray, moveFun, threatFun, heightMap, q->GetThreatFloor(),
+			q->IsSumRefine());
 	if (micropather->FindBestPathToPointOnRadius(Pos2MoveNode(startPos), Pos2MoveNode(endPos),
 			radius, maxThreat, hitTest, &iPath.path, &pathCost) == CMicroPather::SOLVED)
 	{
@@ -725,7 +737,8 @@ void CPathFinder::FindBestPath(IPathQuery* query, NSMicroPather::CMicroPather* m
 
 	CTerrainData::CorrectPosition(startPos);
 
-	micropather->SetMapData(canMoveArray, threatArray, moveFun, threatFun, heightMap, q->GetThreatFloor());
+	micropather->SetMapData(canMoveArray, threatArray, moveFun, threatFun, heightMap, q->GetThreatFloor(),
+			q->IsSumRefine());
 	if (micropather->FindBestPathToAnyGivenPoint(Pos2MoveNode(startPos), endNodes, nodeTargets,
 			maxThreat, &iPath.path, &pathCost) == CMicroPather::SOLVED)
 	{

@@ -1092,6 +1092,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **Spiders prefer small local ridges (`spider_high_ground`, new; shipped 0.2, default 0 = off).** All-terrain units
+  (spiders and Weavers; not amphibious or suicide units, so not Imps) route over ridges where it costs little:
+  a path cell whose mean height stands 40 elmos or more above the ground about 256 elmos around costs up to this much
+  less (flat ground costs as before, so open-ground searches are no slower), on every route. Their slope cost uses the
+  cell's mean slope instead of its steepest, which matches the engine's uphill slowdown and keeps a ridge's flanks from
+  outweighing the ridge. Path straightening for them compares summed costs, so the first waypoint doesn't flip as a
+  unit steps on and off a ridge. Move orders go to the crest of ridge cells (the path itself is unchanged, so
+  formations aren't affected), and firing spots prefer ridges and move up to the crest of their cell when still in
+  range. Prominence is recomputed over the whole map after terraform.
+
 - **Raid defence can end at a game time (`quota.raid_defence.max_sec`, new; 0 = no cap, shipped 0).** It switches off
   for good once the ally team's finished mexes reach `mex_share` of the map's spots or the game time reaches
   `max_sec`, whichever comes first. The `RAIDDEF over` log line says which.

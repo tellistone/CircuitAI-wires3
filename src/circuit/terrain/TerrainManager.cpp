@@ -88,6 +88,24 @@ CTerrainManager::~CTerrainManager()
 #endif
 }
 
+float CTerrainManager::GetRidgeShare(const AIFloat3& pos) const
+{
+	const int sIndex = GetSectorIndex(pos);
+	return terrainData->IsSectorValid(sIndex) ? GetSector(sIndex).GetRidgeShare() : 0.f;
+}
+
+AIFloat3 CTerrainManager::GetCrestPos(const AIFloat3& pos) const
+{
+	constexpr float CREST_RISE = 8.f;
+	const int sIndex = GetSectorIndex(pos);
+	if (!terrainData->IsSectorValid(sIndex)) {
+		return pos;
+	}
+	const STerrainMapSector& s = GetSector(sIndex);
+	const bool isOnStruct = blockingMap.IsStruct(s.crest.x / (SQUARE_SIZE * 2), s.crest.z / (SQUARE_SIZE * 2));
+	return ((s.prominence > 0.f) && (s.crest.y >= s.position.y + CREST_RISE) && !isOnStruct) ? s.crest : pos;
+}
+
 void CTerrainManager::ReadConfig()
 {
 	/*
@@ -108,6 +126,20 @@ void CTerrainManager::ReadConfig()
 	const Json::Value& root = circuit->GetSetupManager()->GetConfig();
 	const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
 	const Json::Value& block = root["building"];
+
+	spiderHighGround = root.get("spider_high_ground", 0.f).asFloat();
+	if ((spiderHighGround < 0.f) || (spiderHighGround > 0.5f)) {
+		circuit->LOG("CONFIG %s: spider_high_ground %.2f is outside 0..0.5", cfgName.c_str(), spiderHighGround);
+		spiderHighGround = utils::clamp(spiderHighGround, 0.f, 0.5f);
+	}
+	if (spiderHighGround > 0.f) {
+		circuit->LOG("spider_high_ground: %.2f", spiderHighGround);
+	}
+	for (CCircuitDef& cdef : circuit->GetCircuitDefs()) {
+		const STerrainMapMobileType* mt = GetMobileTypeById(cdef.GetMobileId());
+		cdef.SetHighGround((mt != nullptr) && (mt->maxSlope > SPIDER_SLOPE) && !cdef.IsAmphibious()
+				&& !cdef.GetDef()->IsAbleToKamikaze());
+	}
 	SBlockingMap::StructTypes& structTypes = SBlockingMap::GetStructTypes();
 	SBlockingMap::StructMasks& structMasks = SBlockingMap::GetStructMasks();
 	const std::array<std::string, 2> blockNames = {"rectangle", "circle"};
