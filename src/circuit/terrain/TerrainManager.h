@@ -165,10 +165,18 @@ public:
 	// The same between two positions, aimed aimLift above 'from' at targetLift above 'to'. The ends' heights: their
 	// sectors' highest points, as target routes (a route node knows only its sector), or isExact: the ground under them,
 	// never above that, so a stricter test (firing spots). Water counts as its surface.
-	// For a unit that walks to where a route ended. A fixed spot (chokepoint towers) uses CSpotScorer::IsClearLine, a
-	// finer ray: looser than this, so a pick by one could fail the other at the same spot
+	// For a unit that walks to where a route ended. Where it stands is checked by IsLineClearFine (a fixed spot too:
+	// chokepoint towers, CSpotScorer::IsClearLine), looser than this, so a pick by one could fail the other there
 	bool IsLineClear(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
 			bool isExact) const;
+	// The fine test (lof::IsLineClear): the straight line from aimLift above the ground under 'from' to targetLift above
+	// the ground under 'to', over every heightmap square it crosses, the ends' own sectors included, up to stopShort
+	// short of 'to' (the target's footprint, or a shot's splash); arc > 0: a Cannon's shell, bowed up that much x
+	// t(1 - t) (lof::IsLineClear). For a unit that stands where it is checked: firing spots, firing cells, a group's
+	// line of fire to a structure, tower spots. Water counts as its surface. About 0.1 us a 400-elmo line
+	// (util/lof_test.cpp)
+	bool IsLineClearFine(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
+			float stopShort, float arc = 0.f) const;
 	bool CanMoveToPos(STerrainMapArea* area, const springai::AIFloat3& destination);
 	// A unit of the area walks straight from 'from' to 'to', not the long way round a cliff or a lake: the sectors on
 	// the line ('from''s own excluded) are ones it can move on (CanMoveToPos). Where the ground at the ends differs by
@@ -239,6 +247,8 @@ public:
 private:
 	SAreaData* areaData;
 	CTerrainData* terrainData;
+	// The highest sector of areaData (IsLineClearFine); < 0: read it again (UpdateAreaUsers swapped the area data)
+	mutable float lofMapMax = -1.f;
 
 public:
 	bool IsEnemyInArea(STerrainMapArea* area) const {
