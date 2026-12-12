@@ -397,6 +397,8 @@ public:
 	}
 	// The range of the weapon a unit's reload is read from (CCircuitUnit::GetReloadFrame: its shortest-range one)
 	float GetReloadWeaponRange() const { return reloadWeaponRange; }
+	// Frames: the slowest reload of its weapons, manual-fire and shields aside (UpdateStalls waits on it with several)
+	int GetLongestReload() const { return longestReload; }
 
 	bool IsMobile()        const { return speed > .1f; }
 	bool IsAbleToFly()     const { return isAbleToFly; }
@@ -575,6 +577,7 @@ private:
 	float landHeightMod = 0.2f;  // GetRangeAbove: the longest land weapon's heightmod
 	float landCylinder = 0.f;  // and its cylinder targeting (0: a sphere)
 	float reloadWeaponRange = 0.f;  // GetReloadWeaponRange
+	int longestReload = 0;  // GetLongestReload
 	RangeType maxRangeType;
 	std::array<float, static_cast<RangeT>(RangeType::_SIZE_)> maxRange;
 	std::array<int, static_cast<ThreatT>(ThreatType::_SIZE_)> threatRange;

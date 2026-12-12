@@ -458,6 +458,7 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 
 		aoe = std::max(aoe, wd->GetAreaOfEffect());
 		if (!wd->IsManualFire() && !wd->IsShield()) {  // GetFireAoe: its radius weighted by its dps
+			longestReload = std::max(longestReload, int(reloadTime * FRAMES_PER_SEC));
 			const double wpDps = dps - prevDps;
 			fireDps += wpDps;
 			fireAoeDps += wpDps * wd->GetAreaOfEffect();

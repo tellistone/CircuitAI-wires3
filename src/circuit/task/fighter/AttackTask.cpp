@@ -49,9 +49,12 @@ using namespace springai;
 static constexpr int MAX_TARGET_ROUTES = 3;
 // A target dropped for an unsafe route approach, or that an empty route couldn't reach, isn't picked again for this long
 static constexpr int REJECTED_TARGET_FRAMES = FRAMES_PER_SEC * 6;
-// quota.fight_stall: the side a stalled group stood on (RespondToStall) is out this long, and while it is the current
-// target needs a line of fire as any other (IsSeenByUnits)
+// quota.fight_stall: the side a stalled group stood on (RespondToStall) is out this long, doubling (up to
+// STALL_REJECT_MAX_LEVEL) each stall on the same target within STALL_LEVEL_RESET_FRAMES of the last; while it is out the
+// current target needs a line of fire as any other (IsSeenByUnits)
 static constexpr int STALL_REJECT_FRAMES = FRAMES_PER_SEC * 30;
+static constexpr int STALL_REJECT_MAX_LEVEL = 2;
+static constexpr int STALL_LEVEL_RESET_FRAMES = FRAMES_PER_SEC * 240;
 // Goals of one target route
 static constexpr size_t MAX_TARGET_GOALS = 16;
 // For this long after an escape, targets are picked (and their approach checked) at CAUTIOUS_POWER x our strength
@@ -2140,13 +2143,14 @@ bool CAttackTask::IsSeenByUnits(const CEnemyInfo* enemy, const AIFloat3& pos, fl
 		// A building (or a parked mobile at its anchor) with fine_lof: the fine test, as its firing spots and cells
 		// are judged (a unit at one must read it as seen); else the sector test
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		const bool isFine = isSight && GetMilitaryMgr()->GetFightStall().isFineLof && (edef != nullptr) && !edef->IsMobile();
+		const bool isFine = isSight && IsFineLof() && (edef != nullptr) && !edef->IsMobile();
+		CCircuitDef* ldef = leader->GetCircuitDef();
 		const float sqRange = SQUARE(range);
 		for (const SContactUnit& u : contactUnits) {
 			const float sqDist = pos.SqDistance2D(u.pos);
 			minSqDist = std::min(minSqDist, sqDist);
 			isSeen = isSeen || ((sqDist < sqRange) && (!isSight || u.isHighTrajectory
-				|| (isFine ? IsFireLineClear(u.pos, enemy, aimLift, targetLift)
+				|| (isFine ? IsFireLineClear(u.pos, ldef, enemy, enemy->GetFightPos(), aimLift, targetLift)
 					: terrainMgr->IsLineClear(u.pos, pos, aimLift, targetLift, false))));
 		}
 	}
@@ -2496,7 +2500,7 @@ bool CAttackTask::FindTarget()
 		// could shoot it from is too hot
 		cells.clear();
 		if (c.hasAnchor && !isInRange && (cellChecks < MAX_CELL_CHECKS)) {
-			if (IsBanned(cellBans, id, frame) || (noLofBans.find(id) != noLofBans.end())) {
+			if (IsBanned(cellBans, id, frame)) {
 				continue;
 			}
 			++cellChecks;
@@ -2543,11 +2547,8 @@ bool CAttackTask::FindTarget()
 	// near-equal targets don't flip back and forth between decisions. While engaged or walking in, a current target out
 	// of contact doesn't win over a best in contact (the fight ranks first: a best out of contact means none passed).
 	// Roaming, as any other target
-	// Not right after the group stalled on it (RespondToStall): once, it competes as any other
 	const float sqSticky = SQUARE(STICKY_DIST);
-	const bool isUnstick = isStallUnstick && (prev != nullptr) && (prev->enemy->GetId() == stallTargetId);
-	isStallUnstick = false;
-	const bool isSticky = (prev != nullptr) && !isUnstick && (!isFight || prev->isContact || !best->isContact)
+	const bool isSticky = (prev != nullptr) && (!isFight || prev->isContact || !best->isContact)
 			&& (best->key >= prev->key * sqSticky);
 	// The current target was kept above although really nearer than the best; if stickiness won't keep it
 	// either, leave it out too (all of its goals), or it would take the route
@@ -3148,7 +3149,15 @@ void CAttackTask::RespondToStall(int frame)
 	if (target->IsInRadarOrLOS() && GetCellAnchor(target, frame, anchor, epoch)) {
 		// A cell target in view: the side the leader stands on is out a while (and the planned side, if another), so
 		// the next pick routes to another side's firing cell, or passes on it if none is left. Until then it needs a
-		// line of fire while current, and isn't kept for stickiness at the next pick
+		// line of fire while current (so the group, out of contact, keeps it only by stickiness against no better).
+		// Again on it soon: longer, so a target with no working side is passed for good rather than tried in turn
+		for (auto it = stallLevels.begin(); it != stallLevels.end();) {
+			it = (frame >= it->second.frame + STALL_LEVEL_RESET_FRAMES) ? stallLevels.erase(it) : std::next(it);
+		}
+		auto lit = stallLevels.find(id);
+		const int level = (lit == stallLevels.end()) ? 0 : std::min(lit->second.level + 1, STALL_REJECT_MAX_LEVEL);
+		stallLevels[id] = {level, frame};
+		const int rejectFrames = STALL_REJECT_FRAMES << level;
 		const CMilitaryManager::SAttackCells& cfg = GetMilitaryMgr()->GetAttackCells();
 		const AIFloat3 d = leader->GetPos(frame) - anchor;
 		const float twoPi = 2.f * static_cast<float>(M_PI);
@@ -3157,16 +3166,15 @@ void CAttackTask::RespondToStall(int frame)
 			angle += twoPi;
 		}
 		const int sector = std::min(static_cast<int>(angle * cfg.sectors / twoPi), cfg.sectors - 1);
-		const int until = frame + STALL_REJECT_FRAMES;
+		const int until = frame + rejectFrames;
 		rejectedUntil[{id, sector}] = {until, epoch};
 		if (lastRoute.IsCell() && (lastRoute.targetId == id) && (lastRoute.sector != sector)) {
 			rejectedUntil[{id, lastRoute.sector}] = {until, epoch};
 		}
 		stallTargetId = id;
 		stallUntil = until;
-		isStallUnstick = true;
-		circuit->DLOG("STALL attack #%i on %s: side %i out for %i s, another side or another target", leader->GetId(),
-				name, sector, STALL_REJECT_FRAMES / FRAMES_PER_SEC);
+		circuit->DLOG("STALL attack #%i on %s: side %i out for %i s (stall %i in a row), another side or another target",
+				leader->GetId(), name, sector, rejectFrames / FRAMES_PER_SEC, level + 1);
 		return;
 	}
 	// A mobile target, or one out of view: pass on it, as when every unit holds off it

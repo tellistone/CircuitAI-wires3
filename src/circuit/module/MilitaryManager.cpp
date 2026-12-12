@@ -1163,8 +1163,8 @@ void CMilitaryManager::ReadConfig()
 		} else if (!qrings.isNull()) {
 			circuit->LOG("CONFIG %s: quota.attack_static_cells.rings must be 2 to 4 numbers 0..1, using [0.9, 0.7]", cfgName.c_str());
 		}
-		c.innerGoalRadius = num("inner_goal_radius", 96.f, SQUARE_SIZE * 4, 512.f);
-		c.noLofBanFrames = static_cast<int>(num("no_lof_ban_sec", 120.f, 0.f, 600.f) * FRAMES_PER_SEC);
+		c.innerGoalRadius = num("inner_goal_radius", 128.f, SQUARE_SIZE * 4, 512.f);
+		c.noLofBanFrames = static_cast<int>(num("no_lof_ban_sec", 60.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		c.sectors = static_cast<int>(num("sectors", 8.f, 1.f, 32.f));
 		c.angles = std::max(static_cast<int>(num("angles", 16.f, 1.f, 128.f)), c.sectors);
 		c.threatWeight = num("threat_weight", 1.f, 0.f, std::numeric_limits<float>::max());

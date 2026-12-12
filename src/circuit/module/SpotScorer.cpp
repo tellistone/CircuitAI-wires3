@@ -624,19 +624,7 @@ std::vector<CSpotScorer::STower> CSpotScorer::GetTowers() const
  */
 bool CSpotScorer::IsClearLine(const AIFloat3& from, float emit, const AIFloat3& to) const
 {
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const float y0 = terrainMgr->GetHeightAt(from.x, from.z) + emit;
-	const float y1 = terrainMgr->GetHeightAt(to.x, to.z) + TARGET_LIFT;
-	const int steps = int(from.distance2D(to) / (SQUARE_SIZE * 2));
-	for (int i = 1; i < steps; ++i) {
-		const float f = float(i) / steps;
-		const float x = from.x + (to.x - from.x) * f;
-		const float z = from.z + (to.z - from.z) * f;
-		if (terrainMgr->GetHeightAt(x, z) > y0 + (y1 - y0) * f) {
-			return false;
-		}
-	}
-	return true;
+	return circuit->GetTerrainManager()->IsLineClearFine(from, to, emit, TARGET_LIFT, 0.f);  // every square crossed
 }
 
 bool CSpotScorer::IsHitAt(const CCircuitDef* def, float elevation)

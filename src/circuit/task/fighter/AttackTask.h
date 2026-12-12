@@ -133,13 +133,6 @@ private:
 		int sector;
 		bool isInner = false;  // on an inner ring (quota.attack_static_cells.rings: the third or fourth)
 	};
-	// A cell target no ring point has a line of fire to (FillFiringCells): skipped until its anchor moves, the ground
-	// near it changes (GetTerrainSum) or 'until'
-	struct SNoLofBan {
-		int until;  // frame
-		int epoch;
-		float terrainSum;
-	};
 	// A cell target with no safe firing cell: skipped beyond LOS range until 'until' (growing while nothing changes)
 	struct SCellBan {
 		int until;  // frame
@@ -147,6 +140,9 @@ private:
 		float threat;  // threat at the target's spot at the last ban: a change of more than 25% resets the ban
 		int level;  // 0, 1, 2: 6, 12, 24 s
 		int epoch;  // the anchor's epoch: dropped when it changes (a parked mobile moved)
+		// No ring point has a line of fire (CollectFiringCells): held to 'until' (no_lof_ban_sec) or an epoch change,
+		// whatever the threat; a threat ban (Ban) replaces it
+		bool isNoLof = false;
 	};
 	// A rejected side (or whole target, sector -1) of a target, skipped until 'until'
 	struct SRejection {
@@ -508,7 +504,7 @@ private:
 	// Ban for 6 s, longer (12, 24 s) when banned again with nothing changed. epoch < 0: not tied to an anchor
 	void Ban(Bans& bans, const CEnemyInfo* enemy, int epoch, int frame);
 	// Drops bans whose target died or lost its anchor (cell bans), whose threat changed by more than 25%, or that
-	// started over 60 s ago; no line of fire bans (noLofBans) on their own terms
+	// started over 60 s ago; no line of fire bans (SCellBan::isNoLof) only on death, an anchor change or 'until'
 	void UpdateCellBans(int frame);
 
 	bool IsOnEnemyGround() const;  // influence at the leader < 0
@@ -565,13 +561,18 @@ private:
 	// Attack (firing spots), and walk stragglers (IsOutOfReach) to the leader if they have no path
 	void Engage(int frame);
 	// quota.fight_stall: the group stalled on its target (IFighterTask::UpdateStalls). A cell target in view (a building
-	// or a parked mobile): the side the leader stands on is out STALL_REJECT_FRAMES (the planned side too), the target
-	// needs a line of fire while current (IsStallLifted) and isn't kept for stickiness once; else a held ban (a pass)
+	// or a parked mobile): the side the leader stands on is out STALL_REJECT_FRAMES, doubling for each stall on it in a
+	// row (stallLevels; the planned side too), and the target needs a line of fire while current (IsStallLifted); else
+	// a held ban (a pass)
 	void RespondToStall(int frame);
 	bool IsStallLifted(ICoreUnit::Id id, int frame) const;
 	ICoreUnit::Id stallTargetId = -1;
 	int stallUntil = 0;
-	bool isStallUnstick = false;  // the next FindTarget doesn't keep stallTargetId for stickiness
+	struct SStallLevel {
+		int level;  // 0, 1, 2: the side out 30, 60, 120 s
+		int frame;  // of the last stall on it: the level resets 240 s after
+	};
+	std::map<ICoreUnit::Id, SStallLevel> stallLevels;
 	// Nothing to go to: hold at the quietest reachable spot within 2x our range (never head home), avoiding the spot
 	// we were last hit at while holding; isHolding, retry next decision. Stay (in line where we can) unless a spot has
 	// at most HOLD_SWITCH_SHARE of the threat here, then go there: within 256 elmos straight (in line: a facing block
@@ -660,11 +661,8 @@ private:
 	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets before stickiness trims them (retry goals)
 	// (target, sector; -1: the whole target) dropped for an unsafe route approach -> skip until frame
 	std::map<std::pair<ICoreUnit::Id, int>, SRejection> rejectedUntil;
-	Bans cellBans;  // cell targets with no safe firing cell (beyond LOS range only)
+	Bans cellBans;  // cell targets with no safe firing cell or no line of fire (beyond LOS range only)
 	Bans heldBans;  // targets the whole group held off from (IsAllHolding: no safe firing spot), in range or not
-	std::map<ICoreUnit::Id, SNoLofBan> noLofBans;  // cell targets with no line of fire from any ring point
-	// Sum of the highest and lowest points of the sectors within radius of pos: changes with terraform there
-	float GetTerrainSum(const springai::AIFloat3& pos, float radius) const;
 	// Power-weighted median of the weapon ranges of the units that can hit land / under-water targets, escorts left out
 	float fireRangeLand;
 	float fireRangeWater;

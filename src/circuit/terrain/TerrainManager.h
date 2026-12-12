@@ -165,14 +165,15 @@ public:
 	// The same between two positions, aimed aimLift above 'from' at targetLift above 'to'. The ends' heights: their
 	// sectors' highest points, as target routes (a route node knows only its sector), or isExact: the ground under them,
 	// never above that, so a stricter test (firing spots). Water counts as its surface.
-	// For a unit that walks to where a route ended. A fixed spot (chokepoint towers) uses CSpotScorer::IsClearLine, a
-	// finer ray: looser than this, so a pick by one could fail the other at the same spot
+	// For a unit that walks to where a route ended. Where it stands is checked by IsLineClearFine (a fixed spot too:
+	// chokepoint towers, CSpotScorer::IsClearLine), looser than this, so a pick by one could fail the other there
 	bool IsLineClear(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
 			bool isExact) const;
 	// The fine test (lof::IsLineClear): the straight line from aimLift above the ground under 'from' to targetLift above
 	// the ground under 'to', over every heightmap square it crosses, the ends' own sectors included, up to stopShort
-	// short of 'to' (the target's footprint). For a unit that stands where it is checked: firing spots, firing cells and
-	// a group's line of fire to a structure. About 0.5 us a 400-elmo line where it has to read squares
+	// short of 'to' (the target's footprint, or a shot's splash). For a unit that stands where it is checked: firing
+	// spots, firing cells, a group's line of fire to a structure, tower spots. Water counts as its surface. About
+	// 0.1 us a 400-elmo line (util/lof_test.cpp)
 	bool IsLineClearFine(const springai::AIFloat3& from, const springai::AIFloat3& to, float aimLift, float targetLift,
 			float stopShort) const;
 	bool CanMoveToPos(STerrainMapArea* area, const springai::AIFloat3& destination);

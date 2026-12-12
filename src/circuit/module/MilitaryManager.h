@@ -669,11 +669,12 @@ public:
 	struct SAttackCells {
 		bool isOn;  // false: static targets are routed to like any other (a disc of the group's range)
 		// Ring radii, x the group's fire range (2 to 4): each is sampled only if the ones before it yield nothing. The
-		// third and fourth (inner rings: a cliff top or face, a gap in a wall) are routed to as a disc round the cell
+		// third and fourth (inner rings: a cliff top or face, a gap in a wall; not for an artillery or anti-heavy
+		// leader) are routed to as a disc round the cell
 		std::vector<float> rings;
 		float innerGoalRadius;  // that disc's radius (elmos)
-		// A target with no line of fire from any ring point: skipped until its anchor moves, the ground near it
-		// changes (terraform) or this many frames pass (not dropped by a threat change)
+		// A target with no line of fire from any ring point (and none too hot): skipped until its anchor moves or this
+		// many frames pass (not dropped by a threat change)
 		int noLofBanFrames;
 		int angles;  // points per ring
 		int sectors;  // sectors around the target: one cell each at most; a route goal is a wedge of 180 / sectors degrees each side
