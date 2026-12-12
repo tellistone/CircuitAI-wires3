@@ -77,8 +77,8 @@ const float LOF_STOP_SHORT = 0.5f;
 // ... or by this share of the shooter's splash radius, at most LOF_STOP_SPLASH_MAX (IsFireLineClear; not a Cannon's)
 const float LOF_STOP_SPLASH = 0.5f;
 const float LOF_STOP_SPLASH_MAX = SQUARE_SIZE * 16.f;
-// A unit's own last spot and where it stands keep their line of fire aimed this much higher (FindFireSpot): a grazing
-// line doesn't flip the spot as a mobile target moves
+// With fine_lof, a unit's own last spot and where it stands keep their line of fire aimed this much higher
+// (FindFireSpot): a grazing line doesn't flip the spot as a mobile target moves
 const float LOF_KEPT_LIFT = SQUARE_SIZE;
 // CountStall: a stall count on a target is forgotten this long after its last stall
 const int STALL_COUNT_RESET = FRAMES_PER_SEC * 240;
@@ -941,6 +941,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	float aimLift, targetLift;
 	const bool isSight = GetUnitSightLifts(unit, enemy, aimLift, targetLift);
+	const float keptLift = IsFineLof() ? LOF_KEPT_LIFT : 0.f;  // the sector test has no grazing line to flip on
 	std::vector<SCandidate> cands;
 	// Melee close spots sit on a small ring: crowding by a body's width (else every spot on it crowds every other),
 	// and a wider arc, so units on one target spread round it rather than queue up on one side
@@ -990,7 +991,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// isPlanned: at the planned cell (GetPlannedFireCell), walked to on the group's route, not straight
 	auto add = [&](const AIFloat3& p, bool isHeld, bool isPlanned = false) {
 		if ((isSpotDisc && (p.SqDistance2D(spotDiscPos) > spotDiscSqRadius)) || IsSpotBanned(unit, p, frame)
-			|| (isSight && (!IsFireLineClear(p, unit, enemy, aimLift + (isHeld ? LOF_KEPT_LIFT : 0.f), targetLift)
+			|| (isSight && (!IsFireLineClear(p, unit, enemy, aimLift + (isHeld ? keptLift : 0.f), targetLift)
 			|| (!isPlanned && !terrainMgr->IsWalkClear(unit->GetArea(), uPos, p, WALK_CLIMB))))
 			|| !IsFireSpotAllowed(p))
 		{
@@ -1195,7 +1196,9 @@ bool IFighterTask::GetUnitSightLifts(CCircuitUnit* unit, const CEnemyInfo* enemy
 	if (cdef->IsHighTrajectory() || !GetSightLifts(enemy, outAimLift, outTargetLift)) {
 		return false;
 	}
-	outAimLift = std::max(manager->GetCircuit()->GetMilitaryManager()->GetAttackCells().aimHeight, cdef->GetHeight() * 0.5f);
+	if (IsFineLof()) {  // else the leader's, as target routes judge it
+		outAimLift = std::max(manager->GetCircuit()->GetMilitaryManager()->GetAttackCells().aimHeight, cdef->GetHeight() * 0.5f);
+	}
 	return true;
 }
 

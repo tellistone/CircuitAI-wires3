@@ -232,8 +232,8 @@ protected:
 	// false (default): no line of fire needed. With lifts, firing spots must have one judged from the ground there, and
 	// a direct walk there up or down a cliff (FindFireSpot, IsAllHolding; CTerrainManager::IsLineClear, IsWalkClear)
 	virtual bool GetSightLifts(const CEnemyInfo* enemy, float& outAimLift, float& outTargetLift) const { return false; }
-	// The same for one unit, aimed from half its own height: false too if its weapon arcs over terrain
-	// (CCircuitDef::IsHighTrajectory), as it fires from below, unseen
+	// The same for one unit, with fine_lof aimed from half its own height (else the leader's lifts): false too if its
+	// weapon arcs over terrain (CCircuitDef::IsHighTrajectory), as it fires from below, unseen
 	bool GetUnitSightLifts(CCircuitUnit* unit, const CEnemyInfo* enemy, float& outAimLift, float& outTargetLift) const;
 	// quota.fight_stall.fine_lof: the fine line-of-fire test and the height-aware range
 	bool IsFineLof() const;
