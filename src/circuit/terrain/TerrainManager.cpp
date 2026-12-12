@@ -102,7 +102,8 @@ AIFloat3 CTerrainManager::GetCrestPos(const AIFloat3& pos) const
 		return pos;
 	}
 	const STerrainMapSector& s = GetSector(sIndex);
-	return ((s.prominence > 0.f) && (s.crest.y >= s.position.y + CREST_RISE)) ? s.crest : pos;
+	const bool isOnStruct = blockingMap.IsStruct(s.crest.x / (SQUARE_SIZE * 2), s.crest.z / (SQUARE_SIZE * 2));
+	return ((s.prominence > 0.f) && (s.crest.y >= s.position.y + CREST_RISE) && !isOnStruct) ? s.crest : pos;
 }
 
 void CTerrainManager::ReadConfig()
@@ -136,8 +137,9 @@ void CTerrainManager::ReadConfig()
 	}
 	for (CCircuitDef& cdef : circuit->GetCircuitDefs()) {
 		const STerrainMapMobileType* mt = GetMobileTypeById(cdef.GetMobileId());
+		// IsBuilder, not IsRoleBuilder: roles are assigned later (CFactoryManager)
 		cdef.SetHighGround((mt != nullptr) && (mt->maxSlope > SPIDER_SLOPE) && !cdef.IsAmphibious()
-				&& !cdef.IsRoleBuilder() && !cdef.GetDef()->IsAbleToKamikaze());
+				&& !cdef.IsBuilder() && !cdef.GetDef()->IsAbleToKamikaze());
 	}
 	SBlockingMap::StructTypes& structTypes = SBlockingMap::GetStructTypes();
 	SBlockingMap::StructMasks& structMasks = SBlockingMap::GetStructMasks();

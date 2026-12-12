@@ -47,7 +47,8 @@ public:
 	// firing spots (IFighterTask::FindFireSpot)
 	float GetHighGround(const CCircuitDef* cdef) const { return cdef->IsHighGround() ? spiderHighGround : 0.f; }
 	float GetRidgeShare(const springai::AIFloat3& pos) const;  // STerrainMapSector::GetRidgeShare at pos
-	// The crest of pos's sector if that is a ridge (prominence > 0) rising at least 8 elmos above the centre, else pos
+	// The crest of pos's sector if that is a ridge (prominence > 0) rising at least 8 elmos above the centre and not
+	// under one of our structures, else pos
 	springai::AIFloat3 GetCrestPos(const springai::AIFloat3& pos) const;
 
 public:
