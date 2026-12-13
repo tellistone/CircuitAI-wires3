@@ -257,6 +257,8 @@ public:
 	bool IsInitialized() const { return isInitialized; }
 	// Heightmap when the first of our AIs started (the map's start shape, as long as no AI joins mid-game)
 	const FloatVec& GetStartHeightMap() const { return startHeightMap; }
+	// 16-elmo slopes, read again on the main thread at each area update (CFootprintGrid)
+	const FloatVec& GetSlopeMap() const { return slopeMap; }
 private:
 	FloatVec startHeightMap;
 public:

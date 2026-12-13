@@ -251,6 +251,9 @@ public:
 	bool IsStuckInWater(CCircuitDef* cdef, const springai::AIFloat3& position) const;
 
 	SAreaData* GetAreaData() const { return areaData; }
+	const FloatVec& GetSlopeMap() const { return terrainData->GetSlopeMap(); }  // CFootprintGrid
+	bool IsWaterHarmful() const { return terrainData->waterIsHarmful; }
+	bool IsWaterAVoid() const { return terrainData->waterIsAVoid; }
 	const FloatVec& GetStartHeightMap() const { return terrainData->GetStartHeightMap(); }
 	float GetHeightAt(float x, float z) const;  // the heightmap square under (x, z), clamped to the map
 	void UpdateAreaUsers(int interval);

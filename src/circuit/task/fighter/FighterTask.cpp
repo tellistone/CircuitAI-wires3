@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/FighterTask.h"
+#include "task/fighter/FleeReach.h"
 #include "task/RetreatTask.h"
 #include "map/InfluenceMap.h"
 #include "map/ThreatMap.h"
@@ -171,6 +172,9 @@ void IFighterTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	strengthFrame = STALE_FRAME;  // its health changed: GetUnitStrengths reads again
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
+	if (fleeState != nullptr) {
+		circuit->GetMilitaryManager()->GetFleeReach()->OnUnitDamaged(*fleeState, attacker, frame);
+	}
 	auto sit = stalls.find(unit);
 	if (sit != stalls.end()) {
 		sit->second.damagedFrame = frame;  // UpdateStalls: stalls sooner under fire
@@ -208,6 +212,9 @@ CRetreatTask* IFighterTask::EnqueueRetreat()
 
 void IFighterTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
+	if (fleeState != nullptr) {
+		manager->GetCircuit()->GetMilitaryManager()->GetFleeReach()->OnUnitDestroyed(*fleeState, attacker);
+	}
 	RemoveAssignee(unit);
 }
 
@@ -1589,6 +1596,41 @@ bool IFighterTask::IsDangerAt(CCircuitUnit* unit, const AIFloat3& p, float stren
 {
 	const float threat = GetTaskThreatAt(unit, p);
 	return (threat > 0.f) && (threat >= GetAllowedThreatFor(p, strength, threat));
+}
+
+bool IFighterTask::IsFleeDangerAt(CCircuitUnit* unit, const AIFloat3& p, float strength, float arriveSec) const
+{
+	if (!isFleeExclOn || (fleeState == nullptr) || !fleeState->IsHolding()) {
+		return IsDangerAt(unit, p, strength);
+	}
+	const CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
+	const float excl = (arriveSec < 0.f) ? fleeReach->GetExclThreatAt(*fleeState, unit, p, false)
+			: fleeReach->GetExclThreatAtSpot(*fleeState, unit, p, p, arriveSec + fleeState->tau, false);
+	if (excl <= 0.f) {
+		return IsDangerAt(unit, p, strength);
+	}
+	const float threat = GetTaskThreatExcl(unit, p, GetIgnoredThreatAt(unit, p) + excl);
+	return (threat > 0.f) && (threat >= GetAllowedThreatFor(p, strength, threat));
+}
+
+CFleeReach* IFighterTask::GetActiveFleeReach() const
+{
+	CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
+	return ((fleeReach != nullptr) && fleeReach->IsActive(fightType)) ? fleeReach : nullptr;
+}
+
+bool IFighterTask::IsFleePathAhead() const
+{
+	const CFleeReach* fleeReach = GetActiveFleeReach();
+	return (fleeReach != nullptr) && fleeReach->IsOn() && fleeReach->GetConfig().isPathAhead;
+}
+
+SFleeState& IFighterTask::UseFleeState()
+{
+	if (fleeState == nullptr) {
+		fleeState = std::make_unique<SFleeState>();
+	}
+	return *fleeState;
 }
 
 #ifdef DEBUG_VIS

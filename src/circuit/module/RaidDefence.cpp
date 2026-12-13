@@ -735,14 +735,25 @@ float CRaidDefence::GetRiotFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos)
 	return (!freeRaiders.empty() && IsAnchoredRiot(unit)) ? GetThreatOf(freeRaiders, unit, pos) : 0.f;
 }
 
+bool CRaidDefence::IsRiotFreeEnemy(const CCircuitUnit* unit, ICoreUnit::Id enemyId) const
+{
+	return !freeRaiders.empty() && (std::find(freeRaiders.begin(), freeRaiders.end(), enemyId) != freeRaiders.end())
+			&& IsAnchoredRiot(unit);
+}
+
+bool CRaidDefence::IsFreeEnemy(ICoreUnit::Id enemyId) const
+{
+	return IsOn() && (std::find(freeEnemies.begin(), freeEnemies.end(), enemyId) != freeEnemies.end());
+}
+
 float CRaidDefence::GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	// These enemies' threat at pos as unit sees it
+	// These enemies' threat at pos as unit sees it, as the map drew them (CThreatMap::GetDrawnThreatAt: not from where
+	// they are now, which would take off more than was drawn where they moved)
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	float threat = 0.f;
 	for (ICoreUnit::Id id : ids) {
-		CEnemyInfo* e = circuit->GetEnemyInfo(id);
-		threat += (e != nullptr) ? threatMap->GetEnemyThreatAt(unit, e, pos) : 0.f;
+		threat += threatMap->GetDrawnThreatAt(unit, id, pos);
 	}
 	return threat;
 }

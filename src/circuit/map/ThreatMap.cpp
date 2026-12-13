@@ -118,6 +118,7 @@ CThreatMap::CThreatMap(CMapManager* manager, float decloakRadius)
 	drawShieldArray = threatData1.shield.data();
 	drawShieldAmmoArray = threatData1.shieldAmmo.data();
 	drawCover = threatData1.cover.data();
+	drawDrawn = &threatData1.drawn;
 
 	const Json::Value& slack = quota["slack_mod"];
 	slackMod.allMod = slack.get("all", 1.f).asFloat();
@@ -296,6 +297,42 @@ float CThreatMap::GetEnemyThreatAt(CCircuitUnit* unit, CEnemyInfo* enemy, const 
 	return edef->IsAlwaysHit() ? threat : threat * (1.0f - 0.5f * sqrtf(sum) / range);
 }
 
+float CThreatMap::GetDrawnThreatAt(CCircuitUnit* unit, ICoreUnit::Id enemyId, const AIFloat3& position) const
+{
+	// As AddEnemyAir, AddEnemyAmphConst and AddEnemyAmphGradient drew it, cell by cell, so that taking it off never
+	// takes off more than it added there (which would hide another enemy's threat)
+	const SDrawnEnemy* d = GetDrawnEnemy(enemyId);
+	if (d == nullptr) {
+		return 0.f;
+	}
+	int ex, ez, x, z;
+	PosToXZ(d->pos, ex, ez);
+	PosToXZ(position, x, z);
+	const int sum = SQUARE(ex - x) + SQUARE(ez - z);
+	// The draw's box leaves out the cells range away along an axis (posx - range + 1 .. posx + range - 1)
+	auto isInBox = [ex, ez, x, z](int range) { return (std::abs(x - ex) < range) && (std::abs(z - ez) < range); };
+	if (unit->GetCircuitDef()->IsAbleToFly()) {
+		const int range = d->rangeAir;
+		return ((range > 0) && (sum <= SQUARE(range)) && isInBox(range))
+				? d->threat * (1.0f - 0.5f * sqrtf(sum) / range) : 0.f;
+	}
+	const int range = std::max(d->rangeLand, d->rangeWater);
+	if ((range <= 0) || (sum > SQUARE(range)) || !isInBox(range)) {
+		return 0.f;
+	}
+	const int index = z * width + x;
+	const STerrainMapSector& sector = areaData->sector[index];
+	const bool isWaterThreat = (sum <= SQUARE(d->rangeWater)) && sector.isWater;
+	const bool isDrawn = unit->GetCircuitDef()->IsAmphibious()
+			? (isWaterThreat || ((sum <= SQUARE(d->rangeLand)) && (sector.position.y >= -SQUARE_SIZE * 5)))
+			: (isWaterThreat || (sum <= SQUARE(d->rangeLand)));
+	if (!isDrawn) {
+		return 0.f;
+	}
+	const float threat = d->threat * (IsRaidView(unit) ? d->raidMod : 1.f);
+	return d->isAlwaysHit ? threat : threat * (1.0f - 0.5f * sqrtf(sum) / range);
+}
+
 float CThreatMap::GetPlainThreatAt(CCircuitUnit* unit, const AIFloat3& position) const
 {
 	return GetLayer(unit, false, false)[PosToIndex(position)] - THREAT_BASE;
@@ -372,8 +409,11 @@ void CThreatMap::AddEnemyUnit(const SEnemyData& e)
 
 	const int vsl = std::min(int(e.GetGroundSpeed() * slackMod.speedMod), slackMod.speedModMax);
 	const float count = isCounting ? e.GetCountWeight() : 0.f;
+	// GetDrawnThreatAt: what is drawn below, for one enemy
+	SDrawnEnemy drawn{e.GetFightPos(), 0, 0, 0, e.threat, 1.f, cdef->IsAlwaysHit()};
 	if (cdef->HasAntiAir()) {
 		AddEnemyAir(e, vsl, count);
+		drawn.rangeAir = e.GetRange(CCircuitDef::ThreatType::AIR) + vsl;
 	}
 	if (cdef->HasAntiLand() || cdef->HasAntiWater()) {
 		auto addAmph = cdef->IsAlwaysHit() ? &CThreatMap::AddEnemyAmphConst : &CThreatMap::AddEnemyAmphGradient;
@@ -390,6 +430,12 @@ void CThreatMap::AddEnemyUnit(const SEnemyData& e)
 			(this->*addAmph)(e, vsl, e.threat * (raidMod - 1.f), raidCount, drawRaid);
 			++raidModCount;
 		}
+		drawn.rangeLand = e.GetRange(CCircuitDef::ThreatType::LAND) + vsl;
+		drawn.rangeWater = e.GetRange(CCircuitDef::ThreatType::WATER) + vsl;
+		drawn.raidMod = ((raidMod != 1.f) && (e.threat > 0.f)) ? raidMod : 1.f;
+	}
+	if (!e.IsFake() && ((drawn.rangeAir > 0) || (drawn.rangeLand > 0) || (drawn.rangeWater > 0))) {
+		(*drawDrawn)[e.id] = drawn;
 	}
 	AddDecloaker(e);
 	// Shields: AddShields, once all enemies are known
@@ -864,6 +910,8 @@ void CThreatMap::Prepare(SThreatData& threatData)
 	}
 	drawCover = threatData.cover.data();
 	threatData.coverBox = {width, height, 0, 0};  // empty; AddCover widens it
+	threatData.drawn.clear();
+	drawDrawn = &threatData.drawn;
 
 	if (isCounting) {
 		std::fill(threatData.airSquad.begin(), threatData.airSquad.end(), 0.f);
@@ -1026,6 +1074,7 @@ void CThreatMap::SetReadPointers(SThreatData& threatData)
 	raidAmphSquad = isCounting ? threatData.raidAmphSquad.data() : raidAmph;
 	coverArray = threatData.cover.data();
 	coverBox = threatData.coverBox;
+	drawnRead = &threatData.drawn;
 	threatArray = surfThreat;
 }
 

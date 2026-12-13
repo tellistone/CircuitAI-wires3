@@ -41,6 +41,8 @@ public:
 	// The group led by unit (or the unit alone) and ours together keep all speeds within quota.attack_merge.speed_ratio
 	bool IsSpeedSpreadOk(CCircuitUnit* unit) const;
 	virtual bool IsFleeing(int frame) const override { return frame < fleeFrame; }  // running from an escape
+	// quota.flee_reach: the poll's check of a group holding a discount (IFighterTask::PollFlee)
+	virtual bool PollFlee(int frame) override;
 
 protected:
 	/*
@@ -81,7 +83,7 @@ protected:
 	// within FLEE_HOME_DIST of it: running gets us nowhere
 	virtual springai::AIFloat3 GetFleeHaven() const;
 	static constexpr float FLEE_HOME_DIST = 400.f;
-	static constexpr int FLEE_HOLD_SEC = 4;  // an escape keeps running this long after the danger was last read
+	static constexpr int FLEE_HOLD_FRAMES = FRAMES_PER_SEC * 3 / 2;  // an escape keeps running 1.5 s after the danger was last read
 	// Is the escape off (a fight it was ordered into)? Default: no
 	virtual bool IsEscapeOff() const { return false; }
 
@@ -193,6 +195,15 @@ protected:
 		return GetSafeThreatAt(pos, strength);
 	}
 	bool Flee(int frame);  // false: nowhere better to go (already home), fight instead
+	// quota.flee_reach: the escape's danger check (IsInDanger), with the discount while the group holds one. Raw
+	// danger is checked first; the call that counts comes last (endangered and the path ahead are its)
+	bool IsFleeDanger(int frame, float fleeShare);
+	// The keep check (IsFightOn, FindTarget's current target): the left-out enemies' threat at ePos that may still be
+	// left out, those that can't fire on our firing spot at the target before it dies and we turn
+	float GetFleeKeepExcl(const CEnemyInfo* enemy, const springai::AIFloat3& ePos, bool isTargetPick) const;
+	bool IsFleeLapse() const;  // a held discount lapsed into this danger (on, not log)
+	bool IsSoftFlee() const;  // quota.flee_reach.soft_flee for this lapse
+	void MoveEscape(int frame);  // a lapse's escape moves at once, along the cone's way out
 	// Engaged on a target that stands still (firing spots), and it still passes FindTarget's own check at its spot:
 	// the flee grace (quota.raid_flee_grace) re-spots instead of fleeing
 	bool IsFightOn(int frame) const;

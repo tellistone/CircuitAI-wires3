@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 namespace circuit {
@@ -51,6 +52,26 @@ public:
 	// What the map draws for one enemy at position on the unit's layer (plain view, from where the enemy is now):
 	// to take a single enemy's threat off GetThreatAt without hiding any other threat there
 	float GetEnemyThreatAt(CCircuitUnit* unit, CEnemyInfo* enemy, const springai::AIFloat3& position) const;
+	/*
+	 * One enemy as the map being read drew it (not fakes, not radar blips of unknown type): quota.flee_reach and
+	 * riot_ignore_raiders take an enemy's threat off a reading exactly as it was drawn, not from where the enemy is
+	 * now (it may have moved since the draw, and the raid view may weigh it differently)
+	 */
+	struct SDrawnEnemy {
+		springai::AIFloat3 pos;  // its fight position (a jumper's landing spot) when drawn
+		int rangeAir, rangeLand, rangeWater;  // squares, its speed slack (vsl) included; 0: not drawn on that layer
+		float threat;
+		float raidMod;  // the raid view draws threat x this (0 while its long reload leaves it out)
+		bool isAlwaysHit;  // drawn flat, no fall-off (AddEnemyAmphConst)
+	};
+	// GetEnemyThreatAt as drawn: on the unit's layer and its task's view (raid view for raid and scout tasks).
+	// 0 if it wasn't drawn in the map being read (unknown type, fake, unarmed, or new since)
+	float GetDrawnThreatAt(CCircuitUnit* unit, ICoreUnit::Id enemyId, const springai::AIFloat3& position) const;
+	const SDrawnEnemy* GetDrawnEnemy(ICoreUnit::Id enemyId) const {
+		auto it = drawnRead->find(enemyId);
+		return (it != drawnRead->end()) ? &it->second : nullptr;
+	}
+	const std::unordered_map<ICoreUnit::Id, SDrawnEnemy>& GetDrawnEnemies() const { return *drawnRead; }
 	// The plain view whatever the unit's task (CMilitaryManager::GetTakeableContested's builder wall)
 	float GetPlainThreatAt(CCircuitUnit* unit, const springai::AIFloat3& position) const;
 	/*
@@ -152,6 +173,7 @@ private:
 		FloatVec raidAmphSquad;
 		FloatVec cover;  // allied defences (GetDefenceCoverAt); all 0 while cover is off
 		SCoverBox coverBox;  // ... the cells it covers
+		std::unordered_map<ICoreUnit::Id, SDrawnEnemy> drawn;  // GetDrawnThreatAt
 	};
 	// Where an enemy's ground and water threat is drawn: one view's surf and amph layers, and their squad layers
 	// (the unit count; nullptr unless isCounting)
@@ -262,6 +284,7 @@ private:
 	float* drawCover;
 	SDrawLayers drawPlain;  // surf and amph of the plain view
 	SDrawLayers drawRaid;  // ... and of the raid view (differences)
+	std::unordered_map<ICoreUnit::Id, SDrawnEnemy>* drawDrawn;
 	bool isUpdating;
 
 	float* airThreat;
@@ -279,6 +302,7 @@ private:
 	float* raidAmphSquad;
 	float* coverArray;
 	SCoverBox coverBox;  // of coverArray
+	const std::unordered_map<ICoreUnit::Id, SDrawnEnemy>* drawnRead;
 	float* threatArray;  // current threat array for multiple GetThreatAt() calls
 
 #ifdef DEBUG_VIS

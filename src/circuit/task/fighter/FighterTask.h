@@ -14,6 +14,7 @@
 
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -23,6 +24,8 @@ class CEnemyInfo;
 class CRetreatTask;
 class CAllyUnit;
 class CCircuitDef;
+class CFleeReach;
+struct SFleeState;
 
 class IFighterTask: public IUnitTask {
 public:
@@ -50,6 +53,11 @@ protected:
 public:
 
 	FightType GetFightType() const { return fightType; }
+	// quota.flee_reach: the group's discount (nullptr: none kept, the feature is off for its type)
+	SFleeState* GetFleeState() const { return fleeState.get(); }
+	// The poll (CMilitaryManager::UpdateFleeReach), for a group holding a discount every poll_frames: true when its
+	// danger check now says danger and didn't before (Update runs at once). Default: never
+	virtual bool PollFlee(int frame) { return false; }
 	// Running from danger: an escape, a squad flee, an artillery flee. Default: never
 	virtual bool IsEscaping(int frame) const { return false; }
 	// The move state its units have (scoot and plant hold aside). Default: its def's (maneuver when it has none)
@@ -416,6 +424,15 @@ protected:
 	// Threat at p (GetTaskThreatAt) reaches what this strength allows there. No threat is never danger (allowances
 	// are above 0), and the allowance is only worked out where there is threat
 	bool IsDangerAt(CCircuitUnit* unit, const springai::AIFloat3& p, float strength) const;
+	// quota.flee_reach: IsDangerAt without the threat of the enemies the group's discount leaves out, while
+	// isFleeExclOn (the escape's own check). arriveSec >= 0: only those that can't fire on p by then (+ our reaction)
+	bool IsFleeDangerAt(CCircuitUnit* unit, const springai::AIFloat3& p, float strength, float arriveSec = -1.f) const;
+	// The feature's state for this task, made on first use; nullptr: off for this fight type
+	CFleeReach* GetActiveFleeReach() const;
+	SFleeState& UseFleeState();
+	bool IsFleePathAhead() const;  // quota.flee_reach.path_ahead
+	std::unique_ptr<SFleeState> fleeState;
+	bool isFleeExclOn = false;  // the discount applies to IsFleeDangerAt (and the keep checks)
 
 	FightType fightType;
 	springai::AIFloat3 position;  // attack/scout position

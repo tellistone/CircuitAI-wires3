@@ -33,6 +33,9 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
+	// quota.flee_reach: a scout holding a discount checks its danger every poll_frames, and flees at once when it
+	// turns on (its own checks come only with the task's staggered update)
+	virtual bool PollFlee(int frame) override;
 
 	// Fresh from a raid stint that ended at danger: no new stint for RAID_DELAY_FRAMES (the flee runs first)
 	void DelayRaidStint();
@@ -83,6 +86,8 @@ private:
 	// Flee: a scout standing in danger runs to the nearest spot well clear of it (least-threat route), and resumes
 	// scouting once it has been out of danger for FLEE_CLEAR_FRAMES. Scouts never head home.
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
+	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
+	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: stop, wait

@@ -48,6 +48,7 @@ class CAllyCover;
 class CAttackBalance;
 class CProtect;
 class CRaidDefence;
+class CFleeReach;
 class CSetPiece;
 class CFrontline;
 class CTurretPicker;
@@ -177,8 +178,9 @@ public:
 	CRetreatTask* EnqueueRetreat();
 	// Static artillery with behaviour.json "target_tiers" (CPriorityArtyTask)
 	IFighterTask* EnqueuePriorityArty();
-	// EnemyDamaged with the attacker: progress for that attacker's priority artillery
-	void OnEnemyDamaged(CEnemyInfo* enemy, int attackerId);
+	// EnemyDamaged with the attacker: progress for that attacker's priority artillery; quota.flee_reach's log (damage
+	// dealt in an episode; 0 for paralysis)
+	void OnEnemyDamaged(CEnemyInfo* enemy, int attackerId, float damage);
 private:
 	void DequeueTask(IUnitTask* task, bool done = false);
 
@@ -589,6 +591,7 @@ public:
 	CProtect* GetProtect() const { return protect.get(); }
 	// quota.raid_defence: a share of our raiders defends our ground early in the game (CRaidDefence)
 	CRaidDefence* GetRaidDefence() const { return raidDefence.get(); }
+	CFleeReach* GetFleeReach() const { return fleeReach.get(); }  // quota.flee_reach
 	// A fight on our ground within protect's zone of pos: a raid quota.raid_defence answers (for its roles), or a
 	// quota.protect ward in a go or gathering. A guard away from its vip with one beside it goes back to defending
 	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
@@ -745,6 +748,9 @@ private:
 	void Watchdog();
 	void UpdateIdle();
 	void UpdateFight();
+	// quota.flee_reach: every frame, raid, raid defence and scout groups holding a discount check their danger every
+	// poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
+	void UpdateFleeReach();
 	void UpdateCaptureHide();
 	// An enemy heavy seen within AH_HUNT_FRAMES: anti-heavy units in attack and gathering groups (where they go while
 	// there is none) and support tasks leave for anti-heavy squads, every 2 s, if a heavy they can shoot is within their
@@ -1049,6 +1055,7 @@ private:
 	std::unique_ptr<CAttackBalance> attackBalance;  // quota.attack_balance
 	std::unique_ptr<CProtect> protect;  // quota.protect
 	std::unique_ptr<CRaidDefence> raidDefence;  // quota.raid_defence
+	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
 	bool attackPathDynamic[static_cast<int>(AttackRoute::_SIZE_)];  // quota.attack_path_dynamic_cost
 	float attackFleePathMaxWeight;  // quota.attack_flee_path_max_weight

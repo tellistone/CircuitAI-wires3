@@ -1,0 +1,226 @@
+/*
+ * FleeReach.h
+ *
+ *  quota.flee_reach: raid, raid defence and scout groups don't flee from an enemy that can't reach firing range of
+ *  them before they could turn and leave (time to fire), counting the terrain and structures it must go round and the
+ *  turn it must make first, as long as they keep a way out (the escape cone)
+ *
+ *  Created on: Dec 13, 2026
+ *      Author: Claude
+ */
+
+#ifndef SRC_CIRCUIT_TASK_FIGHTER_FLEEREACH_H_
+#define SRC_CIRCUIT_TASK_FIGHTER_FLEEREACH_H_
+
+#include "task/fighter/FighterTask.h"
+#include "unit/CoreUnit.h"
+
+#include "AIFloat3.h"
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace circuit {
+
+class CCircuitAI;
+class CCircuitDef;
+class CCircuitUnit;
+class CEnemyInfo;
+class CFootprintGrid;
+struct STerrainMapMobileType;
+
+/*
+ * One group's discount (a raid or scout task owns it): the enemies whose threat its danger check leaves out
+ */
+struct SFleeState {
+	struct SExcl {
+		ICoreUnit::Id id;
+		springai::AIFloat3 pos;  // where it was at the evaluation
+		float speed;  // elmos per second
+		float reach;  // its firing range at us, the height bonus and a ready jump included
+		float margin;  // elmos, a radar contact's error included
+	};
+	std::vector<SExcl> excluded;  // by id
+	std::map<ICoreUnit::Id, int> banned;  // hit us while left out: no discount until the frame
+	springai::AIFloat3 escapeDir;  // the middle of the most exposed cluster's widest run of open rays (2D, unit)
+	float tau = 0.f;  // our reaction time, seconds: a check's gap and our turn round
+	float speed = 0.f;  // the group's lowest speed, elmos per second
+	int evalFrame = -1;
+	int pollFrame = -1;  // the poll's last check
+	bool isForce = false;  // a hit from a left-out enemy: evaluate again on the next frame
+	bool isConeOpen = false;  // the last cone passed (keep threshold applies)
+	bool wasHolding = false;  // the evaluation before this one left an enemy out
+	bool isLapsed = false;  // the discount lapsed into danger at the last check: the flee may move at once
+	bool lastDanger = false;  // the last check's danger, discount applied (the poll runs Update when it turns on)
+	int checkFrame = -1;  // the last OnDangerCheck (a poll and the Update it runs check twice in a frame: counted once)
+	springai::AIFloat3 haven = -RgtVector;  // flee refuge, cached
+	int havenFrame = -1;
+	// soft_flee: re-engagements of a target after a lapse
+	std::map<ICoreUnit::Id, std::pair<int, int>> reengaged;  // count, first frame
+	// The log's episodes: danger left out, until the flee or the danger is gone
+	bool isEpisode = false;
+	int episodeFrame = -1;
+	float dealt = 0.f;  // metal value of the damage we dealt
+	std::vector<std::pair<ICoreUnit::Id, float>> startValues;  // our units at the start, health x cost
+	int lostToExcl = 0;
+
+	bool IsHolding() const { return !excluded.empty(); }
+	const SExcl* FindExcl(ICoreUnit::Id id) const;
+};
+
+class CFleeReach {
+public:
+	enum class Mode: char {OFF, LOG, ON};
+	struct SConfig {
+		Mode mode = Mode::OFF;
+		bool isRaid = true;
+		bool isRaidDefend = true;
+		bool isScout = true;
+		float catchRatio = 0.95f;  // only enemies slower than this x our speed are left out
+		int pollFrames = 6;  // a group holding a discount checks its danger this often
+		float grantSec = 0.2f;  // a new enemy is left out only with this much time to spare
+		float coneSec = 3.f;  // the cone's rays run this long at our speed
+		float coneMinDeg = 90.f;  // a cone at least this wide grants; half of it keeps
+		bool isTerrainSearch = true;
+		bool isTurnCredit = true;
+		std::set<std::string> never = {"jumpsumo"};
+		bool isSoftFlee = false;
+		bool isPathAhead = false;
+		bool isScoutRing = false;
+	};
+
+	CFleeReach(CCircuitAI* circuit, const SConfig& cfg);
+	~CFleeReach();
+
+	const SConfig& GetConfig() const { return cfg; }
+	bool IsOn() const { return cfg.mode == Mode::ON; }
+	bool IsActive(IFighterTask::FightType type) const;
+
+	/*
+	 * Which enemies whose threat reaches the group's units it may leave out of its danger check now. Each enemy is
+	 * judged against its nearest unit of ours: the seconds before it can fire there (straight, round terrain and
+	 * structures, after its turn) against our reaction time (+ grant_sec for an enemy not left out before). Then the
+	 * escape cone, from each cluster of units toward the haven: if any cluster has no wide enough run of rays that the
+	 * remaining enemies can't cut off, nothing is left out. moveGoal: where the group heads (-RgtVector: unknown);
+	 * gapFrames: frames between the group's danger checks while it holds a discount
+	 */
+	void Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& units, const springai::AIFloat3& moveGoal,
+			const springai::AIFloat3& haven, int gapFrames, int frame);
+	// The left-out enemies' threat at pos as drawn on the unit's layer (CThreatMap::GetDrawnThreatAt), but for those
+	// already left out for the unit by raid defence (riot_ignore_raiders; isTargetPick: also siege_zero_dist)
+	float GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, const springai::AIFloat3& pos,
+			bool isTargetPick) const;
+	// The same, of those that can't fire on spot within sec (straight line): a path point we reach later, or a firing
+	// spot we hold until the target dies
+	float GetExclThreatAtSpot(const SFleeState& state, CCircuitUnit* unit, const springai::AIFloat3& cellPos,
+			const springai::AIFloat3& spot, float sec, bool isTargetPick) const;
+
+	// A danger check of the group: raw (everything counts) and with the discount. Counts and the log's episodes
+	void OnDangerCheck(SFleeState& state, const std::set<CCircuitUnit*>& units, bool isRawDanger, bool isDanger,
+			int frame);
+	// One of the group's units was hit: a left-out attacker is banned for BAN_FRAMES, the group checks again next frame
+	void OnUnitDamaged(SFleeState& state, CEnemyInfo* attacker, int frame);
+	void OnUnitDestroyed(SFleeState& state, CEnemyInfo* attacker);
+	// One of our units damaged an enemy (metal value dealt, for the log's episodes)
+	void OnEnemyDamaged(SFleeState& state, CEnemyInfo* enemy, float damage);
+	// soft_flee: may the group come back for this target after a lapse (at most 2 times in 30 s)?
+	bool IsReengageAllowed(SFleeState& state, ICoreUnit::Id targetId, int frame) const;
+	// Where an escape from a lapsed discount moves at once: along escapeDir, coneSec at our speed (on the map)
+	springai::AIFloat3 GetEscapePos(const SFleeState& state, const springai::AIFloat3& pos) const;
+
+	void AddPoll() { ++cntPolls; }
+	void AddAvoided() { ++cntAvoided; }
+	void Log();  // FLEE_REACH, every 60 s beside RAID
+
+	static constexpr int BAN_FRAMES = FRAMES_PER_SEC * 5;
+	static constexpr float MARGIN = 32.f;  // elmos: a buffer on every reach
+	static constexpr float RADAR_MARGIN = 64.f;  // more for a radar-only contact (the engine's radar error)
+	static constexpr float STALE_SEC = 0.2f;  // enemy positions are this old at most (staggered updates)
+	static constexpr float SEARCH_VALID_SEC = 0.5f;  // a terrain search's answer holds this long
+	static constexpr int SEARCH_CAP = 8;  // terrain searches a frame
+	static constexpr int SEARCH_MAX_CELLS = 64;  // the window: 1024 elmos each way
+	static constexpr float CLUSTER_DIST = 128.f;  // our units this close share a cone
+	static constexpr int CONE_RAYS = 9;  // 22.5 degrees apart, +-90 around the haven
+	static constexpr float CONE_STEP = 16.f;
+	static constexpr float BLIP_RANGE = 250.f;  // a radar blip of unknown type blocks the cone as if it had this range
+	static constexpr float COMM_RANGE = 350.f;  // a commander with unread weapons blocks it as if it had this range
+	static constexpr int REENGAGE_MAX = 2;  // soft_flee: a target taken again after a lapse at most this often ...
+	static constexpr int REENGAGE_FRAMES = FRAMES_PER_SEC * 30;  // ... in this long
+
+private:
+	struct SEnemyCache {
+		CCircuitDef* cdef = nullptr;
+		float speedMult = 1.f;  // rules params, read in LOS
+		int speedFrame = -FRAMES_PER_SEC;
+		springai::AIFloat3 dir[2];  // heading samples (2D, unit), newest first
+		int dirFrame[2] = {-1, -1};
+		int seenFrame = -1;
+	};
+	struct SSearch {
+		float sec;
+		int frame;
+	};
+	struct SBlocker {
+		springai::AIFloat3 pos;
+		float speed;
+		float reach;
+	};
+
+	SEnemyCache& GetCache(CEnemyInfo* enemy, int frame);
+	float GetEnemySpeed(CEnemyInfo* enemy, SEnemyCache& cache, int frame);
+	// Its firing range at a unit of ours at height y (the height bonus, a ready jump, a commander's fitted weapons);
+	// < 0: unknown (no discount)
+	float GetReach(CEnemyInfo* enemy, float y) const;
+	float GetTurnOmega(CCircuitDef* cdef);
+	const STerrainMapMobileType* GetMobileType(CCircuitDef* cdef) const;
+	// Seconds from the turn it must make: it heads off the line to us, steadily, at speed (TurnCredit)
+	float GetTurnCredit(CEnemyInfo* enemy, SEnemyCache& cache, const springai::AIFloat3& to, float speed, float gap,
+			int frame);
+	// Seconds before it can fire within radius of to, round the solid cells; < 0: not searched (straight blocked
+	// nowhere, the cap, or no grid)
+	float GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float radius, float speed, int frame);
+	// The widest run of open rays from pos (CONE_RAYS around dir to haven): rays, and the middle's direction
+	int CastCone(const springai::AIFloat3& pos, const springai::AIFloat3& havenDir, const STerrainMapMobileType* mt,
+			const std::vector<SBlocker>& blockers, float speed, float tau, springai::AIFloat3& outDir);
+	void EndEpisode(SFleeState& state, bool isFlee, int frame);
+
+	CCircuitAI* circuit;
+	SConfig cfg;
+	std::set<int> neverIds;  // CCircuitDef::Id
+	std::unique_ptr<CFootprintGrid> grid;
+	std::unordered_map<ICoreUnit::Id, SEnemyCache> enemyCache;
+	std::map<std::pair<ICoreUnit::Id, ICoreUnit::Id>, SSearch> searches;  // enemy, our unit
+	std::unordered_map<int, float> omegas;  // def id: turn rate, radians per second
+	std::vector<float> scratch;
+	int searchFrame = -1;
+	int searchCount = 0;  // this frame
+	int pruneFrame = 0;
+
+	// Last 60 s (Log)
+	int cntChecks = 0;  // danger checks with an enemy to leave out
+	int cntAvoided = 0;  // flees the discount avoided
+	int cntStraight = 0;  // enemies left out: on the straight time
+	int cntTerrain = 0;  // ... only round terrain or structures
+	int cntTurn = 0;  // ... only after its turn
+	int cntCone = 0;  // evaluations cancelled by the cone
+	int cntFast = 0;  // enemies too fast to leave out
+	int cntPolls = 0;
+	int cntSearches = 0;
+	int cntSearchCapped = 0;
+	double searchMs = 0.0;
+	double searchMaxMs = 0.0;
+	int cntEpisodes = 0;
+	int cntEpisodeFlee = 0;
+	float epDealt = 0.f;
+	float epTaken = 0.f;
+	int epLost = 0;
+	int epLostToExcl = 0;
+};
+
+} // namespace circuit
+
+#endif // SRC_CIRCUIT_TASK_FIGHTER_FLEEREACH_H_
