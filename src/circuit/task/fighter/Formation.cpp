@@ -317,14 +317,16 @@ void CFormation::Rematch(int cols)
 		return std::make_tuple(a->isStraggler, sign * a->rank, b->arc) < std::make_tuple(b->isStraggler, sign * b->rank, a->arc);
 	});
 	// A new row once the row is full, or for the stragglers. Or for a new rank where the row it closes is over half
-	// full and the rest still fit in one row more than the fewest: ranks walk apart where that costs a row at most
+	// full (of what a row of non-stragglers can hold) and the rest still fit in one row more than the fewest: ranks
+	// walk apart where that costs a row at most
 	const int steady = std::count_if(order.begin(), order.end(), [](const SMember* m) { return !m->isStraggler; });
+	const int rowCap = std::min(cols, steady);
 	const int maxRows = (steady + cols - 1) / cols + 1;
 	int r = -1;
 	for (int i = 0, inRow = cols; i < (int)order.size(); ++i, ++inRow) {
 		const SMember* m = order[i];
 		if ((inRow == cols) || (m->isStraggler != order[i - 1]->isStraggler)
-			|| (!m->isStraggler && (m->rank != order[i - 1]->rank) && (2 * inRow > cols)
+			|| (!m->isStraggler && (m->rank != order[i - 1]->rank) && (2 * inRow > rowCap)
 				&& (steady - i <= (maxRows - r - 1) * cols)))
 		{
 			++r;
