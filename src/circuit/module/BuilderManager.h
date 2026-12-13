@@ -121,6 +121,8 @@ public:
 	void ForEachQueuedTower(const std::function<void (IBuilderTask*)>& fn) const;
 	// The job of ours on our nanoframe unit: its build job, or a repair job of the frame; nullptr if none (abandoned)
 	IBuilderTask* GetFrameJob(CCircuitUnit* unit) const;
+	// In buildTasks: active, not a chained job waiting for its turn (IBuilderTask::GetNextTask)
+	bool IsInQueue(const IBuilderTask* task) const;
 	void ActivateTask(IBuilderTask* task);
 
 	IBuilderTask* EnqueueTask(IBuilderTask::Priority priority,

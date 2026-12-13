@@ -385,6 +385,17 @@ void CSetupManager::ReadConfig()
 					}
 				}
 				facOpeners.emplace_back(prob, queue);
+				// Optional 3rd element: {"density_curve": [[<density>, <mult>], ...]}, same as response.json density_curve.
+				// Read here, evaluated in GetOpener (ally team size is not known yet at ReadConfig)
+				const Json::Value& extra = opener[2];
+				if (!extra.isNull()) {
+					if (extra.isObject()) {
+						CMilitaryManager::ReadCurve(circuit, extra["density_curve"],
+								commName + ".start.factory." + defName + ".density_curve", "density", facOpeners.back().densityCurve);
+					} else {
+						circuit->LOG("CONFIG %s: %s opener 3rd element must be an object like {\"density_curve\": [...]}", cfgName.c_str(), defName.c_str());
+					}
+				}
 			}
 		}
 
@@ -531,15 +542,32 @@ const std::vector<CCircuitDef::RoleT>* CSetupManager::GetOpener(const CCircuitDe
 		return &its->second.defaultStart;
 	}
 
+	// Weight = prob x density_curve at the map player density (missing curve = x1)
+	const float density = CMilitaryManager::GetMapDensity(circuit);
+	std::vector<float> weights;
+	weights.reserve(ito->second.size());
 	float magnitude = 0.f;
 	for (const SOpener& opener : ito->second) {
-		magnitude += opener.prob;
+		const float w = std::max(opener.prob * utils::eval_curve(opener.densityCurve, density), 0.f);
+		weights.push_back(w);
+		magnitude += w;
+	}
+	if (magnitude <= 0.f) {
+		return &its->second.defaultStart;
 	}
 	float dice = (float)rand() / RAND_MAX * magnitude;
-	for (const SOpener& opener : ito->second) {
-		dice -= opener.prob;
+	for (unsigned i = 0; i < ito->second.size(); ++i) {
+		dice -= weights[i];
 		if (dice < 0.f) {
-			return &opener.queue;
+			circuit->DLOG("OPENER: %s picked #%u (weight %.3f of %.3f, map player density %.2f)",
+					facDef->GetDef()->GetName(), i, weights[i], magnitude, density);
+			return &ito->second[i].queue;
+		}
+	}
+	// float rounding: last opener with weight
+	for (int i = (int)ito->second.size() - 1; i >= 0; --i) {
+		if (weights[i] > 0.f) {
+			return &ito->second[i].queue;
 		}
 	}
 	return &its->second.defaultStart;
