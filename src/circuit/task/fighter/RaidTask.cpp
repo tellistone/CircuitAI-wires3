@@ -1396,22 +1396,22 @@ void CRaidTask::UpdateTurretFire(const AIFloat3& pos, const CEnemyInfo* prevTarg
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	if (prevTarget != nullptr) {
-		auto it = turretHits.find(prevTarget->GetId());
-		if (it != turretHits.end()) {
-			it->second = frame;
+		if (auto it = turretHits.find(prevTarget->GetId()); it != turretHits.end()) {
+			it->second = frame;  // the turret we shoot stays first till it dies or we drop it
 		}
 	}
 	const int keep = GetMilitaryMgr()->GetRaidTurretFirst();
-	for (auto it = turretHits.begin(); it != turretHits.end();) {
-		const CEnemyInfo* enemy = circuit->GetEnemyInfo(it->first);
-		if ((enemy == nullptr) || (frame >= it->second + keep)) {
-			it = turretHits.erase(it);
-			continue;
+	std::erase_if(turretHits, [&](const auto& kv) {
+		// Gone, aged out, or its id now taken by a unit that is no turret (ids are reused)
+		const CEnemyInfo* enemy = circuit->GetEnemyInfo(kv.first);
+		const CCircuitDef* edef = (enemy != nullptr) ? enemy->GetCircuitDef() : nullptr;
+		if ((edef == nullptr) || edef->IsMobile() || (frame >= kv.second + keep)) {
+			return true;
 		}
 		// Artillery from beyond our pick range doesn't count: we couldn't pick it
 		isTurretFire |= pos.SqDistance2D(enemy->GetPos()) <= sqRaiderPickRange;
-		++it;
-	}
+		return false;
+	});
 }
 
 AIFloat3 CRaidTask::GetFleeHaven() const
