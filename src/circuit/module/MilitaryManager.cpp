@@ -13,6 +13,7 @@
 #include "module/Protect.h"
 #include "module/SetPiece.h"
 #include "module/RaidDefence.h"
+#include "task/fighter/FleeReach.h"
 #include "module/BuilderManager.h"
 #include "module/ChokeDefence.h"
 #include "module/Frontline.h"
@@ -977,6 +978,81 @@ void CMilitaryManager::ReadConfig()
 		raidDefence = std::make_unique<CRaidDefence>(circuit, cfg);
 	}
 	{
+		// quota.flee_reach: missing = off
+		CFleeReach::SConfig cfg;
+		const Json::Value& q = quotas["flee_reach"];
+		if (!q.isNull() && !q.isObject()) {
+			circuit->LOG("CONFIG %s: quota.flee_reach must be an object, off", cfgName.c_str());
+		} else if (q.isObject()) {
+			const Json::Value& qmode = q.get("mode", "on");
+			const std::string mode = qmode.isString() ? qmode.asString() : "";
+			cfg.mode = (mode == "on") ? CFleeReach::Mode::ON : (mode == "log") ? CFleeReach::Mode::LOG
+					: CFleeReach::Mode::OFF;
+			if ((mode != "on") && (mode != "log") && (mode != "off")) {
+				circuit->LOG("CONFIG %s: quota.flee_reach.mode must be \"on\", \"log\" or \"off\", off", cfgName.c_str());
+			}
+			const Json::Value& qtasks = q["tasks"];
+			if (!qtasks.isNull()) {
+				cfg.isRaid = cfg.isRaidDefend = cfg.isScout = false;
+				if (!qtasks.isArray()) {
+					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"scout\"",
+							cfgName.c_str());
+				}
+				for (const Json::Value& t : qtasks) {
+					const std::string name = t.isString() ? t.asString() : "";
+					if (name == "raid") {
+						cfg.isRaid = true;
+					} else if (name == "raid_defend") {
+						cfg.isRaidDefend = true;
+					} else if (name == "scout") {
+						cfg.isScout = true;
+					} else {
+						circuit->LOG("CONFIG %s: quota.flee_reach.tasks has an unknown task '%s', ignored", cfgName.c_str(),
+								name.c_str());
+					}
+				}
+			}
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "flee_reach", q, key, def, lo, hi);
+			};
+			auto flag = [&](const char* key, bool def) {
+				return ReadQuotaFlag(circuit, cfgName, "flee_reach", q, key, def);
+			};
+			cfg.catchRatio = num("catch_ratio", cfg.catchRatio, 0.1f, 1.f);
+			cfg.pollFrames = (int)num("poll_frames", (float)cfg.pollFrames, 1.f, 30.f);
+			cfg.grantSec = num("grant_sec", cfg.grantSec, 0.f, 5.f);
+			cfg.coneSec = num("cone_sec", cfg.coneSec, 0.5f, 10.f);
+			cfg.coneMinDeg = num("cone_min_deg", cfg.coneMinDeg, 0.f, 180.f);
+			cfg.isTerrainSearch = flag("terrain_search", cfg.isTerrainSearch);
+			cfg.isTurnCredit = flag("turn_credit", cfg.isTurnCredit);
+			cfg.isSoftFlee = flag("soft_flee", cfg.isSoftFlee);
+			cfg.isPathAhead = flag("path_ahead", cfg.isPathAhead);
+			cfg.isScoutRing = flag("scout_ring", cfg.isScoutRing);
+			const Json::Value& qnever = q["never"];
+			if (!qnever.isNull()) {
+				if (!qnever.isArray()) {
+					circuit->LOG("CONFIG %s: quota.flee_reach.never must be a list of unit names, using [\"jumpsumo\"]",
+							cfgName.c_str());
+				} else {
+					cfg.never.clear();
+					for (const Json::Value& n : qnever) {
+						if (n.isString()) {
+							cfg.never.insert(n.asString());
+						} else {
+							circuit->LOG("CONFIG %s: quota.flee_reach.never must list unit names, one ignored", cfgName.c_str());
+						}
+					}
+				}
+			}
+			circuit->DLOG("FLEE_REACH config: mode %s, raid %i, raid_defend %i, scout %i, catch %.2f, poll %i frames,"
+					" grant %.2f s, cone %.1f s %.0f deg, terrain %i, turn %i, soft_flee %i, path_ahead %i, scout_ring %i",
+					mode.c_str(), cfg.isRaid, cfg.isRaidDefend, cfg.isScout, cfg.catchRatio, cfg.pollFrames, cfg.grantSec,
+					cfg.coneSec, cfg.coneMinDeg, cfg.isTerrainSearch, cfg.isTurnCredit, cfg.isSoftFlee, cfg.isPathAhead,
+					cfg.isScoutRing);
+		}
+		fleeReach = std::make_unique<CFleeReach>(circuit, cfg);
+	}
+	{
 		// Each route kind on or off (default on); a bare true/false sets them all
 		static const char* const kinds[] = {"target", "reinforce", "front", "flee", "cornered"};
 		const Json::Value& qdyn = quotas["attack_path_dynamic_cost"];
@@ -1738,6 +1814,11 @@ void CMilitaryManager::Init()
 		const int offset = circuit->GetSkirmishAIId() % interval;
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateIdle, this), interval, offset + 0);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFight, this), 1/*interval / 2*/, offset + 1);
+		if (fleeReach->IsOn()  // the log mode changes nothing: no poll
+			&& (fleeReach->IsActive(IFighterTask::FightType::RAID) || fleeReach->IsActive(IFighterTask::FightType::RAID_DEFEND)))
+		{
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFleeReach, this), 1, offset + 1);
+		}
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateDefenceTasks, this), FRAMES_PER_SEC * 5, offset + 2);
 		// Chokepoint features: each returns at once while its flag is off (CChokeMap::SConfig)
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CChokeDefence::Update, chokeDefence.get()), FRAMES_PER_SEC * 2, offset + 1);
@@ -2067,9 +2148,11 @@ IFighterTask* CMilitaryManager::EnqueuePriorityArty()
 	return task;
 }
 
-void CMilitaryManager::OnEnemyDamaged(CEnemyInfo* enemy, int attackerId)
+void CMilitaryManager::OnEnemyDamaged(CEnemyInfo* enemy, int attackerId, float damage)
 {
-	if ((priorityArtyTasks.empty() && !fightStall.isOn) || (attackerId < 0)) {
+	// quota.flee_reach's episodes are for the log only
+	const bool isFleeLog = (fleeReach->GetConfig().mode != CFleeReach::Mode::OFF) && circuit->IsDebugLog();
+	if ((priorityArtyTasks.empty() && !fightStall.isOn && !isFleeLog) || (attackerId < 0)) {
 		return;
 	}
 	CCircuitUnit* unit = circuit->GetTeamUnit(attackerId);
@@ -2077,6 +2160,12 @@ void CMilitaryManager::OnEnemyDamaged(CEnemyInfo* enemy, int attackerId)
 		return;
 	}
 	IUnitTask* task = unit->GetTask();
+	if (isFleeLog && (task->GetType() == IUnitTask::Type::FIGHTER)) {
+		SFleeState* fleeState = static_cast<IFighterTask*>(task)->GetFleeState();
+		if (fleeState != nullptr) {
+			fleeReach->OnEnemyDamaged(*fleeState, enemy, damage);
+		}
+	}
 	if (priorityArtyTasks.find(task) != priorityArtyTasks.end()) {
 		static_cast<CPriorityArtyTask*>(task)->OnEnemyDamaged(enemy);
 	} else if (fightStall.isOn && (task->GetType() == IUnitTask::Type::FIGHTER)) {
@@ -3990,6 +4079,8 @@ void CMilitaryManager::AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attacke
 
 void CMilitaryManager::LogRaidStats()
 {
+	fleeReach->Log();  // FLEE_REACH beside it (debug log only)
+
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
 	if (!circuit->IsDebugLog()
@@ -5600,6 +5691,32 @@ void CMilitaryManager::UpdateFight()
 			}
 			++fightIterator;
 			n--;
+		}
+	}
+}
+
+void CMilitaryManager::UpdateFleeReach()
+{
+	const int frame = circuit->GetLastFrame();
+	static std::vector<IFighterTask*> polled;  // NOTE: micro-opt; Update may change the task sets
+	polled.clear();
+	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
+		if (!fleeReach->IsActive(type)) {
+			continue;
+		}
+		for (IFighterTask* task : GetTasks(type)) {
+			const SFleeState* fleeState = task->GetFleeState();
+			if ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)) {
+				polled.push_back(task);
+			}
+		}
+	}
+	for (IFighterTask* task : polled) {
+		if (!task->IsDead() && task->PollFlee(frame)) {
+			task->Update();
+			if (!task->IsDead()) {
+				task->LateUpdate();
+			}
 		}
 	}
 }

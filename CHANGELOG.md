@@ -1123,6 +1123,53 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **Raiders and scouts stop fleeing from enemies that can't reach them in time (`quota.flee_reach`, new; shipped
+  `"mode": "on"`, missing = off).** The threat map draws a mobile enemy's threat a little past its range in every
+  direction, so raid, raid defence and scout groups fled from enemies that were walking away, slow, stuck behind a
+  wall or cliff, or facing the wrong way. Now a group's escape check leaves out an enemy whose time to fire on the
+  group's nearest unit is at least the group's reaction time (+ `grant_sec`, 0.2 s, for an enemy not already left
+  out, so the answer doesn't flip each check):
+  - **Time to fire:** the distance less its range (its height above us, a ready jump and a commander's fitted weapons
+    included), 32 elmos (+64 on radar only), its speed over the last staleness of its position (0.2 s), and our own
+    closing speed over a check's gap plus our turn radius (both doubled for hovers), over its speed. Speeds read in
+    LOS: a slow never counts below 1 x, a commander's module speed counts.
+  - **Reaction time:** the gap between checks (`poll_frames`, 6, while the group holds a discount: polled every
+    frame by the military manager, which runs the task's Update at once when its danger turns on) and the time the
+    group's slowest turner needs to turn round. Scouts already check every 7 frames.
+  - **Round structures and terrain (`terrain_search`):** where the straight line from it to us crosses a cell it
+    can't walk (a 16-elmo grid of our, our allies' and seen enemy structures' solid yardmap squares, and its slope and
+    depth limits; open near a terraform unit seen in the last 10 s), a grid search finds the shortest way round to
+    firing range (a lower bound: octile length / 1.0824 less a cell). At most 8 searches a frame per AI; each answer
+    holds 0.5 s.
+  - **Its turn (`turn_credit`):** an enemy in LOS moving at over 40% of its speed on a heading held for a moment
+    (within 20 degrees of a sample 4 to 45 frames old), not a hover, gets the time its turn toward us takes less the
+    most it can close during it (reversing first past 90 degrees, at a third of its speed).
+  - **Never left out:** enemies as fast as `catch_ratio` (0.95) x the group's slowest unit, unknown radar blips,
+    fakes, statics, aircraft, `never` types (Jumpsumo), anything out of LOS and radar, a commander seen only on radar
+    or with its weapons unread, and an enemy that hit the group while left out (for 5 s; the group checks again on the
+    next frame). Aircraft groups don't use it.
+  - **A way out (escape cone):** the group's units in clusters (128 elmos) each cast 9 rays from the unit nearest a
+    left-out enemy, 22.5 degrees apart within 90 degrees of the way to its haven, for `cone_sec` (3 s) at its speed.
+    A ray stops at the map edge, a cell we can't walk, or a point a remaining enemy (statics, slow mobiles, the
+    left-out ones, fakes and blips) can fire on before we get there. Every cluster needs a run of open rays
+    `cone_min_deg` (90) wide (45 to keep one), or nothing is left out.
+  - **When the discount lapses** into danger, the escape moves at once along the middle of the most exposed cluster's
+    widest open run (`cone_sec` at its speed), until the escape path arrives.
+  - **Keeping a fight:** a raid group's current target (the flee grace's check and the next pick) leaves out the
+    left-out enemies that can't fire on our firing spot (our range short of it) before we get there, kill it at the
+    group's dps and turn.
+  - Switches, all off: `soft_flee` (a lapse's escape doesn't block the raid spot, and the target may be taken again,
+    twice in 30 s), `path_ahead` (the path-ahead check leaves them out where they can't fire by the time we arrive),
+    `scout_ring` (so do a scout's flee spots). `"mode": "log"` works it all out and logs it without applying it.
+  - **Log:** `FLEE_REACH` every 60 s beside `RAID`: danger checks with an enemy to leave out and how many it took out of
+    danger, enemies left out on the straight time, after their turn and round terrain, evaluations the cone
+    cancelled, enemies too fast, polls, terrain searches (average and slowest ms) and those skipped at the cap, and
+    episodes (danger left out until the flee or the danger ended): metal dealt and taken, units lost (to left-out
+    enemies), and how many ended in a flee.
+  - Raid defence's `riot_ignore_raiders` and `siege_zero_dist` now take an enemy's threat off as the threat map drew
+    it (where it stood at the draw), not from where it is now, which could take off more than was drawn and hide
+    another enemy's threat. The flee check never takes an enemy off twice.
+
 - **Spiders prefer small local ridges (`spider_high_ground`, new; shipped 0.2, default 0 = off).** All-terrain units
   (spiders and Weavers; not amphibious or suicide units, so not Imps) route over ridges where it costs little:
   a path cell whose mean height stands 40 elmos or more above the ground about 256 elmos around costs up to this much

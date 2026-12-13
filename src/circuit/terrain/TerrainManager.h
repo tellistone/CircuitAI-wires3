@@ -251,6 +251,10 @@ public:
 	bool IsStuckInWater(CCircuitDef* cdef, const springai::AIFloat3& position) const;
 
 	SAreaData* GetAreaData() const { return areaData; }
+	// Bumped after an area update that found the heightmap changed (terraform): CFootprintGrid reads it again
+	int GetHeightVersion() const { return terrainData->GetHeightVersion(); }
+	bool IsWaterHarmful() const { return terrainData->waterIsHarmful; }
+	bool IsWaterAVoid() const { return terrainData->waterIsAVoid; }
 	const FloatVec& GetStartHeightMap() const { return terrainData->GetStartHeightMap(); }
 	float GetHeightAt(float x, float z) const;  // the heightmap square under (x, z), clamped to the map
 	void UpdateAreaUsers(int interval);

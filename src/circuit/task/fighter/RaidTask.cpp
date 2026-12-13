@@ -6,6 +6,8 @@
  */
 
 #include "task/fighter/RaidTask.h"
+#include "task/fighter/FleeReach.h"
+#include "task/fighter/FleeMath.h"
 #include "task/fighter/ScoutTask.h"
 #include "task/TaskManager.h"
 #include "map/InfluenceMap.h"
@@ -272,7 +274,7 @@ void CRaidTask::Update()
 	 * Escape: checked on every update (not just every decision), also while engaging or regrouping
 	 */
 	const float fleeShare = GetMilitaryMgr()->GetRaidFleeShare();
-	const bool isInDanger = IsInDanger(frame, fleeShare);
+	const bool isInDanger = IsFleeDanger(frame, fleeShare);
 	if (UpdateScoutStints(frame, isInDanger)) {
 		return;
 	}
@@ -283,8 +285,11 @@ void CRaidTask::Update()
 	const bool isGrace = IsInFleeGrace(frame, isMismatch, GetMilitaryMgr()->GetRaidFleeGrace(), fleeShare);
 	if (isInDanger && !isGrace && !IsEscapeOff()) {
 		const ICoreUnit::Id fledId = isMismatch ? target->GetId() : -1;  // Flee lets it go
+		// quota.flee_reach.soft_flee: a lapse's escape may come back for it (at most twice in 30 s)
+		const bool isSoft = isMismatch && IsSoftFlee()
+				&& GetMilitaryMgr()->GetFleeReach()->IsReengageAllowed(*fleeState, fledId, frame);
 		if (Flee(frame)) {
-			if (isMismatch) {
+			if (isMismatch && !isSoft) {
 				heldTargets[fledId] = frame + FRAMES_PER_SEC * HELD_SEC;
 			}
 			return;
@@ -647,7 +652,11 @@ bool CRaidTask::FindTarget()
 			checkPower *= circuit->GetMilitaryManager()->GetBaseThrBonus(sqEBDist);  // quota.thr_mod.base_bonus near base
 			sqCheckSpeed *= 2.f;
 		}
-		const float power = GetTargetThreatAt(leader, ePos);
+		// quota.flee_reach: our current target, judged without the left-out enemies that can't reach us before it dies
+		const float keep = (enemy == prevTarget) ? GetFleeKeepExcl(enemy, ePos, true) : 0.f;
+		const float power = (keep > 0.f)
+				? GetTaskThreatExcl(leader, ePos, GetFreeThreatAt(leader, ePos) + GetIgnoredThreatAt(leader, ePos) + keep)
+				: GetTargetThreatAt(leader, ePos);
 		if (checkPower <= power) {
 			continue;
 		}
@@ -1353,7 +1362,10 @@ bool CRaidTask::IsFightOn(int frame) const
 	// As FindTarget judges it (cautious after an escape)
 	const AIFloat3& tPos = target->GetPos();
 	const float power = GetSafeThreat() * (IsCautious(frame) ? 0.75f : 1.f);
-	return GetTaskThreatAt(leader, tPos) < GetSafeThreatAt(tPos, power);
+	const float keep = GetFleeKeepExcl(target, tPos, false);  // quota.flee_reach
+	const float threat = (keep > 0.f) ? GetTaskThreatExcl(leader, tPos, GetIgnoredThreatAt(leader, tPos) + keep)
+			: GetTaskThreatAt(leader, tPos);
+	return threat < GetSafeThreatAt(tPos, power);
 }
 
 bool CRaidTask::IsInContact(const CEnemyInfo* enemy, bool isCurrent) const
@@ -1437,10 +1449,13 @@ bool CRaidTask::Flee(int frame)
 	const bool wasFleeing = (frame < fleeFrame + FRAMES_PER_SEC);  // grace: still in the same escape
 	if (!wasFleeing && (fightType == FightType::RAID)) {
 		GetMilitaryMgr()->AddRaidEscape();  // for tuning raid_thr_mod (RAID log): raid groups only
-		if (utils::is_valid(raidSpot)) {
+		if (utils::is_valid(raidSpot) && !IsSoftFlee()) {
 			// As a scout's flee: other groups don't pick it for a while, nor get its mex bonus (quota.raider_spot.mex)
 			GetMilitaryMgr()->BlockRaidSpot(raidSpot, FRAMES_PER_SEC * 10);
 		}
+	}
+	if (!wasFleeing && IsFleeLapse()) {
+		MoveEscape(frame);  // our reaction time counted on it: no wait for the path
 	}
 	fleeFrame = frame + FRAMES_PER_SEC * FLEE_HOLD_SEC;
 	if (wasFleeing && (frame < fleePathFrame + FRAMES_PER_SEC)) {
@@ -1472,6 +1487,111 @@ bool CRaidTask::Flee(int frame)
 		}
 	});
 	return true;
+}
+
+bool CRaidTask::IsFleeDanger(int frame, float fleeShare)
+{
+	isFleeExclOn = false;
+	const bool isRawDanger = IsInDanger(frame, fleeShare);
+	CFleeReach* fleeReach = GetActiveFleeReach();
+	if (fleeReach == nullptr) {
+		return isRawDanger;
+	}
+	SFleeState& fs = UseFleeState();
+	if (!isRawDanger) {
+		fs.excluded.clear();  // nothing to leave out
+		fs.wasHolding = false;
+		fleeReach->OnDangerCheck(fs, units, false, false, frame);
+		return false;
+	}
+	if (frame >= fs.havenFrame + FRAMES_PER_SEC) {
+		fs.haven = GetFleeHaven();
+		fs.havenFrame = frame;
+	}
+	const AIFloat3& goal = (target != nullptr) ? target->GetPos() : position;
+	fleeReach->Evaluate(fs, units, goal, fs.haven, fleeReach->GetConfig().pollFrames, frame);
+	if (!fs.IsHolding()) {
+		fleeReach->OnDangerCheck(fs, units, true, true, frame);
+		return true;
+	}
+	isFleeExclOn = true;
+	const bool isDanger = IsInDanger(frame, fleeShare);
+	fleeReach->OnDangerCheck(fs, units, true, isDanger, frame);
+	if (!fleeReach->IsOn()) {
+		isFleeExclOn = false;  // log mode: counted, not applied
+		IsInDanger(frame, fleeShare);  // endangered and the path ahead as without it
+		return true;
+	}
+	return isDanger;
+}
+
+bool CRaidTask::PollFlee(int frame)
+{
+	if ((fleeState == nullptr) || (leader == nullptr) || units.empty() || (frame < fleeFrame)) {
+		return false;
+	}
+	SFleeState& fs = *fleeState;
+	CFleeReach* fleeReach = GetActiveFleeReach();
+	if ((fleeReach == nullptr) || (!fs.IsHolding() && !fs.isForce)
+		|| (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)))
+	{
+		return false;
+	}
+	fs.pollFrame = frame;
+	fleeReach->AddPoll();
+	const bool wasDanger = fs.lastDanger;
+	return IsFleeDanger(frame, GetMilitaryMgr()->GetRaidFleeShare()) && !wasDanger;
+}
+
+float CRaidTask::GetFleeKeepExcl(const CEnemyInfo* enemy, const AIFloat3& ePos, bool isTargetPick) const
+{
+	if (!isFleeExclOn || (fleeState == nullptr) || !fleeState->IsHolding() || (leader == nullptr)) {
+		return 0.f;
+	}
+	// Our firing spot: our range short of it on our way in. We hold it until the target dies at the group's dps
+	CCircuitAI* circuit = manager->GetCircuit();
+	const AIFloat3& pos = leader->GetPos(circuit->GetLastFrame());
+	const float range = leader->GetCircuitDef()->GetMaxRange();
+	const float dist = pos.distance2D(ePos);
+	const AIFloat3 spot = (dist > range) ? AIFloat3(ePos + (pos - ePos) * (range / dist)) : pos;
+	float dps = 0.f;
+	for (CCircuitUnit* unit : units) {
+		dps += unit->GetCircuitDef()->GetDps();
+	}
+	const float arrive = std::max(dist - range, 0.f) / std::max(fleeState->speed, 1.f);
+	const float kill = (dps > 0.f) ? enemy->GetHealth() / dps : fleemath::NEVER;
+	return GetMilitaryMgr()->GetFleeReach()->GetExclThreatAtSpot(*fleeState, leader, ePos, spot,
+			arrive + kill + fleeState->tau, isTargetPick);
+}
+
+bool CRaidTask::IsFleeLapse() const
+{
+	const CFleeReach* fleeReach = GetActiveFleeReach();
+	return (fleeReach != nullptr) && fleeReach->IsOn() && (fleeState != nullptr) && fleeState->isLapsed;
+}
+
+bool CRaidTask::IsSoftFlee() const
+{
+	return IsFleeLapse() && GetActiveFleeReach()->GetConfig().isSoftFlee;
+}
+
+void CRaidTask::MoveEscape(int frame)
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	const AIFloat3 dest = GetMilitaryMgr()->GetFleeReach()->GetEscapePos(*fleeState, leader->GetPos(frame));
+	if (!utils::is_valid(dest)) {
+		return;
+	}
+	for (CCircuitUnit* unit : units) {
+		if (unit->Blocker() != nullptr) {
+			continue;
+		}
+		unit->GetTravelAct()->StateWait();
+		TRY_UNIT(circuit, unit,
+			unit->CmdMoveTo(dest, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+			unit->CmdWantedSpeed(NO_SPEED_LIMIT);
+		)
+	}
 }
 
 bool CRaidTask::IsFleeQueryPending() const

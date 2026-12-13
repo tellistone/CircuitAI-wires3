@@ -1,0 +1,103 @@
+/*
+ * FootprintGrid.h
+ *
+ *  quota.flee_reach: a 16-elmo grid of where units can walk, for one enemy's route to us (a lower bound: anything in
+ *  doubt counts as open) and for our own way out (the cone)
+ *
+ *  Created on: Dec 13, 2026
+ *      Author: Claude
+ */
+
+#ifndef SRC_CIRCUIT_TERRAIN_FOOTPRINTGRID_H_
+#define SRC_CIRCUIT_TERRAIN_FOOTPRINTGRID_H_
+
+#include "unit/CoreUnit.h"
+#include "util/Defines.h"
+
+#include "AIFloat3.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <unordered_map>
+#include <vector>
+
+namespace circuit {
+
+class CCircuitAI;
+class CCircuitDef;
+struct STerrainMapMobileType;
+
+/*
+ * Structures: the solid yardmap cells (yardmap 'o' and 'g'; factory yards 'c', 'u', 'e', 'y' are walked through) of
+ * ours and our allies', finished or not, and of enemy statics while in LOS or seen in the last 30 s. A grid cell is
+ * solid only when all four of its 8-elmo squares are. Rebuilt on demand, at most every REFRESH_FRAMES.
+ * Terrain: slope and depth for a movement type, the sector rule of CTerrainData per cell, from the height and slope
+ * maps read again when the heightmap changes (terraform). Near a terraform unit seen in the last 10 s the terrain may
+ * have changed since: an enemy may cross there, we may not
+ */
+class CFootprintGrid {
+public:
+	static constexpr int CELL = SQUARE_SIZE * 2;  // elmos a side
+	static constexpr int REFRESH_FRAMES = FRAMES_PER_SEC / 2;
+	static constexpr int ENEMY_STATIC_FRAMES = FRAMES_PER_SEC * 30;
+	static constexpr int TERRA_FRAMES = FRAMES_PER_SEC * 10;
+	static constexpr float TERRA_RADIUS = 2 * 64.f;  // two threat cells around a terraform unit
+
+	CFootprintGrid(CCircuitAI* circuit);
+	~CFootprintGrid();
+
+	void Refresh(int frame);  // if older than REFRESH_FRAMES
+	int GetWidth() const { return width; }
+	int GetHeight() const { return height; }
+	void PosToCell(const springai::AIFloat3& p, int& x, int& z) const {
+		x = std::min(std::max((int)p.x / CELL, 0), width - 1);
+		z = std::min(std::max((int)p.z / CELL, 0), height - 1);
+	}
+	bool IsSolid(int x, int z) const { return solid[z * width + x] >= 4; }
+	bool IsNearTerraform(int x, int z) const { return terra[z * width + x] != 0; }
+	// Slope and depth only
+	bool IsTerrainPassable(int x, int z, const STerrainMapMobileType* mt) const;
+	// An enemy's route (errs open): no solid structure; terrain passable or near a terraform
+	bool IsEnemyPassable(int x, int z, const STerrainMapMobileType* mt) const {
+		return !IsSolid(x, z) && ((mt == nullptr) || IsTerrainPassable(x, z, mt) || IsNearTerraform(x, z));
+	}
+	// Our way out (errs closed): no solid structure, terrain passable, not near a terraform
+	bool IsOwnPassable(int x, int z, const STerrainMapMobileType* mt) const {
+		return !IsSolid(x, z) && ((mt == nullptr) || (IsTerrainPassable(x, z, mt) && !IsNearTerraform(x, z)));
+	}
+	int GetStructCount() const { return structCount; }
+
+private:
+	void RefreshTerrain();
+	void Stamp(CCircuitDef* cdef, const springai::AIFloat3& pos, int facing);
+	void MarkTerra(const springai::AIFloat3& pos);
+	const std::vector<short>& GetYardMap(CCircuitDef* cdef, int facing);
+
+	CCircuitAI* circuit;
+	int width, height;  // cells
+	int refreshFrame;
+	int heightVersion;
+	std::vector<uint8_t> solid;  // solid 8-elmo squares in the cell (4: the cell is solid)
+	std::vector<uint8_t> terra;
+	FloatVec heightMap;  // 8-elmo squares
+	FloatVec slopeMap;  // 16-elmo cells
+	bool isWaterHarmful;
+	bool isWaterAVoid;
+	int structCount;  // stamped last refresh (log)
+	std::map<int, std::vector<short>> yardMaps;  // def id x 4 + facing
+	struct SSeenStatic {
+		CCircuitDef* cdef;
+		springai::AIFloat3 pos;
+		int facing;
+		int frame;
+	};
+	std::unordered_map<ICoreUnit::Id, SSeenStatic> enemyStatics;
+	std::unordered_map<ICoreUnit::Id, int> facings;  // ours and allies' (it never changes)
+	std::unordered_map<ICoreUnit::Id, std::pair<springai::AIFloat3, int>> terraSeen;  // terraform units, last seen
+	int terraDefId;
+};
+
+} // namespace circuit
+
+#endif // SRC_CIRCUIT_TERRAIN_FOOTPRINTGRID_H_

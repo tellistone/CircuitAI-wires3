@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/ScoutTask.h"
+#include "task/fighter/FleeReach.h"
 #include "task/fighter/SquadTask.h"
 #include "task/TaskManager.h"
 #include "map/MapManager.h"
@@ -779,8 +780,20 @@ float CScoutTask::GetDangerRatio(CCircuitUnit* unit, const AIFloat3& p) const
 bool CScoutTask::CheckFlee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 {
 	// A cloaked route ignores the plain threat on purpose: cloaked scouts sneak through it
-	if (!IsCloakRoute(unit) && IsInDanger(unit, pos)) {
+	if (!IsCloakRoute(unit) && IsFleeDanger(unit, pos, frame)) {
 		if (!IsFleeing(frame)) {
+			CFleeReach* fleeReach = GetActiveFleeReach();
+			if ((fleeReach != nullptr) && fleeReach->IsOn() && fleeState->isLapsed) {
+				// A held discount lapsed: our reaction time counted on moving now, along the cone's way out
+				const AIFloat3 dest = fleeReach->GetEscapePos(*fleeState, pos);
+				if (utils::is_valid(dest) && (unit->Blocker() == nullptr)) {
+					unit->GetTravelAct()->StateWait();
+					TRY_UNIT(manager->GetCircuit(), unit,
+						unit->CmdMoveTo(dest, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
+						unit->CmdWantedSpeed(NO_SPEED_LIMIT);
+					)
+				}
+			}
 			// Don't come straight back: the spot picker ignores the mobile enemies that made us run
 			if (utils::is_valid(position)) {
 				manager->GetCircuit()->GetMilitaryManager()->BlockScoutSpot(position, FRAMES_PER_SEC * 10);
@@ -813,6 +826,37 @@ bool CScoutTask::CheckFlee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	return false;
 }
 
+bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame)
+{
+	const float ratio = GetDangerRatio(unit, pos);
+	CFleeReach* fleeReach = GetActiveFleeReach();
+	if (fleeReach == nullptr) {
+		return ratio >= 1.f;
+	}
+	SFleeState& fs = UseFleeState();
+	if (ratio < 1.f) {
+		fs.excluded.clear();
+		fs.wasHolding = false;
+		fleeReach->OnDangerCheck(fs, units, false, false, frame);
+		return false;
+	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	if (frame >= fs.havenFrame + FRAMES_PER_SEC) {
+		fs.haven = circuit->GetMilitaryManager()->GetFleeRefuge(unit, circuit->GetThreatMap()->GetThreatAt(unit, pos), this);
+		fs.havenFrame = frame;
+	}
+	fleeReach->Evaluate(fs, units, position, fs.haven, THREAT_UPDATE_RATE, frame);
+	if (!fs.IsHolding()) {
+		fleeReach->OnDangerCheck(fs, units, true, true, frame);
+		return true;
+	}
+	const float excl = fleeReach->GetExclThreatAt(fs, unit, pos, false);
+	const float threat = std::max(0.f, circuit->GetThreatMap()->GetThreatAt(unit, pos) - excl);
+	const bool isDanger = threat * GetThrDistModAt(pos) / GetSafeThreat(unit) >= 1.f;
+	fleeReach->OnDangerCheck(fs, units, true, isDanger, frame);
+	return fleeReach->IsOn() ? isDanger : true;
+}
+
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 {
 	lastFleeFrame = frame;
@@ -831,8 +875,20 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	awaySpots.clear();
 	AIFloat3 leastSpot = -RgtVector;
 	float leastRatio = std::numeric_limits<float>::max();
+	// quota.flee_reach.scout_ring: a spot leaves out the enemies the discount leaves out that can't fire on it before
+	// we get there (and react)
+	const CFleeReach* fleeReach = GetActiveFleeReach();
+	const bool isRingExcl = (fleeReach != nullptr) && fleeReach->IsOn() && fleeReach->GetConfig().isScoutRing
+			&& (fleeState != nullptr) && fleeState->IsHolding();
+	const float speed = std::max(unit->GetCircuitDef()->GetSpeed(), 1.f);
 	for (const AIFloat3& p : GetRingSpots(unit, pos, /*isOnMap*/ true)) {
-		const float ratio = GetDangerRatio(unit, p);
+		float ratio = GetDangerRatio(unit, p);
+		if (isRingExcl && (ratio > 0.f)) {
+			const float excl = fleeReach->GetExclThreatAtSpot(*fleeState, unit, p, p,
+					pos.distance2D(p) / speed + fleeState->tau, false);
+			const float threat = circuit->GetThreatMap()->GetThreatAt(unit, p);
+			ratio = (threat > 0.f) ? ratio * std::max(0.f, threat - excl) / threat : ratio;
+		}
 		if (ratio < 0.5f) {
 			(p.SqDistance2D(refuge) <= sqRefugeDist ? clearSpots : awaySpots).push_back(p);
 		} else if (ratio < leastRatio) {

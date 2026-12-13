@@ -364,6 +364,10 @@ public:
 	// riot_ignore_raiders: the enemy raiders' threat at pos, which an anchored riot (role riot) leaves out wherever it
 	// weighs threat (IFighterTask::GetIgnoredThreatAt); 0 for any other unit
 	float GetRiotFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	// Is this enemy's threat already left out for unit by GetRiotFreeThreatAt, or for target picks by GetFreeThreatAt?
+	// (quota.flee_reach leaves out no enemy twice)
+	bool IsRiotFreeEnemy(const CCircuitUnit* unit, ICoreUnit::Id enemyId) const;
+	bool IsFreeEnemy(ICoreUnit::Id enemyId) const;
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
 	// Where it is called: its site's spot (-RgtVector: none), and the site's factory (outFactory; nullptr: none)

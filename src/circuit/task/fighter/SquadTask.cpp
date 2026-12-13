@@ -629,7 +629,7 @@ bool ISquadTask::IsInDanger(int frame, float fleeShare)
 	for (const SUnitStrength& s : GetUnitStrengths()) {
 		const AIFloat3& pos = s.unit->GetPos(frame);
 		// Cloaked: unseen, enemies in range can't shoot it (asked last: an engine call)
-		if (IsDangerAt(s.unit, pos, safeThreat) && !s.unit->GetUnit()->IsCloaked()) {
+		if (IsFleeDangerAt(s.unit, pos, safeThreat) && !s.unit->GetUnit()->IsCloaked()) {
 			endangered.push_back(s.unit);
 			dangerPower += s.power;
 		}
@@ -657,8 +657,17 @@ bool ISquadTask::IsInDanger(int frame, float fleeShare)
 	auto it = std::min_element(pts.begin(), pts.end(), [&pos](const AIFloat3& a, const AIFloat3& b) {
 		return a.SqDistance2D(pos) < b.SqDistance2D(pos);
 	});
+	// quota.flee_reach.path_ahead: an enemy the discount leaves out counts at a point only if it can be firing there by
+	// the time we get there (and react)
+	const bool isArrive = isFleeExclOn && IsFleePathAhead();
+	const float speed = std::max(lowestSpeed, 1.f);
+	float along = 0.f;
+	AIFloat3 prev = pos;
 	for (; (it != pts.end()) && (it->SqDistance2D(pos) < sqLookAhead) && !isPathAheadUnsafe; ++it) {
-		isPathAheadUnsafe = IsDangerAt(leader, *it, safeThreat);
+		along += prev.distance2D(*it);
+		prev = *it;
+		isPathAheadUnsafe = isArrive ? IsFleeDangerAt(leader, *it, safeThreat, along / speed)
+				: IsDangerAt(leader, *it, safeThreat);
 	}
 	return false;
 }
