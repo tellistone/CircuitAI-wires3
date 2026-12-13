@@ -3473,7 +3473,7 @@ void CAttackTask::MoveGroupTo(const AIFloat3& pos)
 {
 	// The leader to pos, each other unit by the same move (its offset from the leader, up to GROUP_MOVE_SPREAD), so a
 	// step away keeps the group's shape rather than packing it onto one spot for area damage. A spot the unit can't
-	// stand on: pos
+	// stand on, or with more threat than pos (a hit's step out of the attacker's reach, a quiet spot): pos
 	CCircuitAI* circuit = manager->GetCircuit();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	const int frame = circuit->GetLastFrame();
@@ -3492,7 +3492,9 @@ void CAttackTask::MoveGroupTo(const AIFloat3& pos)
 		}
 		AIFloat3 p = pos + offset;
 		CTerrainManager::CorrectPosition(p);
-		MoveUnitTo(unit, terrainMgr->CanMoveToPos(unit->GetArea(), p) ? p : pos, frame);
+		const bool isFree = terrainMgr->CanMoveToPos(unit->GetArea(), p)
+				&& (GetTaskThreatAt(unit, p) <= GetTaskThreatAt(unit, pos));
+		MoveUnitTo(unit, isFree ? p : pos, frame);
 	}
 }
 

@@ -173,17 +173,18 @@ void CFormation::Update(int frame, bool isActive, std::vector<CCircuitUnit*>& ou
 
 	const bool isSwitchOn = !isOn;
 	if (isSwitchOn) {
-		SwitchOn(frame, (cfg.formSec > 0.f) && !isFlee);
+		SwitchOn(frame, isFlee ? 0 : int(cfg.formSec * FRAMES_PER_SEC));
 	}
 	const bool isMatch = isSwitchOn || isDirty || (cols != matchCols);
 	if (isMatch) {
 		Rematch(cols);
 	}
 	LayOut(cfg.gap);
+	const float startArc = StartArc(isSwitchOn, frontArc);
 	if (isMatch) {
-		SwapPlaces(StartArc(isSwitchOn, frontArc));
+		SwapPlaces(startArc);
 	}
-	const float pace = MoveAnchor(frame, isSwitchOn, frontArc, dt);
+	const float pace = MoveAnchor(frame, startArc, dt);
 	ShiftRows(pace, cfg.gap);
 	PlaceSlots(frame, pace, cfg.leadSec, outStuck);
 	if (cfg.faceRange > 0.f) {
@@ -285,13 +286,12 @@ int CFormation::FitColumns(int frame, float frontArc, int count, float baseSpaci
 	return int(room / std::max(spacing, maxFoot + gap) + 1e-3f) + 1;
 }
 
-void CFormation::SwitchOn(int frame, bool isForm)
+void CFormation::SwitchOn(int frame, int formFrames)
 {
-	// Everyone starts afresh where it stands (after a fight, a collapse or a flee), and with isForm the line forms up
-	// there before it walks (MoveAnchor)
+	// Everyone starts afresh where it stands (after a fight, a collapse or a flee), and the line forms up there for
+	// formFrames at most before it walks (MoveAnchor)
 	isOn = true;
-	isForming = isForm;
-	formFrame = frame;
+	formEndFrame = frame + formFrames;
 	rows.clear();  // and no row keeps a sideways shift from before
 	for (auto& kv : members) {
 		SMember& m = kv.second;
@@ -316,10 +316,17 @@ void CFormation::Rematch(int cols)
 	std::sort(order.begin(), order.end(), [sign](const SMember* a, const SMember* b) {
 		return std::make_tuple(a->isStraggler, sign * a->rank, b->arc) < std::make_tuple(b->isStraggler, sign * b->rank, a->arc);
 	});
-	// A new row once the row is full, or for the stragglers
+	// A new row once the row is full, or for the stragglers. Or for a new rank where the row it closes is over half
+	// full and the rest still fit in one row more than the fewest: ranks walk apart where that costs a row at most
+	const int steady = std::count_if(order.begin(), order.end(), [](const SMember* m) { return !m->isStraggler; });
+	const int maxRows = (steady + cols - 1) / cols + 1;
 	int r = -1;
-	for (size_t i = 0, inRow = cols; i < order.size(); ++i, ++inRow) {
-		if ((inRow == (size_t)cols) || (order[i]->isStraggler != order[i - 1]->isStraggler)) {
+	for (int i = 0, inRow = cols; i < (int)order.size(); ++i, ++inRow) {
+		const SMember* m = order[i];
+		if ((inRow == cols) || (m->isStraggler != order[i - 1]->isStraggler)
+			|| (!m->isStraggler && (m->rank != order[i - 1]->rank) && (2 * inRow > cols)
+				&& (steady - i <= (maxRows - r - 1) * cols)))
+		{
 			++r;
 			inRow = 0;
 		}
@@ -382,11 +389,12 @@ void CFormation::SwapPlaces(float startArc)
 
 void CFormation::LayOut(float gap)
 {
-	// Rows their widest footprint + ROW_GAPS gaps apart, or splashPitch if more; but the splash part shrinks so the
-	// block is no deeper than maxWidth: with many rows it could reach past the group radius from the leader
-	// (CAttackTask::GetGroupRadius). In a row, one pitch: spacing, or the widest footprint + gap if more; the row
-	// centred, or on the leader in its row
-	auto baseGap = [&](size_t r) { return (rows[r - 1].foot + rows[r].foot) / 2 + ROW_GAPS * gap; };
+	// Rows their widest footprint + ROW_GAPS gaps apart (a column: 1 gap, each unit just behind the next), or
+	// splashPitch if more; but the splash part shrinks so the block is no deeper than maxWidth: with many rows it could
+	// reach past the group radius from the leader (CAttackTask::GetGroupRadius). In a row, one pitch: spacing, or the
+	// widest footprint + gap if more; the row centred, or on the leader in its row
+	const float rowGap = ((matchCols > 1) ? ROW_GAPS : 1.f) * gap;
+	auto baseGap = [&](size_t r) { return (rows[r - 1].foot + rows[r].foot) / 2 + rowGap; };
 	float baseDepth = 0.f;
 	float splashDepth = 0.f;  // splash's share of the depth
 	for (size_t r = 0; r < rows.size(); ++r) {
@@ -443,14 +451,14 @@ float CFormation::StartArc(bool isSwitchOn, float frontArc) const
 	return std::min(std::max(frontArc, rows[leaderM->row].offset), arcs.back());
 }
 
-float CFormation::MoveAnchor(int frame, bool isSwitchOn, float frontArc, float dt)
+float CFormation::MoveAnchor(int frame, float startArc, float dt)
 {
 	// Pace: the slowest unit's speed, slowing in proportion as the unit furthest behind its slot along the line falls
 	// behind (one still spreading sideways isn't behind), to a stop at lead_sec behind: the line waits for everyone,
 	// so the slowest can catch up too. Stragglers, busy units and the squad's newcomers (ISquadTask::IsNewcomer: a
 	// merge or a new unit, which catch up on their own) don't count; the leader always does, as the line is centred on it
 	const CMilitaryManager::SFormationCfg& cfg = task->GetManager()->GetCircuit()->GetMilitaryManager()->GetFormationCfg();
-	anchorArc = StartArc(isSwitchOn, frontArc);
+	anchorArc = startArc;
 	float lag = 0.f;
 	int count = 0;
 	int inSlot = 0;
@@ -466,12 +474,10 @@ float CFormation::MoveAnchor(int frame, bool isSwitchOn, float frontArc, float d
 	const bool isRun = isFlee || task->IsAnyEndangered();
 	// Forming up (SwitchOn): the anchor stands while units walk to their slots (PlaceSlots, sideways too), until
 	// form_share of those it waits for stood in them at the last solve, or form_sec runs out
-	if (isForming && (isRun || IsAtEnd() || (frame >= formFrame + cfg.formSec * FRAMES_PER_SEC)
-		|| (inSlot >= cfg.formShare * count)))
-	{
-		isForming = false;
+	if (IsForming(frame) && (isRun || IsAtEnd() || (inSlot >= cfg.formShare * count))) {
+		formEndFrame = frame;
 	}
-	if (isForming) {
+	if (IsForming(frame)) {
 		anchorPos = PointAt(anchorArc);
 		return 0.f;
 	}
@@ -573,7 +579,7 @@ void CFormation::PlaceSlots(int frame, float pace, float leadSec, std::vector<CC
 {
 	// Running away, a unit ahead of its slot keeps the line's pace rather than dropping back towards the pursuers
 	const float minSpeed = isFlee ? std::max(pace, MIN_SPEED * slowest) : std::max(0.5f * pace, MIN_SPEED * slowest);
-	const bool isWalking = !IsAtEnd() && !isForming;  // not standing at the path's end, nor forming up
+	const bool isWalking = !IsAtEnd() && !IsForming(frame);  // not standing at the path's end, nor forming up
 	for (auto& kv : members) {
 		CCircuitUnit* unit = kv.first;
 		SMember& m = kv.second;
@@ -738,13 +744,13 @@ bool CFormation::IsSlotUnit(const CCircuitDef* cdef)
 void CFormation::Reset()
 {
 	isOn = false;
-	isForming = false;
+	formEndFrame = 0;
 	members.clear();
 	rows.clear();
 	leader = nullptr;
 	leaderM = nullptr;
 	track.clear();
-	heading = ZeroVector;  // sightFrame stays: a line forming right after a fight doesn't wait either
+	heading = ZeroVector;  // sightFrame stays: a line walking right after a fight waits only down to sight_pace
 	isFacing = false;
 	solvedPath = nullptr;
 	heldWidth = width = depth = 0.f;

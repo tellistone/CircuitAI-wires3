@@ -45,12 +45,14 @@ struct SFormationOrder {
  *   With splash near (armed enemies' largest weapon area of effect or bomb blast, within their range + 600, held
  *   10 s), neighbours and rows stay at least splash_spacing x its radius apart (at most 256); rows less where the
  *   block would get deeper than the width cap, so it doesn't reach past the group radius.
- *   Below 2 columns it walks as one column of slots, each unit behind the next, until 2 fit again for a few seconds.
- * - Slots: rows front to back by row_order, each filled to the columns across ranks (stragglers in rows of their
- *   own, behind), so a mixed squad walks as wide a line as a squad of one type. In a row, one pitch; units take the places left to right as they
- *   stand, then two swap places where that shortens their walks by more than half a spacing, so paths don't cross;
- *   the leader takes the middle. Matched again when units join or leave, the columns or the leader change, or the
- *   path turns back.
+ *   Below 2 columns it walks as one column of slots, each unit just behind the next (1 gap, not 3), until 2 fit
+ *   again for a few seconds.
+ * - Slots: rows front to back by row_order, each filled to the columns across ranks, so a mixed squad walks as wide
+ *   a line as a squad of one type; a new rank still starts a row where the row it closes is over half full and that
+ *   adds a row at most. Stragglers in rows of their own, behind. In a row, one pitch; units take the places left to
+ *   right as they stand, then two swap places where that shortens their walks by more than half a spacing, so paths
+ *   don't cross; the leader takes the middle. Matched again when units join or leave, the columns or the leader
+ *   change, or the path turns back.
  * - Forming up: a line switching on (not running away) first stands, its block centred on where its units stand
  *   along the line, while they walk to their slots, until form_share of those it waits for stand in them or form_sec
  *   runs out, or a unit is in danger.
@@ -142,13 +144,13 @@ private:
 	void AddMembers(int frame);
 	void MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path);
 	int FitColumns(int frame, float frontArc, int count, float baseSpacing, float gap);  // returns the columns that fit
-	void SwitchOn(int frame, bool isForm);  // isForm: form up before walking
+	void SwitchOn(int frame, int formFrames);  // form up for formFrames at most before walking
 	void Rematch(int cols);  // rows, and places by side
 	void LayOut(float gap);
 	void SwapPlaces(float startArc);  // after a Rematch and LayOut: uncross walks to the places
 	float StartArc(bool isSwitchOn, float frontArc) const;  // the anchor before this solve's step
-	// Returns the pace (0 while forming up)
-	float MoveAnchor(int frame, bool isSwitchOn, float frontArc, float dt);
+	float MoveAnchor(int frame, float startArc, float dt);  // returns the pace (0 while forming up)
+	bool IsForming(int frame) const { return frame < formEndFrame; }  // switched on, it stands while units walk to slots
 	bool IsEnemyInSight(int frame);  // an enemy in some member's LOS (or was, a few seconds ago): the line waits less
 	float UpdateSplash(int frame);  // splash, re-scanned once a second
 	void ShiftRows(float pace, float gap);
@@ -186,8 +188,7 @@ private:
 	bool isOn = false;
 	bool isDirty = false;  // match units to slots again (members changed, or the path turned back)
 	bool isFlee = false;  // the squad runs away (ISquadTask::IsFormationFlee): rows in reverse order, no waiting
-	bool isForming = false;  // switched on, the line stands while its units walk to their slots (MoveAnchor)
-	int formFrame = 0;  // when it began forming up
+	int formEndFrame = 0;  // forming up (SwitchOn) until this frame at most
 	float freeThreat = 0.f;  // threat this low is free beside the line (FreeDist), set each solve
 	float splashPitch = 0.f;  // neighbours and rows at least this far apart (splash_spacing x splash)
 	float splash = 0.f;  // largest splash radius of armed enemies near (UpdateSplash), held SPLASH_HOLD_FRAMES
