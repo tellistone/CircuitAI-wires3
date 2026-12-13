@@ -117,6 +117,9 @@ public:
 	virtual bool IsFormationFlee(int frame) const { return false; }  // running away: rows in reverse, no waiting
 	// Fire range the line's width is scaled by (formation.width_range)
 	virtual float GetFormationRange() const { return lowestRange; }
+	bool IsAnyEndangered() const { return !endangered.empty(); }  // a unit stood in danger at the last IsInDanger
+	// How far from the leader a unit is far behind for a regroup (IsMustRegroup's distance, every unit counted)
+	float GetRegroupDist() const { return std::max<float>(SQUARE_SIZE * 8 * units.size(), highestRange); }
 protected:
 	// Idle on purpose: the line formation steers it and it stands where its last formation move sent it, so
 	// re-activating its path (Start) would only send it there again, and again once it is idle

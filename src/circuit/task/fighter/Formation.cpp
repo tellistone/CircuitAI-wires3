@@ -44,6 +44,7 @@ constexpr float MIN_SPEED = 0.25f;  // wanted speed never below this x the slowe
 constexpr float SLOT_SEC = 1.5f;  // near its slot: within max(spacing, this many seconds of its own walking)
 constexpr float THREAT_TOLERANCE = 1.5f;  // the threat map's cells differ up to this much within one enemy's reach
 constexpr float THREAT_EPS = 1e-3f;
+constexpr float FREE_THREAT_SHARE = 0.1f;  // threat under this x our own strength is free beside the line, as no threat
 constexpr float TURN_BACK_COS = -0.5f;  // a new path that turns back by more than 120 degrees starts the rows afresh
 constexpr float TURN_LOOK = 256.f;  // the path's heading: towards its point this far along
 constexpr int FACE_EVAL_FRAMES = FRAMES_PER_SEC;  // facing: the threat around is read this often
@@ -126,6 +127,7 @@ void CFormation::Update(int frame, bool isActive, std::vector<CCircuitUnit*>& ou
 	}
 
 	AddMembers(frame);
+	freeThreat = FREE_THREAT_SHARE * task->GetSafeThreat();  // FreeDist
 	auto itLeader = members.find(leader);
 	if (itLeader == members.end()) {
 		isOn = false;  // a leader that doesn't walk in line
@@ -162,19 +164,16 @@ void CFormation::Update(int frame, bool isActive, std::vector<CCircuitUnit*>& ou
 		isOn = false;  // the leader is far off its path (e.g. a new leader that just merged in), or too few units
 		return;
 	}
-	const int widest = MeasureMembers(frame, path);
+	MeasureMembers(frame, path);
 	// Facing: the anchor stands at the line's end
 	const float frontArc = !isOn ? 0.f : (isFacing ? arcs.back() : Project(anchorPos, 0.f));
-	const int fit = FitColumns(frame, frontArc, widest, baseSpacing, cfg.gap);
-	if (fit < 2) {
-		isOn = false;  // no line fits: follow the path as before
-		return;
-	}
-	const int cols = std::min(fit, widest);  // no row is wider than its rank
+	// Where fewer than 2 fit, one column of slots: each unit behind the next, spaced and in order, rather than every
+	// unit following the path to its one end
+	const int cols = std::min(FitColumns(frame, frontArc, count, baseSpacing, cfg.gap), count);
 
 	const bool isSwitchOn = !isOn;
 	if (isSwitchOn) {
-		SwitchOn(frame);
+		SwitchOn(frame, (cfg.formSec > 0.f) && !isFlee);
 	}
 	const bool isMatch = isSwitchOn || isDirty || (cols != matchCols);
 	if (isMatch) {
@@ -184,7 +183,7 @@ void CFormation::Update(int frame, bool isActive, std::vector<CCircuitUnit*>& ou
 	if (isMatch) {
 		SwapPlaces(StartArc(isSwitchOn, frontArc));
 	}
-	const float pace = MoveAnchor(frame, isSwitchOn, frontArc, dt, cfg.leadSec);
+	const float pace = MoveAnchor(frame, isSwitchOn, frontArc, dt);
 	ShiftRows(pace, cfg.gap);
 	PlaceSlots(frame, pace, cfg.leadSec, outStuck);
 	if (cfg.faceRange > 0.f) {
@@ -231,13 +230,14 @@ void CFormation::AddMembers(int frame)
 	}
 }
 
-int CFormation::MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path)
+void CFormation::MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path)
 {
-	// The line's top speed: the slowest unit that keeps up with it, the leader at least
+	// The line's top speed: the slowest unit it steers, the leader at least. Stragglers too while within the regroup
+	// distance of the leader: the line stops waiting for one, but doesn't walk away from a slow one for good
 	slowest = leaderM->maxSpeed;
 	maxFoot = 0.f;
-	std::map<int, int> rankCounts;  // units per rank, stragglers too: straggling doesn't change the columns
-	int widest = 0;
+	const AIFloat3& leaderPos = leader->GetPos(frame);
+	const float sqReach = SQUARE(task->GetRegroupDist());
 	for (auto& kv : members) {
 		CCircuitUnit* unit = kv.first;
 		SMember& m = kv.second;
@@ -246,15 +246,13 @@ int CFormation::MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path)
 		m.pos = unit->GetPos(frame);
 		m.arc = Project(m.pos, -std::numeric_limits<float>::max(), &m.side);
 		maxFoot = std::max(maxFoot, m.foot);
-		if (m.isSteered && !m.isStraggler) {
+		if (m.isSteered && (!m.isStraggler || (m.pos.SqDistance2D(leaderPos) <= sqReach))) {
 			slowest = std::min(slowest, m.maxSpeed);
 		}
-		widest = std::max(widest, ++rankCounts[m.rank]);
 	}
-	return widest;
 }
 
-int CFormation::FitColumns(int frame, float frontArc, int widest, float baseSpacing, float gap)
+int CFormation::FitColumns(int frame, float frontArc, int count, float baseSpacing, float gap)
 {
 	// Free width across the line where the front row walks in the next few seconds: the narrowest spot sets the
 	// columns, so the line narrows before a choke (or a gap between threats), not in it
@@ -276,24 +274,29 @@ int CFormation::FitColumns(int frame, float frontArc, int widest, float baseSpac
 	if ((freeWidth < heldWidth) || (frame >= widenFrame + WIDEN_FRAMES)) {
 		heldWidth = freeWidth;
 	}
-	// Columns: half the widest footprint + gap clear at each end; spacing squeezes before the widest rank (Rematch)
-	// takes a second row. Fitted with the widest unit's pitch (LayOut), so no row comes out wider than the room
+	// Columns: half the widest footprint + gap clear at each end; spacing squeezes before the group (Rematch) takes a
+	// second row, but not below splash: that adds rows. Fitted with the widest unit's pitch (LayOut), so no row comes
+	// out wider than the room. 1 at least: a column
 	const float room = std::max(heldWidth - maxFoot - 2 * gap, 0.f);
 	spacing = baseSpacing;
-	if ((widest - 1) * spacing > room) {
-		spacing = std::max(room / (widest - 1), std::max(COMPRESS * baseSpacing, splashPitch));
+	if ((count - 1) * spacing > room) {
+		spacing = std::max(room / (count - 1), std::max(COMPRESS * baseSpacing, splashPitch));
 	}
 	return int(room / std::max(spacing, maxFoot + gap) + 1e-3f) + 1;
 }
 
-void CFormation::SwitchOn(int frame)
+void CFormation::SwitchOn(int frame, bool isForm)
 {
-	// Everyone starts afresh where it stands (after a fight, a collapse or a flee)
+	// Everyone starts afresh where it stands (after a fight, a collapse or a flee), and with isForm the line forms up
+	// there before it walks (MoveAnchor)
 	isOn = true;
+	isForming = isForm;
+	formFrame = frame;
 	rows.clear();  // and no row keeps a sideways shift from before
 	for (auto& kv : members) {
 		SMember& m = kv.second;
 		m.isStraggler = false;
+		m.isInSlot = false;
 		m.slotFrame = m.moveFrame = frame;
 		m.movePos = m.pos;
 	}
@@ -302,9 +305,9 @@ void CFormation::SwitchOn(int frame)
 void CFormation::Rematch(int cols)
 {
 	// Rows front to back: stragglers last, then by row order (reversed while running away); within a rank, units
-	// further along first. Each rank in rows of its own, cols units at most, so unit types walk apart at any size
-	// (stragglers too, behind). Within a row, left to right as the units stand, so none walk across each other; the
-	// leader takes the middle column of its row
+	// further along first. Each row filled to cols units across ranks, so a mixed group walks as wide a line as one
+	// of a single type, its front ranks in the front rows; stragglers in rows of their own, behind. Within a row,
+	// left to right as the units stand, so none walk across each other; the leader takes the middle column of its row
 	order.clear();
 	for (auto& kv : members) {
 		order.push_back(&kv.second);
@@ -313,11 +316,10 @@ void CFormation::Rematch(int cols)
 	std::sort(order.begin(), order.end(), [sign](const SMember* a, const SMember* b) {
 		return std::make_tuple(a->isStraggler, sign * a->rank, b->arc) < std::make_tuple(b->isStraggler, sign * b->rank, a->arc);
 	});
-	// A new row for a new group (rank, stragglers apart) or once the row is full
-	auto group = [](const SMember* m) { return std::make_pair(m->isStraggler, m->rank); };
+	// A new row once the row is full, or for the stragglers
 	int r = -1;
 	for (size_t i = 0, inRow = cols; i < order.size(); ++i, ++inRow) {
-		if ((inRow == (size_t)cols) || (group(order[i]) != group(order[i - 1]))) {
+		if ((inRow == (size_t)cols) || (order[i]->isStraggler != order[i - 1]->isStraggler)) {
 			++r;
 			inRow = 0;
 		}
@@ -381,7 +383,7 @@ void CFormation::SwapPlaces(float startArc)
 void CFormation::LayOut(float gap)
 {
 	// Rows their widest footprint + ROW_GAPS gaps apart, or splashPitch if more; but the splash part shrinks so the
-	// block is no deeper than maxWidth: with a row per type it could reach past the group radius from the leader
+	// block is no deeper than maxWidth: with many rows it could reach past the group radius from the leader
 	// (CAttackTask::GetGroupRadius). In a row, one pitch: spacing, or the widest footprint + gap if more; the row
 	// centred, or on the leader in its row
 	auto baseGap = [&](size_t r) { return (rows[r - 1].foot + rows[r].foot) / 2 + ROW_GAPS * gap; };
@@ -421,31 +423,69 @@ void CFormation::LayOut(float gap)
 float CFormation::StartArc(bool isSwitchOn, float frontArc) const
 {
 	// Where the front row's centre starts this solve: the leader's slot isn't behind it, nor the anchor past the line's
-	// end (a leader ahead of its row's slot there: after the line turned back while facing)
-	const float leaderOffset = rows[leaderM->row].offset;
-	return std::min(isSwitchOn ? leaderOffset : std::max(frontArc, leaderOffset), arcs.back());
+	// end (a leader ahead of its row's slot there: after the line turned back while facing). Switching on, the block is
+	// centred on the median of where its units stand along the line, so a column forms about its middle, wherever the
+	// leader is in it, rather than half of it walking back to a leader at its tail
+	if (isSwitchOn) {
+		std::vector<float> unitArcs;
+		for (const auto& kv : members) {
+			if (kv.second.isSteered) {
+				unitArcs.push_back(kv.second.arc);
+			}
+		}
+		frontArc = 0.f;
+		if (!unitArcs.empty()) {
+			auto mid = unitArcs.begin() + unitArcs.size() / 2;
+			std::nth_element(unitArcs.begin(), mid, unitArcs.end());
+			frontArc = *mid + depth / 2;
+		}
+	}
+	return std::min(std::max(frontArc, rows[leaderM->row].offset), arcs.back());
 }
 
-float CFormation::MoveAnchor(int frame, bool isSwitchOn, float frontArc, float dt, float leadSec)
+float CFormation::MoveAnchor(int frame, bool isSwitchOn, float frontArc, float dt)
 {
 	// Pace: the slowest unit's speed, slowing in proportion as the unit furthest behind its slot along the line falls
 	// behind (one still spreading sideways isn't behind), to a stop at lead_sec behind: the line waits for everyone,
 	// so the slowest can catch up too. Stragglers, busy units and the squad's newcomers (ISquadTask::IsNewcomer: a
 	// merge or a new unit, which catch up on their own) don't count; the leader always does, as the line is centred on it
+	const CMilitaryManager::SFormationCfg& cfg = task->GetManager()->GetCircuit()->GetMilitaryManager()->GetFormationCfg();
 	anchorArc = StartArc(isSwitchOn, frontArc);
 	float lag = 0.f;
+	int count = 0;
+	int inSlot = 0;
 	for (const auto& kv : members) {
 		const SMember& m = kv.second;
 		if ((m.isSteered && !m.isStraggler && !task->IsNewcomer(kv.first, frame)) || (&m == leaderM)) {
 			lag = std::max(lag, LagAt(anchorArc - rows[m.row].offset, m.pos));
+			++count;
+			inSlot += m.isInSlot ? 1 : 0;
 		}
 	}
-	// Running away or near the enemy the line doesn't wait: it walks on at the slowest unit's speed and units catch up
-	// as they can. Standing at the path's end the pace doesn't matter
-	if ((lag > 0.f) && !IsAtEnd() && (isFlee || IsEnemyInSight(frame))) {
-		lag = 0.f;
+	// Running away, or a unit of ours in danger: no waiting, nor forming up
+	const bool isRun = isFlee || task->IsAnyEndangered();
+	// Forming up (SwitchOn): the anchor stands while units walk to their slots (PlaceSlots, sideways too), until
+	// form_share of those it waits for stood in them at the last solve, or form_sec runs out
+	if (isForming && (isRun || IsAtEnd() || (frame >= formFrame + cfg.formSec * FRAMES_PER_SEC)
+		|| (inSlot >= cfg.formShare * count)))
+	{
+		isForming = false;
 	}
-	const float pace = std::max(slowest - lag / leadSec, 0.f);
+	if (isForming) {
+		anchorPos = PointAt(anchorArc);
+		return 0.f;
+	}
+	// Running away the line walks on at the slowest unit's speed and units catch up as they can; with an enemy in sight
+	// it waits, but walks on at sight_pace x that speed at least, so units of that speed still close up (with no wait
+	// they never could). Standing at the path's end the pace doesn't matter
+	if ((lag > 0.f) && !IsAtEnd()) {
+		if (isRun) {
+			lag = 0.f;
+		} else if (IsEnemyInSight(frame)) {
+			lag = std::min(lag, (1.f - cfg.sightPace) * slowest * cfg.leadSec);
+		}
+	}
+	const float pace = std::max(slowest - lag / cfg.leadSec, 0.f);
 	anchorArc = std::min(anchorArc + pace * dt, arcs.back());
 	anchorPos = PointAt(anchorArc);
 	return pace;
@@ -533,7 +573,7 @@ void CFormation::PlaceSlots(int frame, float pace, float leadSec, std::vector<CC
 {
 	// Running away, a unit ahead of its slot keeps the line's pace rather than dropping back towards the pursuers
 	const float minSpeed = isFlee ? std::max(pace, MIN_SPEED * slowest) : std::max(0.5f * pace, MIN_SPEED * slowest);
-	const bool isWalking = !IsAtEnd();  // not yet standing at the path's end
+	const bool isWalking = !IsAtEnd() && !isForming;  // not standing at the path's end, nor forming up
 	for (auto& kv : members) {
 		CCircuitUnit* unit = kv.first;
 		SMember& m = kv.second;
@@ -565,15 +605,17 @@ void CFormation::PlaceSlots(int frame, float pace, float leadSec, std::vector<CC
 		}
 
 		// Target: the slot ahead by the order interval + LOOK_AHEAD_SEC at the line's pace, so the engine doesn't brake
-		// on the way. While walking never behind the unit (it waits instead); at the path's end the slot itself
+		// on the way. While walking never behind the unit (it waits instead); at the path's end or forming up, the slot
+		// itself
 		const float ahead = pace * (float(unit->GetTravelAct()->GetOrderInterval()) / FRAMES_PER_SEC + LOOK_AHEAD_SEC);
 		float targetArc = std::min(anchorArc + ahead, arcs.back()) - row.offset;
-		if (!isLineToEnd || (anchorArc + ahead < arcs.back())) {
+		if (isWalking && (!isLineToEnd || (anchorArc + ahead < arcs.back()))) {
 			targetArc = std::max(targetArc, slotArc - slotLag);  // level with the unit
 		}
 		m.target = SlotAt(targetArc, x, mobileId);
 		// Speed: the pace plus catching up along the line, within MIN_SPEED and MAX_CATCH_UP; stragglers at full speed.
-		// Standing, by the way left to the slot instead: a unit ahead of it after the line turned isn't held to MIN_SPEED
+		// Standing or forming up, by the way left to the slot instead (sideways too): a unit ahead of it after the line
+		// turned isn't held to MIN_SPEED
 		const float maxSpeed = std::max(std::min(MAX_CATCH_UP * slowest, m.maxSpeed), minSpeed);
 		const float behind = isWalking ? slotLag : m.pos.distance2D(m.target);
 		m.speed = m.isStraggler ? NO_SPEED_LIMIT : utils::clamp(pace + CATCH_UP * behind, minSpeed, maxSpeed);
@@ -696,6 +738,7 @@ bool CFormation::IsSlotUnit(const CCircuitDef* cdef)
 void CFormation::Reset()
 {
 	isOn = false;
+	isForming = false;
 	members.clear();
 	rows.clear();
 	leader = nullptr;
@@ -978,13 +1021,15 @@ float CFormation::Project(const AIFloat3& pos, float minArc, float* outSide) con
 
 float CFormation::FreeDist(const AIFloat3& p, const AIFloat3& dir, float maxDist, int mobileTypeId, bool isSafe) const
 {
-	// Free: walkable, and (isSafe) no more than THREAT_TOLERANCE x the enemy threat at p (none where p has none). The
-	// last step may be short, so slots aren't rounded to STEP
+	// Free: walkable, and (isSafe) no more than THREAT_TOLERANCE x the enemy threat at p, or freeThreat if more (a
+	// small share of our strength: a scout's reach beside the path doesn't narrow the line). The last step may be short,
+	// so slots aren't rounded to STEP
 	CCircuitAI* circuit = task->GetManager()->GetCircuit();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	AIFloat3 ref = p;
 	CTerrainManager::CorrectPosition(ref);  // the line's straight start can reach past the map's edge
-	const float maxThreat = isSafe ? (THREAT_TOLERANCE * task->GetTaskThreatAt(leader, ref) + THREAT_EPS) : 0.f;
+	const float maxThreat = isSafe
+			? std::max(THREAT_TOLERANCE * task->GetTaskThreatAt(leader, ref), freeThreat) + THREAT_EPS : 0.f;
 	float dist = 0.f;
 	while (dist < maxDist) {
 		const float next = std::min(dist + STEP, maxDist);

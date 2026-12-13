@@ -595,6 +595,7 @@ private:
 	std::shared_ptr<PathInfo> MakeStandPath(const springai::AIFloat3& pos) const;
 	// Units more than 600 from pos walk there, the rest stand; sets isHolding
 	void GatherAt(const springai::AIFloat3& pos);
+	// The leader to pos, every other unit by the same move (keeping its offset, up to 300 elmos): the group's shape kept
 	void MoveGroupTo(const springai::AIFloat3& pos);
 	void MoveUnitTo(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 

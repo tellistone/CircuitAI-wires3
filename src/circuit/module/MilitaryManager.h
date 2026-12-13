@@ -325,6 +325,9 @@ public:
 		float leadSec;  // the line stops when a unit is this many seconds behind its slot
 		float faceRange;  // standing at its path's end, the line faces threat within this x the fire range; 0: off
 		float splashSpacing;  // neighbours and rows at least this x the largest splash radius of armed enemies near; 0: off
+		float formSec;  // a line switching on stands this long at most while its units walk to their slots; 0: off
+		float formShare;  // ... or until this share of them stand in their slots
+		float sightPace;  // with an enemy in sight the line waits only down to this x its top speed
 		std::vector<CCircuitDef::RoleT> rowOrder;  // main roles front to back (unit types may override: formation_row)
 	};
 	const SFormationCfg& GetFormationCfg() const { return formation; }

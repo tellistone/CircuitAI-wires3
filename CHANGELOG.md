@@ -7,6 +7,26 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Attack groups keep their line instead of bunching on one point or arriving in a column.**
+  - **Waiting near the enemy:** with an enemy in sight the line still waits for units behind, but walks on at half
+    its top speed at least (`formation.sight_pace`, new, 0.5). Before, it didn't wait at all, so units of the line's
+    own speed could never catch up, and every walk-in kept whatever shape it started in. Running away, or with a unit
+    in danger, it still doesn't wait.
+  - **Forming up:** a line switching on (after a fight or a hold, or whenever it was off; not running away) stands while its
+    units walk to their slots, sideways too, for up to 5 s (`formation.form_sec`, new; 0 = off), or until 75% of them
+    stand in their slots (`formation.form_share`, new). The block is centred on the median of where its units stand
+    along the path, so a column forms about its middle, wherever the leader is in it.
+  - **Rows across roles:** each row is filled across roles in `row_order`, not one role per row. A mixed group
+    (3 Rockos, 2 Knights, 2 Warriors, 1 Hammer) was 3 wide and 4 deep, about 180 by 370 elmos. It now walks as one
+    row of 8 where it fits.
+  - **No fallback onto the path:** where fewer than 2 columns fit, the line walks as one column of slots. Before, it
+    switched off: every unit followed the path to its last point, and if the leader got there first, the line stayed
+    off until a new path. Splash spacing now adds rows rather than switching the line off. Threat under a tenth of
+    the group's strength no longer narrows the line.
+  - **Stepping away keeps the shape:** a holding group that is hit, and the other group moves to one spot, move each
+    unit by the leader's move (its offset kept, up to 300 elmos), not every unit to the one spot.
+  - **Stragglers cap the speed:** a straggler within the regroup distance still caps the line's speed, so a slow
+    type that falls out of its slots isn't left behind for good.
 - **A picket moves to the post a raid makes for at a 1-picket gap.** The picket rebalance moved a picket only when
   the giving post held 2 more than the taker (after each post's share), so a post with 1 picket never gave it to a
   bare post next door that a raid was heading for; concentration rarely tilted the shares enough, since a raid's
