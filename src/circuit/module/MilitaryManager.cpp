@@ -1815,7 +1815,8 @@ void CMilitaryManager::Init()
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateIdle, this), interval, offset + 0);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFight, this), 1/*interval / 2*/, offset + 1);
 		if (fleeReach->IsOn()  // the log mode changes nothing: no poll
-			&& (fleeReach->IsActive(IFighterTask::FightType::RAID) || fleeReach->IsActive(IFighterTask::FightType::RAID_DEFEND)))
+			&& (fleeReach->IsActive(IFighterTask::FightType::RAID) || fleeReach->IsActive(IFighterTask::FightType::RAID_DEFEND)
+				|| fleeReach->IsActive(IFighterTask::FightType::SCOUT)))
 		{
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFleeReach, this), 1, offset + 1);
 		}
@@ -5700,7 +5701,9 @@ void CMilitaryManager::UpdateFleeReach()
 	const int frame = circuit->GetLastFrame();
 	static std::vector<IFighterTask*> polled;  // NOTE: micro-opt; Update may change the task sets
 	polled.clear();
-	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
+	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND,
+		IFighterTask::FightType::SCOUT})
+	{
 		if (!fleeReach->IsActive(type)) {
 			continue;
 		}

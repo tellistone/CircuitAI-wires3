@@ -1501,6 +1501,7 @@ bool CRaidTask::IsFleeDanger(int frame, float fleeShare)
 	if (!isRawDanger) {
 		fs.excluded.clear();  // nothing to leave out
 		fs.wasHolding = false;
+		fs.isForce = false;  // a hit's re-check: nothing to check
 		fleeReach->OnDangerCheck(fs, units, false, false, frame);
 		return false;
 	}
@@ -1558,8 +1559,14 @@ float CRaidTask::GetFleeKeepExcl(const CEnemyInfo* enemy, const AIFloat3& ePos, 
 	for (CCircuitUnit* unit : units) {
 		dps += unit->GetCircuitDef()->GetDps();
 	}
+	// Its health is read in LOS only: out of it, at least its type's full health (the last reading may be old)
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if (!enemy->IsInLOS() && (edef == nullptr)) {
+		return 0.f;
+	}
+	const float health = enemy->IsInLOS() ? enemy->GetHealth() : std::max(enemy->GetHealth(), edef->GetHealth());
 	const float arrive = std::max(dist - range, 0.f) / std::max(fleeState->speed, 1.f);
-	const float kill = (dps > 0.f) ? enemy->GetHealth() / dps : fleemath::NEVER;
+	const float kill = (dps > 0.f) ? health / dps : fleemath::NEVER;
 	return GetMilitaryMgr()->GetFleeReach()->GetExclThreatAtSpot(*fleeState, leader, ePos, spot,
 			arrive + kill + fleeState->tau, isTargetPick);
 }

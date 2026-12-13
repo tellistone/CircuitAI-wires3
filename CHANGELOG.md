@@ -1129,18 +1129,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   wall or cliff, or facing the wrong way. Now a group's escape check leaves out an enemy whose time to fire on the
   group's nearest unit is at least the group's reaction time (+ `grant_sec`, 0.2 s, for an enemy not already left
   out, so the answer doesn't flip each check):
-  - **Time to fire:** the distance less its range (its height above us, a ready jump and a commander's fitted weapons
-    included), 32 elmos (+64 on radar only), its speed over the last staleness of its position (0.2 s), and our own
+  - **Time to fire:** the distance less its range (its height above us, a jumper's jump whether ready or not, and a
+    commander's fitted weapons included), 32 elmos (+64 on radar only), its speed over the last staleness of its position (0.2 s), and our own
     closing speed over a check's gap plus our turn radius (both doubled for hovers), over its speed. Speeds read in
     LOS: a slow never counts below 1 x, a commander's module speed counts.
-  - **Reaction time:** the gap between checks (`poll_frames`, 6, while the group holds a discount: polled every
-    frame by the military manager, which runs the task's Update at once when its danger turns on) and the time the
-    group's slowest turner needs to turn round. Scouts already check every 7 frames.
+  - **Reaction time:** the gap between checks (`poll_frames`, 6, while the group holds a discount: the military
+    manager polls raid, raid defence and scout groups holding one, and they flee at once when their danger turns on)
+    and the time the group's slowest turner needs to turn round.
   - **Round structures and terrain (`terrain_search`):** where the straight line from it to us crosses a cell it
     can't walk (a 16-elmo grid of our, our allies' and seen enemy structures' solid yardmap squares, and its slope and
-    depth limits; open near a terraform unit seen in the last 10 s), a grid search finds the shortest way round to
-    firing range (a lower bound: octile length / 1.0824 less a cell). At most 8 searches a frame per AI; each answer
-    holds 0.5 s.
+    depth limits, read from the terrain manager's maps; open near a terraform unit seen in the last 10 s), a grid
+    search finds the shortest way round to firing range (a lower bound: octile length / 1.0824 less a cell). Not for
+    jumpers. At most 8 searches a frame per AI; each answer holds 0.5 s.
   - **Its turn (`turn_credit`):** an enemy in LOS moving at over 40% of its speed on a heading held for a moment
     (within 20 degrees of a sample 4 to 45 frames old), not a hover, gets the time its turn toward us takes less the
     most it can close during it (reversing first past 90 degrees, at a third of its speed).

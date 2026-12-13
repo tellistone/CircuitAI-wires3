@@ -44,7 +44,7 @@ CFleeReach::CFleeReach(CCircuitAI* circuit, const SConfig& cfg)
 		: circuit(circuit)
 		, cfg(cfg)
 {
-	for (const std::string& name : cfg.never) {
+	for (const std::string& name : (cfg.mode != Mode::OFF) ? cfg.never : std::set<std::string>()) {
 		CCircuitDef* cdef = circuit->GetCircuitDef(name.c_str());
 		if (cdef != nullptr) {
 			neverIds.insert(cdef->GetId());
@@ -115,8 +115,8 @@ float CFleeReach::GetReach(CEnemyInfo* enemy, float y) const
 	} else {
 		reach = edef->GetGroundRange();
 	}
-	if (edef->IsAbleToJump() && data->IsJumpReady()) {
-		reach += edef->GetJumpReach();
+	if (edef->IsAbleToJump()) {
+		reach += edef->GetJumpReach();  // ready or not: it may be ready before it gets to us (its reload isn't seen)
 	}
 	return reach + std::max(0.f, enemy->GetPos().y - y);  // shooting down reaches further
 }
@@ -183,8 +183,8 @@ float CFleeReach::GetTurnCredit(CEnemyInfo* enemy, SEnemyCache& cache, const AIF
 
 float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float radius, float speed, int frame)
 {
-	if (!cfg.isTerrainSearch) {
-		return -1.f;
+	if (!cfg.isTerrainSearch || enemy->GetCircuitDef()->IsAbleToJump()) {
+		return -1.f;  // a jumper goes over what we would route it round
 	}
 	const auto key = std::make_pair(enemy->GetId(), nearest->GetId());
 	auto it = searches.find(key);
@@ -337,7 +337,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 	// The enemies drawn where our units stand, each with our unit nearest to it
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	const float sqSize = threatMap->GetSquareSize();
-	static std::vector<SCandidate> cands;  // NOTE: micro-opt
+	static std::vector<CEnemyInfo*> cands;  // NOTE: micro-opt
 	cands.clear();
 	for (const auto& kv : threatMap->GetDrawnEnemies()) {
 		const CThreatMap::SDrawnEnemy& d = kv.second;
@@ -345,33 +345,23 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 		if (rangeElmos <= 1.5f * sqSize) {
 			continue;  // not drawn on the ground layers
 		}
-		CCircuitUnit* nearest = nullptr;
-		float minSq = std::numeric_limits<float>::max();
 		bool isTouch = false;
 		for (CCircuitUnit* u : units) {
 			const AIFloat3& p = u->GetPos(frame);
-			const float sq = p.SqDistance2D(d.pos);
-			if (sq < minSq) {
-				minSq = sq;
-				nearest = u;
-			}
-			if (!isTouch && (sq <= SQUARE(rangeElmos))) {
-				isTouch = threatMap->GetDrawnThreatAt(u, kv.first, p) > 0.f;
+			if (p.SqDistance2D(d.pos) <= SQUARE(rangeElmos) && (threatMap->GetDrawnThreatAt(u, kv.first, p) > 0.f)) {
+				isTouch = true;
+				break;
 			}
 		}
-		if (!isTouch) {
-			continue;
-		}
-		CEnemyInfo* enemy = circuit->GetEnemyInfo(kv.first);
+		CEnemyInfo* enemy = isTouch ? circuit->GetEnemyInfo(kv.first) : nullptr;
 		if (enemy != nullptr) {
-			cands.push_back({enemy, nearest});
+			cands.push_back(enemy);
 		}
 	}
 
 	static std::vector<SFleeState::SExcl> newExcl;  // NOTE: micro-opt
 	newExcl.clear();
-	for (SCandidate& c : cands) {
-		CEnemyInfo* enemy = c.enemy;
+	for (CEnemyInfo* enemy : cands) {
 		const ICoreUnit::Id id = enemy->GetId();
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		// Never left out: unknown type, statics, aircraft, the never list, out of radar and LOS (or hidden), a
@@ -400,13 +390,14 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 			recordHeading();
 			continue;
 		}
-		// Our unit nearest to where it is now (the candidates were found where the map drew it)
+		// Judged against our unit nearest to where it is now
+		CCircuitUnit* nearest = *units.begin();
 		for (CCircuitUnit* u : units) {
-			if (u->GetPos(frame).SqDistance2D(ePos) < c.nearest->GetPos(frame).SqDistance2D(ePos)) {
-				c.nearest = u;
+			if (u->GetPos(frame).SqDistance2D(ePos) < nearest->GetPos(frame).SqDistance2D(ePos)) {
+				nearest = u;
 			}
 		}
-		const AIFloat3& uPos = c.nearest->GetPos(frame);
+		const AIFloat3& uPos = nearest->GetPos(frame);
 		const float reach = GetReach(enemy, uPos.y);
 		if (reach < 0.f) {
 			continue;
@@ -435,7 +426,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 				how = 2;
 			} else {
 				const float radius = reach + margin + deltaU + speed * SEARCH_VALID_SEC;
-				if (GetTerrainSec(enemy, c.nearest, radius, vE, frame) >= need) {
+				if (GetTerrainSec(enemy, nearest, radius, vE, frame) >= need) {
 					how = 3;
 				}
 			}

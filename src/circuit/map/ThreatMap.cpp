@@ -309,12 +309,15 @@ float CThreatMap::GetDrawnThreatAt(CCircuitUnit* unit, ICoreUnit::Id enemyId, co
 	PosToXZ(d->pos, ex, ez);
 	PosToXZ(position, x, z);
 	const int sum = SQUARE(ex - x) + SQUARE(ez - z);
+	// The draw's box leaves out the cells range away along an axis (posx - range + 1 .. posx + range - 1)
+	auto isInBox = [ex, ez, x, z](int range) { return (std::abs(x - ex) < range) && (std::abs(z - ez) < range); };
 	if (unit->GetCircuitDef()->IsAbleToFly()) {
 		const int range = d->rangeAir;
-		return ((range > 0) && (sum <= SQUARE(range))) ? d->threat * (1.0f - 0.5f * sqrtf(sum) / range) : 0.f;
+		return ((range > 0) && (sum <= SQUARE(range)) && isInBox(range))
+				? d->threat * (1.0f - 0.5f * sqrtf(sum) / range) : 0.f;
 	}
 	const int range = std::max(d->rangeLand, d->rangeWater);
-	if ((range <= 0) || (sum > SQUARE(range))) {
+	if ((range <= 0) || (sum > SQUARE(range)) || !isInBox(range)) {
 		return 0.f;
 	}
 	const int index = z * width + x;

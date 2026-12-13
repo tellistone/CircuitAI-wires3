@@ -748,8 +748,8 @@ private:
 	void Watchdog();
 	void UpdateIdle();
 	void UpdateFight();
-	// quota.flee_reach: every frame, raid and raid defence groups holding a discount check their danger every
-	// poll_frames; when it turns on, Update runs at once (IFighterTask::PollFlee)
+	// quota.flee_reach: every frame, raid, raid defence and scout groups holding a discount check their danger every
+	// poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
 	void UpdateFleeReach();
 	void UpdateCaptureHide();
 	// An enemy heavy seen within AH_HUNT_FRAMES: anti-heavy units in attack and gathering groups (where they go while

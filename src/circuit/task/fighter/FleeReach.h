@@ -164,10 +164,6 @@ private:
 		float sec;
 		int frame;
 	};
-	struct SCandidate {
-		CEnemyInfo* enemy;
-		CCircuitUnit* nearest;  // our unit nearest to it
-	};
 	struct SBlocker {
 		springai::AIFloat3 pos;
 		float speed;

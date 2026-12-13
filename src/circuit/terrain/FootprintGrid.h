@@ -32,9 +32,9 @@ struct STerrainMapMobileType;
  * Structures: the solid yardmap cells (yardmap 'o' and 'g'; factory yards 'c', 'u', 'e', 'y' are walked through) of
  * ours and our allies', finished or not, and of enemy statics while in LOS or seen in the last 30 s. A grid cell is
  * solid only when all four of its 8-elmo squares are. Rebuilt on demand, at most every REFRESH_FRAMES.
- * Terrain: slope and depth for a movement type, the sector rule of CTerrainData per cell, from the height and slope
- * maps read again when the heightmap changes (terraform). Near a terraform unit seen in the last 10 s the terrain may
- * have changed since: an enemy may cross there, we may not
+ * Terrain: slope and depth for a movement type, the sector rule of CTerrainData per cell, from the terrain manager's
+ * height and slope maps (no copies: refreshed by its area updates). Near a terraform unit seen in the last 10 s the
+ * terrain may have changed since: an enemy may cross there, we may not
  */
 class CFootprintGrid {
 public:
@@ -47,7 +47,8 @@ public:
 	CFootprintGrid(CCircuitAI* circuit);
 	~CFootprintGrid();
 
-	void Refresh(int frame);  // if older than REFRESH_FRAMES
+	// Call before each use (it takes the terrain maps as they are now); structures again if older than REFRESH_FRAMES
+	void Refresh(int frame);
 	int GetWidth() const { return width; }
 	int GetHeight() const { return height; }
 	void PosToCell(const springai::AIFloat3& p, int& x, int& z) const {
@@ -66,10 +67,8 @@ public:
 	bool IsOwnPassable(int x, int z, const STerrainMapMobileType* mt) const {
 		return !IsSolid(x, z) && ((mt == nullptr) || (IsTerrainPassable(x, z, mt) && !IsNearTerraform(x, z)));
 	}
-	int GetStructCount() const { return structCount; }
 
 private:
-	void RefreshTerrain();
 	void Stamp(CCircuitDef* cdef, const springai::AIFloat3& pos, int facing);
 	void MarkTerra(const springai::AIFloat3& pos);
 	const std::vector<short>& GetYardMap(CCircuitDef* cdef, int facing);
@@ -77,14 +76,12 @@ private:
 	CCircuitAI* circuit;
 	int width, height;  // cells
 	int refreshFrame;
-	int heightVersion;
 	std::vector<uint8_t> solid;  // solid 8-elmo squares in the cell (4: the cell is solid)
 	std::vector<uint8_t> terra;
-	FloatVec heightMap;  // 8-elmo squares
-	FloatVec slopeMap;  // 16-elmo cells
+	const FloatVec* heightMap;  // 8-elmo squares; the terrain manager's, set by Refresh for this use only
+	const FloatVec* slopeMap;  // 16-elmo cells; likewise
 	bool isWaterHarmful;
 	bool isWaterAVoid;
-	int structCount;  // stamped last refresh (log)
 	std::map<int, std::vector<short>> yardMaps;  // def id x 4 + facing
 	struct SSeenStatic {
 		CCircuitDef* cdef;

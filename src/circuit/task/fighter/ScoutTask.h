@@ -33,6 +33,9 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
+	// quota.flee_reach: a scout holding a discount checks its danger every poll_frames, and flees at once when it
+	// turns on (its own checks come only with the task's staggered update)
+	virtual bool PollFlee(int frame) override;
 
 	// Fresh from a raid stint that ended at danger: no new stint for RAID_DELAY_FRAMES (the flee runs first)
 	void DelayRaidStint();

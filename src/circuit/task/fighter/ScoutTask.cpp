@@ -826,6 +826,32 @@ bool CScoutTask::CheckFlee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	return false;
 }
 
+bool CScoutTask::PollFlee(int frame)
+{
+	if ((fleeState == nullptr) || units.empty() || IsFleeing(frame)) {
+		return false;
+	}
+	SFleeState& fs = *fleeState;
+	CFleeReach* fleeReach = GetActiveFleeReach();
+	if ((fleeReach == nullptr) || (!fs.IsHolding() && !fs.isForce)
+		|| (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)))
+	{
+		return false;
+	}
+	fs.pollFrame = frame;
+	fleeReach->AddPoll();
+	CCircuitUnit* unit = *units.begin();
+	if ((unit->Blocker() != nullptr) || IsCloakRoute(unit)) {
+		return false;  // as Execute and CheckFlee
+	}
+	const AIFloat3& pos = unit->GetPos(frame);
+	const bool wasDanger = fs.lastDanger;
+	if (IsFleeDanger(unit, pos, frame) && !wasDanger) {
+		CheckFlee(unit, pos, frame);  // the same check again (cached this frame): starts the flee
+	}
+	return false;  // no Update needed
+}
+
 bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 {
 	const float ratio = GetDangerRatio(unit, pos);
@@ -837,6 +863,7 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame
 	if (ratio < 1.f) {
 		fs.excluded.clear();
 		fs.wasHolding = false;
+		fs.isForce = false;
 		fleeReach->OnDangerCheck(fs, units, false, false, frame);
 		return false;
 	}
@@ -845,7 +872,7 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame
 		fs.haven = circuit->GetMilitaryManager()->GetFleeRefuge(unit, circuit->GetThreatMap()->GetThreatAt(unit, pos), this);
 		fs.havenFrame = frame;
 	}
-	fleeReach->Evaluate(fs, units, position, fs.haven, THREAT_UPDATE_RATE, frame);
+	fleeReach->Evaluate(fs, units, position, fs.haven, fleeReach->GetConfig().pollFrames, frame);
 	if (!fs.IsHolding()) {
 		fleeReach->OnDangerCheck(fs, units, true, true, frame);
 		return true;

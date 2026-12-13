@@ -14,8 +14,6 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
-#include "spring/SpringMap.h"
-
 #include "Unit.h"
 #include "UnitDef.h"
 
@@ -31,10 +29,10 @@ static constexpr short YARDMAP_SOLID = 0xFF & ~(8 | 64 | 16);
 CFootprintGrid::CFootprintGrid(CCircuitAI* circuit)
 		: circuit(circuit)
 		, refreshFrame(-REFRESH_FRAMES)
-		, heightVersion(-1)
+		, heightMap(nullptr)
+		, slopeMap(nullptr)
 		, isWaterHarmful(false)
 		, isWaterAVoid(false)
-		, structCount(0)
 {
 	width = std::max(CTerrainManager::GetTerrainWidth() / CELL, 1);
 	height = std::max(CTerrainManager::GetTerrainHeight() / CELL, 1);
@@ -48,21 +46,6 @@ CFootprintGrid::~CFootprintGrid()
 {
 }
 
-void CFootprintGrid::RefreshTerrain()
-{
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const int version = terrainMgr->GetHeightVersion();
-	if (version == heightVersion) {
-		return;
-	}
-	heightVersion = version;
-	CMap* map = circuit->GetMap();
-	map->GetHeightMap(heightMap);
-	map->GetSlopeMap(slopeMap);
-	isWaterHarmful = terrainMgr->IsWaterHarmful();
-	isWaterAVoid = terrainMgr->IsWaterAVoid();
-}
-
 bool CFootprintGrid::IsTerrainPassable(int x, int z, const STerrainMapMobileType* mt) const
 {
 	// CTerrainData's sector rule, for one cell: its slope, and the lowest and highest of its 4 height squares
@@ -70,16 +53,19 @@ bool CFootprintGrid::IsTerrainPassable(int x, int z, const STerrainMapMobileType
 	const int sx = x * 2;
 	const int sz = z * 2;
 	const size_t i0 = sz * hw + sx;
-	if ((i0 + hw + 1 >= heightMap.size()) || ((size_t)(z * width + x) >= slopeMap.size())) {
+	if ((heightMap == nullptr) || (slopeMap == nullptr) || (i0 + hw + 1 >= heightMap->size())
+		|| ((size_t)(z * width + x) >= slopeMap->size()))
+	{
 		return true;  // not read yet, or off the map: open
 	}
-	const float h0 = heightMap[i0];
-	const float h1 = heightMap[i0 + 1];
-	const float h2 = heightMap[i0 + hw];
-	const float h3 = heightMap[i0 + hw + 1];
+	const FloatVec& hm = *heightMap;
+	const float h0 = hm[i0];
+	const float h1 = hm[i0 + 1];
+	const float h2 = hm[i0 + hw];
+	const float h3 = hm[i0 + hw + 1];
 	const float minE = std::min(std::min(h0, h1), std::min(h2, h3));
 	const float maxE = std::max(std::max(h0, h1), std::max(h2, h3));
-	const float slope = slopeMap[z * width + x];
+	const float slope = (*slopeMap)[z * width + x];
 	if (mt->canHover && (mt->maxElevation >= maxE) && !isWaterAVoid && ((maxE <= 0.f) || (mt->maxSlope >= slope))) {
 		return true;
 	}
@@ -128,7 +114,6 @@ void CFootprintGrid::Stamp(CCircuitDef* cdef, const AIFloat3& pos, int facing)
 			c = std::min<uint8_t>(c + 1, 4);
 		}
 	}
-	++structCount;
 }
 
 void CFootprintGrid::MarkTerra(const AIFloat3& pos)
@@ -145,15 +130,20 @@ void CFootprintGrid::MarkTerra(const AIFloat3& pos)
 
 void CFootprintGrid::Refresh(int frame)
 {
+	// The terrain manager's maps, for this use: its area data is swapped after each update, so no pointer is kept
+	// past the caller's frame
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	heightMap = &terrainMgr->GetAreaData()->heightMap;
+	slopeMap = &terrainMgr->GetSlopeMap();
+	isWaterHarmful = terrainMgr->IsWaterHarmful();
+	isWaterAVoid = terrainMgr->IsWaterAVoid();
 	if (frame < refreshFrame + REFRESH_FRAMES) {
 		return;
 	}
 	refreshFrame = frame;
-	RefreshTerrain();
 
 	std::fill(solid.begin(), solid.end(), 0);
 	std::fill(terra.begin(), terra.end(), 0);
-	structCount = 0;
 
 	// Ours and our allies' (finished or not)
 	circuit->UpdateFriendlyUnits();
@@ -177,9 +167,8 @@ void CFootprintGrid::Refresh(int frame)
 		}
 		Stamp(cdef, ally->GetPos(frame), it->second);
 	}
-	if (facings.size() > circuit->GetFriendlyUnits().size() * 2 + 64) {
-		std::erase_if(facings, [this](const auto& kv) { return circuit->GetFriendlyUnits().count(kv.first) == 0; });
-	}
+	// Ids are reused: forget the gone ones' facings every refresh
+	std::erase_if(facings, [this](const auto& kv) { return circuit->GetFriendlyUnits().count(kv.first) == 0; });
 
 	// Enemy statics in LOS, or seen there in the last ENEMY_STATIC_FRAMES; enemy terraform units in LOS
 	for (auto& kv : circuit->GetEnemyInfos()) {
