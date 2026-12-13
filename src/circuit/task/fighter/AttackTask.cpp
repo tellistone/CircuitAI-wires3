@@ -707,8 +707,8 @@ float CAttackTask::GetKeepStrength(const AIFloat3& targetPos, float strength) co
 
 float CAttackTask::GetRaidFactor() const
 {
-	if (!GetMilitaryMgr()->IsRaidAttackFactor()) {
-		return 1.f;
+	if (!GetMilitaryMgr()->IsRaidAttackFactor() || GetMilitaryMgr()->IsAttackRaidCheck()) {
+		return 1.f;  // off, or quota.attack_raid_check judges raiders instead (on the raid view)
 	}
 	float sum = 0.f;
 	float modSum = 0.f;
@@ -717,6 +717,20 @@ float CAttackTask::GetRaidFactor() const
 		modSum += s.power * s.unit->GetCircuitDef()->GetRaidThrMod();
 	}
 	return (sum > 0.f) ? std::min(modSum / sum, 1.f) : 1.f;
+}
+
+float CAttackTask::GetRaidPowerMod() const
+{
+	if (!GetMilitaryMgr()->IsAttackRaidCheck() || (leader == nullptr) || leader->GetCircuitDef()->IsAbleToFly()) {
+		return -1.f;
+	}
+	float sum = 0.f;
+	float modSum = 0.f;
+	for (const SUnitStrength& s : GetUnitStrengths()) {
+		sum += s.power;
+		modSum += s.power * s.unit->GetCircuitDef()->GetRaidThrMod();
+	}
+	return (sum > 0.f) ? modSum / sum : 1.f;
 }
 
 bool CAttackTask::IsRaidFactorTarget(const CCircuitDef* edef)
@@ -2231,6 +2245,20 @@ bool CAttackTask::FindTarget()
 		const bool isFree = isContact || (isPrev ? IsInBaseRadius(ePos, TARGET_KEEP) : isBase);
 		return isFree ? power : power * raidFactor;
 	};
+	// quota.attack_raid_check: the target's spot must also pass on the raid view (each enemy type's threat x its
+	// raid_thr_mod) against our pick or keep strength x our units' raid_thr_mod (GetRaidPowerMod): a skirmisher group
+	// (raid_thr_mod 0.15) needs far more strength to take on raiders (1) or riots than the plain view says. Exempt
+	// where raid_attack_factor was: in contact (already fighting us: walking off on Move orders neither fights nor
+	// flees) and inside the base defence radius (the current target: out to TARGET_KEEP x). < 0: no raid check
+	const float raidPowerMod = GetRaidPowerMod();
+	auto raidPowerFor = [&](const CEnemyInfo* e, bool isContact) {
+		const AIFloat3& ePos = e->GetPos();
+		const bool isPrev = (e->GetId() == prevTargetId);
+		if ((raidPowerMod < 0.f) || isContact || (isPrev ? IsInBaseRadius(ePos, TARGET_KEEP) : IsInBaseRadius(ePos))) {
+			return -1.f;
+		}
+		return powerFor(e, isContact) * raidPowerMod;
+	};
 
 	// Near-base scale reference: the enemy we already went for keeps the anchor from when it was first picked
 	// (otherwise the discount would fade as we close in, and the escape would flee the fight we accepted);
@@ -2371,6 +2399,14 @@ bool CAttackTask::FindTarget()
 			|| !isTargetableHeight(enemy))
 		{
 			continue;
+		}
+		const float raidPower = raidPowerFor(enemy, isContact);
+		if (raidPower >= 0.f) {
+			const float raidThreat = GetTargetRaidThreatAt(leader, ePos);
+			if ((raidThreat > 0.f) && (raidThreat >= GetAllowedThreatAt(ePos, raidPower, refFor(enemy), raidThreat))) {
+				militaryMgr->AddAttackRaidSkip();  // the RAID log
+				continue;
+			}
 		}
 		SCandidate c = {0.f, 0.f, enemy, false, ePos, -1, ePos, isContact, false, spotSource, isZone};
 		c.hasAnchor = GetCellAnchor(enemy, frame, c.anchor, c.epoch);

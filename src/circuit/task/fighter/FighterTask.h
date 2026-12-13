@@ -91,6 +91,9 @@ public:
 	float GetTargetThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const {
 		return GetTaskThreatExcl(unit, pos, GetFreeThreatAt(unit, pos) + GetIgnoredThreatAt(unit, pos));
 	}
+	// GetTargetThreatAt on the raid view (each enemy type's threat x its raid_thr_mod) whatever this task's own view:
+	// quota.attack_raid_check
+	float GetTargetRaidThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// The same without one enemy's threat there (CThreatMap::GetSquadThreatExcl), never below 0
 	float GetTaskThreatExcl(CCircuitUnit* unit, const springai::AIFloat3& pos, float exclThreat) const;
 	CEnemyInfo* GetTarget() const { return target; }

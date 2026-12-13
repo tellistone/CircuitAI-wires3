@@ -63,6 +63,11 @@ public:
 	// Squad threat at position without one enemy's threat there. The enemy stays in the count, which overstates
 	// by at most group_count_power
 	float GetSquadThreatExcl(CCircuitUnit* unit, const springai::AIFloat3& position, float exclThreat) const;
+	// GetSquadThreatExcl (isSquad) or the threat less exclThreat (never below 0), on the view asked for whatever the
+	// unit's task: isRaidView reads the raid layers (a flying unit: the air layer, there is no raid air view).
+	// For quota.attack_raid_check (CAttackTask), which judges the raid view next to the plain one
+	float GetViewThreatExcl(CCircuitUnit* unit, const springai::AIFloat3& position, float exclThreat, bool isSquad,
+			bool isRaidView) const;
 	static constexpr float MAX_COUNT_POWER = 0.1f;  // quota.group_count_power is clamped to 0..this
 	float GetCountPower() const { return countPower; }  // quota.group_count_power, for both sides
 	// The group size bonus for count units: 1 + quota.group_count_power x count. Ours (IFighterTask::GetCountPowerMod)

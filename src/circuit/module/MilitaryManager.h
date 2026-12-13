@@ -519,6 +519,11 @@ public:
 	// quota.raid_attack_factor (default true): attack groups judge enemy raiders and scouts outside the base
 	// defence radius and their fire range with their strength x their units' raid_thr_mod (CAttackTask::GetRaidFactor)
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
+	// quota.attack_raid_check (default false): an attack group's target must pass two threat checks at its spot, the
+	// plain one (the plain view's threat against the group's strength) and the raid one (the raid view's threat,
+	// each enemy type's threat x its raid_thr_mod, against the strength x our units' power-weighted raid_thr_mod:
+	// CAttackTask::GetRaidPowerMod). Takes the place of raid_attack_factor while on
+	bool IsAttackRaidCheck() const { return isAttackRaidCheck; }
 	// quota.raid_home_raiders: raid groups off our ground pick enemy raiders and scouts only in contact (CRaidTask::IsTargetAllowed)
 	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
 	// quota.raid_skip_home_raiders: while raid defence is on, as off our ground everywhere, our ground and the base
@@ -537,6 +542,7 @@ public:
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
 	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
 	void AddRaidTurretPick() { ++raidTurretPicks; }  // quota.raid_turret_first: a pick under turret fire
+	void AddAttackRaidSkip() { ++attackRaidSkips; }  // quota.attack_raid_check: a target the plain check passed, not the raid one
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm
@@ -1020,6 +1026,7 @@ private:
 	float dangerMarginMod = 1.f;  // quota.danger_margin[1]
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
+	bool isAttackRaidCheck = false;  // quota.attack_raid_check
 	bool isScoutToRaid = false;  // quota.scout_to_raid
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
@@ -1030,6 +1037,7 @@ private:
 	int raidHomeSkips = 0;  // AddRaidHomeSkip since the last log
 	int raidWayPasses = 0;  // AddRaidWayPass since the last log
 	int raidTurretPicks = 0;  // AddRaidTurretPick since the last log
+	int attackRaidSkips = 0;  // AddAttackRaidSkip since the last log
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold

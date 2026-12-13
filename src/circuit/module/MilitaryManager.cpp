@@ -697,6 +697,14 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.raid_attack_factor must be true or false, using true", cfgName.c_str());
 	}
 	isRaidAttackFactor = qraidFactor.isBool() ? qraidFactor.asBool() : true;
+	const Json::Value& qraidCheck = quotas.get("attack_raid_check", false);
+	if (!qraidCheck.isBool()) {
+		circuit->LOG("CONFIG %s: quota.attack_raid_check must be true or false, it is off", cfgName.c_str());
+	}
+	isAttackRaidCheck = qraidCheck.isBool() && qraidCheck.asBool();
+	if (isAttackRaidCheck && isRaidAttackFactor) {
+		circuit->LOG("CONFIG %s: quota.attack_raid_check is on, so quota.raid_attack_factor is not used", cfgName.c_str());
+	}
 	const Json::Value& qscoutRaid = quotas.get("scout_to_raid", false);
 	if (!qscoutRaid.isBool()) {
 		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
@@ -3991,10 +3999,10 @@ void CMilitaryManager::LogRaidStats()
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
 	if (!circuit->IsDebugLog()
 		|| (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)
-			&& (raidTurretPicks == 0)))
+			&& (raidTurretPicks == 0) && (attackRaidSkips == 0)))
 	{
 		raidDamage.clear();  // debug off (no line to build, CLAUDE.md) or nothing to report: start the next minute clean
-		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = 0;
+		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = attackRaidSkips = 0;
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
@@ -4021,14 +4029,15 @@ void CMilitaryManager::LogRaidStats()
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
 	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
-			" one in their way past the raider rules, %i under turret fire, %i raid groups now; damage to raid and scout"
-			" units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses, raidTurretPicks,
-			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
+			" one in their way past the raider rules, %i under turret fire, %i attack targets dropped by the raid check,"
+			" %i raid groups now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses,
+			raidTurretPicks, attackRaidSkips, (int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
 	raidHomeSkips = 0;
 	raidWayPasses = 0;
 	raidTurretPicks = 0;
+	attackRaidSkips = 0;
 }
 
 float CMilitaryManager::GetBaseThrBonus(float sqDistToBase) const
