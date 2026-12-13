@@ -1457,7 +1457,7 @@ bool CRaidTask::Flee(int frame)
 	if (!wasFleeing && IsFleeLapse()) {
 		MoveEscape(frame);  // our reaction time counted on it: no wait for the path
 	}
-	fleeFrame = frame + FRAMES_PER_SEC * FLEE_HOLD_SEC;
+	fleeFrame = frame + FLEE_HOLD_FRAMES;
 	if (wasFleeing && (frame < fleePathFrame + FRAMES_PER_SEC)) {
 		return true;  // escape path is fresh
 	}

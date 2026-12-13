@@ -83,7 +83,7 @@ protected:
 	// within FLEE_HOME_DIST of it: running gets us nowhere
 	virtual springai::AIFloat3 GetFleeHaven() const;
 	static constexpr float FLEE_HOME_DIST = 400.f;
-	static constexpr int FLEE_HOLD_SEC = 4;  // an escape keeps running this long after the danger was last read
+	static constexpr int FLEE_HOLD_FRAMES = FRAMES_PER_SEC * 3 / 2;  // an escape keeps running 1.5 s after the danger was last read
 	// Is the escape off (a fight it was ordered into)? Default: no
 	virtual bool IsEscapeOff() const { return false; }
 

@@ -50,8 +50,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   land turrets whose strength beats the threat where the fleeing unit stands, if nearer than the closest haven, else
   that haven, else our base (`CMilitaryManager::GetFleeRefuge`; so a picket near home still runs home, not to a group
   at the front). A scout takes only flee spots on the map (a ring spot off it was clamped to the
-  edge) and no farther from the refuge than it is, else any clear spot. A raid group keeps running 4 s after the
-  danger was last read (was 2 s, `CRaidTask::FLEE_HOLD_SEC`).
+  edge) and no farther from the refuge than it is, else any clear spot. A raid group keeps running 1.5 s after the
+  danger was last read (was 2 s, `CRaidTask::FLEE_HOLD_FRAMES`).
 
 - **A raid group passes on a held target for 5 s, not 10.** A target with no safe firing spot in reach, or one the
   group fled from, was skipped by its picks for 10 s (`CRaidTask::HELD_SEC`).
