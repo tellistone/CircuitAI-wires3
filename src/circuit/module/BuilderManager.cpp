@@ -1568,8 +1568,8 @@ static bool IsSpendJob(const IBuilderTask* task)
 
 // While stalling (CEconomyManager::IsStalling): would unit add its build power to spending (IsSpendJob)? Its own job
 // never counts, nor a stall fix (IsStallFix): it runs at ZK's high build priority (CmdPriority), so it takes the scarce
-// resource first and more builders on it do finish it sooner. isOneEach (UpdateStallRelease's rule: metal and energy
-// both stall): a stall fix only with nobody on it, as build power isn't what holds jobs back then
+// resource first and more builders on it do finish it sooner. isOneEach (UpdateStallRelease's rule, while metal
+// stalls): a stall fix only with nobody on it, as build power isn't what holds jobs back then
 static bool IsStallSpend(const CEconomyManager* economyMgr, const IBuilderTask* task, const CCircuitUnit* unit,
 		bool isOneEach)
 {
@@ -1851,14 +1851,13 @@ void CBuilderManager::UpdateRebuilds()
 
 bool CBuilderManager::IsStallOneEach()
 {
-	return (stallReleaseFrames > 0) && circuit->GetEconomyManager()->IsBothStall();
+	return (stallReleaseFrames > 0) && circuit->GetEconomyManager()->IsMetalStall();
 }
 
 void CBuilderManager::UpdateStallRelease()
 {
 	// The spending job with the most builders (escalation's aside, as the stall rule leaves them) gives one up
-	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	if (!economyMgr->IsStalling() || !IsStallOneEach()) {
+	if (!IsStallOneEach()) {
 		return;
 	}
 	IBuilderTask* crowded = nullptr;

@@ -260,9 +260,10 @@ public:
 	bool IsRebuildSpot(int spot) const;
 private:
 	void UpdateRebuilds();
-	// builder_jobs.stall_release_sec: while metal and energy both stall, build power isn't what holds jobs back, so
-	// every stall_release_sec the spending job with the most builders gives one up until each has one, and a builder
-	// joins a stall fix only with nobody on it (IsStallSpend's isOneEach)
+	// builder_jobs.stall_release_sec: while metal stalls (an energy stall too or not), build power isn't what holds jobs
+	// back, so every stall_release_sec the spending job with the most builders gives one up until each has one, and a
+	// builder joins a stall fix only with nobody on it (IsStallSpend's isOneEach). Not in an energy stall alone: metal
+	// is there, so more builders on the energy that fixes it do finish it sooner
 	bool IsStallOneEach();
 	void UpdateStallRelease();
 	int stallReleaseFrames = 0;  // 0 = off
