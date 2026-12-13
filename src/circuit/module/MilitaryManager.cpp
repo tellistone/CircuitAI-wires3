@@ -702,6 +702,10 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.attack_raid_check must be true or false, it is off", cfgName.c_str());
 	}
 	isAttackRaidCheck = qraidCheck.isBool() && qraidCheck.asBool();
+	if (isAttackRaidCheck && circuit->GetSetupManager()->IsChickenGame()) {
+		isAttackRaidCheck = false;  // nearly every chicken is a raider: it would count the whole swarm again
+		circuit->DLOG("CONFIG %s: quota.attack_raid_check off in a chicken game", cfgName.c_str());
+	}
 	if (isAttackRaidCheck && isRaidAttackFactor) {
 		circuit->LOG("CONFIG %s: quota.attack_raid_check is on, so quota.raid_attack_factor is not used", cfgName.c_str());
 	}
@@ -4029,7 +4033,7 @@ void CMilitaryManager::LogRaidStats()
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
 	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
-			" one in their way past the raider rules, %i under turret fire, %i attack targets dropped by the raid check,"
+			" one in their way past the raider rules, %i under turret fire, %i attack target checks failed only on raiders' extra threat,"
 			" %i raid groups now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses,
 			raidTurretPicks, attackRaidSkips, (int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();

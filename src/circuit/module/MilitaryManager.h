@@ -519,10 +519,9 @@ public:
 	// quota.raid_attack_factor (default true): attack groups judge enemy raiders and scouts outside the base
 	// defence radius and their fire range with their strength x their units' raid_thr_mod (CAttackTask::GetRaidFactor)
 	bool IsRaidAttackFactor() const { return isRaidAttackFactor; }
-	// quota.attack_raid_check (default false): an attack group's target must pass two threat checks at its spot, the
-	// plain one (the plain view's threat against the group's strength) and the raid one (the raid view's threat,
-	// each enemy type's threat x its raid_thr_mod, against the strength x our units' power-weighted raid_thr_mod:
-	// CAttackTask::GetRaidPowerMod). Takes the place of raid_attack_factor while on
+	// quota.attack_raid_check (default false): an attack group whose units' power-weighted raid_thr_mod is below 1
+	// counts enemy raiders and scouts at a target's spot 1 / that times in its threat check (CAttackTask::FindTarget,
+	// GetRaidPowerMod). Takes the place of raid_attack_factor while on
 	bool IsAttackRaidCheck() const { return isAttackRaidCheck; }
 	// quota.raid_home_raiders: raid groups off our ground pick enemy raiders and scouts only in contact (CRaidTask::IsTargetAllowed)
 	bool IsRaidHomeRaiders() const { return isRaidHomeRaiders; }
@@ -542,7 +541,7 @@ public:
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
 	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
 	void AddRaidTurretPick() { ++raidTurretPicks; }  // quota.raid_turret_first: a pick under turret fire
-	void AddAttackRaidSkip() { ++attackRaidSkips; }  // quota.attack_raid_check: a target the plain check passed, not the raid one
+	void AddAttackRaidSkip() { ++attackRaidSkips; }  // quota.attack_raid_check: a target only the raiders' extra threat dropped
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm

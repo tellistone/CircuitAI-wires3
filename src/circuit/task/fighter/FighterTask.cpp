@@ -1565,13 +1565,6 @@ float IFighterTask::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetFreeThreatAt(unit, pos);
 }
 
-float IFighterTask::GetTargetRaidThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
-{
-	const CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
-	const float excl = raidDefence->GetFreeThreatAt(unit, pos, true) + raidDefence->GetRiotFreeThreatAt(unit, pos, true);
-	return manager->GetCircuit()->GetThreatMap()->GetViewThreatExcl(unit, pos, excl, IsSquadThreat(), true);
-}
-
 float IFighterTask::GetTaskThreatExcl(CCircuitUnit* unit, const AIFloat3& pos, float exclThreat) const
 {
 	CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();

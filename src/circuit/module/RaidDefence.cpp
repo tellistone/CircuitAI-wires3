@@ -706,9 +706,9 @@ void CRaidDefence::UpdateSiege(int frame)
 	}
 }
 
-float CRaidDefence::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos, bool isRaidView) const
+float CRaidDefence::GetFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return IsOn() ? GetThreatOf(freeEnemies, unit, pos, isRaidView) : 0.f;
+	return IsOn() ? GetThreatOf(freeEnemies, unit, pos) : 0.f;
 }
 
 void CRaidDefence::UpdateFreeRaiders(const std::vector<SCounted>& counted)
@@ -730,25 +730,19 @@ bool CRaidDefence::IsAnchoredRiot(const CCircuitUnit* unit) const
 	return unit->GetCircuitDef()->IsRoleRiot() && (FindAnchor(unit) != nullptr);
 }
 
-float CRaidDefence::GetRiotFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos, bool isRaidView) const
+float CRaidDefence::GetRiotFreeThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return (!freeRaiders.empty() && IsAnchoredRiot(unit)) ? GetThreatOf(freeRaiders, unit, pos, isRaidView) : 0.f;
+	return (!freeRaiders.empty() && IsAnchoredRiot(unit)) ? GetThreatOf(freeRaiders, unit, pos) : 0.f;
 }
 
-float CRaidDefence::GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const AIFloat3& pos,
-		bool isRaidView) const
+float CRaidDefence::GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	// These enemies' threat at pos as unit sees it. The raid view: x each type's raid_thr_mod (air has none)
+	// These enemies' threat at pos as unit sees it
 	CThreatMap* threatMap = circuit->GetThreatMap();
-	const bool isRaidMod = isRaidView && !unit->GetCircuitDef()->IsAbleToFly();
 	float threat = 0.f;
 	for (ICoreUnit::Id id : ids) {
 		CEnemyInfo* e = circuit->GetEnemyInfo(id);
-		if (e == nullptr) {
-			continue;
-		}
-		const float t = threatMap->GetEnemyThreatAt(unit, e, pos);  // 0 for an unknown type
-		threat += (isRaidMod && (t > 0.f)) ? t * e->GetCircuitDef()->GetRaidThrMod() : t;
+		threat += (e != nullptr) ? threatMap->GetEnemyThreatAt(unit, e, pos) : 0.f;
 	}
 	return threat;
 }

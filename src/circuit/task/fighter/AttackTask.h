@@ -205,9 +205,8 @@ private:
 	// weighted by their power, at most 1 (the route approach and the escape judge at full strength, so a target
 	// is never picked more loosely than they would keep it). 1 when off
 	float GetRaidFactor() const;
-	// quota.attack_raid_check: our units' raid_thr_mod weighted by their power (not capped: the raid check only ever
-	// adds to the plain one), what our strength counts for against the raid view's threat. < 0: no raid check (off,
-	// or a flying group: air has no raid view)
+	// quota.attack_raid_check: our units' raid_thr_mod weighted by their power, when below 1: enemy raiders and scouts
+	// at a target's spot count 1 / this times in FindTarget. < 0: no check (off, a flying group, or 1 or more)
 	float GetRaidPowerMod() const;
 	static bool IsRaidFactorTarget(const CCircuitDef* edef);  // a raider or scout in any of its listed roles
 	// What a check judges with: a strength and, for a joint check (both groups' strength: GetJointStrength), the

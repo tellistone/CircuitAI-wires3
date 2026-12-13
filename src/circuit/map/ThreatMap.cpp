@@ -319,18 +319,6 @@ float CThreatMap::GetSquadThreatExcl(CCircuitUnit* unit, const AIFloat3& positio
 	return isCounting ? rest * (GetLayer(unit, true)[index] - THREAT_BASE) / threat : rest;
 }
 
-float CThreatMap::GetViewThreatExcl(CCircuitUnit* unit, const AIFloat3& position, float exclThreat, bool isSquad,
-		bool isRaidView) const
-{
-	const int index = PosToIndex(position);
-	const float threat = GetLayer(unit, false, isRaidView)[index] - THREAT_BASE;
-	if (threat <= exclThreat) {
-		return 0.f;
-	}
-	const float rest = threat - exclThreat;
-	return (isSquad && isCounting) ? rest * (GetLayer(unit, true, isRaidView)[index] - THREAT_BASE) / threat : rest;
-}
-
 float* CThreatMap::GetLayer(CCircuitUnit* unit, bool isSquad, bool isRaidView) const
 {
 	assert(unit != nullptr);

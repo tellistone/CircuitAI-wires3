@@ -329,9 +329,8 @@ public:
 	};
 	const SSiege& GetSiege() const { return siege; }
 	// siege_zero_dist: the threat at pos (as unit sees it) of the enemy mobiles that near our factories this second,
-	// which have thr_mod 0 for target picks; a pick takes it off the threat it reads. isRaidView: each x its type's
-	// raid_thr_mod, as the raid view draws it (quota.attack_raid_check)
-	float GetFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isRaidView = false) const;
+	// which have thr_mod 0 for target picks; a pick takes it off the threat it reads
+	float GetFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// porcupine.prevent is siege_prevent while outnumbered and siege_prevent_sec after
 	bool IsPreventCut(int frame) const {
 		return (outnumberedFrame >= 0) && (frame - outnumberedFrame <= cfg.siegePreventFrames);
@@ -364,7 +363,7 @@ public:
 	bool IsMeleeRiot(const CCircuitUnit* unit) const { return cfg.isRiotMelee && IsAnchoredRiot(unit); }
 	// riot_ignore_raiders: the enemy raiders' threat at pos, which an anchored riot (role riot) leaves out wherever it
 	// weighs threat (IFighterTask::GetIgnoredThreatAt); 0 for any other unit
-	float GetRiotFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isRaidView = false) const;
+	float GetRiotFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// The commander the plan has called (CBuilderManager::IsSiegeCall)
 	bool IsCalled(const CCircuitUnit* comm) const;
 	// Where it is called: its site's spot (-RgtVector: none), and the site's factory (outFactory; nullptr: none)
@@ -479,8 +478,7 @@ private:
 	void UpdateSiege(int frame);
 	void UpdateFreeRaiders(const std::vector<SCounted>& counted);
 	bool IsAnchoredRiot(const CCircuitUnit* unit) const;
-	float GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const springai::AIFloat3& pos,
-			bool isRaidView) const;
+	float GetThreatOf(const std::vector<ICoreUnit::Id>& ids, CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void CollectGroups(int frame);
 	void MeasureSites();
 	void UpdateNeed();  // T and D

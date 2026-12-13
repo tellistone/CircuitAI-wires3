@@ -730,7 +730,8 @@ float CAttackTask::GetRaidPowerMod() const
 		sum += s.power;
 		modSum += s.power * s.unit->GetCircuitDef()->GetRaidThrMod();
 	}
-	return (sum > 0.f) ? modSum / sum : 1.f;
+	const float mod = (sum > 0.f) ? modSum / sum : 1.f;
+	return (mod < 1.f) ? mod : -1.f;  // at 1 or more raiders count as they are: no check
 }
 
 bool CAttackTask::IsRaidFactorTarget(const CCircuitDef* edef)
@@ -2245,19 +2246,37 @@ bool CAttackTask::FindTarget()
 		const bool isFree = isContact || (isPrev ? IsInBaseRadius(ePos, TARGET_KEEP) : isBase);
 		return isFree ? power : power * raidFactor;
 	};
-	// quota.attack_raid_check: the target's spot must also pass on the raid view (each enemy type's threat x its
-	// raid_thr_mod) against our pick or keep strength x our units' raid_thr_mod (GetRaidPowerMod): a skirmisher group
-	// (raid_thr_mod 0.15) needs far more strength to take on raiders (1) or riots than the plain view says. Exempt
-	// where raid_attack_factor was: in contact (already fighting us: walking off on Move orders neither fights nor
-	// flees) and inside the base defence radius (the current target: out to TARGET_KEEP x). < 0: no raid check
+	// quota.attack_raid_check: enemy raiders and scouts at the target's spot count 1 / our units' raid_thr_mod times
+	// (GetRaidPowerMod, below 1): the plain threat there + (1 / mod - 1) x theirs, judged against the usual allowance,
+	// so a skirmisher group (0.15) sees raiders at about 6.7x and everything else as it is. Exempt as raid_attack_factor
+	// was: in contact (already fighting us: walking off on Move orders neither fights nor flees) and inside the base
+	// defence radius (the current target: out to TARGET_KEEP x); also the enemies of a committed protect or set piece
+	// fight (judged centrally). The known armed raiders and scouts are collected once per pick
 	const float raidPowerMod = GetRaidPowerMod();
-	auto raidPowerFor = [&](const CEnemyInfo* e, bool isContact) {
-		const AIFloat3& ePos = e->GetPos();
-		const bool isPrev = (e->GetId() == prevTargetId);
-		if ((raidPowerMod < 0.f) || isContact || (isPrev ? IsInBaseRadius(ePos, TARGET_KEEP) : IsInBaseRadius(ePos))) {
-			return -1.f;
+	const float raiderExtra = (raidPowerMod > 0.f) ? 1.f / raidPowerMod - 1.f : 0.f;
+	static std::vector<CEnemyInfo*> raiders;  // NOTE: micro-opt
+	raiders.clear();
+	if (raiderExtra > 0.f) {
+		for (auto& kv : circuit->GetEnemyInfos()) {
+			CEnemyInfo* e = kv.second;
+			if (!e->IsHidden() && (e->GetThreat() > 0.f) && IsRaidFactorTarget(e->GetCircuitDef())) {
+				raiders.push_back(e);
+			}
 		}
-		return powerFor(e, isContact) * raidPowerMod;
+	}
+	auto raiderThreatFor = [&](const CEnemyInfo* e, bool isContact, bool isZone) {
+		if (raiders.empty() || isContact || isZone) {
+			return 0.f;
+		}
+		const AIFloat3& ePos = e->GetPos();
+		if ((e->GetId() == prevTargetId) ? IsInBaseRadius(ePos, TARGET_KEEP) : IsInBaseRadius(ePos)) {
+			return 0.f;
+		}
+		float sum = 0.f;
+		for (CEnemyInfo* r : raiders) {
+			sum += threatMap->GetEnemyThreatAt(leader, r, ePos);
+		}
+		return sum * raiderExtra;
 	};
 
 	// Near-base scale reference: the enemy we already went for keeps the anchor from when it was first picked
@@ -2392,21 +2411,18 @@ bool CAttackTask::FindTarget()
 		}
 		const AIFloat3& ePos = enemy->GetPos();
 		int spotSource = -1;  // the cover log
-		const float threat = GetTargetThreatAt(leader, ePos);  // IsDangerAt without the enemies by our factory
-		if (((threat > 0.f) && (threat >= GetAllowedThreatAt(ePos, powerFor(enemy, isContact), refFor(enemy), threat,
-				&spotSource)))
-			|| !terrainMgr->CanMobileReachAt(area, ePos, highestRange)
-			|| !isTargetableHeight(enemy))
-		{
+		const float plainThreat = GetTargetThreatAt(leader, ePos);  // IsDangerAt without the enemies by our factory
+		const float threat = plainThreat + raiderThreatFor(enemy, isContact, isZone);  // quota.attack_raid_check
+		const float allowed = (threat > 0.f)
+				? GetAllowedThreatAt(ePos, powerFor(enemy, isContact), refFor(enemy), threat, &spotSource) : 0.f;
+		if ((threat > 0.f) && (threat >= allowed)) {
+			if (plainThreat < allowed) {
+				militaryMgr->AddAttackRaidSkip();  // the RAID log: only the raiders' extra threat dropped it
+			}
 			continue;
 		}
-		const float raidPower = raidPowerFor(enemy, isContact);
-		if (raidPower >= 0.f) {
-			const float raidThreat = GetTargetRaidThreatAt(leader, ePos);
-			if ((raidThreat > 0.f) && (raidThreat >= GetAllowedThreatAt(ePos, raidPower, refFor(enemy), raidThreat))) {
-				militaryMgr->AddAttackRaidSkip();  // the RAID log
-				continue;
-			}
+		if (!terrainMgr->CanMobileReachAt(area, ePos, highestRange) || !isTargetableHeight(enemy)) {
+			continue;
 		}
 		SCandidate c = {0.f, 0.f, enemy, false, ePos, -1, ePos, isContact, false, spotSource, isZone};
 		c.hasAnchor = GetCellAnchor(enemy, frame, c.anchor, c.epoch);
