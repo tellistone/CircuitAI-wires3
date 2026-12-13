@@ -211,6 +211,10 @@
         // cap) above all but NOW jobs, and queues one on the nearest open, safe spot there if none is; a builder walking to
         // one keeps it unless a NOW or stall-fix job comes up. Not while energy is short. 0 = off
         "near_mex": 1500,
+        // while metal and energy both stall, every stall_release_sec the spending job with the most builders gives one up
+        // (the farthest, a commander last) until each has one, and a builder joins a stall fix only with nobody on it.
+        // Missing = 2; 0 = off
+        "stall_release_sec": 2,
         "chain": true, 
 	// big_assist: a static costing this much metal or more is never started twice at once, builders help the one under
 	// way (0 = off); an ally's frame of it counts within big_assist_ally elmos of our base (0 = never)

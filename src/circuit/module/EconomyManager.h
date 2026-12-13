@@ -145,6 +145,8 @@ public:
 	// A job the stall rule lets builders start or join: a building that ends the current stall (mex or pylon in a
 	// metal stall, energy in an energy stall), or a NOW factory (the replacement, or the early factory)
 	bool IsStallFix(const IBuilderTask* task) const;
+	// Metal and energy both stall, as the caller's IsStalling left the latches (CBuilderManager::UpdateStallRelease)
+	bool IsBothStall() const { return isMetalStall && isEnergyStall; }
 
 	IBuilderTask* MakeEconomyTasks(const springai::AIFloat3& position, CCircuitUnit* unit = nullptr);
 	// isEnergy: energy jobs too (else a geothermal), MakeEconomyTasks' choice

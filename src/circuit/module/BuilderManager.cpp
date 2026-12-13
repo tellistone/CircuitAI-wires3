@@ -422,6 +422,7 @@ void CBuilderManager::ReadConfig()
 	isJobChain = jobs.get("chain", true).asBool();
 	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	bigAllyRange = std::max(jobs.get("big_assist_ally", 1500.f).asFloat(), 0.f);
+	stallReleaseFrames = std::max(jobs.get("stall_release_sec", 2.f).asFloat(), 0.f) * FRAMES_PER_SEC;
 	// mex_rebuild: {"safe_sec": 3, "pull_sec": 20}; missing = those; pull_sec 0 = off
 	const Json::Value& rebuild = root["economy"]["mex_rebuild"];
 	rebuildSafeFrames = std::max(rebuild.get("safe_sec", 3.f).asFloat(), 0.f) * FRAMES_PER_SEC;
@@ -619,6 +620,10 @@ void CBuilderManager::Init()
 		if (rebuildPullSec > 0.f) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CBuilderManager::UpdateRebuilds, this),
 									FRAMES_PER_SEC, offset + 3);
+		}
+		if (stallReleaseFrames > 0) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CBuilderManager::UpdateStallRelease, this),
+									stallReleaseFrames, offset + 5);
 		}
 	};
 
@@ -1551,20 +1556,27 @@ const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask*
 	}
 }
 
-// While stalling (CEconomyManager::IsStalling): would unit add its build power to spending? Spending = a building
-// (placed or not), terraform, or repairing an unfinished unit; reclaim and finished-unit repair are free (guard and
-// patrol jobs are never candidates). Its own job never counts, nor a stall fix (IsStallFix): it runs at ZK's high
-// build priority (CmdPriority), so it takes the scarce resource first and more builders on it do finish it sooner
-static bool IsStallSpend(const CEconomyManager* economyMgr, const IBuilderTask* task, const CCircuitUnit* unit)
+// Spending: a building (placed or not), terraform, or repairing an unfinished unit; reclaim and finished-unit repair
+// are free (guard and patrol jobs are never candidates)
+static bool IsSpendJob(const IBuilderTask* task)
 {
-	if (task == unit->GetTask()) {
-		return false;
-	}
 	const IBuilderTask::BuildType type = task->GetBuildType();
 	const CCircuitUnit* target = task->GetTarget();
-	const bool isSpend = (task->GetBuildDef() != nullptr) || (type == IBuilderTask::BuildType::TERRAFORM)
+	return (task->GetBuildDef() != nullptr) || (type == IBuilderTask::BuildType::TERRAFORM)
 		|| ((type == IBuilderTask::BuildType::REPAIR) && (target != nullptr) && target->GetUnit()->IsBeingBuilt());
-	return isSpend && !economyMgr->IsStallFix(task);
+}
+
+// While stalling (CEconomyManager::IsStalling): would unit add its build power to spending (IsSpendJob)? Its own job
+// never counts, nor a stall fix (IsStallFix): it runs at ZK's high build priority (CmdPriority), so it takes the scarce
+// resource first and more builders on it do finish it sooner. isOneEach (UpdateStallRelease's rule: metal and energy
+// both stall): a stall fix only with nobody on it, as build power isn't what holds jobs back then
+static bool IsStallSpend(const CEconomyManager* economyMgr, const IBuilderTask* task, const CCircuitUnit* unit,
+		bool isOneEach)
+{
+	if ((task == unit->GetTask()) || !IsSpendJob(task)) {
+		return false;
+	}
+	return !economyMgr->IsStallFix(task) || (isOneEach && !task->GetAssignees().empty());
 }
 
 // Travel cost from pos to a job at buildPos on the builder's cost map, at least COST_BASE; < 0 = path blocked by buildings
@@ -1835,6 +1847,54 @@ void CBuilderManager::UpdateRebuilds()
 		}
 		return false;
 	});
+}
+
+bool CBuilderManager::IsStallOneEach()
+{
+	return (stallReleaseFrames > 0) && circuit->GetEconomyManager()->IsBothStall();
+}
+
+void CBuilderManager::UpdateStallRelease()
+{
+	// The spending job with the most builders (escalation's aside, as the stall rule leaves them) gives one up
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	if (!economyMgr->IsStalling() || !IsStallOneEach()) {
+		return;
+	}
+	IBuilderTask* crowded = nullptr;
+	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
+		for (IBuilderTask* task : tasks) {
+			if ((task->GetAssignees().size() > ((crowded == nullptr) ? 1 : crowded->GetAssignees().size()))
+				&& IsSpendJob(task) && !IsEscalationTask(task))
+			{
+				crowded = task;
+			}
+		}
+	}
+	if (crowded == nullptr) {
+		return;
+	}
+	// The farthest goes (one still walking there first), a commander last
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& jobPos = crowded->GetPosition();
+	CCircuitUnit* leaver = nullptr;
+	float leaverKey = -2.f;
+	for (CCircuitUnit* unit : crowded->GetAssignees()) {
+		const float key = unit->GetCircuitDef()->IsRoleComm() ? -1.f : unit->GetPos(frame).SqDistance2D(jobPos);
+		if (key > leaverKey) {
+			leaver = unit;
+			leaverKey = key;
+		}
+	}
+	circuit->DLOG("STALL_RELEASE: %s %i off job type %i (%s), %i builders left on it",
+			leaver->GetCircuitDef()->GetDef()->GetName(), leaver->GetId(), static_cast<int>(crowded->GetBuildType()),
+			(crowded->GetBuildDef() != nullptr) ? crowded->GetBuildDef()->GetDef()->GetName() : "-",
+			static_cast<int>(crowded->GetAssignees().size()) - 1);
+	// It stops, and the idle pass picks again: a stall fix with nobody on it, reclaim, or a wait (IsStallSpend)
+	TRY_UNIT(circuit, leaver,
+		leaver->GetUnit()->Stop();
+	)
+	crowded->RemoveAssignee(leaver);
 }
 
 IUnitTask* CBuilderManager::MakeUrgentTask(CCircuitUnit* unit, const IBuilderTask* current)
@@ -2132,6 +2192,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	const bool isEnergyStalling = economyMgr->IsEnergyStalling();
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
+	const bool isOneEach = isStalling && IsStallOneEach();
 	// Never send the commander into a flee zone, measured at the line the flee stops at; nullptr = flee off.
 	// Hide mode's territory test goes with the flee
 	const SCommState* commState = GetCommState(unit);
@@ -2142,7 +2203,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 			|| (isNow && isPrioRepairFull && (candidate->GetBuildType() == IBuilderTask::BuildType::REPAIR))
 			|| !candidate->CanAssignTo(unit)
 			|| (isNotReady && !isNow && (candidate->GetBuildDef() != nullptr))
-			|| (isStalling && IsStallSpend(economyMgr, candidate, unit)))
+			|| (isStalling && IsStallSpend(economyMgr, candidate, unit, isOneEach)))
 		{
 			return -1.f;
 		}
@@ -2241,6 +2302,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	const bool isNotReady = !economyMgr->IsExcessed();  // rarely true with excess -1 (economy.json); stalls are below
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
+	const bool isOneEach = isStalling && IsStallOneEach();
 
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CInfluenceMap* inflMap = circuit->GetInflMap();
@@ -2284,7 +2346,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 				|| (isNotReady && !isNow
 					&& (candidate->GetBuildDef() != nullptr)
 					&& !economyMgr->IsIgnoreStallingPull(candidate))
-				|| (isStalling && !isEscalation && IsStallSpend(economyMgr, candidate, unit)))
+				|| (isStalling && !isEscalation && IsStallSpend(economyMgr, candidate, unit, isOneEach)))
 			{
 				continue;
 			}
