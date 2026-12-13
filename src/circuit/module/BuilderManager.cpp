@@ -807,8 +807,29 @@ IBuilderTask* CBuilderManager::GetFrameJob(CCircuitUnit* unit) const
 	return (itr != repairedUnits.end()) ? itr->second : nullptr;
 }
 
+bool CBuilderManager::IsInQueue(const IBuilderTask* task) const
+{
+	if ((task->GetType() != IUnitTask::Type::BUILDER) || (task->GetBuildType() >= IBuilderTask::BuildType::_SIZE_)) {
+		return false;
+	}
+	const std::set<IBuilderTask*>& tasks = buildTasks[static_cast<IBuilderTask::BT>(task->GetBuildType())];
+	return tasks.find(const_cast<IBuilderTask*>(task)) != tasks.end();
+}
+
 void CBuilderManager::ActivateTask(IBuilderTask* task)
 {
+	if (task->IsDead()) {
+		// A chained job (a radar's guard tower, a porc or hub chain's next tower) that was stopped while it waited: one
+		// that a builder joined before its turn (it is listed by ForEachQueuedTower). It never goes into buildTasks,
+		// where the update pass below would leave a deleted pointer for the next job pick (MakeBuilderTask); it goes
+		// only into buildUpdates, which deletes it
+		circuit->LOG("BUILDER stopped chain job not activated: type %i, %s at (%.0f, %.0f)",
+				static_cast<int>(task->GetBuildType()),
+				(task->GetBuildDef() != nullptr) ? task->GetBuildDef()->GetDef()->GetName() : "-",
+				task->GetPosition().x, task->GetPosition().z);
+		buildUpdates.push_back(task);
+		return;
+	}
 	if ((task->GetType() == IUnitTask::Type::BUILDER) && (task->GetBuildType() < IBuilderTask::BuildType::_SIZE_)) {
 		buildTasks[static_cast<IBuilderTask::BT>(task->GetBuildType())].insert(task);
 		task->SetQueued(true);
@@ -3338,7 +3359,10 @@ IBuilderTask* CBuilderManager::MakeCommDefence(CCircuitUnit* unit, SCommState* s
 				break;
 			}
 			refused.push_back(ddef);
-			if ((blockJob == nullptr) && (same->job != nullptr) && same->job->CanAssignTo(unit)
+			// Only a job in the queue: ForEachQueuedTower lists chained jobs too, not active yet (a radar's guard
+			// tower), and a builder put on one leaves it outside buildTasks and buildUpdates. Stopped there, it was
+			// marked dead and later activated into buildTasks, then deleted: the next job pick crashed on it
+			if ((blockJob == nullptr) && (same->job != nullptr) && IsInQueue(same->job) && same->job->CanAssignTo(unit)
 				&& (same->pos.SqDistance2D(dangerPos) >= sqDangerDist)
 				&& circuit->GetTerrainManager()->CanReachAt(unit, same->pos, buildDist))
 			{
