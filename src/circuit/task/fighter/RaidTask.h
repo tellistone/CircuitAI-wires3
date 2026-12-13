@@ -33,6 +33,8 @@ public:
 	virtual void Update() override;
 
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
+	// quota.raid_turret_first: notes an enemy turret (an armed static) that hit one of our units (turretHits)
+	virtual void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker) override;
 
 	// quota.raid_rally: a raider whose group moves like ours (IsMoveCompatible at quota.attack_merge.speed_ratio)
 	virtual bool IsRallyCompatible(CCircuitUnit* unit) const override;
@@ -131,6 +133,12 @@ protected:
 	// from its nearest point on, and the straight line toward 'position', each as far as the pick range. The pick's
 	// threat checks still decide: a big group clears a small one in its way, a small group still goes round a big one
 	bool IsInTheWay(const CEnemyInfo* enemy, float eRange) const;
+	// quota.raid_turret_first, each pick: forgets turrets dead or last hitting us longer ago than raid_turret_first
+	// (our current target's entry kept fresh: one we shoot stays first till it dies or we drop it), and sets
+	// isTurretFire while one left is in our pick range. Then those turrets are our only preferred targets
+	void UpdateTurretFire(const springai::AIFloat3& pos, const CEnemyInfo* prevTarget);
+	std::map<ICoreUnit::Id, int> turretHits;  // enemy turrets that hit one of our units, and when
+	bool isTurretFire = false;
 	void FillWayAhead() const;  // IsInTheWay's first ask in a pick
 	mutable F3Vec wayAhead;  // the path ahead, the leader's position first
 	mutable springai::AIFloat3 wayLineEnd;  // the straight line's end (the leader's position: no 'position')

@@ -569,6 +569,7 @@ bool CRaidTask::FindTarget()
 	isRaiderSkipped = false;
 	isWayFilled = false;  // IsInTheWay builds wayAhead on its first ask
 	isWayPassed = false;
+	UpdateTurretFire(pos, prevTarget);
 	std::erase_if(homeRaiderFrames, [frame = circuit->GetLastFrame()](const auto& kv) {
 		return frame >= kv.second + HOME_RAIDER_KEEP;
 	});
@@ -729,6 +730,9 @@ bool CRaidTask::FindTarget()
 	}
 	if (isWayPassed) {
 		militaryMgr->AddRaidWayPass();
+	}
+	if (isTurretFire) {
+		militaryMgr->AddRaidTurretPick();
 	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
 	// counted quota.contested.bonus times closer, is at least as near as the nearest other enemy.
@@ -1367,7 +1371,47 @@ float CRaidTask::GetContactReach(const CCircuitDef* cdef, const CCircuitDef* ede
 
 bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const
 {
-	return GetMilitaryMgr()->IsRaidPreferred(edef);
+	// quota.raid_turret_first: under turret fire, the turrets firing on us, and nothing else
+	return isTurretFire ? (turretHits.find(enemy->GetId()) != turretHits.end()) : GetMilitaryMgr()->IsRaidPreferred(edef);
+}
+
+void CRaidTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
+{
+	// quota.raid_turret_first; before the base, which may send the unit to retreat
+	if ((attacker != nullptr) && (GetMilitaryMgr()->GetRaidTurretFirst() > 0)) {
+		const CCircuitDef* edef = attacker->GetCircuitDef();
+		if ((edef != nullptr) && !edef->IsMobile()) {
+			turretHits[attacker->GetId()] = manager->GetCircuit()->GetLastFrame();
+		}
+	}
+	ISquadTask::OnUnitDamaged(unit, attacker);
+}
+
+void CRaidTask::UpdateTurretFire(const AIFloat3& pos, const CEnemyInfo* prevTarget)
+{
+	isTurretFire = false;
+	if (turretHits.empty()) {
+		return;
+	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	if (prevTarget != nullptr) {
+		auto it = turretHits.find(prevTarget->GetId());
+		if (it != turretHits.end()) {
+			it->second = frame;
+		}
+	}
+	const int keep = GetMilitaryMgr()->GetRaidTurretFirst();
+	for (auto it = turretHits.begin(); it != turretHits.end();) {
+		const CEnemyInfo* enemy = circuit->GetEnemyInfo(it->first);
+		if ((enemy == nullptr) || (frame >= it->second + keep)) {
+			it = turretHits.erase(it);
+			continue;
+		}
+		// Artillery from beyond our pick range doesn't count: we couldn't pick it
+		isTurretFire |= pos.SqDistance2D(enemy->GetPos()) <= sqRaiderPickRange;
+		++it;
+	}
 }
 
 AIFloat3 CRaidTask::GetFleeHaven() const
