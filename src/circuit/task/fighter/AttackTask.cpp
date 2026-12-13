@@ -70,6 +70,8 @@ static constexpr float TARGET_KEEP = 1.25f;
 // its path while the target's end moves less than APPROACH_KEEP
 static constexpr float APPROACH_STAND = 0.9f;
 static constexpr float APPROACH_KEEP = 128.f;
+// MoveGroupTo: each unit keeps its offset from the leader, up to this far
+static constexpr float GROUP_MOVE_SPREAD = 300.f;
 // Contact by an enemy's own range is capped at highestRange + this x our fire range (the firing-spot ring,
 // IFighterTask's arc spots): a unit in contact walks at most about highestRange to its spot, as a group whose leader
 // is within highestRange does. Long-range artillery farther out is routed to (siege, firing cells) as before
@@ -3299,8 +3301,7 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 void CAttackTask::Regroup(int frame)
 {
 	// In line (formation on, enough units): the line stops and the units walk to their slots in it, so laggards come
-	// up into their rows instead of everyone packing onto the leader. Where no line fits, the units follow the short
-	// path to its end (the leader's spot), as a gather would take them.
+	// up into their rows instead of everyone packing onto the leader (one column of slots where no wider line fits).
 	// The path is made once per regroup; each check sends it again to units taken off it (pulled back from danger
 	// and safe again, or skipped by Start), not to those still in danger
 	if (IsStandAllowed(frame)) {
@@ -3346,8 +3347,8 @@ bool CAttackTask::IsOnPath(CCircuitUnit* unit, const std::shared_ptr<PathInfo>& 
 
 bool CAttackTask::IsHoldKept() const
 {
-	// Not once its travel finished: a line that switched off while standing (no room for 2 columns) has its units
-	// walk to the stand path's end and stop there, and it forms again only on a path walked anew
+	// Not once its travel finished: a line that switched off while standing (its leader far off the path, or too few
+	// units) has its units walk to the stand path's end and stop there, and it forms again only on a path walked anew
 	ITravelAction* travelAct = leader->GetTravelAct();
 	return (holdPath != nullptr) && (travelAct->GetPath() == holdPath) && travelAct->IsActive();
 }
@@ -3470,14 +3471,30 @@ void CAttackTask::GatherAt(const AIFloat3& pos)
 
 void CAttackTask::MoveGroupTo(const AIFloat3& pos)
 {
-	const int frame = manager->GetCircuit()->GetLastFrame();
+	// The leader to pos, each other unit by the same move (its offset from the leader, up to GROUP_MOVE_SPREAD), so a
+	// step away keeps the group's shape rather than packing it onto one spot for area damage. A spot the unit can't
+	// stand on, or with more threat than pos (a hit's step out of the attacker's reach, a quiet spot): pos
+	CCircuitAI* circuit = manager->GetCircuit();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3 leaderPos = (leader != nullptr) ? leader->GetPos(frame) : pos;
 	pPath = std::make_shared<PathInfo>();
 	for (CCircuitUnit* unit : units) {
 		if (unit->Blocker() != nullptr) {
 			continue;
 		}
 		unit->GetTravelAct()->StateWait();
-		MoveUnitTo(unit, pos, frame);
+		AIFloat3 offset = unit->GetPos(frame) - leaderPos;
+		offset.y = 0.f;
+		const float len = offset.Length2D();
+		if (len > GROUP_MOVE_SPREAD) {
+			offset *= GROUP_MOVE_SPREAD / len;
+		}
+		AIFloat3 p = pos + offset;
+		CTerrainManager::CorrectPosition(p);
+		const bool isFree = terrainMgr->CanMoveToPos(unit->GetArea(), p)
+				&& (GetTaskThreatAt(unit, p) <= GetTaskThreatAt(unit, pos));
+		MoveUnitTo(unit, isFree ? p : pos, frame);
 	}
 }
 

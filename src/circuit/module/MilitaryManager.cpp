@@ -1345,6 +1345,9 @@ void CMilitaryManager::ReadConfig()
 	formation.leadSec = std::max(0.1f, formCfg.get("lead_sec", 1.5f).asFloat());
 	formation.faceRange = std::max(0.f, formCfg.get("face_range", 2.f).asFloat());
 	formation.splashSpacing = std::max(0.f, formCfg.get("splash_spacing", 1.2f).asFloat());
+	formation.formSec = utils::clamp(formCfg.get("form_sec", 5.f).asFloat(), 0.f, 30.f);
+	formation.formShare = utils::clamp(formCfg.get("form_share", 0.75f).asFloat(), 0.f, 1.f);
+	formation.sightPace = utils::clamp(formCfg.get("sight_pace", 0.5f).asFloat(), 0.f, 1.f);
 	formation.rowOrder.clear();
 	Json::Value rowOrder = formCfg["row_order"];
 	if (rowOrder.isNull()) {

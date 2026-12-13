@@ -29,7 +29,7 @@ struct SFormationOrder {
 
 /*
  * Line formation (behaviour.json "formation"): a squad of land or sea units walking its path outside combat goes as
- * a line across the path, a row per unit type (row_order), with more rows where a type's row has to narrow; an attack
+ * a line across the path, its rows front to back by row_order, with more rows where it has to narrow; an attack
  * group running away (fleeing, or cornered and moving to a quieter spot) too, its rows in reverse order while it walks
  * (assaults at the back) and waiting for no one. The task plans its path as before; the formation decides where along
  * and beside it each unit walks, and how fast. The travel action asks GetOrder.
@@ -38,23 +38,30 @@ struct SFormationOrder {
  *   laid behind the new heading (a sharp corner of the same route doesn't: it turns the heading gradually).
  * - Width: the free width across the line where it walks in the next few seconds, at most width_range x the
  *   squad's fire range. Free: ground the leader's type can walk, with no more than 1.5 x the threat on the line
- *   there (the threat map's grain), so flanks don't step into a turret's range the path kept out of, or deeper into
- *   one it crosses. Each row shifts sideways to fit, and a slot never lies past the first spot that isn't free, seen
- *   from the line. Spacing shrinks as the squad grows, and squeezes to 0.7 of that before a type takes a second row.
+ *   there (the threat map's grain), or a tenth of our own strength if more, so flanks don't step into a turret's
+ *   range the path kept out of, or deeper into one it crosses. Each row shifts sideways to fit, and a slot never lies
+ *   past the first spot that isn't free, seen from the line. Spacing shrinks as the squad grows, and squeezes to 0.7
+ *   of that before a second row is added.
  *   With splash near (armed enemies' largest weapon area of effect or bomb blast, within their range + 600, held
  *   10 s), neighbours and rows stay at least splash_spacing x its radius apart (at most 256); rows less where the
  *   block would get deeper than the width cap, so it doesn't reach past the group radius.
- *   Below 2 columns the formation lets go and the units follow the path as before, until 2 fit again for a few
- *   seconds.
- * - Slots: rows front to back by row_order, each place in it (rank) in rows of its own, as wide as the columns
- *   allow, so types stay apart even in a squad of two. In a row, one pitch; units take the places left to right as they
- *   stand, then two swap places where that shortens their walks by more than half a spacing, so paths don't cross;
- *   the leader takes the middle. Matched again when units join or leave, the columns or the leader change, or the
- *   path turns back.
- * - Pace: the front row's centre (anchor) walks at the speed of the slowest unit in line, and slows in proportion as the unit furthest behind its slot along the line falls behind
- *   (the leader counts even while busy), stopping when it is lead_sec behind; but while an enemy is in some member's
- *   LOS (or was in the last 5 s) it doesn't wait for anyone. Each unit walks to its slot a few
- *   seconds ahead, at the anchor's speed plus a catch-up term. At the path's end the line stands in its slots.
+ *   Below 2 columns it walks as one column of slots, each unit just behind the next (1 gap, not 3), until 2 fit
+ *   again for a few seconds.
+ * - Slots: rows front to back by row_order, each filled to the columns across ranks, so a mixed squad walks as wide
+ *   a line as a squad of one type; a new rank still starts a row where the row it closes is over half full and that
+ *   adds a row at most. Stragglers in rows of their own, behind. In a row, one pitch; units take the places left to
+ *   right as they stand, then two swap places where that shortens their walks by more than half a spacing, so paths
+ *   don't cross; the leader takes the middle. Matched again when units join or leave, the columns or the leader
+ *   change, or the path turns back.
+ * - Forming up: a line switching on (not running away) first stands, its block centred on where its units stand
+ *   along the line, while they walk to their slots, until form_share of those it waits for stand in them or form_sec
+ *   runs out, or a unit is in danger.
+ * - Pace: the front row's centre (anchor) walks at the speed of the slowest unit in line (stragglers within the
+ *   regroup distance too), and slows in proportion as the unit furthest behind its slot along the line falls behind
+ *   (the leader counts even while busy), stopping when it is lead_sec behind; while an enemy is in some member's LOS
+ *   (or was in the last 5 s) it slows only down to sight_pace x that speed, and running away or with a unit in
+ *   danger it doesn't wait for anyone. Each unit walks to its slot a few seconds ahead, at the anchor's speed plus a
+ *   catch-up term. At the path's end the line stands in its slots.
  * - Facing (face_range): once the anchor stands at the path's end, the line becomes a straight segment that points
  *   at the threat, its rows across it: the threat map read 8 ways on two rings around the block (half and all of
  *   face_range x the fire range), if it has a clear side, else the way the line came. The block turns about its own
@@ -135,16 +142,16 @@ private:
 
 	// The steps of Update, in order
 	void AddMembers(int frame);
-	// Returns the most units of one row group (rank, or stragglers of a rank: Rematch)
-	int MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path);
-	int FitColumns(int frame, float frontArc, int widest, float baseSpacing, float gap);  // returns the columns that fit
-	void SwitchOn(int frame);
+	void MeasureMembers(int frame, const std::shared_ptr<PathInfo>& path);
+	int FitColumns(int frame, float frontArc, int count, float baseSpacing, float gap);  // returns the columns that fit
+	void SwitchOn(int frame, int formFrames);  // form up for formFrames at most before walking
 	void Rematch(int cols);  // rows, and places by side
 	void LayOut(float gap);
 	void SwapPlaces(float startArc);  // after a Rematch and LayOut: uncross walks to the places
 	float StartArc(bool isSwitchOn, float frontArc) const;  // the anchor before this solve's step
-	float MoveAnchor(int frame, bool isSwitchOn, float frontArc, float dt, float leadSec);  // returns the pace
-	bool IsEnemyInSight(int frame);  // an enemy in some member's LOS (or was, a few seconds ago): the line won't wait
+	float MoveAnchor(int frame, float startArc, float dt);  // returns the pace (0 while forming up)
+	bool IsForming(int frame) const { return frame < formEndFrame; }  // switched on, it stands while units walk to slots
+	bool IsEnemyInSight(int frame);  // an enemy in some member's LOS (or was, a few seconds ago): the line waits less
 	float UpdateSplash(int frame);  // splash, re-scanned once a second
 	void ShiftRows(float pace, float gap);
 	void PlaceSlots(int frame, float pace, float leadSec, std::vector<CCircuitUnit*>& outStuck);
@@ -181,6 +188,8 @@ private:
 	bool isOn = false;
 	bool isDirty = false;  // match units to slots again (members changed, or the path turned back)
 	bool isFlee = false;  // the squad runs away (ISquadTask::IsFormationFlee): rows in reverse order, no waiting
+	int formEndFrame = 0;  // forming up (SwitchOn) until this frame at most
+	float freeThreat = 0.f;  // threat this low is free beside the line (FreeDist), set each solve
 	float splashPitch = 0.f;  // neighbours and rows at least this far apart (splash_spacing x splash)
 	float splash = 0.f;  // largest splash radius of armed enemies near (UpdateSplash), held SPLASH_HOLD_FRAMES
 	int splashFrame = 0;  // when splash was last raised or let go
