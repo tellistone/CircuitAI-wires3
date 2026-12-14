@@ -367,6 +367,7 @@ void CRaidTask::Update()
 	if ((target == nullptr) && urgentPositions.empty() && !IsCommitted() && IsChaseAllowed()) {
 		const CRaidTask* chase = UpdateChase(frame);
 		if (chase != nullptr) {
+			wasRouting = false;  // quota.raid_route_range: chasing, not routing to the goals it found
 			state = State::ROAM;
 			isParked = false;
 			Chase(frame, chase);
@@ -556,7 +557,8 @@ bool CRaidTask::FindTarget()
 	const int noChaseCat = cdef->GetNoChaseCategory();
 	const float range = std::max(leader->GetUnit()->GetMaxRange() + threatMap->GetSquareSize() * 2,
 								 cdef->GetLosRadius());
-	float minSqDist = SQUARE(range);
+	const float sqPickRange = SQUARE(range);
+	float minSqDist = sqPickRange;
 	float maxThreat = 0.f;
 	float minPower = maxPower;
 	// quota.raid_turret_first: the in-range pick again, with the turrets that hit us as the only preferred targets
@@ -619,7 +621,7 @@ bool CRaidTask::FindTarget()
 	// less than the pick range (all an in-range pick may take). With none near enough, it roams its raid spots
 	const float routeRange = (fightType == FightType::RAID) ? militaryMgr->GetRaidRouteRange() : 0.f;
 	const float sqRouteRange = (routeRange > 0.f)
-			? std::max(SQUARE(routeRange * (wasRouting ? ROUTE_KEEP : 1.f)), SQUARE(range)) : 0.f;
+			? std::max(SQUARE(routeRange * (wasRouting ? ROUTE_KEEP : 1.f)), sqPickRange) : 0.f;
 	bool isRouteCut = false;  // an enemy was left out for raid_route_range (RAID log)
 	const CCircuitAI::EnemyInfos& enemies = circuit->GetEnemyInfos();
 	for (auto& kv : enemies) {
@@ -721,12 +723,15 @@ bool CRaidTask::FindTarget()
 		}
 
 		// The turret pick: the same test as below, for its preferred targets only (the nearest wins). Its other picks
-		// would matter only with none of those, and then the turret pick isn't taken
-		if (isTurretPref && (minPower / distMod > power) && (turretMinSqDist > sqDist) && enemy->IsInRadarOrLOS()
+		// would matter only with none of those, and then the turret pick isn't taken. Any turret that hit us and passes
+		// counts, whether or not a nearer preferred target is already in hand (the scan's order must not decide)
+		if (isTurretPref && (minPower / distMod > power) && (sqDist < sqPickRange) && enemy->IsInRadarOrLOS()
 			&& ((targetCat & noChaseCat) == 0) && !enemy->IsBeingBuilt())
 		{
-			turretBest = enemy;
-			turretMinSqDist = sqDist;
+			if (turretMinSqDist > sqDist) {
+				turretBest = enemy;
+				turretMinSqDist = sqDist;
+			}
 			isTurretPassed |= turretHits.find(enemy->GetId()) != turretHits.end();
 		}
 		if ((minPower / distMod > power) && (minSqDist > sqDist)) {

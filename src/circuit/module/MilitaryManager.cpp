@@ -725,6 +725,10 @@ void CMilitaryManager::ReadConfig()
 		raidClearWay = 0.f;  // as the raider rules it is an exception to: off
 		circuit->DLOG("CONFIG %s: quota.raid_clear_way off in a chicken game", cfgName.c_str());
 	}
+	if ((raidRouteRange > 0.f) && circuit->GetSetupManager()->IsChickenGame()) {
+		raidRouteRange = 0.f;  // no mexes to roam to: the roosts, wherever they are, are the raid's goals
+		circuit->DLOG("CONFIG %s: quota.raid_route_range off in a chicken game", cfgName.c_str());
+	}
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
 		// that map: the ally that built it first decides the value for all
