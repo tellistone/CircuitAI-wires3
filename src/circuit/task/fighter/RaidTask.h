@@ -87,6 +87,8 @@ protected:
 	static constexpr int FLEE_HOLD_FRAMES = FRAMES_PER_SEC * 3 / 2;  // an escape keeps running 1.5 s after the danger was last read
 	// Is the escape off (a fight it was ordered into)? Default: no
 	virtual bool IsEscapeOff() const { return false; }
+	// A raider with no safe firing spot doesn't walk in alone to the least dangerous one: it is pulled back
+	virtual bool IsRiskySpotAllowed() const override { return false; }
 
 	CMilitaryManager* GetMilitaryMgr() const;
 	bool IsInRally() const;  // a raid rally is on and we are its host or a joiner

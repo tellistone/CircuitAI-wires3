@@ -544,7 +544,9 @@ public:
 	void AddRaidEscape() { ++raidEscapes; }
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
 	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
-	void AddRaidRouteCut() { ++raidRouteCuts; }  // quota.raid_route_range: a pick that roams for want of a near enemy
+	void AddRaidRouteCut() { ++raidRouteCuts; }
+	// A raid group passed on a target that units holding raid_flee_share of its strength had no safe firing spot on
+	void AddRaidUnsafePass() { ++raidUnsafePasses; }  // quota.raid_route_range: a pick that roams for want of a near enemy
 	void AddRaidTurretPick() { ++raidTurretPicks; }  // quota.raid_turret_first: a pick that took a turret firing on us
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
@@ -1045,6 +1047,7 @@ private:
 	int raidWayPasses = 0;  // AddRaidWayPass since the last log
 	int raidTurretPicks = 0;  // AddRaidTurretPick since the last log
 	int raidRouteCuts = 0;  // AddRaidRouteCut since the last log
+	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold

@@ -414,10 +414,21 @@ void CRaidTask::Update()
 			} else {
 				// Firing spot per unit (in range, close, low threat), plain move there then Attack: keeps FindTarget's priority
 				Attack(frame, true);
+				const float unsafeShare = GetUnsafeSpotShare(frame);
 				if (IsAllHolding()) {
 					// Every ranged unit holds (no safe spot in range) while the target is out of reach: the group would
 					// stand still for as long as FindTarget keeps choosing it. Pass on it for a while instead.
 					heldTargets[target->GetId()] = frame + FRAMES_PER_SEC * HELD_SEC;
+				} else if ((unsafeShare > 0.f) && (unsafeShare >= GetMilitaryMgr()->GetRaidFleeShare())) {
+					// Units holding raid_flee_share of our strength have no safe firing spot (a turret's range covers them
+					// all, as they stand too far apart to back each other up): the rest would fight without them, and the
+					// group's escape, judged on all of us, would let it stand there losing units one by one. Pass on it,
+					// longer each time in a row (5, 10, 20, 40 s), as on a stall
+					const int skip = CountStall(target->GetId(), frame, FRAMES_PER_SEC * HELD_SEC, HELD_STALL_SHIFT);
+					circuit->DLOG("UNSAFE raid #%i: %.0f%% without a safe spot, passed for %i s", leader->GetId(),
+							unsafeShare * 100.f, skip / FRAMES_PER_SEC);
+					heldTargets[target->GetId()] = frame + skip;
+					GetMilitaryMgr()->AddRaidUnsafePass();
 				} else if (IsGroupStalled()) {
 					// Stalled on it (quota.fight_stall: in range, not firing): the same pass, longer each stall in a row
 					// (5, 10, 20, 40 s), so a fast raid doesn't come straight back to stand there again

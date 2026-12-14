@@ -4091,10 +4091,10 @@ void CMilitaryManager::LogRaidStats()
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
 	if (!circuit->IsDebugLog()
 		|| (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)
-			&& (raidTurretPicks == 0) && (raidRouteCuts == 0)))
+			&& (raidTurretPicks == 0) && (raidRouteCuts == 0) && (raidUnsafePasses == 0)))
 	{
 		raidDamage.clear();  // debug off (no line to build, CLAUDE.md) or nothing to report: start the next minute clean
-		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = raidRouteCuts = 0;
+		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = raidRouteCuts = raidUnsafePasses = 0;
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
@@ -4122,15 +4122,17 @@ void CMilitaryManager::LogRaidStats()
 	}
 	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
 			" one in their way past the raider rules, %i took a turret firing on them, %i roamed for want of an enemy in"
-			" route range, %i raid groups now; damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips,
-			raidWayPasses, raidTurretPicks, raidRouteCuts,
-			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
+			" route range, %i passed on a target with no safe spot for raid_flee_share of them, %i raid groups now;"
+			" damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses, raidTurretPicks,
+			raidRouteCuts, raidUnsafePasses, (int)GetTasks(IFighterTask::FightType::RAID).size(), total,
+			list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
 	raidHomeSkips = 0;
 	raidWayPasses = 0;
 	raidTurretPicks = 0;
 	raidRouteCuts = 0;
+	raidUnsafePasses = 0;
 }
 
 float CMilitaryManager::GetBaseThrBonus(float sqDistToBase) const

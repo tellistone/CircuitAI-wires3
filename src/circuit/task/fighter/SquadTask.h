@@ -214,7 +214,7 @@ protected:
 	// Faster than 0.5 elmos per frame: a firing spot goes stale at once
 	static bool IsMoving(const CEnemyInfo* enemy);
 	// Endangered units that didn't make the whole group flee go to the strength-weighted centre of the safe ones, at
-	// most once a second. Also when the leader is the one in danger (the group follows its path, so a stuck leader would
+	// most once a second; without RISKY spots (IsRiskySpotAllowed), so do units held on one. Also when the leader is the one in danger (the group follows its path, so a stuck leader would
 	// keep everyone heading into it). A unit sent to a RISKY firing spot in the last 3 s stays.
 	// isKeepSpots: also leave alone units sent to any firing spot in the last 3 s (the flee grace re-spots them first)
 	void PullBackEndangered(int frame, bool isKeepSpots = false);
