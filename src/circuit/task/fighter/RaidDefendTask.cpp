@@ -113,9 +113,9 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 	return IsInContact(enemy, isCurrent);  // it fights back wherever it is
 }
 
-bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const
+bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const
 {
-	return CRaidTask::IsPreferredTarget(enemy, edef)
+	return CRaidTask::IsPreferredTarget(enemy, edef, isTurretMode)
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 

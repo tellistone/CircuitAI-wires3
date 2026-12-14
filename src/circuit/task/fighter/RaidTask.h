@@ -67,8 +67,9 @@ protected:
 	static float GetContactReach(const CCircuitDef* cdef, const CCircuitDef* edef);
 	static constexpr float CONTACT_SLACK = 100.f;
 	static constexpr float TARGET_KEEP = 1.25f;
-	// A preferred target: the nearest one wins over the most threatening. Default: CMilitaryManager::IsRaidPreferred
-	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const;
+	// A preferred target: the nearest one wins over the most threatening. Default: CMilitaryManager::IsRaidPreferred;
+	// isTurretMode (quota.raid_turret_first): the turrets that hit us lately (turretHits) instead
+	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const;
 	// May it route to enemies in contested clusters (quota.contested)? Default: yes
 	virtual bool IsContestedAllowed() const { return true; }
 	// How far ahead of a moving enemy it heads, to meet it where it will be (CEnemyInfo::GetInterceptPos): its routes,
@@ -137,10 +138,11 @@ protected:
 	bool IsInTheWay(const CEnemyInfo* enemy, float eRange) const;
 	// quota.raid_turret_first, each pick: forgets turrets dead or last hitting us longer ago than raid_turret_first
 	// (our current target's entry kept fresh: one we shoot stays first till it dies or we drop it), and sets
-	// isTurretFire while one left is in our pick range. Then those turrets are our only preferred targets
+	// isTurretFire while one left is in our pick range. Then FindTarget also picks as if those turrets were our only
+	// preferred targets, and takes that pick only if one of them passed it; else the usual preferred targets stand
 	void UpdateTurretFire(const springai::AIFloat3& pos, const CEnemyInfo* prevTarget);
 	std::map<ICoreUnit::Id, int> turretHits;  // enemy turrets that hit one of our units, and when
-	bool isTurretFire = false;
+	bool isTurretFire = false;  // a turret that hit us lately is in our pick range (it may not pass the pick)
 	void FillWayAhead() const;  // IsInTheWay's first ask in a pick
 	mutable F3Vec wayAhead;  // the path ahead, the leader's position first
 	mutable springai::AIFloat3 wayLineEnd;  // the straight line's end (the leader's position: no 'position')

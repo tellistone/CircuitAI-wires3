@@ -533,7 +533,7 @@ public:
 	// enemy raider or scout in its way, within the longer range + this of its route ahead (CRaidTask::IsInTheWay)
 	float GetRaidClearWay() const { return raidClearWay; }
 	// quota.raid_turret_first, frames (0 = off): a raid group under fire from enemy turrets prefers those turrets over
-	// every other preferred target this long after a hit (CRaidTask::UpdateTurretFire)
+	// every other preferred target this long after a hit, when one of them passes its pick (CRaidTask::FindTarget)
 	int GetRaidTurretFirst() const { return raidTurretFirst; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
@@ -541,7 +541,7 @@ public:
 	void AddRaidEscape() { ++raidEscapes; }
 	void AddRaidHomeSkip() { ++raidHomeSkips; }  // quota.raid_(skip_)home_raiders: a pick passed on a raider or scout
 	void AddRaidWayPass() { ++raidWayPasses; }  // quota.raid_clear_way: a pick let one in its way past the raider rules
-	void AddRaidTurretPick() { ++raidTurretPicks; }  // quota.raid_turret_first: a pick under turret fire
+	void AddRaidTurretPick() { ++raidTurretPicks; }  // quota.raid_turret_first: a pick that took a turret firing on us
 	// quota.group_count_aoe: an armed type whose fire's area of effect (CCircuitDef::GetFireAoe, radius) is at least
 	// this. A squad mostly of these doesn't count the enemies (IFighterTask::IsSquadThreat): one shot hits several of
 	// a swarm

@@ -4116,7 +4116,7 @@ void CMilitaryManager::LogRaidStats()
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
 	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
-			" one in their way past the raider rules, %i under turret fire, %i raid groups now; damage to raid and scout"
+			" one in their way past the raider rules, %i took a turret firing on them, %i raid groups now; damage to raid and scout"
 			" units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses, raidTurretPicks,
 			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
 	raidDamage.clear();

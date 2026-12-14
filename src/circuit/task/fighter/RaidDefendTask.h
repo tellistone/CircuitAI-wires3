@@ -59,7 +59,7 @@ protected:
 	virtual bool IsChaseAllowed() const override { return false; }
 	virtual bool IsEscapeOff() const override { return order.isFight && !IsCommitted(); }
 	virtual bool IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool isCurrent) const override;
-	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const override;
+	virtual bool IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const override;
 	virtual bool IsContestedAllowed() const override { return false; }
 	virtual bool IsMoveAtOnce() const override;  // quota.raid_defence.move_at_once
 	virtual float GetRepathDist() const override;  // quota.raid_defence.repath_dist

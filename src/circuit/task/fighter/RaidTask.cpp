@@ -559,6 +559,13 @@ bool CRaidTask::FindTarget()
 	float minSqDist = SQUARE(range);
 	float maxThreat = 0.f;
 	float minPower = maxPower;
+	// quota.raid_turret_first: the in-range pick again, with the turrets that hit us as the only preferred targets
+	// (IsPreferredTarget's isTurretMode). It wins only if one of those turrets passed it: a turret we can't take
+	// (too strong, held, claimed, out of reach) leaves the usual preferred targets as they are
+	CEnemyInfo* turretBest = nullptr;
+	float turretMinSqDist = minSqDist;
+	float turretMaxThreat = 0.f;
+	bool isTurretPassed = false;
 
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
@@ -668,6 +675,7 @@ bool CRaidTask::FindTarget()
 		int targetCat;
 		float defThreat;
 		bool isBuilder;
+		bool isTurretPref = false;  // isBuilder of the turret pick
 		CCircuitDef* edef = enemy->GetCircuitDef();
 		if (edef != nullptr) {
 			if (isAntiStatic && edef->IsMobile()) {
@@ -686,8 +694,10 @@ bool CRaidTask::FindTarget()
 				continue;
 			}
 			defThreat = edef->GetPower();
-			isBuilder = IsPreferredTarget(enemy, edef)  // configurable preferred target
-					|| (isZone && protect->IsRecentAttacker(enemy->GetId(), circuit->GetLastFrame()));  // quota.protect
+			// quota.protect
+			const bool isZonePref = isZone && protect->IsRecentAttacker(enemy->GetId(), circuit->GetLastFrame());
+			isBuilder = IsPreferredTarget(enemy, edef, false) || isZonePref;  // configurable preferred target
+			isTurretPref = isTurretFire && (IsPreferredTarget(enemy, edef, true) || isZonePref);
 		} else {
 			if (notAW && (ePos.y < -SQUARE_SIZE * 5)) {
 				continue;
@@ -698,6 +708,20 @@ bool CRaidTask::FindTarget()
 		}
 
 		float sqDist = pos.SqDistance2D(ePos);
+		// The turret pick: the same test as below, with its own nearest and most threatening so far
+		if (isTurretFire && (minPower / distMod > power) && (turretMinSqDist > sqDist) && enemy->IsInRadarOrLOS()
+			&& ((targetCat & noChaseCat) == 0) && !enemy->IsBeingBuilt())
+		{
+			if (isTurretPref) {
+				turretBest = enemy;
+				turretMinSqDist = sqDist;
+				turretMaxThreat = std::numeric_limits<float>::max();
+				isTurretPassed |= turretHits.find(enemy->GetId()) != turretHits.end();
+			} else if (turretMaxThreat <= defThreat) {
+				turretBest = enemy;
+				turretMaxThreat = defThreat;
+			}
+		}
 		if ((minPower / distMod > power) && (minSqDist > sqDist)) {
 			if (enemy->IsInRadarOrLOS()) {
 				if (((targetCat & noChaseCat) == 0) && !enemy->IsBeingBuilt()) {
@@ -731,7 +755,9 @@ bool CRaidTask::FindTarget()
 			}
 		}
 	}
-	if (bestTarget == nullptr) {
+	if (isTurretPassed) {
+		bestTarget = turretBest;  // a turret firing on us that we can take: first
+	} else if (bestTarget == nullptr) {
 		bestTarget = worstTarget;
 	}
 	if (isRaiderSkipped) {
@@ -740,7 +766,7 @@ bool CRaidTask::FindTarget()
 	if (isWayPassed) {
 		militaryMgr->AddRaidWayPass();
 	}
-	if (isTurretFire) {
+	if (isTurretPassed) {
 		militaryMgr->AddRaidTurretPick();
 	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
@@ -1381,10 +1407,10 @@ float CRaidTask::GetContactReach(const CCircuitDef* cdef, const CCircuitDef* ede
 	return std::max(cdef->GetMaxRange(), eRange) + CONTACT_SLACK;
 }
 
-bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef) const
+bool CRaidTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const
 {
 	// quota.raid_turret_first: under turret fire, the turrets firing on us, and nothing else
-	return isTurretFire ? (turretHits.find(enemy->GetId()) != turretHits.end()) : GetMilitaryMgr()->IsRaidPreferred(edef);
+	return isTurretMode ? (turretHits.find(enemy->GetId()) != turretHits.end()) : GetMilitaryMgr()->IsRaidPreferred(edef);
 }
 
 void CRaidTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
