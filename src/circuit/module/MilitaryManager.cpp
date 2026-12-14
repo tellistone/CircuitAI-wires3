@@ -1197,13 +1197,8 @@ void CMilitaryManager::ReadConfig()
 		}
 		escortCfg.modeHoldFrames = static_cast<int>(readNum("mode_hold_sec", 10.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		escortCfg.speedMin = readNum("speed_min", 0.75f, 0.f, 1.f);
-		// no_hit_hold: an armed support unit that can't hit the group's target (anti-air on a ground target) holds in
-		// its stay disc as an escort, out of escort mode too, instead of a direct attack order on it
-		const Json::Value& qhold = qescort.isObject() ? qescort["no_hit_hold"] : Json::Value();
-		if (!qhold.isNull() && !qhold.isBool()) {
-			circuit->LOG("CONFIG %s: quota.escort.no_hit_hold must be true or false, using true", cfgName.c_str());
-		}
-		escortCfg.isNoHitHold = qhold.isBool() ? qhold.asBool() : true;
+		escortCfg.isNoHitHold = ReadQuotaFlag(circuit, cfgName, "escort", qescort.isObject() ? qescort : Json::Value(),
+				"no_hit_hold", true);
 	}
 	{
 		const Json::Value& q = quotas["attack_group_radius"];

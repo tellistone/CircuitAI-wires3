@@ -3512,30 +3512,13 @@ void CAttackTask::MoveUnitTo(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 
 bool CAttackTask::IsEscortUnit(CCircuitUnit* unit) const
 {
-	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it those that can't hit
-	// the group's target (quota.escort.no_hit_hold: anti-air on a ground target, which a direct attack order would
-	// walk them into; melee ones, Gremlin and Angler, by a plain move right onto it)
+	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it (quota.escort.no_hit_hold)
+	// those with no usable range on the group's target (anti-air on a ground unit; FindFireSpot's NONE), which would
+	// get a direct attack order on it instead: for melee ones (Gremlin, Angler) a plain move onto it
 	CCircuitDef* cdef = unit->GetCircuitDef();
-	if (!cdef->IsRoleSupport()) {
-		return false;
-	}
-	if (isEscortMode || !IsArmedUnit(cdef)) {
-		return true;
-	}
-	return GetMilitaryMgr()->GetEscortCfg().isNoHitHold && (target != nullptr) && !CanHitTarget(unit);
-}
-
-bool CAttackTask::CanHitTarget(CCircuitUnit* unit) const
-{
-	// As OrderEscorts' pick: its weapons' target categories, anti-air for a flier, and a usable range against it
-	CCircuitDef* cdef = unit->GetCircuitDef();
-	CCircuitDef* edef = target->GetCircuitDef();
-	if ((edef != nullptr)
-		&& (((edef->GetCategory() & cdef->GetTargetCategory()) == 0) || (edef->IsAbleToFly() && !cdef->HasAntiAir())))
-	{
-		return false;
-	}
-	return GetFireRange(unit, target) >= SQUARE_SIZE * 4;
+	return cdef->IsRoleSupport() && (isEscortMode || !IsArmedUnit(cdef)
+		|| (GetMilitaryMgr()->GetEscortCfg().isNoHitHold && (target != nullptr)
+			&& (GetFireRange(unit, target) < SQUARE_SIZE * 4)));
 }
 
 void CAttackTask::UpdateEscortMode(int frame)
@@ -3688,8 +3671,8 @@ void CAttackTask::OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrd
 	const AIFloat3 centre = spotDiscPos;
 
 	// Candidates, once for all escorts: enemies we see within the widest reach of the centre (buildings only as the
-	// group's target or a kept one). A threat to the core is an armed mobile enemy within its weapon range +
-	// ESCORT_THREAT_SEC of its travel of a core unit; threats first, nearest to the core first
+	// group's target or a kept one). A threat to the core is an armed mobile enemy (gunships too, not planes: for AA
+	// escorts) within its weapon range + ESCORT_THREAT_SEC of its travel of a core unit; threats first, nearest first
 	struct SCandidate {
 		CEnemyInfo* enemy;
 		float sqCoreDist;  // to the nearest core unit
@@ -3718,7 +3701,7 @@ void CAttackTask::OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrd
 				sqCoreDist = std::min(sqCoreDist, p.SqDistance2D(enemy->GetPos()));
 			}
 			float eRange;
-			const bool isThreat = (edef != nullptr) && IsGroundDanger(enemy, false, eRange)
+			const bool isThreat = (edef != nullptr) && IsGroundDanger(enemy, true, eRange)
 					&& (sqCoreDist <= SQUARE(eRange + edef->GetSpeed() * ESCORT_THREAT_SEC));
 			cands.push_back({enemy, sqCoreDist, isThreat});
 		}

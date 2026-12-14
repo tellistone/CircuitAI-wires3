@@ -108,11 +108,9 @@ protected:
 	 *   only from its stay disc around the core's centre: the nearest threat to the core it can hit from there (its
 	 *   current one kept by keep_mod), else the group's target, else it holds in the disc. Its order goes out in the
 	 *   same pass as the others' (OrderOnTarget). Otherwise (a thin core, or none) it is a normal member, unless it
-	 *   can't hit the group's target (quota.escort.no_hit_hold: anti-air on a ground target): then it is an escort too
+	 *   has no range on the group's target (quota.escort.no_hit_hold: anti-air on a ground target): an escort then too
 	 */
 	virtual bool IsEscortUnit(CCircuitUnit* unit) const override;
-	// Its weapons can hit the group's target (target set): category, anti-air for a flier, a usable range
-	bool CanHitTarget(CCircuitUnit* unit) const;
 	virtual void OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrder>& orders, int frame, bool isRepeat,
 			int timeout) override;
 
