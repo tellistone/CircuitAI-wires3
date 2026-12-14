@@ -441,6 +441,15 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 				firePos = rangedPos;
 			}
 		}
+		if ((FireSpot::RISKY == spot) && !IsRiskySpotAllowed()) {
+			// Nowhere safe, here neither, and no walk in alone: it holds where it stands, marked as on a RISKY spot,
+			// for the squad's pull-back to take it out (ISquadTask::PullBackEndangered)
+			const AIFloat3& uPos = unit->GetPos(frame);
+			claim.pos = uPos;
+			fireSpots[unit] = {uPos, frame, true};
+			unit->HoldFire(uPos, target, targetTile, timeout);
+			continue;
+		}
 		switch (spot) {
 			case FireSpot::SPOT:
 			case FireSpot::RISKY:  // RISKY: nowhere safe, not here either: the least dangerous spot
@@ -1191,20 +1200,44 @@ bool IFighterTask::IsAllHolding() const
 			continue;  // no spot (direct Attack), busy, a straggler: Attack gives it no spot; escorts pick their own
 		}
 		++ranged;
-		if ((unit->GetTarget() != target) || (fireSpots.find(unit) != fireSpots.end()) || IsScooting(unit)) {
-			return false;  // has a spot, or steps back as it reloads (it fires)
-		}
-		// Can already shoot it: weapon range, not spot range (a melee unit with a real gun, Reaver, shoots from well
-		// outside its spot), and in sight as firing spots must be (else it holds at a cliff foot, within range)
-		const AIFloat3& pos = unit->GetPos(frame);
-		float aimLift, targetLift;
-		if (IsInFireRange(unit, pos)
-			&& (!GetUnitSightLifts(unit, target, aimLift, targetLift) || IsFireLineClear(pos, unit, target, aimLift, targetLift)))
-		{
+		if (!IsHoldingOff(unit, frame)) {
 			return false;
 		}
 	}
 	return ranged > 0;
+}
+
+bool IFighterTask::IsHoldingOff(CCircuitUnit* unit, int frame) const
+{
+	if ((unit->GetTarget() != target) || (fireSpots.find(unit) != fireSpots.end()) || IsScooting(unit)) {
+		return false;  // has a spot, or steps back as it reloads (it fires)
+	}
+	// Can already shoot it: weapon range, not spot range (a melee unit with a real gun, Reaver, shoots from well
+	// outside its spot), and in sight as firing spots must be (else it holds at a cliff foot, within range)
+	const AIFloat3& pos = unit->GetPos(frame);
+	float aimLift, targetLift;
+	return !IsInFireRange(unit, pos)
+		|| (GetUnitSightLifts(unit, target, aimLift, targetLift) && !IsFireLineClear(pos, unit, target, aimLift, targetLift));
+}
+
+float IFighterTask::GetUnsafeSpotShare(int frame) const
+{
+	float all = 0.f;
+	float unsafe = 0.f;
+	for (const SUnitStrength& s : GetUnitStrengths()) {
+		if (!IsSpotOrdered(s.unit, frame)) {
+			continue;  // as IsAllHolding counts them
+		}
+		all += s.power;
+		auto it = fireSpots.find(s.unit);
+		const bool isUnsafe = (it != fireSpots.end())
+				? (it->second.isRisky && (s.unit->GetTarget() == target))  // a RISKY spot, or held on one
+				: IsHoldingOff(s.unit, frame);
+		if (isUnsafe) {
+			unsafe += s.power;
+		}
+	}
+	return (all > 0.f) ? unsafe / all : 0.f;
 }
 
 bool IFighterTask::GetUnitSightLifts(CCircuitUnit* unit, const CEnemyInfo* enemy, float& outAimLift,

@@ -755,29 +755,38 @@ void ISquadTask::SetRouteAllowance(IPathQuery* query, float strength, bool isDyn
 
 void ISquadTask::PullBackEndangered(int frame, bool isKeepSpots)
 {
-	if (endangered.empty() || (frame < pullFrame + FRAMES_PER_SEC)) {
+	if (frame < pullFrame + FRAMES_PER_SEC) {
 		return;
 	}
+	// Without RISKY spots (IsRiskySpotAllowed), a unit held on one goes too: it stands where nowhere was safe
+	const bool isRiskyOut = !IsRiskySpotAllowed();
+	auto isRiskyHeld = [&](CCircuitUnit* unit) {
+		return isRiskyOut && IsOnFreshSpot(unit, frame, true);
+	};
+	std::vector<CCircuitUnit*> pulled;
 	AIFloat3 safePos(ZeroVector);
 	float safePower = 0.f;
 	for (const SUnitStrength& s : GetUnitStrengths()) {
-		if (std::find(endangered.begin(), endangered.end(), s.unit) != endangered.end()) {
+		if ((std::find(endangered.begin(), endangered.end(), s.unit) != endangered.end()) || isRiskyHeld(s.unit)) {
+			pulled.push_back(s.unit);
 			continue;
 		}
 		const float power = std::max(s.power, 1e-3f);
 		safePos += s.unit->GetPos(frame) * power;
 		safePower += power;
 	}
-	if (safePower <= 0.f) {
-		return;  // nobody is safe (cloaked-only remainder etc.): nothing to fall back to
+	if (pulled.empty() || (safePower <= 0.f)) {
+		return;  // nobody to pull, or nobody is safe (cloaked-only remainder etc.): nothing to fall back to
 	}
 	safePos /= safePower;
 	CTerrainManager::CorrectPosition(safePos);
 	pullFrame = frame;
 
 	CCircuitAI* circuit = manager->GetCircuit();
-	for (CCircuitUnit* unit : endangered) {
-		if ((unit->Blocker() != nullptr) || IsOnFreshSpot(unit, frame, !isKeepSpots) || IsScooting(unit)) {
+	for (CCircuitUnit* unit : pulled) {
+		if ((unit->Blocker() != nullptr) || (!isRiskyHeld(unit) && IsOnFreshSpot(unit, frame, !isKeepSpots))
+			|| IsScooting(unit))
+		{
 			continue;  // busy, just sent to the least dangerous firing spot (don't bounce it back), or stepping back already
 		}
 		unit->GetTravelAct()->StateWait();  // re-activated with the group's next path

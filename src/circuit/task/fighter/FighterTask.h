@@ -236,6 +236,15 @@ protected:
 	// and the target is out of their weapon range, or out of sight (GetUnitSightLifts). The group would stand still for
 	// as long as it keeps this target
 	bool IsAllHolding() const;
+	// One unit as IsAllHolding counts it (it must be IsSpotOrdered): on the target without a firing spot, and unable to
+	// shoot it from where it stands
+	bool IsHoldingOff(CCircuitUnit* unit, int frame) const;
+	// After Attack: of the strength of the units with spots (IsSpotOrdered), the share with no safe firing spot on the
+	// target: holding off (IsHoldingOff) or on a RISKY spot (or held on one, IsRiskySpotAllowed). 0: none with spots
+	float GetUnsafeSpotShare(int frame) const;
+	// RISKY firing spots (nowhere safe, where it stands neither): taken, the least dangerous one (default); or not: the
+	// unit holds where it stands, marked as on a RISKY spot, for the squad's pull-back to take it out (CRaidTask)
+	virtual bool IsRiskySpotAllowed() const { return true; }
 	// Lifts (elmos above the ground) for a line of fire to this enemy: from our units' aim, at the enemy.
 	// false (default): no line of fire needed. With lifts, firing spots must have one judged from the ground there, and
 	// a direct walk there up or down a cliff (FindFireSpot, IsAllHolding; CTerrainManager::IsLineClear, IsWalkClear)

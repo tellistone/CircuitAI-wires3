@@ -720,9 +720,14 @@ void CMilitaryManager::ReadConfig()
 	isRaidSkipHomeRaiders = readRaiderRule("raid_skip_home_raiders");
 	raidClearWay = readAttackNum("raid_clear_way", 0.f, 0.f, 2000.f);
 	raidTurretFirst = (int)(readAttackNum("raid_turret_first", 0.f, 0.f, 30.f) * FRAMES_PER_SEC);
+	raidRouteRange = readAttackNum("raid_route_range", 0.f, 0.f, 20000.f);
 	if ((raidClearWay > 0.f) && circuit->GetSetupManager()->IsChickenGame()) {
 		raidClearWay = 0.f;  // as the raider rules it is an exception to: off
 		circuit->DLOG("CONFIG %s: quota.raid_clear_way off in a chicken game", cfgName.c_str());
+	}
+	if ((raidRouteRange > 0.f) && circuit->GetSetupManager()->IsChickenGame()) {
+		raidRouteRange = 0.f;  // no mexes to roam to: the roosts, wherever they are, are the raid's goals
+		circuit->DLOG("CONFIG %s: quota.raid_route_range off in a chicken game", cfgName.c_str());
 	}
 	{
 		// quota.group_count_power is read by the threat map (CThreatMap::GetCountPower), clamped. Allied AIs share
@@ -4086,10 +4091,10 @@ void CMilitaryManager::LogRaidStats()
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
 	if (!circuit->IsDebugLog()
 		|| (raidDamage.empty() && (raidEscapes == 0) && (raidHomeSkips == 0) && (raidWayPasses == 0)
-			&& (raidTurretPicks == 0)))
+			&& (raidTurretPicks == 0) && (raidRouteCuts == 0) && (raidUnsafePasses == 0)))
 	{
 		raidDamage.clear();  // debug off (no line to build, CLAUDE.md) or nothing to report: start the next minute clean
-		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = 0;
+		raidEscapes = raidHomeSkips = raidWayPasses = raidTurretPicks = raidRouteCuts = raidUnsafePasses = 0;
 		return;
 	}
 	std::vector<std::pair<float, CCircuitDef::Id>> byDamage;
@@ -4116,14 +4121,18 @@ void CMilitaryManager::LogRaidStats()
 		list += utils::int_to_string(byDamage.size() - MAX_TYPES, ", %i more types");
 	}
 	circuit->DLOG("RAID last 60 s: %i raid group escapes, %i picks passed on raiders or scouts out of contact, %i let"
-			" one in their way past the raider rules, %i under turret fire, %i raid groups now; damage to raid and scout"
-			" units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses, raidTurretPicks,
-			(int)GetTasks(IFighterTask::FightType::RAID).size(), total, list.empty() ? "none" : list.c_str());
+			" one in their way past the raider rules, %i took a turret firing on them, %i roamed for want of an enemy in"
+			" route range, %i passed on a target with no safe spot for raid_flee_share of them, %i raid groups now;"
+			" damage to raid and scout units %.0f: %s", raidEscapes, raidHomeSkips, raidWayPasses, raidTurretPicks,
+			raidRouteCuts, raidUnsafePasses, (int)GetTasks(IFighterTask::FightType::RAID).size(), total,
+			list.empty() ? "none" : list.c_str());
 	raidDamage.clear();
 	raidEscapes = 0;
 	raidHomeSkips = 0;
 	raidWayPasses = 0;
 	raidTurretPicks = 0;
+	raidRouteCuts = 0;
+	raidUnsafePasses = 0;
 }
 
 float CMilitaryManager::GetBaseThrBonus(float sqDistToBase) const
