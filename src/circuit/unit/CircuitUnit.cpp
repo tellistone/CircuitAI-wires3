@@ -13,9 +13,9 @@
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"  // Only for CorrectPosition
 #include "CircuitAI.h"
+#include "task/UnitTask.h"
 #include "util/Utils.h"
 #ifdef DEBUG_VIS
-#include "task/UnitTask.h"
 #include "Command.h"
 #endif
 
@@ -515,8 +515,18 @@ void CCircuitUnit::AttackInRange(CEnemyInfo* enemy, int tile, int timeout)
 	AttackCmd(enemy, timeout, false);
 }
 
+void CCircuitUnit::NoteRetreatOrder(const char* order) const
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	if (circuit->IsDebugLog() && (task != nullptr) && (task->GetType() == IUnitTask::Type::RETREAT)) {
+		circuit->DLOG("RETREAT order: %s #%i at %.2f health gets a fight order (%s) while on its retreat",
+				circuitDef->GetDef()->GetName(), id, const_cast<CCircuitUnit*>(this)->GetHealthPercent(), order);
+	}
+}
+
 void CCircuitUnit::AttackCmd(CEnemyInfo* enemy, int timeout, bool isCloseIn)
 {
+	NoteRetreatOrder("attack");
 	target = enemy;
 	if (IsPlantHeld(enemy)) {
 		return;
@@ -543,6 +553,7 @@ void CCircuitUnit::Attack(CEnemyInfo* enemy, int tile, int timeout, bool isClose
 
 void CCircuitUnit::Attack(const AIFloat3& position, int timeout)
 {
+	NoteRetreatOrder("attack ground");
 	const AIFloat3& pos = utils::get_radial_pos(position, SQUARE_SIZE * 8);
 	if (IsPlanted()) {
 		return;
@@ -561,6 +572,7 @@ void CCircuitUnit::Attack(const AIFloat3& position, int timeout)
 
 void CCircuitUnit::Attack(const AIFloat3& position, CEnemyInfo* enemy, int timeout)
 {
+	NoteRetreatOrder("attack at");
 	const AIFloat3& pos = utils::get_radial_pos(position, SQUARE_SIZE * 8);
 	if (IsPlantHeld(enemy)) {
 		return;
@@ -589,6 +601,7 @@ void CCircuitUnit::Attack(const AIFloat3& position, CEnemyInfo* enemy, int tile,
 
 void CCircuitUnit::AttackFrom(const AIFloat3& firePos, CEnemyInfo* enemy, int tile, int timeout)
 {
+	NoteRetreatOrder("attack from");
 	target = enemy;
 	targetTile = tile;
 	if (IsPlantHeld(enemy)) {
@@ -608,6 +621,7 @@ void CCircuitUnit::AttackFrom(const AIFloat3& firePos, CEnemyInfo* enemy, int ti
 
 void CCircuitUnit::FightFrom(const AIFloat3& firePos, CEnemyInfo* enemy, int tile, int timeout)
 {
+	NoteRetreatOrder("fight from");
 	target = enemy;
 	targetTile = tile;
 	if (IsPlantHeld(enemy)) {
@@ -624,6 +638,7 @@ void CCircuitUnit::FightFrom(const AIFloat3& firePos, CEnemyInfo* enemy, int til
 
 void CCircuitUnit::HoldFire(const AIFloat3& pos, CEnemyInfo* enemy, int tile, int timeout)
 {
+	NoteRetreatOrder("hold fire");
 	target = enemy;
 	targetTile = tile;
 	// Fight to its own spot: stays put but keeps fight behaviours (auto-kiting, skirmishing)

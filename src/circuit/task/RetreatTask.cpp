@@ -58,6 +58,10 @@ void CRetreatTask::AssignTo(CCircuitUnit* unit)
 
 	CCircuitAI* circuit = manager->GetCircuit();
 	CCircuitDef* cdef = unit->GetCircuitDef();
+	if (circuit->IsDebugLog()) {
+		circuit->DLOG("RETREAT start: %s #%i at %.2f health (retreat %.2f)%s", cdef->GetDef()->GetName(), unit->GetId(),
+				unit->GetHealthPercent(), cdef->GetRetreat(), IsFlee() ? ", flee" : "");
+	}
 	TRY_UNIT(circuit, unit,
 		unit->GetUnit()->SetFireState(cdef->IsAttrRetHold() ? CCircuitDef::FireType::HOLD : CCircuitDef::FireType::OPEN);
 	)
@@ -230,6 +234,10 @@ void CRetreatTask::Update()
 
 		// "capture_hide": stays at the haven while its captured units are worth too much to risk it
 		if ((isRepaired || isWaitOver) && !unit->IsDisarmed(frame) && !unit->IsCaptureHide()) {
+			if (circuit->IsDebugLog()) {
+				circuit->DLOG("RETREAT end: %s #%i at %.2f health, %s", unit->GetCircuitDef()->GetDef()->GetName(),
+						unit->GetId(), healthPerc, isRepaired ? "repaired" : "wait_timeout without a repairer");
+			}
 			RemoveAssignee(unit);
 			circuit->GetBuilderManager()->OnRetreatEnd(unit);
 		} else if (unit->IsForceUpdate(frame) || isExecute) {
@@ -361,6 +369,11 @@ void CRetreatTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	}
 	if (State::REGROUP != state) {
 		return;
+	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	if (circuit->IsDebugLog()) {
+		circuit->DLOG("RETREAT hit at haven: %s #%i at %.2f health, walks back to it", unit->GetCircuitDef()->GetDef()->GetName(),
+				unit->GetId(), unit->GetHealthPercent());
 	}
 	SetOff(unit);
 	Start(unit);

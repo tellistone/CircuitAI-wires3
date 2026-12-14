@@ -202,6 +202,10 @@ void IFighterTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 		manager->AssignTask(unit, EnqueueRetreat());
 		return;
 	}
+	if (circuit->IsDebugLog() && (cowards.find(unit) == cowards.end())) {
+		circuit->DLOG("RETREAT later: %s #%i at %.2f health fights on its target in range, retreats once idle",
+				cdef->GetDef()->GetName(), unit->GetId(), healthPerc);
+	}
 	cowards.insert(unit);
 }
 

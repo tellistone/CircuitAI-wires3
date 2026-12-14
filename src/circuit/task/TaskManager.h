@@ -8,6 +8,8 @@
 #ifndef SRC_CIRCUIT_TASK_TASKMANAGER_H_
 #define SRC_CIRCUIT_TASK_TASKMANAGER_H_
 
+#include <source_location>
+
 namespace circuit {
 
 class IUnitTask;
@@ -25,7 +27,9 @@ public:
 
 	virtual CCircuitAI* GetCircuit() = 0;
 
-	void AssignTask(CCircuitUnit* unit, IUnitTask* task);
+	// With debug_log on, a unit taken off its retreat by anything else is logged ("RETREAT taken"), naming the caller
+	void AssignTask(CCircuitUnit* unit, IUnitTask* task,
+			const std::source_location& caller = std::source_location::current());
 	void AssignTask(CCircuitUnit* unit);
 	virtual IUnitTask* MakeTask(CCircuitUnit*) = 0;
 	virtual void AbortTask(IUnitTask* task) = 0;
