@@ -199,11 +199,12 @@ private:
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
 	// quota.escort.no_aa_power: an anti-air-only unit, while the group has an armed unit that isn't one (IsPowerless),
-	// counts in the group's strength (GetUnitStrengths: every pick, keep, escape and firing spot) only against the armed
-	// gunships near it (GetAirShare), and 0 in its power (GetGroundPower); a group of only anti-air keeps its strength
+	// counts in the group's strength (GetUnitStrengths: every pick, keep, escape and firing spot) only against armed
+	// fliers' threat at the leader (GetAirShare), and 0 in its power (GetGroundPower); a group of only anti-air keeps
+	// its strength
 	bool IsPowerless(const CCircuitDef* cdef) const;
 	virtual float GetUnitPowerMod(CCircuitUnit* unit) const override;
-	// Share of the powerless units' def power that counts: the near armed gunships' threat / that power, at most 1
+	// Share of the powerless units' def power that counts: armed fliers' threat drawn at the leader / that power, max 1
 	float GetAirShare() const;
 	mutable int airShareFrame = -1;
 	mutable float airShare = 0.f;

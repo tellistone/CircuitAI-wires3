@@ -719,9 +719,9 @@ float CAttackTask::GetUnitPowerMod(CCircuitUnit* unit) const
 
 float CAttackTask::GetAirShare() const
 {
-	// The threat map draws armed gunships' threat with the ground threat: the powerless units answer that part, so
-	// they count for their def power up to the threat of the gunships whose drawn threat (as CThreatMap draws it, last
-	// seen spot included, without the speed slack) reaches the group's radius round the leader; none: 0. Once a frame
+	// The threat map draws armed fliers' threat (gunships, bombers) with the ground threat: the powerless units answer
+	// that part, so they count for their def power up to the fliers' threat drawn at the leader (GetDrawnThreatAt: as
+	// the map has it, fall-off and last seen spots included); none: 0. Once a frame
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	if ((airShareFrame == frame) || (leader == nullptr)) {
@@ -732,27 +732,18 @@ float CAttackTask::GetAirShare() const
 	for (const CCircuitUnit* unit : units) {
 		aaPower += IsPowerless(unit->GetCircuitDef()) ? unit->GetCircuitDef()->GetPower() : 0.f;
 	}
-	float gunThreat = 0.f;
+	float airThreat = 0.f;
 	if (aaPower > 0.f) {
+		const CThreatMap* threatMap = circuit->GetThreatMap();
 		const AIFloat3& leaderPos = leader->GetPos(frame);
-		const float groupRadius = GetGroupRadius();
-		const int squareSize = circuit->GetThreatMap()->GetSquareSize();
 		for (auto& kv : circuit->GetEnemyInfos()) {
-			CEnemyInfo* enemy = kv.second;
-			CCircuitDef* edef = enemy->GetCircuitDef();
-			if ((edef == nullptr) || !edef->IsAbleToFly() || edef->IsPlane() || enemy->IsHidden()
-				|| (enemy->GetThreat() <= 0.f))
-			{
-				continue;  // gunships on the map only
-			}
-			const int cells = std::max(enemy->GetData()->GetRange(CCircuitDef::ThreatType::LAND),
-					enemy->GetData()->GetRange(CCircuitDef::ThreatType::WATER));  // 0: no ground weapon
-			if ((cells > 0) && (enemy->GetPos().SqDistance2D(leaderPos) <= SQUARE(groupRadius + cells * squareSize))) {
-				gunThreat += enemy->GetThreat();
+			const CCircuitDef* edef = kv.second->GetCircuitDef();
+			if ((edef != nullptr) && edef->IsAbleToFly()) {
+				airThreat += threatMap->GetDrawnThreatAt(leader, kv.first, leaderPos);
 			}
 		}
 	}
-	airShare = (aaPower > 0.f) ? std::min(gunThreat / aaPower, 1.f) : 0.f;
+	airShare = (aaPower > 0.f) ? std::min(airThreat / aaPower, 1.f) : 0.f;
 	return airShare;
 }
 
