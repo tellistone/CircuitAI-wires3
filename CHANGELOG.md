@@ -15,7 +15,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - **Forming up:** a line switching on (after a fight or a hold, or whenever it was off; not running away) stands
     while its units walk to their slots, sideways too, for up to 5 s (`formation.form_sec`, new; 0 = off), or until
     75% of them stand in their slots (`formation.form_share`, new). The block is centred on the median of where its
-    units stand along the path, so a column forms about its middle, wherever the leader is in it.
+    units stand along the path, so a column forms about its middle, wherever the leader is in it. Not in a set piece
+    once its go sent the groups in together: a line standing up to 5 s there would land after the groups without one.
   - **Rows across roles:** each row is filled across roles in `row_order`, not one role per row. A new role still
     starts a row where the row it closes is over half full and that adds a row at most, so artillery and support
     stay behind where it's cheap. A mixed group (3 Rockos, 2 Knights, 2 Warriors, 1 Hammer) was 3 wide and 4 deep,
@@ -405,9 +406,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     commander only when called there) can build it before the raid. A site's `poor` test counts the called
     commander, as the code always did (the docs said otherwise).
   - A raid led by a commander or a mobile riot (a rush) is the set piece's: our commanders (even one the defence
-    called) and solo hunters join it first, no away set piece starts while it is on our ground, and it calls off one
-    that hasn't reached its go. The main body takes it on only at a strongpoint, while no set piece is on it. While the
-    reserve is short, set pieces take no raid groups away from our ground.
+    called) and solo hunters join it first. The main body takes it on only at a strongpoint, while no set piece is on
+    it. No away set piece starts while raid defence is on.
   - A `RAIDDEF loss` line for each mex, constructor or factory lost (with no attacker known: only a finished one, not a
     frame cancelled or decayed; "no known attacker"): the killer's raid, when it was first tracked, its time then to the
     site it reached soonest against our nearest group's, how long till the main body, a detachment or its pickets

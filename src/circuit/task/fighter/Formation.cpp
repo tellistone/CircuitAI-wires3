@@ -8,6 +8,7 @@
 #include "task/fighter/Formation.h"
 #include "task/fighter/SquadTask.h"
 #include "module/MilitaryManager.h"
+#include "module/SetPiece.h"
 #include "map/ThreatMap.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -475,8 +476,10 @@ float CFormation::MoveAnchor(int frame, float startArc, float dt)
 	// Running away, or a unit of ours in danger: no waiting, nor forming up
 	const bool isRun = isFlee || task->IsAnyEndangered();
 	// Forming up (SwitchOn): the anchor stands while units walk to their slots (PlaceSlots, sideways too), until
-	// form_share of those it waits for stood in them at the last solve, or form_sec runs out
-	if (IsForming(frame) && (isRun || IsAtEnd() || (inSlot >= cfg.formShare * count))) {
+	// form_share of those it waits for stood in them at the last solve, or form_sec runs out. Not in a set piece past
+	// its go (CSetPiece::IsGone): its groups go in together, and a line standing then would land after those without one
+	const CSetPiece* setPiece = task->GetManager()->GetCircuit()->GetMilitaryManager()->GetSetPiece();
+	if (IsForming(frame) && (isRun || IsAtEnd() || (inSlot >= cfg.formShare * count) || setPiece->IsGone(task))) {
 		formEndFrame = frame;
 	}
 	if (IsForming(frame)) {

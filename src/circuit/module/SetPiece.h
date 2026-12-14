@@ -141,7 +141,8 @@ class IUnitTask;
  *    off it). The go comes once every timed group's front is within 4 s of contact, so they arrive within a second
  *    or two of each other however their walks erred; or 5 s past the plan, the late ones on their way still (the
  *    slips have moved the plan for them up to their caps). Every group goes at the go (the following ones: at the
- *    first contact after it, see Follow).
+ *    first contact after it, see Follow), and from then an attack group's line doesn't stand to form up first
+ *    (formation.form_sec, IsGone).
  *    Early contact (a core member's weapons reach a group's front, or a group fights a member) before the go, with no
  *    margin, whether the group walked in or the enemy came to it: it steps back out of reach on its side (its front 250
  *    past every core member's range, no nearer than it stands; up to ~60 degrees round), fighting nothing on the way,
@@ -233,6 +234,9 @@ public:
 	springai::AIFloat3 GetGoal(const IFighterTask* task) const;
 	// One of the target's members, for a committed group that may go
 	bool IsTargetMember(const IFighterTask* task, const CEnemyInfo* enemy) const;
+	// A committed group, past the go (the gate's, or a rush's): its groups go in together, so its line doesn't stand to
+	// form up (formation.form_sec)
+	bool IsGone(const IFighterTask* task) const { return (goFrame >= 0) && Has(task); }
 	bool IsMember(ICoreUnit::Id id) const { return members.find(id) != members.end(); }
 	// What a released group's own strength is multiplied by where it judges the fight: within R of the target's edge
 	// (R + 250 once present), the strength present with itself / its own; elsewhere, or any other task, 1
