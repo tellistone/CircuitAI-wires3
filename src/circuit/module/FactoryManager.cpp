@@ -868,10 +868,12 @@ int CFactoryManager::UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder)
 	return 0; //signaling: OK
 }
 
-// The same look as ever (CreateAssistTask). A waiting nano that looked in the last ASSIST_RELOOK frames is skipped:
-// hits come many a frame in a fight, and one that found nothing would scan again for each
+// The same look as ever (CreateAssistTask). On a hit, a waiting nano that looked in the last ASSIST_RELOOK frames is
+// skipped: hits come many a frame in a fight, and one that found nothing would scan again for each. Never on a new
+// frame: the idle pass gives a factory's nanos their 3 s wait while its last unit leaves the pad, often a few frames
+// before the next one appears, and a skip there kept them off it for the whole wait
 static constexpr int ASSIST_RELOOK = FRAMES_PER_SEC / 4;
-void CFactoryManager::AssistNear(CCircuitUnit* unit)
+void CFactoryManager::AssistNear(CCircuitUnit* unit, bool isHit)
 {
 	if (assists.empty()) {
 		return;
@@ -883,7 +885,7 @@ void CFactoryManager::AssistNear(CCircuitUnit* unit)
 		CCircuitUnit* nano = kv.first;
 		const IUnitTask::Type type = nano->GetTask()->GetType();
 		const bool isFree = (type == IUnitTask::Type::IDLE)
-				|| ((type == IUnitTask::Type::WAIT) && (frame >= nano->GetTaskFrame() + ASSIST_RELOOK));
+				|| ((type == IUnitTask::Type::WAIT) && (!isHit || (frame >= nano->GetTaskFrame() + ASSIST_RELOOK)));
 		const float reach = nano->GetCircuitDef()->GetBuildDistance() + radius;
 		if (isFree && (nano->GetPos(frame).SqDistance2D(pos) <= SQUARE(reach))) {
 			AssignTask(nano, CreateAssistTask(nano));
@@ -932,7 +934,7 @@ int CFactoryManager::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	// A repair job for the nanos in reach. Not for a hit that left full health (EMP, slow, capture): nothing to repair
 	if (unit->GetUnit()->GetHealth() < unit->GetUnit()->GetMaxHealth()) {
-		AssistNear(unit);
+		AssistNear(unit, true);
 	}
 	return 0; //signaling: OK
 }
