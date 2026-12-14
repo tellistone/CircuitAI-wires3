@@ -714,7 +714,43 @@ bool CAttackTask::IsPowerless(const CCircuitDef* cdef) const
 
 float CAttackTask::GetUnitPowerMod(CCircuitUnit* unit) const
 {
-	return IsPowerless(unit->GetCircuitDef()) ? 0.f : 1.f;
+	return IsPowerless(unit->GetCircuitDef()) ? GetAirShare() : 1.f;
+}
+
+float CAttackTask::GetAirShare() const
+{
+	// The threat map draws armed gunships' threat with the ground threat: the powerless units answer that part, so
+	// they count for their def power up to the threat of the armed gunships near the group (that could reach a unit of
+	// it within ESCORT_THREAT_SEC, as OrderEscorts judges threats to the core); none near: 0. Once a frame
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	if ((airShareFrame == frame) || (leader == nullptr)) {
+		return airShare;
+	}
+	airShareFrame = frame;
+	float aaPower = 0.f;
+	for (const CCircuitUnit* unit : units) {
+		aaPower += IsPowerless(unit->GetCircuitDef()) ? unit->GetCircuitDef()->GetPower() : 0.f;
+	}
+	float gunThreat = 0.f;
+	if (aaPower > 0.f) {
+		const AIFloat3& leaderPos = leader->GetPos(frame);
+		const float groupRadius = GetGroupRadius();
+		for (auto& kv : circuit->GetEnemyInfos()) {
+			CEnemyInfo* enemy = kv.second;
+			CCircuitDef* edef = enemy->GetCircuitDef();
+			float eRange;
+			if ((edef == nullptr) || !edef->IsAbleToFly() || !IsGroundDanger(enemy, true, eRange)) {
+				continue;  // gunships only (not planes): armed, seen, not stunned
+			}
+			const float reach = groupRadius + eRange + edef->GetSpeed() * ESCORT_THREAT_SEC;
+			if (enemy->GetPos().SqDistance2D(leaderPos) <= SQUARE(reach)) {
+				gunThreat += enemy->GetThreat();
+			}
+		}
+	}
+	airShare = (aaPower > 0.f) ? std::min(gunThreat / aaPower, 1.f) : 0.f;
+	return airShare;
 }
 
 float CAttackTask::GetGroundPower() const
