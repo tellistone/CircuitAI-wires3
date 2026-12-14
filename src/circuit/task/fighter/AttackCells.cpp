@@ -137,9 +137,10 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 	const AIFloat3 toUs = lPos - tPos;
 	const float bearingUs = (toUs.Length2D() > 1.f) ? atan2f(toUs.z, toUs.x) : 0.f;
 	CCircuitDef* ldef = leader->GetCircuitDef();
+	const float rangeLift = GetRangeLift(ldef, enemy);  // cliff_reach: between the units' middles
 	// Fast path: undefended (no threat at it, nor at the outer ring point facing us) and in sight from that point: a
 	// disc
-	const AIFloat3 facing = GetRingPoint(tPos, bearingUs, fireRange * cfg.rings[0], ldef, fireRange);
+	const AIFloat3 facing = GetRingPoint(tPos, bearingUs, fireRange * cfg.rings[0], ldef, fireRange, rangeLift);
 	if ((GetTaskThreatAt(leader, tPos) <= THREAT_MIN) && (GetTaskThreatAt(leader, facing) <= THREAT_MIN)
 		&& IsCellLineClear(enemy, facing, tPos))
 	{
@@ -177,7 +178,7 @@ bool CAttackTask::FillFiringCells(const CEnemyInfo* enemy, const AIFloat3& ancho
 	// Point i of the ring at radius: a cell if reachable, below the allowance and in sight of the target; it then
 	// replaces its sector's best if it scores better. true: the first cell of its sector
 	auto tryPoint = [&](int i, float radius) {
-		const AIFloat3 p = GetRingPoint(tPos, i * twoPi / angles, radius, ldef, fireRange);
+		const AIFloat3 p = GetRingPoint(tPos, i * twoPi / angles, radius, ldef, fireRange, rangeLift);
 		if (!terrainMgr->CanMoveToPos(area, p)) {
 			return false;
 		}

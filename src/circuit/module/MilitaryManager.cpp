@@ -1265,12 +1265,13 @@ void CMilitaryManager::ReadConfig()
 			circuit->LOG("CONFIG %s: quota.fight_stall must be an object, using defaults (off)", cfgName.c_str());
 		}
 		const Json::Value& qs = q.isObject() ? q : Json::Value::nullSingleton();
-		auto flag = [&](const char* key) {
+		auto flag = [&](const char* key, bool def) {
 			const Json::Value& v = qs[key];
 			if (!v.isNull() && !v.isBool()) {
-				circuit->LOG("CONFIG %s: quota.fight_stall.%s must be true or false, using true", cfgName.c_str(), key);
+				circuit->LOG("CONFIG %s: quota.fight_stall.%s must be true or false, using %s", cfgName.c_str(), key,
+						def ? "true" : "false");
 			}
-			return q.isObject() && (!v.isBool() || v.asBool());
+			return q.isObject() && (v.isBool() ? v.asBool() : def);
 		};
 		auto num = [&](const char* key, float def, float lo, float hi) {
 			const Json::Value& v = qs[key];
@@ -1284,12 +1285,14 @@ void CMilitaryManager::ReadConfig()
 			return v.asFloat();
 		};
 		SFightStall& f = fightStall;
-		f.isOn = flag("on");
-		f.isFineLof = flag("fine_lof");
+		f.isOn = flag("on", true);
+		f.isFineLof = flag("fine_lof", true);
 		f.stallFrames = static_cast<int>(num("stall_sec", 5.f, 1.f, 60.f) * FRAMES_PER_SEC);
 		f.stallHitFrames = static_cast<int>(num("stall_sec_hit", 2.f, 0.5f, 60.f) * FRAMES_PER_SEC);
 		f.stallShare = num("stall_share", 0.75f, 0.1f, 1.f);
 		f.spotBanFrames = static_cast<int>(num("spot_ban_sec", 20.f, 0.f, 300.f) * FRAMES_PER_SEC);
+		f.isCliffReach = f.isFineLof && flag("cliff_reach", false);  // a new rule: off unless set
+		f.cliffMargin = num("cliff_margin", 24.f, 0.f, 200.f);
 	}
 	const Json::Value& raidTargets = quotas["raid_target_roles"];
 	if (!raidTargets.isArray()) {  // legacy: constructors and commanders

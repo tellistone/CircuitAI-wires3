@@ -46,6 +46,7 @@ const int   DISC_BAN      = FRAMES_PER_SEC * 5;
 const float DISC_HOLD_IN  = 0.8f;
 const float FIRE_BAND_MIN = 0.6f;   // own/kept spot no closer than this, x range (else step back out)
 const float FIRE_BAND_MAX = 0.95f;  // own/kept spot no farther than this, x range
+const float CLIFF_CAP_MIN = 0.65f;  // cliff_reach: the margin keeps a spot at least this x the height-aware range
 const float CROWD_WEIGHT  = 0.5f;   // score per crowding claim (x attack_spot_threat)
 const float SIDE_WEIGHT   = 1.5f;   // GetFireFrontCentre: a spot's arc length off the unit's own side, x walk
 const float SPREAD_COST   = 0.5f;   // score per other group with a claim within spreadRadius: half a range of walk
@@ -832,7 +833,7 @@ bool IFighterTask::IsInFireBand(CCircuitUnit* unit, const AIFloat3& pos, bool is
 {
 	AIFloat3 cell;
 	if (!isClose && GetPlannedFireCell(enemy, cell) && (pos.SqDistance2D(cell) < SQUARE(PLANNED_CELL_BAND))
-		&& IsPlannedCellFor(unit, enemy))
+		&& IsPlannedCellFor(unit, enemy, cell))
 	{
 		return true;  // at the inner-ring cell the group was routed to
 	}
@@ -842,7 +843,9 @@ bool IFighterTask::IsInFireBand(CCircuitUnit* unit, const AIFloat3& pos, bool is
 	const float bandMin = isClose ? 0.f : FIRE_BAND_MIN;
 	const float bandMax = (!isClose && IsKited(enemy)) ? 1.f : FIRE_BAND_MAX;
 	const float sqDist = pos.SqDistance2D(enemy->GetFightPos());
-	return (sqDist >= SQUARE(range * bandMin)) && (sqDist <= SQUARE(range * bandMax));
+	// cliff_reach: within half its margin, so a spot it was sent to (the full margin) stays kept
+	const float maxDist = std::min(range * bandMax, isClose ? range : GetCliffCap(GetFireRange(unit, enemy), range, 0.5f));
+	return (sqDist >= SQUARE(range * bandMin)) && (sqDist <= SQUARE(maxDist));
 }
 
 bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos) const
@@ -1063,6 +1066,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	if (IsInFireBand(unit, uPos, isClose, enemy) && isOnArc(uPos)) {
 		add(uPos, true);
 	}
+	const float rangeLift = GetRangeLift(unit->GetCircuitDef(), enemy);
 	// Spots on an arc around the target, facing us or the planned side (+-45 degrees: keeps the group together;
 	// melee close spots +-90, see crowdR), or round the unit's own side
 	const float bearing = (arcBearing != nullptr) ? *arcBearing
@@ -1070,10 +1074,10 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	for (int i = -arcSteps; i <= arcSteps; ++i) {
 		const float angle = bearing + i * static_cast<float>(M_PI) * arcSpan / arcSteps;
 		// Against an enemy above, each ranged spot comes in to the range from its own ground (GetRingPoint)
-		AIFloat3 p = GetRingPoint(tPos, angle, radius, unit->GetCircuitDef(), isClose ? 0.f : range);
+		AIFloat3 p = GetRingPoint(tPos, angle, radius, unit->GetCircuitDef(), isClose ? 0.f : range, rangeLift);
 		if (hiGround > 0.f) {  // the crest of its cell, if as far in as the ring from its height
 			const AIFloat3 crest = terrainMgr->GetCrestPos(p);
-			if (crest.distance2D(tPos) <= radius * GetFireRangeFrom(unit, enemy, range, crest.y) / range) {
+			if (crest.distance2D(tPos) <= GetSpotRadius(radius, range, GetFireRangeFrom(unit, enemy, range, crest.y))) {
 				p = crest;
 			}
 		}
@@ -1084,7 +1088,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// The inner-ring cell the group was routed to (a cliff top or face, inside the ring above), and 4 spots round it:
 	// only for a unit it is for (IsPlannedCellFor) with no spot yet (none on its ring sees the target)
 	AIFloat3 plannedCell;
-	if (!isClose && !isSpotDisc && cands.empty() && IsPlannedCellFor(unit, enemy) && GetPlannedFireCell(enemy, plannedCell)) {
+	if (!isClose && !isSpotDisc && cands.empty() && GetPlannedFireCell(enemy, plannedCell)
+		&& IsPlannedCellFor(unit, enemy, plannedCell))
+	{
 		for (int i = -1; i < 4; ++i) {
 			const float angle = i * static_cast<float>(M_PI) * 0.5f;
 			AIFloat3 p = (i < 0) ? plannedCell
@@ -1302,11 +1308,41 @@ bool IFighterTask::IsFireLineClear(const AIFloat3& pos, CCircuitUnit* unit, cons
 
 float IFighterTask::GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float range, float y) const
 {
-	return IsFineLof() ? unit->GetCircuitDef()->GetRangeAt(range, enemy->GetFightPos().y - y) : range;
+	if (!IsFineLof()) {
+		return range;
+	}
+	CCircuitDef* cdef = unit->GetCircuitDef();
+	return cdef->GetRangeAt(range, enemy->GetFightPos().y - y + GetRangeLift(cdef, enemy));
+}
+
+bool IFighterTask::IsCliffReach() const
+{
+	return manager->GetCircuit()->GetMilitaryManager()->GetFightStall().isCliffReach;
+}
+
+float IFighterTask::GetRangeLift(CCircuitDef* cdef, const CEnemyInfo* enemy) const
+{
+	CCircuitDef* edef = enemy->GetCircuitDef();
+	// An unknown blip: ground to ground (half our height alone would lengthen the range)
+	return (IsCliffReach() && (edef != nullptr)) ? (edef->GetHeight() - cdef->GetHeight()) * 0.5f : 0.f;
+}
+
+float IFighterTask::GetCliffCap(float range, float rangeAt, float share) const
+{
+	if (!IsCliffReach()) {
+		return rangeAt;
+	}
+	const float margin = manager->GetCircuit()->GetMilitaryManager()->GetFightStall().cliffMargin;
+	return std::max(rangeAt - share * std::min(margin, range - rangeAt), rangeAt * CLIFF_CAP_MIN);
+}
+
+float IFighterTask::GetSpotRadius(float radius, float range, float rangeAt) const
+{
+	return std::min(radius * rangeAt / range, GetCliffCap(range, rangeAt, 1.f));
 }
 
 AIFloat3 IFighterTask::GetRingPoint(const AIFloat3& tPos, float angle, float radius, CCircuitDef* cdef,
-		float range) const
+		float range, float lift) const
 {
 	auto pointAt = [&](float r) {
 		AIFloat3 p(tPos.x + r * cosf(angle), tPos.y, tPos.z + r * sinf(angle));
@@ -1318,15 +1354,20 @@ AIFloat3 IFighterTask::GetRingPoint(const AIFloat3& tPos, float angle, float rad
 		return p;
 	}
 	// None left (cylinder targeting): coming in doesn't help, the point stays
-	const float rangeAt = cdef->GetRangeAt(range, tPos.y - p.y);
-	return ((rangeAt < range) && (rangeAt >= SQUARE_SIZE * 4)) ? pointAt(radius * rangeAt / range) : p;
+	const float rangeAt = cdef->GetRangeAt(range, tPos.y - p.y + lift);
+	return ((rangeAt < range) && (rangeAt >= SQUARE_SIZE * 4)) ? pointAt(GetSpotRadius(radius, range, rangeAt)) : p;
 }
 
-bool IFighterTask::IsPlannedCellFor(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+bool IFighterTask::IsPlannedCellFor(CCircuitUnit* unit, const CEnemyInfo* enemy, const AIFloat3& cell) const
 {
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	float aimLift, targetLift;
-	return !cdef->IsRoleArty() && !cdef->IsRoleAH() && GetUnitSightLifts(unit, enemy, aimLift, targetLift);
+	if (cdef->IsRoleArty() || cdef->IsRoleAH() || !GetUnitSightLifts(unit, enemy, aimLift, targetLift)) {
+		return false;
+	}
+	// cliff_reach: sized from the leader's range, so only for a unit in range anywhere within its band
+	return !IsCliffReach()
+		|| (cell.distance2D(enemy->GetFightPos()) + PLANNED_CELL_BAND <= GetFireRangeFrom(unit, enemy, cell.y));
 }
 
 bool IFighterTask::IsSpotOrdered(CCircuitUnit* unit, int frame) const
@@ -1366,6 +1407,7 @@ void IFighterTask::UpdateStalls(int frame)
 		CCircuitUnit* unit;
 		SStall* stall;
 		int wait;
+		bool isOutOfRange = false;  // cliff_reach: re-spotted, not counted
 	};
 	static std::vector<SStalled> stalled;  // NOTE: micro-opt
 	stalled.clear();
@@ -1381,10 +1423,21 @@ void IFighterTask::UpdateStalls(int frame)
 		// Counted: on the target with a spot (as IsAllHolding counts), in range of it from here; beyond the weapon its
 		// reload is read from only once it hit the target
 		CCircuitDef* cdef = unit->GetCircuitDef();
-		if (!unit->HasWeapon() || (unit->GetTarget() != target) || !IsSpotOrdered(unit, frame) || IsScooting(unit)
-			|| !IsInFireRange(unit, pos)
-			|| ((pos.SqDistance2D(tPos) > SQUARE(cdef->GetReloadWeaponRange())) && (st.hitFrame < 0)))
-		{
+		if (!unit->HasWeapon() || (unit->GetTarget() != target) || !IsSpotOrdered(unit, frame) || IsScooting(unit)) {
+			continue;
+		}
+		if (!IsInFireRange(unit, pos)) {
+			// cliff_reach: parked out of range short of a spot that is in range (not a hold where it stands, nor a kite
+			// step out): re-spotted as a stalled unit is, but not counted for the group
+			auto fit = fireSpots.find(unit);
+			if (cfg.isCliffReach && (fit != fireSpots.end()) && (frame >= st.stillSince + cfg.stallFrames)
+				&& IsInFireRange(unit, fit->second.pos))
+			{
+				stalled.push_back({unit, &st, cfg.stallFrames, true});
+			}
+			continue;
+		}
+		if ((pos.SqDistance2D(tPos) > SQUARE(cdef->GetReloadWeaponRange())) && (st.hitFrame < 0)) {
 			continue;
 		}
 		// Still since it stopped, its weapon last reloading or its last hit. Under fire: sooner. Several weapons: the
@@ -1439,10 +1492,11 @@ void IFighterTask::UpdateStalls(int frame)
 		fireSpots.erase(u.unit);
 		u.unit->ClearTarget();
 		if (isLog) {
-			circuit->DLOG("STALL unit %s #%i on %s: still %.1fs, last hit %.1fs ago (-1: none), re-spotted",
+			circuit->DLOG("STALL unit %s #%i on %s: still %.1fs, last hit %.1fs ago (-1: none), re-spotted%s",
 					u.unit->GetCircuitDef()->GetDef()->GetName(), u.unit->GetId(), name,
 					float(frame - st.stillSince) / FRAMES_PER_SEC,
-					(st.hitFrame >= 0) ? float(frame - st.hitFrame) / FRAMES_PER_SEC : -1.f);
+					(st.hitFrame >= 0) ? float(frame - st.hitFrame) / FRAMES_PER_SEC : -1.f,
+					u.isOutOfRange ? " (out of range at its spot)" : "");
 		}
 	}
 }
