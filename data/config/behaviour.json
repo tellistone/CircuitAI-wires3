@@ -133,6 +133,7 @@
 		"core_share_off": 0.2,  // and off below this (at most core_share_on); a group with no core is never in escort mode
 		"mode_hold_sec": 10,  // a mode change must be called for this long first (no core: off at once)
 		"no_hit_hold": true,  // an armed support unit with no range on the group's target (anti-air on a ground target: Gremlin, Angler) holds in its stay disc as an escort whatever the mode, picking gunships that threaten the core; false = out of escort mode it is sent at the target like any member (as before)
+		"no_aa_power": true,  // anti-air-only units (Gremlin, Angler) count 0 in an attack group's strength (target picks, keeping a fight, escape, firing spots) and in its power for quota.attack (army, floor), while the group has an armed unit that can hit ground; a group of only anti-air keeps its strength. false = they count in full (as before)
 		"speed_min": 0.75  // a preference, never a join rule: support units on their own (a new one, a group of only support units, a shield) pick first a group whose slowest core unit they walk at least this x as fast as, so it slows down by at most 1 - this for them (0.75: a quarter); 0 = any group
 	},
  

@@ -198,6 +198,13 @@ private:
 	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
+	// quota.escort.no_aa_power: an anti-air-only unit counts 0 in the group's strength (GetUnitStrengths: every pick,
+	// keep, escape and firing spot) and power (GetGroundPower), while the group has an armed unit that isn't one;
+	// a group of only anti-air keeps its strength for the fliers it can fight
+	bool IsPowerless(const CCircuitDef* cdef) const;
+	virtual float GetUnitPowerMod(CCircuitUnit* unit) const override;
+	// attackPower without the powerless units: what quota.attack (IsArmy, the floor, guard pulls) is judged by
+	float GetGroundPower() const;
 	// strength x quota.attack_keep_threat (not inside the base defence radius): what keeps the current target
 	float GetKeepStrength(const springai::AIFloat3& targetPos, float strength) const;
 	// quota.raid_attack_factor: FindTarget judges enemy raiders and scouts (IsRaidFactorTarget) outside the base
@@ -621,7 +628,7 @@ private:
 	int escortModeFrame;  // the other mode has been called for since this frame (-1: no change pending; -2: never set)
 
 	float minPower;
-	bool IsArmy() const { return attackPower >= minPower; }  // at or above quota.attack
+	bool IsArmy() const { return GetGroundPower() >= minPower; }  // at or above quota.attack
 	// quota.attack as a floor: past it the group may walk to targets anywhere, under it only on our ground.
 	// Set at quota.attack, cleared below quota.attack x quota.attack_floor_hold (UpdatePastFloor)
 	bool isPastFloor;

@@ -702,6 +702,30 @@ float CAttackTask::GetPickStrength(int frame) const
 	return GetSafeThreat() * reachShare * ((frame < fleeFrame + CAUTIOUS_FRAMES) ? CAUTIOUS_POWER : 1.f);
 }
 
+bool CAttackTask::IsPowerless(const CCircuitDef* cdef) const
+{
+	if (!GetMilitaryMgr()->GetEscortCfg().isNoAaPower || !IsAntiAirOnly(cdef)) {
+		return false;
+	}
+	return std::any_of(units.begin(), units.end(), [](const CCircuitUnit* u) {  // a ground core
+		return IsArmedUnit(u->GetCircuitDef()) && !IsAntiAirOnly(u->GetCircuitDef());
+	});
+}
+
+float CAttackTask::GetUnitPowerMod(CCircuitUnit* unit) const
+{
+	return IsPowerless(unit->GetCircuitDef()) ? 0.f : 1.f;
+}
+
+float CAttackTask::GetGroundPower() const
+{
+	float power = 0.f;
+	for (const CCircuitUnit* unit : units) {
+		power += IsPowerless(unit->GetCircuitDef()) ? 0.f : unit->GetCircuitDef()->GetPower();
+	}
+	return power;
+}
+
 float CAttackTask::GetKeepStrength(const AIFloat3& targetPos, float strength) const
 {
 	return IsInBaseRadius(targetPos) ? strength : strength * GetMilitaryMgr()->GetAttackKeepThreat();
@@ -2601,9 +2625,10 @@ void CAttackTask::UpdatePastFloor()
 {
 	// Hysteresis: a group that loses a unit or two just past the floor keeps going; a beaten one falls back to
 	// targets on our ground. Power is the units' def power (not health), so it changes only as units join or die
-	if (attackPower >= minPower) {
+	const float power = GetGroundPower();
+	if (power >= minPower) {
 		isPastFloor = true;
-	} else if (attackPower < minPower * GetMilitaryMgr()->GetAttackFloorHold()) {
+	} else if (power < minPower * GetMilitaryMgr()->GetAttackFloorHold()) {
 		isPastFloor = false;
 	}
 }
@@ -3107,7 +3132,9 @@ bool CAttackTask::IsGuardPullable(const CCircuitUnit* unit, bool isFromGroup) co
 	if ((comm != nullptr) || IsFighting() || (militaryMgr->GetRallyHost() == this) || IsCommitted()) {
 		return false;  // nor a commander attack (off the group list)
 	}
-	return (units.size() == 1) || (isFromGroup && (attackPower - unit->GetCircuitDef()->GetPower() >= minPower));
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	return (units.size() == 1)
+		|| (isFromGroup && (GetGroundPower() - (IsPowerless(cdef) ? 0.f : cdef->GetPower()) >= minPower));
 }
 
 void CAttackTask::Engage(int frame)
@@ -3512,9 +3539,10 @@ void CAttackTask::MoveUnitTo(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 
 bool CAttackTask::IsEscortUnit(CCircuitUnit* unit) const
 {
-	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it (quota.escort.no_hit_hold)
-	// those with no usable range on the group's target (anti-air on a ground unit; FindFireSpot's NONE), which would
-	// get a direct attack order on it instead: for melee ones (Gremlin, Angler) a plain move onto it
+	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it
+	// (quota.escort.no_hit_hold) those with no usable range on the group's target (anti-air on a ground unit;
+	// FindFireSpot's NONE), which would get a direct attack order on it instead: for melee ones (Gremlin, Angler) a
+	// plain move onto it
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	return cdef->IsRoleSupport() && (isEscortMode || !IsArmedUnit(cdef)
 		|| (GetMilitaryMgr()->GetEscortCfg().isNoHitHold && (target != nullptr)

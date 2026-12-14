@@ -637,6 +637,7 @@ public:
 		int modeHoldFrames;  // a mode change must hold this long
 		float speedMin;  // support units prefer hosts whose core's slowest speed is at most 1 / this x theirs
 		bool isNoHitHold;  // an armed support unit that can't hit the group's target is an escort whatever the mode
+		bool isNoAaPower;  // anti-air-only units count 0 in an attack group's strength and power, beside a ground core
 	};
 	const SEscortCfg& GetEscortCfg() const { return escortCfg; }
 	// quota.attack_merge: how attack groups join, absorb and reinforce each other
