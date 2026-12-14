@@ -387,6 +387,8 @@ public:
 	static bool IsArmedUnit(const CCircuitDef* cdef);
 	// Support (role or "support" attribute) without a real weapon: Aspis, Funnelweb
 	static bool IsUnarmedSupport(const CCircuitDef* cdef);
+	// An air weapon and no ground or water one (Gremlin, Angler)
+	static bool IsAntiAirOnly(const CCircuitDef* cdef);
 protected:
 	// Attack skips this unit (no attack order, keeps travelling). Default: fireSpotReach
 	virtual bool IsOutOfReach(CCircuitUnit* unit, int frame) const;

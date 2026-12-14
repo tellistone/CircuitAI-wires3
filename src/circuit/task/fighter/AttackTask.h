@@ -107,7 +107,8 @@ protected:
 	 * - an armed one, while the group's core (its non-support units) holds enough of its power (isEscortMode), fires
 	 *   only from its stay disc around the core's centre: the nearest threat to the core it can hit from there (its
 	 *   current one kept by keep_mod), else the group's target, else it holds in the disc. Its order goes out in the
-	 *   same pass as the others' (OrderOnTarget). Otherwise (a thin core, or none) it is a normal member
+	 *   same pass as the others' (OrderOnTarget). Otherwise (a thin core, or none) it is a normal member, unless it
+	 *   has no range on the group's target (quota.escort.no_hit_hold: anti-air on a ground target): an escort then too
 	 */
 	virtual bool IsEscortUnit(CCircuitUnit* unit) const override;
 	virtual void OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrder>& orders, int frame, bool isRepeat,
@@ -197,6 +198,18 @@ private:
 	virtual float GetEscapeSafeThreat() const override { return GetHoldSafeThreat(); }
 	// Strength for picking a target and checking its approach: lower for a few seconds after an escape
 	float GetPickStrength(int frame) const;
+	// quota.escort.no_aa_power: an anti-air-only unit, while the group has an armed unit that isn't one (IsPowerless),
+	// counts in the group's strength (GetUnitStrengths: every pick, keep, escape and firing spot) only against armed
+	// fliers' threat at the leader (GetAirShare), and 0 in its power (GetGroundPower); a group of only anti-air keeps
+	// its strength
+	bool IsPowerless(const CCircuitDef* cdef) const;
+	virtual float GetUnitPowerMod(CCircuitUnit* unit) const override;
+	// Share of the powerless units' def power that counts: armed fliers' threat drawn at the leader / that power, max 1
+	float GetAirShare() const;
+	mutable int airShareFrame = -1;
+	mutable float airShare = 0.f;
+	// attackPower without the powerless units: what quota.attack (IsArmy, the floor, guard pulls) is judged by
+	float GetGroundPower() const;
 	// strength x quota.attack_keep_threat (not inside the base defence radius): what keeps the current target
 	float GetKeepStrength(const springai::AIFloat3& targetPos, float strength) const;
 	// quota.raid_attack_factor: FindTarget judges enemy raiders and scouts (IsRaidFactorTarget) outside the base
@@ -620,7 +633,7 @@ private:
 	int escortModeFrame;  // the other mode has been called for since this frame (-1: no change pending; -2: never set)
 
 	float minPower;
-	bool IsArmy() const { return attackPower >= minPower; }  // at or above quota.attack
+	bool IsArmy() const { return GetGroundPower() >= minPower; }  // at or above quota.attack
 	// quota.attack as a floor: past it the group may walk to targets anywhere, under it only on our ground.
 	// Set at quota.attack, cleared below quota.attack x quota.attack_floor_hold (UpdatePastFloor)
 	bool isPastFloor;

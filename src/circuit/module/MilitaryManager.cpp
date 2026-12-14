@@ -1197,6 +1197,9 @@ void CMilitaryManager::ReadConfig()
 		}
 		escortCfg.modeHoldFrames = static_cast<int>(readNum("mode_hold_sec", 10.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		escortCfg.speedMin = readNum("speed_min", 0.75f, 0.f, 1.f);
+		const Json::Value& qflags = qescort.isObject() ? qescort : Json::Value();
+		escortCfg.isNoHitHold = ReadQuotaFlag(circuit, cfgName, "escort", qflags, "no_hit_hold", true);
+		escortCfg.isNoAaPower = ReadQuotaFlag(circuit, cfgName, "escort", qflags, "no_aa_power", true);
 	}
 	{
 		const Json::Value& q = quotas["attack_group_radius"];

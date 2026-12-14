@@ -702,6 +702,60 @@ float CAttackTask::GetPickStrength(int frame) const
 	return GetSafeThreat() * reachShare * ((frame < fleeFrame + CAUTIOUS_FRAMES) ? CAUTIOUS_POWER : 1.f);
 }
 
+bool CAttackTask::IsPowerless(const CCircuitDef* cdef) const
+{
+	if (!GetMilitaryMgr()->GetEscortCfg().isNoAaPower || !IsAntiAirOnly(cdef)) {
+		return false;
+	}
+	return std::any_of(units.begin(), units.end(), [](const CCircuitUnit* u) {  // a ground core
+		return IsArmedUnit(u->GetCircuitDef()) && !IsAntiAirOnly(u->GetCircuitDef());
+	});
+}
+
+float CAttackTask::GetUnitPowerMod(CCircuitUnit* unit) const
+{
+	return IsPowerless(unit->GetCircuitDef()) ? GetAirShare() : 1.f;
+}
+
+float CAttackTask::GetAirShare() const
+{
+	// The threat map draws armed fliers' threat (gunships, bombers) with the ground threat: the powerless units answer
+	// that part, so they count for their def power up to the fliers' threat drawn at the leader (GetDrawnThreatAt: as
+	// the map has it, fall-off and last seen spots included); none: 0. Once a frame
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	if ((airShareFrame == frame) || (leader == nullptr)) {
+		return airShare;
+	}
+	airShareFrame = frame;
+	float aaPower = 0.f;
+	for (const CCircuitUnit* unit : units) {
+		aaPower += IsPowerless(unit->GetCircuitDef()) ? unit->GetCircuitDef()->GetPower() : 0.f;
+	}
+	float airThreat = 0.f;
+	if (aaPower > 0.f) {
+		const CThreatMap* threatMap = circuit->GetThreatMap();
+		const AIFloat3& leaderPos = leader->GetPos(frame);
+		for (auto& kv : circuit->GetEnemyInfos()) {
+			const CCircuitDef* edef = kv.second->GetCircuitDef();
+			if ((edef != nullptr) && edef->IsAbleToFly()) {
+				airThreat += threatMap->GetDrawnThreatAt(leader, kv.first, leaderPos);
+			}
+		}
+	}
+	airShare = (aaPower > 0.f) ? std::min(airThreat / aaPower, 1.f) : 0.f;
+	return airShare;
+}
+
+float CAttackTask::GetGroundPower() const
+{
+	float power = 0.f;
+	for (const CCircuitUnit* unit : units) {
+		power += IsPowerless(unit->GetCircuitDef()) ? 0.f : unit->GetCircuitDef()->GetPower();
+	}
+	return power;
+}
+
 float CAttackTask::GetKeepStrength(const AIFloat3& targetPos, float strength) const
 {
 	return IsInBaseRadius(targetPos) ? strength : strength * GetMilitaryMgr()->GetAttackKeepThreat();
@@ -2601,9 +2655,10 @@ void CAttackTask::UpdatePastFloor()
 {
 	// Hysteresis: a group that loses a unit or two just past the floor keeps going; a beaten one falls back to
 	// targets on our ground. Power is the units' def power (not health), so it changes only as units join or die
-	if (attackPower >= minPower) {
+	const float power = GetGroundPower();
+	if (power >= minPower) {
 		isPastFloor = true;
-	} else if (attackPower < minPower * GetMilitaryMgr()->GetAttackFloorHold()) {
+	} else if (power < minPower * GetMilitaryMgr()->GetAttackFloorHold()) {
 		isPastFloor = false;
 	}
 }
@@ -3107,7 +3162,9 @@ bool CAttackTask::IsGuardPullable(const CCircuitUnit* unit, bool isFromGroup) co
 	if ((comm != nullptr) || IsFighting() || (militaryMgr->GetRallyHost() == this) || IsCommitted()) {
 		return false;  // nor a commander attack (off the group list)
 	}
-	return (units.size() == 1) || (isFromGroup && (attackPower - unit->GetCircuitDef()->GetPower() >= minPower));
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	return (units.size() == 1)
+		|| (isFromGroup && (GetGroundPower() - (IsPowerless(cdef) ? 0.f : cdef->GetPower()) >= minPower));
 }
 
 void CAttackTask::Engage(int frame)
@@ -3512,9 +3569,14 @@ void CAttackTask::MoveUnitTo(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 
 bool CAttackTask::IsEscortUnit(CCircuitUnit* unit) const
 {
-	// Shields always (IFighterTask's default); armed support units in escort mode
+	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it
+	// (quota.escort.no_hit_hold) those with no usable range on the group's target (anti-air on a ground unit;
+	// FindFireSpot's NONE), which would get a direct attack order on it instead: for melee ones (Gremlin, Angler) a
+	// plain move onto it
 	CCircuitDef* cdef = unit->GetCircuitDef();
-	return cdef->IsRoleSupport() && (isEscortMode || !IsArmedUnit(cdef));
+	return cdef->IsRoleSupport() && (isEscortMode || !IsArmedUnit(cdef)
+		|| (GetMilitaryMgr()->GetEscortCfg().isNoHitHold && (target != nullptr)
+			&& (GetFireRange(unit, target) < SQUARE_SIZE * 4)));
 }
 
 void CAttackTask::UpdateEscortMode(int frame)
@@ -3667,8 +3729,8 @@ void CAttackTask::OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrd
 	const AIFloat3 centre = spotDiscPos;
 
 	// Candidates, once for all escorts: enemies we see within the widest reach of the centre (buildings only as the
-	// group's target or a kept one). A threat to the core is an armed mobile enemy within its weapon range +
-	// ESCORT_THREAT_SEC of its travel of a core unit; threats first, nearest to the core first
+	// group's target or a kept one). A threat to the core is an armed mobile enemy (gunships too, not planes: for AA
+	// escorts) within its weapon range + ESCORT_THREAT_SEC of its travel of a core unit; threats first, nearest first
 	struct SCandidate {
 		CEnemyInfo* enemy;
 		float sqCoreDist;  // to the nearest core unit
@@ -3697,7 +3759,7 @@ void CAttackTask::OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrd
 				sqCoreDist = std::min(sqCoreDist, p.SqDistance2D(enemy->GetPos()));
 			}
 			float eRange;
-			const bool isThreat = (edef != nullptr) && IsGroundDanger(enemy, false, eRange)
+			const bool isThreat = (edef != nullptr) && IsGroundDanger(enemy, true, eRange)
 					&& (sqCoreDist <= SQUARE(eRange + edef->GetSpeed() * ESCORT_THREAT_SEC));
 			cands.push_back({enemy, sqCoreDist, isThreat});
 		}
