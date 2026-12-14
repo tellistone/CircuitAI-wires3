@@ -636,6 +636,7 @@ public:
 		float coreShareOff;  // and off below this
 		int modeHoldFrames;  // a mode change must hold this long
 		float speedMin;  // support units prefer hosts whose core's slowest speed is at most 1 / this x theirs
+		bool isNoHitHold;  // an armed support unit that can't hit the group's target is an escort whatever the mode
 	};
 	const SEscortCfg& GetEscortCfg() const { return escortCfg; }
 	// quota.attack_merge: how attack groups join, absorb and reinforce each other

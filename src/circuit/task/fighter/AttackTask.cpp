@@ -3512,9 +3512,30 @@ void CAttackTask::MoveUnitTo(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 
 bool CAttackTask::IsEscortUnit(CCircuitUnit* unit) const
 {
-	// Shields always (IFighterTask's default); armed support units in escort mode
+	// Shields always (IFighterTask's default); armed support units in escort mode, and out of it those that can't hit
+	// the group's target (quota.escort.no_hit_hold: anti-air on a ground target, which a direct attack order would
+	// walk them into; melee ones, Gremlin and Angler, by a plain move right onto it)
 	CCircuitDef* cdef = unit->GetCircuitDef();
-	return cdef->IsRoleSupport() && (isEscortMode || !IsArmedUnit(cdef));
+	if (!cdef->IsRoleSupport()) {
+		return false;
+	}
+	if (isEscortMode || !IsArmedUnit(cdef)) {
+		return true;
+	}
+	return GetMilitaryMgr()->GetEscortCfg().isNoHitHold && (target != nullptr) && !CanHitTarget(unit);
+}
+
+bool CAttackTask::CanHitTarget(CCircuitUnit* unit) const
+{
+	// As OrderEscorts' pick: its weapons' target categories, anti-air for a flier, and a usable range against it
+	CCircuitDef* cdef = unit->GetCircuitDef();
+	CCircuitDef* edef = target->GetCircuitDef();
+	if ((edef != nullptr)
+		&& (((edef->GetCategory() & cdef->GetTargetCategory()) == 0) || (edef->IsAbleToFly() && !cdef->HasAntiAir())))
+	{
+		return false;
+	}
+	return GetFireRange(unit, target) >= SQUARE_SIZE * 4;
 }
 
 void CAttackTask::UpdateEscortMode(int frame)
