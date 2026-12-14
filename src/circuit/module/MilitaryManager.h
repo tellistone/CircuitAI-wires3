@@ -717,6 +717,12 @@ public:
 		int stallHitFrames;  // the same once it was damaged since it stopped
 		float stallShare;  // stalled units' share of the counted power that makes the group stalled
 		int spotBanFrames;  // a stalled unit's spot (48 elmos round it) is out for it this long
+		// cliff_reach (with fine_lof; default off): the height-aware range measured between the units' middles (the
+		// engine's aim points), not their feet; a spot keeps up to cliffMargin elmos (no more than the height costs)
+		// inside it; the planned inner cell only for a unit in range there; a unit parked out of range short of its
+		// spot is re-spotted
+		bool isCliffReach;
+		float cliffMargin;
 	};
 	const SFightStall& GetFightStall() const { return fightStall; }
 	// Multiplier on a task's thr_mod by distance from our base (quota.thr_mod.distance.<task> curve; 1 if not

@@ -264,19 +264,34 @@ protected:
 	bool IsFireLineClear(const springai::AIFloat3& pos, CCircuitUnit* unit, const CEnemyInfo* enemy, float aimLift,
 			float targetLift) const;
 	// GetFireRange from ground at height y: with IsFineLof, against the enemy's height as the engine's range test
-	// (CCircuitDef::GetRangeAt); else flat. The second form takes the flat range
+	// (CCircuitDef::GetRangeAt, plus GetRangeLift); else flat. The second form takes the flat range
 	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float y) const {
 		return GetFireRangeFrom(unit, enemy, GetFireRange(unit, enemy), y);
 	}
 	float GetFireRangeFrom(CCircuitUnit* unit, const CEnemyInfo* enemy, float range, float y) const;
 	// The point at angle on the ring of radius round tPos, on the ground. With IsFineLof, the radius shrinks by the
-	// range left from that ground (CCircuitDef::GetRangeAt of cdef's range) over range: firing spots and firing cells,
-	// each point by its own ground
+	// range left from that ground (CCircuitDef::GetRangeAt of cdef's range, the height difference plus lift: see
+	// GetRangeLift) over range, no farther than GetCliffCap (GetSpotRadius): firing spots and firing
+	// cells, each point by its own ground
 	springai::AIFloat3 GetRingPoint(const springai::AIFloat3& tPos, float angle, float radius, CCircuitDef* cdef,
-			float range) const;
+			float range, float lift = 0.f) const;
+	// quota.fight_stall.cliff_reach (only with fine_lof)
+	bool IsCliffReach() const;
+	// What GetRangeAt adds to the ground-to-ground height difference: with cliff_reach, the engine measures from the
+	// weapon to the target's aim point (its middle), so half the target's height less half the shooter's; else (or an
+	// unknown blip) 0
+	float GetRangeLift(CCircuitDef* cdef, const CEnemyInfo* enemy) const;
+	// The farthest from the target a spot may be at height-aware range rangeAt (of the flat range): with cliff_reach,
+	// rangeAt less share x the cliff margin, the margin growing with the range the height costs up to cliff_margin (a
+	// unit stops short of its goal, and there little of the 10% ring margin is left; none on the flat), at least
+	// 0.65 x rangeAt; else rangeAt
+	float GetCliffCap(float range, float rangeAt, float share) const;
+	// A ring radius scaled to rangeAt: radius x rangeAt / range, no farther than GetCliffCap (the full margin)
+	float GetSpotRadius(float radius, float range, float rangeAt) const;
 	// The planned inner cell (GetPlannedFireCell) is a firing spot for this unit: it needs a line of fire
-	// (GetUnitSightLifts) and isn't artillery or anti-heavy, which keep their range
-	bool IsPlannedCellFor(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	// (GetUnitSightLifts) and isn't artillery or anti-heavy, which keep their range; with cliff_reach, the target is in
+	// its height-aware range from anywhere within PLANNED_CELL_BAND of the cell
+	bool IsPlannedCellFor(CCircuitUnit* unit, const CEnemyInfo* enemy, const springai::AIFloat3& cell) const;
 	// A unit IsAllHolding and the stall check count: one Attack orders with a spot range, not busy, not a straggler, not
 	// an escort
 	bool IsSpotOrdered(CCircuitUnit* unit, int frame) const;
