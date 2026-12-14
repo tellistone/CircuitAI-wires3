@@ -942,6 +942,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **Nano towers no longer sit out a factory's new unit for about 3 s** (`nano.hand_off`). A factory starts its next
+  unit only once the last one has left the pad, often 0.5 to 1.5 s after it finished. In that gap the idle pass gives
+  the nanos a 3 s wait, one nano every 4 frames. The new frame wakes waiting nanos (`CFactoryManager::AssistNear`), but
+  it skipped any that had started their wait in the last 1/4 s, a limit meant for hits in a fight. Those nanos stayed
+  off the new unit for the whole wait plus the idle pass, about 3.7 s, often one or two of a factory's nanos on every
+  unit. The 1/4 s limit now applies only to hits.
+
 - **Fixed a crash when wires resigns.** On resigning, every job of the factory, builder and military managers was
   stopped, including jobs that had already stopped and were waiting to be deleted. Stopping a repair job again read its
   target unit, which had died and been deleted already, so a resign within a few frames of a repaired unit dying
