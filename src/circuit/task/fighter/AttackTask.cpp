@@ -720,8 +720,8 @@ float CAttackTask::GetUnitPowerMod(CCircuitUnit* unit) const
 float CAttackTask::GetAirShare() const
 {
 	// The threat map draws armed gunships' threat with the ground threat: the powerless units answer that part, so
-	// they count for their def power up to the threat of the armed gunships near the group (that could reach a unit of
-	// it within ESCORT_THREAT_SEC, as OrderEscorts judges threats to the core); none near: 0. Once a frame
+	// they count for their def power up to the threat of the gunships whose drawn threat (as CThreatMap draws it, last
+	// seen spot included, without the speed slack) reaches the group's radius round the leader; none: 0. Once a frame
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	if ((airShareFrame == frame) || (leader == nullptr)) {
@@ -736,15 +736,18 @@ float CAttackTask::GetAirShare() const
 	if (aaPower > 0.f) {
 		const AIFloat3& leaderPos = leader->GetPos(frame);
 		const float groupRadius = GetGroupRadius();
+		const int squareSize = circuit->GetThreatMap()->GetSquareSize();
 		for (auto& kv : circuit->GetEnemyInfos()) {
 			CEnemyInfo* enemy = kv.second;
 			CCircuitDef* edef = enemy->GetCircuitDef();
-			float eRange;
-			if ((edef == nullptr) || !edef->IsAbleToFly() || !IsGroundDanger(enemy, true, eRange)) {
-				continue;  // gunships only (not planes): armed, seen, not stunned
+			if ((edef == nullptr) || !edef->IsAbleToFly() || edef->IsPlane() || enemy->IsHidden()
+				|| (enemy->GetThreat() <= 0.f))
+			{
+				continue;  // gunships on the map only
 			}
-			const float reach = groupRadius + eRange + edef->GetSpeed() * ESCORT_THREAT_SEC;
-			if (enemy->GetPos().SqDistance2D(leaderPos) <= SQUARE(reach)) {
+			const int cells = std::max(enemy->GetData()->GetRange(CCircuitDef::ThreatType::LAND),
+					enemy->GetData()->GetRange(CCircuitDef::ThreatType::WATER));  // 0: no ground weapon
+			if ((cells > 0) && (enemy->GetPos().SqDistance2D(leaderPos) <= SQUARE(groupRadius + cells * squareSize))) {
 				gunThreat += enemy->GetThreat();
 			}
 		}
