@@ -34,9 +34,26 @@ ITaskManager::~ITaskManager()
 	delete playerTask;
 }
 
-void ITaskManager::AssignTask(CCircuitUnit* unit, IUnitTask* task)
+void ITaskManager::AssignTask(CCircuitUnit* unit, IUnitTask* task, const std::source_location& caller)
 {
-	unit->GetTask()->RemoveAssignee(unit);
+	IUnitTask* oldTask = unit->GetTask();
+	CCircuitAI* circuit = GetCircuit();
+	if (circuit->IsDebugLog() && (oldTask->GetType() == IUnitTask::Type::RETREAT)
+		&& (task->GetType() != IUnitTask::Type::RETREAT))
+	{
+		const char* file = caller.file_name();
+		for (const char* c = file; *c != '\0'; ++c) {
+			if ((*c == '/') || (*c == '\\')) {
+				file = c + 1;
+			}
+		}
+		const int fightType = (task->GetType() == IUnitTask::Type::FIGHTER)
+				? static_cast<int>(static_cast<IFighterTask*>(task)->GetFightType()) : -1;
+		circuit->DLOG("RETREAT taken: %s #%i at %.2f health -> task type %i, fight type %i, by %s:%u",
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), unit->GetHealthPercent(),
+				static_cast<int>(task->GetType()), fightType, file, static_cast<unsigned>(caller.line()));
+	}
+	oldTask->RemoveAssignee(unit);
 	task->AssignTo(unit);
 	task->Start(unit);
 }

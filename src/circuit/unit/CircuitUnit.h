@@ -211,6 +211,8 @@ public:
 
 private:
 	void AttackCmd(CEnemyInfo* enemy, int timeout, bool isCloseIn);  // Attack, AttackInRange
+	// With debug_log on: a fight order to a unit that is on its retreat ("RETREAT order"), which nothing should send
+	void NoteRetreatOrder(const char* order) const;
 public:
 	int GetReloadFrame(int frame);  // main weapon's reload frame, read once a frame; needs weapon != nullptr
 private:
