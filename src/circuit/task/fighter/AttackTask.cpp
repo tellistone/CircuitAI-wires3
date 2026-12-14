@@ -1565,8 +1565,8 @@ void CAttackTask::WalkToProtect(int frame, bool isReuse)
 void CAttackTask::RouteToWait(AIFloat3 goal, float slack)
 {
 	// quota.set_piece: no capped route to its point (the threat near it over the cap): one with threat as a cost
-	// only, else every unit straight there. Not GatherAt: its units within 600 elmos of the point would stand where they
-	// are, short of it, and the group would never count as at its point
+	// only, else the group straight there (MoveGroupTo: the leader to the point). Not GatherAt: its units within 600
+	// elmos of the point would stand where they are, short of it, and the group would never count as at its point
 	CCircuitAI* circuit = manager->GetCircuit();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	const int frame = circuit->GetLastFrame();

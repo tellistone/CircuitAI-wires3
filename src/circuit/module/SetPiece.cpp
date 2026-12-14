@@ -2358,7 +2358,7 @@ void CSetPiece::End(EndWhy why, int frame)
 		LetGo(kv.second.task, frame);
 	}
 	commits.clear();
-	WakeArty(frame);  // its own decisions again (and its own fire state)
+	WakeArty(frame);  // its own decisions again
 	arties.clear();
 	members.clear();
 	firstIds.clear();
