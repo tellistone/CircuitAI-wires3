@@ -615,6 +615,9 @@ bool CRaidTask::FindTarget()
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	const bool isSetPiece = setPiece->Has(this);
 	const float sqCommitRange = isSetPiece ? sqClaimFree : SQUARE(range);
+	const float routeRange = (fightType == FightType::RAID) ? militaryMgr->GetRaidRouteRange() : 0.f;
+	const float sqRouteRange = SQUARE(routeRange);
+	bool isRouteCut = false;  // a route goal was left out for raid_route_range (RAID log)
 	const CCircuitAI::EnemyInfos& enemies = circuit->GetEnemyInfos();
 	for (auto& kv : enemies) {
 		CEnemyInfo* enemy = kv.second;
@@ -742,6 +745,12 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 
+		// quota.raid_route_range: a raid group routes only to enemies this near its leader; with none, it roams its raid
+		// spots (raider_spot). Not for enemies at our base nor those of a fight it is committed to
+		if ((sqRouteRange > 0.f) && !isEnemyUrgent && !isZone && (sqDist > sqRouteRange)) {
+			isRouteCut = true;
+			continue;
+		}
 		const AIFloat3 goal = GetLeadPos(enemy, pos, lowestSpeed);  // where we meet it
 		if (isEnemyUrgent) {
 			urgentPositions.push_back(goal);
@@ -768,6 +777,9 @@ bool CRaidTask::FindTarget()
 	}
 	if (isTurretPassed) {
 		militaryMgr->AddRaidTurretPick();
+	}
+	if (isRouteCut && (bestTarget == nullptr) && urgentPositions.empty() && enemyPositions.empty()) {
+		militaryMgr->AddRaidRouteCut();  // nothing near enough: it roams its raid spots instead
 	}
 	// The route goes to the nearest goal it reaches: route only to contested enemies when the nearest of them,
 	// counted quota.contested.bonus times closer, is at least as near as the nearest other enemy.
