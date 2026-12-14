@@ -141,6 +141,9 @@ protected:
 	// isTurretFire while one left is in our pick range. Then FindTarget also picks as if those turrets were our only
 	// preferred targets, and takes that pick only if one of them passed it; else the usual preferred targets stand
 	void UpdateTurretFire(const springai::AIFloat3& pos, const CEnemyInfo* prevTarget);
+	// quota.raid_route_range: the last pick routed to enemies (the range is ROUTE_KEEP x while it does)
+	bool wasRouting = false;
+	static constexpr float ROUTE_KEEP = 1.25f;
 	std::map<ICoreUnit::Id, int> turretHits;  // enemy turrets that hit one of our units, and when
 	bool isTurretFire = false;  // a turret that hit us lately is in our pick range (it may not pass the pick)
 	void FillWayAhead() const;  // IsInTheWay's first ask in a pick

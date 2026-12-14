@@ -564,7 +564,6 @@ bool CRaidTask::FindTarget()
 	// (too strong, held, claimed, out of reach) leaves the usual preferred targets as they are
 	CEnemyInfo* turretBest = nullptr;
 	float turretMinSqDist = minSqDist;
-	float turretMaxThreat = 0.f;
 	bool isTurretPassed = false;
 
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
@@ -615,9 +614,13 @@ bool CRaidTask::FindTarget()
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	const bool isSetPiece = setPiece->Has(this);
 	const float sqCommitRange = isSetPiece ? sqClaimFree : SQUARE(range);
+	// quota.raid_route_range: a raid group routes only to enemies this near its leader, x ROUTE_KEEP while its last pick
+	// routed (an enemy pacing the edge doesn't flip it between a route and its raid spot each decision), and never
+	// less than the pick range (all an in-range pick may take). With none near enough, it roams its raid spots
 	const float routeRange = (fightType == FightType::RAID) ? militaryMgr->GetRaidRouteRange() : 0.f;
-	const float sqRouteRange = SQUARE(routeRange);
-	bool isRouteCut = false;  // a route goal was left out for raid_route_range (RAID log)
+	const float sqRouteRange = (routeRange > 0.f)
+			? std::max(SQUARE(routeRange * (wasRouting ? ROUTE_KEEP : 1.f)), SQUARE(range)) : 0.f;
+	bool isRouteCut = false;  // an enemy was left out for raid_route_range (RAID log)
 	const CCircuitAI::EnemyInfos& enemies = circuit->GetEnemyInfos();
 	for (auto& kv : enemies) {
 		CEnemyInfo* enemy = kv.second;
@@ -646,6 +649,13 @@ bool CRaidTask::FindTarget()
 
 		const AIFloat3& ePos = enemy->GetPos();
 		const bool isEnemyUrgent = isDefender && (inflMap->GetAllyDefendInflAt(ePos) > INFL_EPS);
+		const float sqDist = pos.SqDistance2D(ePos);
+		// quota.raid_route_range, before the costlier checks: beyond it, neither a target nor a route goal. Enemies at
+		// our base and those of a fight we are committed to always count
+		if ((sqRouteRange > 0.f) && (sqDist > sqRouteRange) && !isEnemyUrgent && !isZone) {
+			isRouteCut = true;
+			continue;
+		}
 		if ((!isEnemyUrgent && !urgentPositions.empty())
 			|| !terrainMgr->CanMobileReachAt(area, ePos, highestRange)
 			|| !IsTargetAllowed(enemy, isZone, enemy == prevTarget))  // the hook last: it may read a travel map
@@ -710,20 +720,14 @@ bool CRaidTask::FindTarget()
 			isBuilder = false;
 		}
 
-		float sqDist = pos.SqDistance2D(ePos);
-		// The turret pick: the same test as below, with its own nearest and most threatening so far
-		if (isTurretFire && (minPower / distMod > power) && (turretMinSqDist > sqDist) && enemy->IsInRadarOrLOS()
+		// The turret pick: the same test as below, for its preferred targets only (the nearest wins). Its other picks
+		// would matter only with none of those, and then the turret pick isn't taken
+		if (isTurretPref && (minPower / distMod > power) && (turretMinSqDist > sqDist) && enemy->IsInRadarOrLOS()
 			&& ((targetCat & noChaseCat) == 0) && !enemy->IsBeingBuilt())
 		{
-			if (isTurretPref) {
-				turretBest = enemy;
-				turretMinSqDist = sqDist;
-				turretMaxThreat = std::numeric_limits<float>::max();
-				isTurretPassed |= turretHits.find(enemy->GetId()) != turretHits.end();
-			} else if (turretMaxThreat <= defThreat) {
-				turretBest = enemy;
-				turretMaxThreat = defThreat;
-			}
+			turretBest = enemy;
+			turretMinSqDist = sqDist;
+			isTurretPassed |= turretHits.find(enemy->GetId()) != turretHits.end();
 		}
 		if ((minPower / distMod > power) && (minSqDist > sqDist)) {
 			if (enemy->IsInRadarOrLOS()) {
@@ -745,12 +749,6 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 
-		// quota.raid_route_range: a raid group routes only to enemies this near its leader; with none, it roams its raid
-		// spots (raider_spot). Not for enemies at our base nor those of a fight it is committed to
-		if ((sqRouteRange > 0.f) && !isEnemyUrgent && !isZone && (sqDist > sqRouteRange)) {
-			isRouteCut = true;
-			continue;
-		}
 		const AIFloat3 goal = GetLeadPos(enemy, pos, lowestSpeed);  // where we meet it
 		if (isEnemyUrgent) {
 			urgentPositions.push_back(goal);
@@ -791,6 +789,7 @@ bool CRaidTask::FindTarget()
 		enemyPositions.swap(contestedPositions);
 	}
 
+	wasRouting = (bestTarget == nullptr) && (!urgentPositions.empty() || !enemyPositions.empty());
 	if (bestTarget != nullptr) {
 		SetTarget(bestTarget);
 		return true;
@@ -937,6 +936,7 @@ void CRaidTask::ApplyTargetPath(const CQueryPathMulti* query)
 		position = pPath->posPath.back();
 		ActivePath();
 	} else {
+		wasRouting = false;  // quota.raid_route_range: no route, so no wider range to keep
 		if (isContestedRoute) {
 			contestedFailFrame = manager->GetCircuit()->GetLastFrame();
 		}
