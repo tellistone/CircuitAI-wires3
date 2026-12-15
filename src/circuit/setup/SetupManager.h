@@ -165,6 +165,8 @@ private:
 		// [[density, mult], ...] from the opener's optional 3rd element {"density_curve": ...}: scales prob by
 		// map player density at pick time (as response.json density_curve); empty = x1
 		std::vector<std::pair<float, float>> densityCurve;
+		// optional 3rd element {"min_allies": N}: opener not picked while the allied team has fewer than N players
+		int minAllies = 0;
 	};
 	struct SStart {
 		std::map<CCircuitDef::Id, std::vector<SOpener>> openers;  // fac: openers
