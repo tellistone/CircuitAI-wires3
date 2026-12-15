@@ -29,7 +29,6 @@ class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
 class CEnemyUnit;
-class CFGuardTask;
 class CRaidDefendTask;
 class IFighterTask;
 class ISquadTask;
@@ -588,7 +587,7 @@ private:
 	// A guard's units, else a squad's (TakeUnits)
 	std::vector<CCircuitUnit*> TakeFrom(IFighterTask* task, const springai::AIFloat3& pos, float need, float wholeMod,
 			float& outStrength) const;
-	bool IsFreeGuard(const CFGuardTask* guard, int frame) const;  // a raider guard tier 2 and converge may take
+	CCircuitUnit* GetFreeGuard(IFighterTask* task, int frame) const;  // its unit tier 2 and converge may take
 	float GetGuardStrength(CCircuitUnit* unit) const;  // a guard's unit, in our raiders' mean (oneOurs)
 	bool IsReleased(const CCircuitUnit* unit, int frame) const;  // released within RELEASE_IMMUNE_FRAMES
 

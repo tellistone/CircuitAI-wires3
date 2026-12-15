@@ -1158,14 +1158,14 @@ void CRaidDefence::UpdateConverge(int frame)
 {
 	// A tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time (its
 	// pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
-	// soonest), and with converge_guards the free raider guards (IsFreeGuard: as tier 2 takes them), those that get to
+	// soonest), and with converge_guards the free raider guards (GetFreeGuard: as tier 2 takes them), those that get to
 	// the site before it first (or within dwell_share of its time to kill the site's statics: GetDwellSec), till the
 	// site holds cof_ideal or none is left in time; not when all of them would leave it under cof_attack (the pickets
-	// keep their own escape). They are a detachment: they head for the post of the
-	// attractive site the raid reaches soonest (it follows the raid, switching site once another is FOLLOW_SEC sooner)
-	// and fight the raid; back to the posts (UpdatePickets: free, with escape, once calm) once it is gone, untracked,
-	// left to the strongpoints or no longer beaten by all of them (COF under cof_fight where it is). That raid gets no
-	// new converge for converge_cooldown_sec
+	// keep their own escape). They are a detachment: they head for the post of the attractive site the raid reaches
+	// soonest (it follows the raid, switching site once another is FOLLOW_SEC sooner) and fight the raid; back to the
+	// posts (UpdatePickets: free, with escape, once calm) once it is gone, untracked, left to the strongpoints or no
+	// longer beaten by all of them (COF under cof_fight where it is). That raid gets no new converge for
+	// converge_cooldown_sec
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const int id = it->first;
 		float total = 0.f;
@@ -1227,16 +1227,20 @@ void CRaidDefence::UpdateConverge(int frame)
 			note(r, i, utils::string_format("its post holds it (%.1f of force %.1f)", held, r.force));
 			continue;
 		}
-		struct SLender {
-			float sec;  // its arrival
-			IFighterTask* task;  // a picket group or a guard
-			int post;  // a picket group's post; -1: a guard
-		};
-		std::vector<SLender> lenders;
+		std::vector<std::pair<float, IFighterTask*>> lenders;  // arrival, picket group or guard
+		std::vector<int> lent;  // the posts it may take pickets from (the minute line)
 		const float deadline = r.siteSec[i] + GetDwellSec(r, s);  // the raid there, and its time on target
 		float total = 0.f;
 		float raided = 0.f;  // debug: pickets left out at raided posts ...
 		float slow = 0.f;  // ... and too slow to beat the raid there
+		auto lend = [&](IFighterTask* task, float sec, float strength) {
+			if (sec < deadline) {
+				lenders.push_back({sec, task});
+				total += strength;
+			} else {
+				slow += strength;
+			}
+		};
 		for (const SGroup& g : groups) {
 			const int k = PostOf(g);
 			if ((k < 0) || g.isFleeing || g.task->IsDead()) {
@@ -1246,25 +1250,13 @@ void CRaidDefence::UpdateConverge(int frame)
 				raided += (k != i) ? g.strength : 0.f;
 				continue;
 			}
-			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
-			if (sec < deadline) {
-				lenders.push_back({sec, g.task, k});
-				total += g.strength;
-			} else {
-				slow += g.strength;
-			}
+			lend(g.task, GetArriveSec(s, g.pos, g.task->GetLowestSpeed()), g.strength);
+			lent.push_back(k);
 		}
 		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::GUARD)) {
-			if (!cfg.isConvergeGuards || !IsFreeGuard(static_cast<CFGuardTask*>(t), frame)) {
-				continue;
-			}
-			CCircuitUnit* unit = *t->GetAssignees().begin();
-			const float sec = GetArriveSec(s, unit);
-			if (sec < deadline) {
-				lenders.push_back({sec, t, -1});
-				total += GetGuardStrength(unit);
-			} else {
-				slow += GetGuardStrength(unit);
+			CCircuitUnit* unit = cfg.isConvergeGuards ? GetFreeGuard(t, frame) : nullptr;
+			if (unit != nullptr) {
+				lend(t, GetArriveSec(s, unit), GetGuardStrength(unit));
 			}
 		}
 		if (held + total < cfg.cofAttack * r.force) {
@@ -1272,21 +1264,14 @@ void CRaidDefence::UpdateConverge(int frame)
 					"slow for its %.0f s)", held, total, cfg.cofAttack * r.force, raided, slow, deadline));
 			continue;
 		}
-		std::sort(lenders.begin(), lenders.end(), [](const SLender& a, const SLender& b) { return a.sec < b.sec; });
+		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		std::vector<IFighterTask*> from;
-		for (const SLender& l : lenders) {
-			from.push_back(l.task);
+		for (const auto& l : lenders) {
+			from.push_back(l.second);
 		}
 		const float taken = Detach(r, from, s, cfg.cofIdeal * r.force - held, frame);
 		if (taken > 0.f) {
-			// The lenders' posts it took every picket from (the minute line)
-			std::vector<int> lent;
-			for (const SLender& l : lenders) {
-				const int k = l.post;
-				if ((k >= 0) && (std::find(lent.begin(), lent.end(), k) == lent.end())) {
-					lent.push_back(k);
-				}
-			}
+			// The posts it took every picket from (the minute line; emptied once each)
 			int bare = 0;
 			for (int k : lent) {
 				size_t left = 0;
@@ -2109,10 +2094,10 @@ void CRaidDefence::Recruit(int frame)
 	};
 	std::vector<SCand> cands;
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::GUARD)) {
-		if (!isRaid || !IsFreeGuard(static_cast<CFGuardTask*>(t), frame)) {
+		CCircuitUnit* unit = isRaid ? GetFreeGuard(t, frame) : nullptr;
+		if (unit == nullptr) {
 			continue;
 		}
-		CCircuitUnit* unit = *t->GetAssignees().begin();
 		const float sec = GetSecTo(unit->GetPos(frame), unit->GetCircuitDef()->GetSpeed(), home);
 		if (sec <= maxSec) {
 			cands.push_back({t, sec});
@@ -2256,17 +2241,19 @@ void CRaidDefence::MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrd
 	}
 }
 
-bool CRaidDefence::IsFreeGuard(const CFGuardTask* guard, int frame) const
+CCircuitUnit* CRaidDefence::GetFreeGuard(IFighterTask* task, int frame) const
 {
-	// A raider guard tier 2 and converge may take: not busy with an enemy (interposing), of the roles, not scouting,
-	// and its vip clear of raids
+	// A guard's unit that tier 2 and converge may take: not busy with an enemy (interposing), of the roles, not
+	// scouting, and its vip clear of raids; nullptr: none
+	CFGuardTask* guard = static_cast<CFGuardTask*>(task);
 	if (guard->GetAssignees().empty() || guard->IsInterposing()) {
-		return false;
+		return nullptr;
 	}
 	CCircuitUnit* unit = *guard->GetAssignees().begin();
 	CAllyUnit* vip = circuit->GetFriendlyUnit(guard->GetVipId());
-	return IsRole(unit->GetCircuitDef()) && !circuit->GetMilitaryManager()->IsScouting(unit)
+	const bool isFree = IsRole(unit->GetCircuitDef()) && !circuit->GetMilitaryManager()->IsScouting(unit)
 			&& ((vip == nullptr) || !IsRaidNear(vip->GetPos(frame)));
+	return isFree ? unit : nullptr;
 }
 
 float CRaidDefence::GetGuardStrength(CCircuitUnit* unit) const
