@@ -97,8 +97,8 @@
 	// Mobile buildpower to metal income ratio
 	"buildpower": 1.3,
 
-        "buildpower_reclaim": {"ratio": 0.3, "since": 520},
-        "buildpower_army": {"ratio": 0.225, "since": 480},
+        "buildpower_reclaim": {"ratio": 0.4, "since": 400},
+        "buildpower_army": {"ratio": 0.225, "since": 400},
 
 	// build_sec: a multiplier on the 40 s cap on what is worth helping finish: a job can cost at most
 	// 40 x <multiplier> seconds of metal income (x ecoFactor). It applies to caretakers picking a unit to repair or
@@ -236,7 +236,7 @@
 	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
 	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor
 	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder 0 = off
-	"buildpower_spots": {"per_builder": 8, "max": 12},
+	"buildpower_spots": {"per_builder": 7, "max": 30},
 
 	// Construction order delay in seconds, -1 to disable
 	// [[<start_delay>, <start_time>], [<end_delay>, <end_time>]]

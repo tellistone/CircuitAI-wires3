@@ -23,7 +23,7 @@
 		//   if factory's builder unavailable in current frame: priority ~= map_percent * importance0 / 10 + random(-20..+20)
 		// During game: priority ~= map_percent * importance1 + random(-20..+20)
 		// importanceN = 1.0 by default if not set
-		"importance": [0.7, 0.2],
+		"importance": [0.72, 0.2],
 		"density_curve": [[6, 0.5], [32, 1.0]],
 
 		// 'require_energy' adds energy requirement for tierN (N>0): fallback to lowest tier on low energy
@@ -37,19 +37,19 @@
 
 		"land": {
 			// 0-8m Opening - Glaives & Warriors most important for scouting, map control and defence.
-			"tier0": [ 0.10,       0.90,        0.00,             0.00,         0.00,        0.00,           0.00,        0.00,         0.00,        0.00,          0.00],
+			"tier0": [ 0.00,       1.00,        0.00,             0.00,         0.00,        0.00,           0.00,        0.00,         0.00,        0.00,          0.00],
 
 			// 9-16m Early Game - Map control still important but move towards Scythe raiding and Riot defense from raider balls.
-			"tier1": [ 0.10,       0.00,        0.00,             0.67,         0.18,        0.05,           0.00,        0.00,         0.00,        0.00,          0.00],
+			"tier1": [ 0.00,       0.70,        0.00,             0.25,         0.05,        0.00,           0.00,        0.00,         0.00,        0.00,          0.00],
 
 			// 17-24m Expanding - Good size terriotiry now, so less scouting and begin producing a little assault/arty on the side.
-			"tier2": [ 0.10,       0.00,        0.00,             0.60,         0.10,        0.10,           0.00,        0.10,         0.00,        0.00,          0.00]
+			"tier2": [ 0.10,       0.5,        0.00,             0.3,         0.05,        0.15,           0.00,        0.10,         0.00,        0.00,          0.00]
 
 			// 25-32m Expansions meet - Economy can afford to begin producing in bulk so unit compositions alter.
-	//		"tier3": [ 0.10,       0.00,        0.10,             0.40,         0.10,        0.10,           0.05,        0.15,         0.00,        0.00,          0.00],
+	//		"tier3": [ 0.10,       0.30,        0.00,             0.00,         0.10,        0.37,           0.05,        0.12,         0.00,        0.00,          0.00],
 
 			// 33m -40m Solid Fronts - Now we stop raiding and start pushing.
-	//		"tier4": [ 0.10,       0.00,        0.10,             0.30,         0.10,        0.20,           0.00,        0.20,         0.00,        0.00,          0.00],
+	//		"tier4": [ 0.10,       0.00,        0.00,             0.00,         0.10,        0.60,           0.00,        0.20,         0.00,        0.00,          0.00],
 
 			// 41m - 56m Mid Game - we must have 2 facs by now, stop making balanced compositions and start being abusive.
 	//		"tier5": [ 0.10,       0.00,        0.10,             0.00,         0.00,        0.60,           0.00,        0.20,         0.00,        0.00,          0.00],
@@ -120,7 +120,7 @@
 	},
 
 	"factoryspider": {
-		"importance": [0.7, 0.7],
+		"importance": [0.8, 0.7],
 		"require_energy": false,
 
 		"income_tier": [16, 24, 32, 40, 56, 72, 100],
@@ -177,7 +177,7 @@
 	},
 
 	"factoryhover": {
-		"importance": [1.00, 1.1],
+		"importance": [11.00, 1.1],
 		"require_energy": false,
 
 		"income_tier": [16, 24, 32, 40, 56, 72, 100],
@@ -185,11 +185,11 @@
 		"unit":      ["hovercon", "hoverraid", "hoverskirm", "hoverassault", "hoverdepthcharge", "hoverriot", "hoverarty", "hoveraa", "hoverheavyraid"],
 		"land": {
 			// 0-8m Opening - Raiders and Riots
-			"tier0": [ 0.00,       0.66,        0.00,         0.00,           0.00,               0.00,        0.00,        0.00,        0.33],
+			"tier0": [ 0.00,       1.00,        0.00,         0.00,           0.00,               0.00,        0.00,        0.00,        0.00],
 			// 9-16m Early Game - Mostly Mace, some support
-			"tier1": [ 0.00,       0.50,        0.25,         0.00,           0.00,               0.00,        0.00,        0.00,        0.25],
+			"tier1": [ 0.00,       0.00,        0.50,         0.00,           0.00,               0.00,        0.00,        0.00,        0.50],
 			// 17-24m Expanding - MAXIMUM OP Scalpel time
-			"tier2": [ 0.05,       0.25,        0.40,         0.10,           0.00,               0.10,        0.00,        0.00,        0.10],
+			"tier2": [ 0.05,       0.00,        0.66,         0.33,           0.00,               0.10,        0.00,        0.00,        0.00],
 			// 25-32m Expansions meet - Mix in some Halberds
 			"tier3": [ 0.10,       0.00,        0.40,         0.30,           0.00,               0.10,        0.10,        0.00,        0.00],
 			// 33m -40m Solid Fronts - 	More Halberd and Pene
