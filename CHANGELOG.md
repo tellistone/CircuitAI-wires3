@@ -7,6 +7,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Converge also borrows raider guards (`quota.raid_defence.converge_guards`, new; shipped true, default false).**
+  A converge took only the pickets of other posts. It now also takes the free raider guards, the same ones tier 2
+  recruiting may take while a raid is on: a guard of the roles, not scouting, not busy with an enemy near its
+  constructor, and whose constructor no raid is near. As with pickets, a guard counts toward the converge only if it
+  gets to the site in time (the raid's arrival plus `dwell_share` of its time on target). A guard taken leaves its
+  guard slot and stays in raid defence as a picket once the converge ends, as a recruited guard does. Recruiting and
+  converge now share one guard check (`IsFreeGuard`) and one take function (`TakeFrom`).
+
 - **Attack groups keep their line instead of bunching on one point or arriving in a column.**
   - **Waiting near the enemy:** with an enemy in sight the line still waits for units behind, but walks on at half
     its top speed at least (`formation.sight_pace`, new, 0.5). Before, it didn't wait at all, so units of the line's

@@ -1158,13 +1158,14 @@ void CRaidDefence::UpdateConverge(int frame)
 {
 	// A tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time (its
 	// pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
-	// soonest), those that get to the site before it first (or within dwell_share of its time to kill the site's
-	// statics: GetDwellSec), till the site holds cof_ideal or none is left in time; not when all of them would leave
-	// it under cof_attack (the pickets keep their own escape). They are a detachment: they head for the post of the
-	// attractive site the raid reaches soonest (it follows the raid, switching site once another is FOLLOW_SEC sooner)
-	// and fight the raid; back to the posts (UpdatePickets: free, with escape, once calm) once it is gone, untracked,
-	// left to the strongpoints or no longer beaten by all of them (COF under cof_fight where it is). That raid gets no
-	// new converge for converge_cooldown_sec
+	// soonest), and with converge_guards the free raider guards (GetFreeGuard: as tier 2 takes them), those that get to
+	// the site before it first (or within dwell_share of its time to kill the site's statics: GetDwellSec), till the
+	// site holds cof_ideal or none is left in time; not when all of them would leave it under cof_attack (the pickets
+	// keep their own escape). They are a detachment: they head for the post of the attractive site the raid reaches
+	// soonest (it follows the raid, switching site once another is FOLLOW_SEC sooner) and fight the raid; back to the
+	// posts (UpdatePickets: free, with escape, once calm) once it is gone, untracked, left to the strongpoints or no
+	// longer beaten by all of them (COF under cof_fight where it is). That raid gets no new converge for
+	// converge_cooldown_sec
 	for (auto it = detachments.begin(); it != detachments.end();) {
 		const int id = it->first;
 		float total = 0.f;
@@ -1226,11 +1227,20 @@ void CRaidDefence::UpdateConverge(int frame)
 			note(r, i, utils::string_format("its post holds it (%.1f of force %.1f)", held, r.force));
 			continue;
 		}
-		std::vector<std::pair<float, const SGroup*>> lenders;  // arrival, picket group
+		std::vector<std::pair<float, IFighterTask*>> lenders;  // arrival, picket group or guard
+		std::vector<int> lent;  // the posts it may take pickets from (the minute line)
 		const float deadline = r.siteSec[i] + GetDwellSec(r, s);  // the raid there, and its time on target
 		float total = 0.f;
 		float raided = 0.f;  // debug: pickets left out at raided posts ...
 		float slow = 0.f;  // ... and too slow to beat the raid there
+		auto lend = [&](IFighterTask* task, float sec, float strength) {
+			if (sec < deadline) {
+				lenders.push_back({sec, task});
+				total += strength;
+			} else {
+				slow += strength;
+			}
+		};
 		for (const SGroup& g : groups) {
 			const int k = PostOf(g);
 			if ((k < 0) || g.isFleeing || g.task->IsDead()) {
@@ -1240,12 +1250,13 @@ void CRaidDefence::UpdateConverge(int frame)
 				raided += (k != i) ? g.strength : 0.f;
 				continue;
 			}
-			const float sec = GetArriveSec(s, g.pos, g.task->GetLowestSpeed());
-			if (sec < deadline) {
-				lenders.push_back({sec, &g});
-				total += g.strength;
-			} else {
-				slow += g.strength;
+			lend(g.task, GetArriveSec(s, g.pos, g.task->GetLowestSpeed()), g.strength);
+			lent.push_back(k);
+		}
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::GUARD)) {
+			CCircuitUnit* unit = cfg.isConvergeGuards ? GetFreeGuard(t, frame) : nullptr;
+			if (unit != nullptr) {
+				lend(t, GetArriveSec(s, unit), GetGuardStrength(unit));
 			}
 		}
 		if (held + total < cfg.cofAttack * r.force) {
@@ -1254,20 +1265,13 @@ void CRaidDefence::UpdateConverge(int frame)
 			continue;
 		}
 		std::sort(lenders.begin(), lenders.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-		std::vector<const SGroup*> from;
+		std::vector<IFighterTask*> from;
 		for (const auto& l : lenders) {
 			from.push_back(l.second);
 		}
 		const float taken = Detach(r, from, s, cfg.cofIdeal * r.force - held, frame);
 		if (taken > 0.f) {
-			// The lenders' posts it took every picket from (the minute line)
-			std::vector<int> lent;
-			for (const SGroup* g : from) {
-				const int k = PostOf(*g);
-				if (std::find(lent.begin(), lent.end(), k) == lent.end()) {
-					lent.push_back(k);
-				}
-			}
+			// The posts it took every picket from (the minute line; emptied once each)
 			int bare = 0;
 			for (int k : lent) {
 				size_t left = 0;
@@ -1280,24 +1284,24 @@ void CRaidDefence::UpdateConverge(int frame)
 				}
 			}
 			++convergeStarts;
-			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts, "
-					"%i of them emptied", r.id, r.force, s.id, held, taken, bare);
+			circuit->DLOG("RAIDDEF converge #%i: raid (force %.1f) on site #%i (held %.1f), %.1f from other posts and "
+					"guards, %i posts emptied", r.id, r.force, s.id, held, taken, bare);
 		} else {
 			note(r, i, "no units to take");
 		}
 	}
 }
 
-float CRaidDefence::Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need,
+float CRaidDefence::Detach(const SRaid& r, const std::vector<IFighterTask*>& from, const SSite& site, float need,
 		int frame)
 {
-	// A detachment against r of the groups from, in that order (each its units nearest the site), till it takes need:
+	// A detachment against r of the groups and guards from, in that order (TakeFrom), till it takes need:
 	// it heads for the site's post and fights r (the plan's fight: their escape off). The strength taken; 0: none
 	std::vector<CCircuitUnit*> units;
 	float taken = 0.f;
 	for (size_t k = 0; (k < from.size()) && (taken < need); ++k) {
 		float strength;
-		const std::vector<CCircuitUnit*> some = TakeUnits(from[k]->task, site.pos, need - taken, 1.f, strength);
+		const std::vector<CCircuitUnit*> some = TakeFrom(from[k], site.pos, need - taken, 1.f, strength);
 		units.insert(units.end(), some.begin(), some.end());
 		taken += strength;
 	}
@@ -2090,15 +2094,13 @@ void CRaidDefence::Recruit(int frame)
 	};
 	std::vector<SCand> cands;
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::GUARD)) {
-		CFGuardTask* guard = static_cast<CFGuardTask*>(t);
-		if (!isRaid || guard->GetAssignees().empty() || guard->IsInterposing()) {  // interposing: busy with an enemy
+		CCircuitUnit* unit = isRaid ? GetFreeGuard(t, frame) : nullptr;
+		if (unit == nullptr) {
 			continue;
 		}
-		CCircuitUnit* unit = *guard->GetAssignees().begin();
-		CAllyUnit* vip = circuit->GetFriendlyUnit(guard->GetVipId());
 		const float sec = GetSecTo(unit->GetPos(frame), unit->GetCircuitDef()->GetSpeed(), home);
-		if (isFree(unit) && (sec <= maxSec) && ((vip == nullptr) || !IsRaidNear(vip->GetPos(frame)))) {
-			cands.push_back({guard, sec});
+		if (sec <= maxSec) {
+			cands.push_back({t, sec});
 		}
 	}
 	for (IFighterTask* t : militaryMgr->GetTasks(IFighterTask::FightType::RAID)) {
@@ -2124,13 +2126,7 @@ void CRaidDefence::Recruit(int frame)
 			break;
 		}
 		float strength;
-		std::vector<CCircuitUnit*> units;
-		if (c.group->GetFightType() == IFighterTask::FightType::GUARD) {
-			units.assign(c.group->GetAssignees().begin(), c.group->GetAssignees().end());
-			strength = (oneOurs > 0.f) ? oneOurs : GetOurPower(units.front());
-		} else {
-			units = TakeUnits(static_cast<ISquadTask*>(c.group), home, shortfall, WHOLE_GROUP_MOD, strength);
-		}
+		const std::vector<CCircuitUnit*> units = TakeFrom(c.group, home, shortfall, WHOLE_GROUP_MOD, strength);
 		const size_t total = c.group->GetAssignees().size();
 		MoveUnits(units, order);
 		reserveR += strength;
@@ -2243,6 +2239,38 @@ void CRaidDefence::MoveUnits(const std::vector<CCircuitUnit*>& units, const SOrd
 		}
 		militaryMgr->AssignTask(unit, host);  // the last unit leaving ends its old group
 	}
+}
+
+CCircuitUnit* CRaidDefence::GetFreeGuard(IFighterTask* task, int frame) const
+{
+	// A guard's unit that tier 2 and converge may take: not busy with an enemy (interposing), of the roles, not
+	// scouting, and its vip clear of raids; nullptr: none
+	CFGuardTask* guard = static_cast<CFGuardTask*>(task);
+	if (guard->GetAssignees().empty() || guard->IsInterposing()) {
+		return nullptr;
+	}
+	CCircuitUnit* unit = *guard->GetAssignees().begin();
+	CAllyUnit* vip = circuit->GetFriendlyUnit(guard->GetVipId());
+	const bool isFree = IsRole(unit->GetCircuitDef()) && !circuit->GetMilitaryManager()->IsScouting(unit)
+			&& ((vip == nullptr) || !IsRaidNear(vip->GetPos(frame)));
+	return isFree ? unit : nullptr;
+}
+
+float CRaidDefence::GetGuardStrength(CCircuitUnit* unit) const
+{
+	return (oneOurs > 0.f) ? oneOurs : GetOurPower(unit);
+}
+
+std::vector<CCircuitUnit*> CRaidDefence::TakeFrom(IFighterTask* task, const AIFloat3& pos, float need, float wholeMod,
+		float& outStrength) const
+{
+	// A guard's units (GetGuardStrength), else a squad's (TakeUnits)
+	if (task->GetFightType() != IFighterTask::FightType::GUARD) {
+		return TakeUnits(static_cast<ISquadTask*>(task), pos, need, wholeMod, outStrength);
+	}
+	std::vector<CCircuitUnit*> units(task->GetAssignees().begin(), task->GetAssignees().end());
+	outStrength = GetGuardStrength(units.front());
+	return units;
 }
 
 std::vector<CCircuitUnit*> CRaidDefence::TakeUnits(ISquadTask* group, const AIFloat3& pos, float need, float wholeMod,
