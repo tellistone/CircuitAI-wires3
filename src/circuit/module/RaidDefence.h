@@ -29,6 +29,7 @@ class CCircuitAI;
 class CCircuitUnit;
 class CEnemyInfo;
 class CEnemyUnit;
+class CFGuardTask;
 class CRaidDefendTask;
 class IFighterTask;
 class ISquadTask;
@@ -96,15 +97,16 @@ class ISquadTask;
  * attack that raid once it is tracked, and keep their own escape; they count at the site if interposed in time.
  * Converge: a tracked raid (not a rush) whose attractive site it reaches soonest holds under cof_ideal of it in time
  * (its pickets, cover, anchors and commander) gets the pickets of the other posts (not one a tracked raid reaches
- * soonest), those that get to the site before it first (or within dwell_share of its time to kill the site's statics:
- * GetDwellSec), till the site holds cof_ideal or none is left in time; not when all of them would leave it under
- * cof_attack. They are a detachment: they head for the post of the attractive site the raid reaches soonest (switching
- * once another is FOLLOW_SEC sooner) and may attack the raid, a fight the plan ordered (their escape off), till it is
- * gone, untracked or left to the strongpoints (COF without us of cof_attack while it isn't hitting our assets), or they
- * no longer hold cof_fight against it where it is; then a plain order (their escape back) till dealt to the posts, and
- * that raid gets no new converge for converge_cooldown_sec. The minute line counts the converges and the posts they
- * took every picket from that the deal left without one. A rush: only engaged at a strongpoint, while the set piece
- * isn't on it.
+ * soonest), and with converge_guards the free raider guards (tier 2's: their vip clear of raids; they stay in the plan
+ * as pickets after), those that get to the site before it first (or within dwell_share of its time to kill the site's
+ * statics: GetDwellSec), till the site holds cof_ideal or none is left in time; not when all of them would leave it
+ * under cof_attack. They are a detachment: they head for the post of the attractive site the raid reaches soonest
+ * (switching once another is FOLLOW_SEC sooner) and may attack the raid, a fight the plan ordered (their escape off),
+ * till it is gone, untracked or left to the strongpoints (COF without us of cof_attack while it isn't hitting our
+ * assets), or they no longer hold cof_fight against it where it is; then a plain order (their escape back) till dealt
+ * to the posts, and that raid gets no new converge for converge_cooldown_sec. The minute line counts the converges and
+ * the posts they took every picket from that the deal left without one. A rush: only engaged at a strongpoint, while
+ * the set piece isn't on it.
  * - Orders (CRaidDefendTask::SetOrder): the goal, the raid it may attack, a fight the plan ordered, and the boost: the
  *   strength the plan counts at the goal over its own (within FIGHT_RADIUS; changed by BOOST_CHANGE), a third source
  *   in CMilitaryManager::GetCommitBoost. A detachment's count there has the raided site's pickets. Shared fights: each
@@ -219,6 +221,8 @@ public:
 		// dwell_share: a converge's lenders may get to the site this share of the raid's time to kill all of its
 		// statics after the raid does (it stands there to shoot them); 0: before the raid
 		float dwellShare = 0.5f;
+		// converge_guards: a converge also takes the free raider guards (as tier 2 does), not only other posts' pickets
+		bool isConvergeGuards = false;
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
@@ -534,7 +538,7 @@ private:
 	int FindSoonestHeld(const SRaid& r) const;  // the attractive site it reaches soonest; -1: none
 	float GetDwellSec(const SRaid& r, const SSite& site) const;  // dwell_share x its time to kill the site's statics
 	void UpdateConverge(int frame);
-	float Detach(const SRaid& r, const std::vector<const SGroup*>& from, const SSite& site, float need, int frame);
+	float Detach(const SRaid& r, const std::vector<IFighterTask*>& from, const SSite& site, float need, int frame);
 	void UpdatePickets();
 	std::vector<float> GetPicketShares(const std::vector<int>& posts) const;  // by site; concentration
 	// Its calm picket nearest pos, not one of skip; nullptr: none
@@ -581,6 +585,11 @@ private:
 			const std::vector<CCircuitUnit*>& moving = {});
 	std::vector<CCircuitUnit*> TakeUnits(ISquadTask* group, const springai::AIFloat3& pos, float need, float wholeMod,
 			float& outStrength) const;
+	// A guard's units, else a squad's (TakeUnits)
+	std::vector<CCircuitUnit*> TakeFrom(IFighterTask* task, const springai::AIFloat3& pos, float need, float wholeMod,
+			float& outStrength) const;
+	bool IsFreeGuard(const CFGuardTask* guard, int frame) const;  // a raider guard tier 2 and converge may take
+	float GetGuardStrength(CCircuitUnit* unit) const;  // a guard's unit, in our raiders' mean (oneOurs)
 	bool IsReleased(const CCircuitUnit* unit, int frame) const;  // released within RELEASE_IMMUNE_FRAMES
 
 	void LogState(int frame);
