@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Porc mode can be turned off (`porcupine.porc_mode`, new in build_chain.json; shipped false, default true).**
+  Porc mode gave a cluster the whole `porcupine.land`/`water` list as a chain of towers when its mex spot was richer
+  than average or 2+ neighbouring clusters were threatened. With it off, every cluster gets only its preventive roll
+  (`porcupine.prevent` and its curves); the turret picker, base timetable, hubs and the rest are unchanged.
+
 - **The turret picker, the creep and cornered builders no longer wait out metal stalls.** A constructor used to skip every picker
   caller (after flee, near enemy, short choke, enemy line, artillery) and every creep step while metal was stalling.
   An economy that spends its income stalls nearly all game, so they seldom ran. Now only the turret account

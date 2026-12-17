@@ -1167,6 +1167,7 @@ private:
 		bool isGeo;  // porcupine.geo: geothermal vents are defended like mex clusters
 		bool isOwnOnly;  // porcupine.own_clusters: team games, towers only on clusters we own (IsOurCluster)
 		bool isAllyCover;  // porcupine.ally_cover: built towers near a cluster count towards its preventive total
+		bool isPorcMode;  // porcupine.porc_mode: false = a cluster never gets its whole list, only preventive towers
 	} prevent;
 	// porcupine.own_clusters: in team games only clusters we own (CMetalManager::GetClusterOwner) get towers;
 	// isFreeOurs: one nobody owns counts too
