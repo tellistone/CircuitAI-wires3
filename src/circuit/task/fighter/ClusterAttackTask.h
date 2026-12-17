@@ -30,6 +30,10 @@ class CClusterAttackTask: public CAttackTask {
 public:
 	enum class Verdict: char {HOLD = 0, FIGHT, FALL_BACK};
 	static const char* VerdictName(Verdict v);
+	// May a unit of this type go after that enemy, by the attack group's target rules: a type its weapons target and
+	// it may chase (Zero-K's noChaseCategory keeps ground units off planes), a flier only with anti-air, a mobile one
+	// not by an anti-static unit. An unknown blip (edef nullptr): yes
+	static bool CanGoAfter(const CCircuitDef* cdef, const CCircuitDef* edef);
 
 	// The planner's latest judgement and the cluster's state (CClusterPlanner)
 	struct SView {

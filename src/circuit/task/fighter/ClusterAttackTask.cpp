@@ -16,6 +16,8 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include "spring/SpringMap.h"
+
 namespace circuit {
 
 using namespace springai;
@@ -26,6 +28,7 @@ const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the la
 const int   FALLBACK_RESEND   = FRAMES_PER_SEC * 2;  // else the move is sent again this often
 const float PICK_STICK        = 1.25f;  // the current target's score counts this much more (no flicker)
 const float PICK_DIST         = 400.f;  // a target's score halves at this distance from the centre
+const float PICK_HIT_SHARE    = 0.5f;   // a target: one the units holding this share of the strength can go after
 }  // namespace
 
 const char* CClusterAttackTask::VerdictName(Verdict v)
@@ -165,11 +168,31 @@ void CClusterAttackTask::FallBack(int frame)
 	}
 }
 
+bool CClusterAttackTask::CanGoAfter(const CCircuitDef* cdef, const CCircuitDef* edef)
+{
+	if (edef == nullptr) {
+		return true;
+	}
+	const int ecat = edef->GetCategory();
+	return ((cdef->GetTargetCategory() & ecat) != 0) && ((cdef->GetNoChaseCategory() & ecat) == 0)
+		&& !(edef->IsAbleToFly() && !cdef->HasAntiAir()) && !(cdef->IsAttrAntiStat() && edef->IsMobile());
+}
+
 CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
+	CMap* map = circuit->GetMap();
 	const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
+	// Its fighters' strength: not unarmed or anti-air only units (the planner's escorts), whose weapons don't make the
+	// group's target
+	float total = 0.f;
+	for (CCircuitUnit* unit : units) {
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if (IsArmedUnit(cdef) && !IsAntiAirOnly(cdef)) {
+			total += cdef->GetPower() + 1e-3f;
+		}
+	}
 	CEnemyInfo* best = nullptr;
 	float bestScore = 0.f;
 	for (ICoreUnit::Id id : view.reach) {
@@ -180,9 +203,21 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 			continue;
 		}
 		CCircuitDef* edef = enemy->GetCircuitDef();
-		const CCircuitDef::RangeType rt = CCircuitDef::GetRangeType(edef, enemy->GetPos());
-		if (std::none_of(units.begin(), units.end(), [rt](CCircuitUnit* u) { return u->GetFireRange(rt) > 0.f; })) {
-			continue;  // nobody can hit it (a flier, a diver)
+		const AIFloat3& ePos = enemy->GetPos();
+		const CCircuitDef::RangeType rt = CCircuitDef::GetRangeType(edef, ePos);
+		// Most of the fighters can go after it and reach it: never a flier only an escort or one unit can shoot at, nor
+		// one higher up than their weapons reach
+		const float height = ((edef != nullptr) && edef->IsAbleToFly()) ? ePos.y - map->GetElevationAt(ePos.x, ePos.z) : 0.f;
+		float hit = 0.f;
+		for (CCircuitUnit* unit : units) {
+			const CCircuitDef* cdef = unit->GetCircuitDef();
+			const float range = unit->GetFireRange(rt);
+			if (IsArmedUnit(cdef) && !IsAntiAirOnly(cdef) && (range > 0.f) && (height <= range) && CanGoAfter(cdef, edef)) {
+				hit += cdef->GetPower() + 1e-3f;
+			}
+		}
+		if ((hit <= 0.f) || (hit < PICK_HIT_SHARE * total)) {
+			continue;
 		}
 		float value = (edef != nullptr) ? std::max(edef->GetCostM(), 10.f) : 50.f;
 		if (enemy->GetThreat() > 0.f) {

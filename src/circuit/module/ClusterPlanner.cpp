@@ -593,8 +593,8 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 			continue;
 		}
 		const float myRange = m.ranges[f.rangeType];
-		if (myRange <= 0.f) {
-			continue;  // it can't hit that one (a flier over a ground-only unit, a diver)
+		if ((myRange <= 0.f) || !CClusterAttackTask::CanGoAfter(m.unit->GetCircuitDef(), f.info->GetCircuitDef())) {
+			continue;  // it can't hit that one or may not go after it (a flier over a ground-only unit, a plane, a diver)
 		}
 		const float sqDist = m.pos.SqDistance2D(f.pos);
 		if (m.isComm) {
@@ -974,7 +974,10 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 		for (size_t i : members) {
 			const SMate& m = mates[i];
 			const float myRange = m.ranges[f.rangeType];
-			if (myRange <= 0.f) {
+			// Escorts' weapons (anti-air only) don't make the fight; nor an enemy we may not go after (a plane)
+			if (m.isEscort || (myRange <= 0.f)
+				|| !CClusterAttackTask::CanGoAfter(m.unit->GetCircuitDef(), f.info->GetCircuitDef()))
+			{
 				continue;
 			}
 			const float reach = std::max(myRange, f.range) + reachSec * (m.speed + f.speed);
