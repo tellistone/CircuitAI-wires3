@@ -71,6 +71,8 @@ public:
 		float releaseSec = 1.f;  // no member near an enemy this long: release
 		bool isDraw = true;  // the debug view (with debug_log)
 		bool isOneSquad = false;  // one_squad: a contact within one squad forms a cluster too (else it fights as itself)
+		float maxRadius = 800.f;  // max_radius: its units within this of its contact (members: KEEP_RADIUS x)
+		float nearRange = 600.f;  // near_range: our weapon range counts toward being near an enemy up to this
 	};
 
 	CClusterPlanner(CCircuitAI* circuit, const SConfig& cfg);

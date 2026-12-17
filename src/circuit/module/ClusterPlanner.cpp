@@ -52,6 +52,7 @@ const float CORNER_KEEP    = 1.5f;  // a cornered cluster stays cornered until i
 const int   HOLD_FRAMES    = FRAMES_PER_SEC * 1;  // a HOLD's enemies held as targets this long (renewed each pass)
 const int   RAID_HELD_FRAMES = FRAMES_PER_SEC * 5;  // at release: what its units fled from, held by a raid or scout task
 const float TURRET_MARGIN  = 64.f;  // a fallback point stays this far outside every enemy turret's range
+const float KEEP_RADIUS    = 1.25f; // a member stays in its cluster within this x max_radius of the contact (no flicker)
 const float FALLBACK_ARRIVE = 200.f;  // the centre this near its fallback point: reached, the next one
 const size_t FALLBACK_CANDS = 24;   // fallback candidates judged, nearest first
 const float FALLBACK_TIE   = 0.05f; // scores this close: the nearer point
@@ -601,10 +602,13 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		if (!f.isNearSource) {
 			continue;
 		}
-		const float myRange = m.ranges[f.rangeType];
-		if ((myRange <= 0.f) || !CClusterAttackTask::CanGoAfter(m.unit->GetCircuitDef(), f.info->GetCircuitDef())) {
+		if ((m.ranges[f.rangeType] <= 0.f)
+			|| !CClusterAttackTask::CanGoAfter(m.unit->GetCircuitDef(), f.info->GetCircuitDef()))
+		{
 			continue;  // it can't hit that one or may not go after it (a flier over a ground-only unit, a plane, a diver)
 		}
+		// Up to near_range: a long-range unit shooting from afar is in no close fight (it joins when close to others)
+		const float myRange = std::min(m.ranges[f.rangeType], cfg.nearRange);
 		const float sqDist = m.pos.SqDistance2D(f.pos);
 		if (m.isComm) {
 			if (sqDist <= SQUARE(myRange)) {  // the commander: only within its own weapon range
@@ -663,10 +667,18 @@ void CClusterPlanner::BuildComps(int frame)
 			}
 		}
 	}
-	// Union-find over the eligible: linked within join_sec at the combined speed (keep_sec within one cluster), on the
-	// same move area both ways; everyone in a cluster that falls back stays together
+	std::vector<size_t> elig;
+	for (size_t i = 0; i < n; ++i) {
+		if (isEligible[i]) {
+			elig.push_back(i);
+		}
+	}
+	// Union-find over a pool: linked within join_sec at the combined speed (keep_sec within one cluster), on the same
+	// move area both ways; everyone in a cluster that falls back stays together. Then each component of 2 units or more,
+	// with a seed or a kept cluster's members, is held to max_radius around its contact (its near units' strength-
+	// weighted centre; all of its units' if none is near): a member of a cluster stays within KEEP_RADIUS x that. A
+	// chain of units across the map is no cluster: what falls outside goes into outLeft
 	std::vector<size_t> parent(n);
-	std::iota(parent.begin(), parent.end(), 0);
 	auto find = [&parent](size_t x) {
 		while (parent[x] != x) {
 			parent[x] = parent[parent[x]];
@@ -681,59 +693,92 @@ void CClusterPlanner::BuildComps(int frame)
 			parent[b] = a;
 		}
 	};
-	std::vector<size_t> elig;
-	for (size_t i = 0; i < n; ++i) {
-		if (isEligible[i]) {
-			elig.push_back(i);
+	auto formComps = [&](const std::vector<size_t>& pool, std::vector<size_t>& outLeft) {
+		for (size_t i : pool) {
+			parent[i] = i;
 		}
-	}
-	for (size_t a = 0; a < elig.size(); ++a) {
-		const SMate& ma = mates[elig[a]];
-		for (size_t b = a + 1; b < elig.size(); ++b) {
-			const SMate& mb = mates[elig[b]];
-			const bool isSame = (ma.cluster != nullptr) && (ma.cluster == mb.cluster);
-			if (isSame && (ma.cluster->GetView().verdict == Verdict::FALL_BACK)) {
-				unite(elig[a], elig[b]);  // nobody leaves a cluster that falls back
+		for (size_t a = 0; a < pool.size(); ++a) {
+			const SMate& ma = mates[pool[a]];
+			for (size_t b = a + 1; b < pool.size(); ++b) {
+				const SMate& mb = mates[pool[b]];
+				const bool isSame = (ma.cluster != nullptr) && (ma.cluster == mb.cluster);
+				if (isSame && (ma.cluster->GetView().verdict == Verdict::FALL_BACK)) {
+					unite(pool[a], pool[b]);  // nobody leaves a cluster that falls back (but by max_radius)
+					continue;
+				}
+				if (ma.isComm && mb.isComm) {
+					continue;
+				}
+				const float sec = isSame ? cfg.keepSec : cfg.joinSec;
+				if ((ma.pos.SqDistance2D(mb.pos) > SQUARE(sec * (ma.speed + mb.speed)))
+					|| !terrainMgr->CanMoveToPos(ma.unit->GetArea(), mb.pos)
+					|| !terrainMgr->CanMoveToPos(mb.unit->GetArea(), ma.pos))
+				{
+					continue;
+				}
+				unite(pool[a], pool[b]);
+			}
+		}
+		std::map<size_t, size_t> rootComp;
+		std::vector<std::vector<size_t>> groups;
+		for (size_t i : pool) {
+			const size_t root = find(i);
+			auto it = rootComp.find(root);
+			if (it == rootComp.end()) {
+				it = rootComp.emplace(root, groups.size()).first;
+				groups.emplace_back();
+			}
+			groups[it->second].push_back(i);
+		}
+		for (const std::vector<size_t>& group : groups) {
+			if (group.size() < 2) {
 				continue;
 			}
-			if (ma.isComm && mb.isComm) {
+			// The contact
+			AIFloat3 anchor(ZeroVector);
+			float weight = 0.f;
+			for (const bool isNearOnly : {true, false}) {
+				for (size_t i : group) {
+					if (!isNearOnly || mates[i].isNear) {
+						const float w = mates[i].power + 0.1f;
+						anchor += mates[i].pos * w;
+						weight += w;
+					}
+				}
+				if (weight > 0.f) {
+					break;
+				}
+			}
+			anchor /= weight;
+			SComp comp;
+			for (size_t i : group) {
+				const SMate& m = mates[i];
+				const float radius = (m.cluster != nullptr) ? cfg.maxRadius * KEEP_RADIUS : cfg.maxRadius;
+				if (m.pos.SqDistance2D(anchor) > SQUARE(radius)) {
+					outLeft.push_back(i);
+					continue;
+				}
+				comp.mates.push_back(i);
+				comp.hasSeed |= m.isNear;
+				comp.isKept |= isKept(m.cluster);
+				comp.strength += m.power;
+			}
+			if ((comp.mates.size() < 2) || !(comp.hasSeed || comp.isKept)) {
 				continue;
 			}
-			const float sec = isSame ? cfg.keepSec : cfg.joinSec;
-			if ((ma.pos.SqDistance2D(mb.pos) > SQUARE(sec * (ma.speed + mb.speed)))
-				|| !terrainMgr->CanMoveToPos(ma.unit->GetArea(), mb.pos)
-				|| !terrainMgr->CanMoveToPos(mb.unit->GetArea(), ma.pos))
-			{
-				continue;
+			const int c = static_cast<int>(comps.size());
+			for (size_t i : comp.mates) {
+				mates[i].comp = c;
 			}
-			unite(elig[a], elig[b]);
+			comps.push_back(std::move(comp));
 		}
-	}
-	// Components: 2 units or more, with a seed or a kept cluster's members
-	std::map<size_t, size_t> rootComp;
-	std::vector<SComp> all;
-	for (size_t i : elig) {
-		const size_t root = find(i);
-		auto it = rootComp.find(root);
-		if (it == rootComp.end()) {
-			it = rootComp.emplace(root, all.size()).first;
-			all.push_back(SComp());
-		}
-		SComp& comp = all[it->second];
-		comp.mates.push_back(i);
-		comp.hasSeed |= mates[i].isNear;
-		comp.isKept |= isKept(mates[i].cluster);
-		comp.strength += mates[i].power;
-	}
-	for (SComp& comp : all) {
-		if ((comp.mates.size() < 2) || !(comp.hasSeed || comp.isKept)) {
-			continue;
-		}
-		const int c = static_cast<int>(comps.size());
-		for (size_t i : comp.mates) {
-			mates[i].comp = c;
-		}
-		comps.push_back(std::move(comp));
+	};
+	// Twice: the units a component left out can make their own (a second contact along a chain)
+	std::vector<size_t> left;
+	formComps(elig, left);
+	if (left.size() >= 2) {
+		std::vector<size_t> rest;
+		formComps(left, rest);
 	}
 }
 
@@ -989,7 +1034,8 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 			{
 				continue;
 			}
-			const float reach = std::max(myRange, f.range) + reachSec * (m.speed + f.speed);
+			// Our range up to near_range, as for being near: what a long-range member alone reaches holds no cluster
+			const float reach = std::max(std::min(myRange, cfg.nearRange), f.range) + reachSec * (m.speed + f.speed);
 			if (m.pos.SqDistance2D(f.pos) <= SQUARE(reach)) {
 				isReach = true;
 				break;
