@@ -1626,6 +1626,7 @@ void CMilitaryManager::ReadConfig()
 		prevent.isGeo = porc.get("geo", false).asBool();
 		prevent.isOwnOnly = porc.get("own_clusters", true).asBool();
 		prevent.isAllyCover = porc.get("ally_cover", true).asBool();
+		prevent.isPorcMode = porc.get("porc_mode", true).asBool();
 		// Missing or [] = x1
 		std::vector<std::pair<float, float>> mapCurve;
 		ReadCurve(porc["prevent_map"], "porcupine.prevent_map", "map area per player", mapCurve);
@@ -2742,14 +2743,15 @@ void CMilitaryManager::MakeDefence(int cluster, const AIFloat3& pos, CCircuitDef
 		return;
 	}
 
-	// Front-line porc. A first mex job books only the preventive roll: porc mode waits for the mex (its chain)
-	bool isPorc = !isFirstMex && (mm->GetMaxIncome() > mm->GetAvgIncome() + 1.f);
+	// Front-line porc. A first mex job books only the preventive roll: porc mode waits for the mex (its chain).
+	// porcupine.porc_mode false: never, every cluster gets its preventive roll only
+	bool isPorc = prevent.isPorcMode && !isFirstMex && (mm->GetMaxIncome() > mm->GetAvgIncome() + 1.f);
 	if (isPorc) {
 		const float income = (mm->GetAvgIncome() + mm->GetMaxIncome()) * 0.5f;
 		int spotId = mm->FindNearestSpot(pos);
 		isPorc = mm->GetSpots()[spotId].income > income;
 	}
-	if (!isPorc && !isFirstMex) {
+	if (prevent.isPorcMode && !isPorc && !isFirstMex) {
 		unsigned threatCount = 0;
 		CThreatMap* threatMap = circuit->GetThreatMap();
 		const CMetalData::Clusters& clusters = mm->GetClusters();
@@ -3000,7 +3002,8 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 	}
 	UpdateTurretBudget();
 	STurretBudget& b = turretBudget;
-	const float cost = def->GetCostM();
+	// turret.enemy_line_budget: an order on the enemy line is charged that share of its cost (a TurretScope's mod)
+	const float cost = def->GetCostM() * turretChargeMod;
 	b.spent[static_cast<int>(turretSpend)] += cost;
 	if (turretSpend == TurretSpend::PREVENT) {
 		return;  // free

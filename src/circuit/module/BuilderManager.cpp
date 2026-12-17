@@ -3283,8 +3283,8 @@ bool CBuilderManager::GetProtectMeet(CCircuitUnit* unit, AIFloat3& outPos) const
 
 bool CBuilderManager::IsFinishingDefence(CCircuitUnit* unit, const SCommState* state) const
 {
-	return (state != nullptr) && (state->cornerTask != nullptr) && (unit->GetTask() == state->cornerTask)
-		&& !IsMetalStalling();
+	// No metal-stall release: the economy stalls nearly always, and the tower is the builder's cover
+	return (state != nullptr) && (state->cornerTask != nullptr) && (unit->GetTask() == state->cornerTask);
 }
 
 bool CBuilderManager::IsMetalStalling() const
@@ -3343,13 +3343,13 @@ IBuilderTask* CBuilderManager::MakeCommDefence(CCircuitUnit* unit, SCommState* s
 {
 	// The defence adds the cover (GetCommCover counts finished static defences) that lets the builder stay.
 	// A commander shoots while it builds. One at a time: an unfinished one nearby is helped rather than a new one
-	// queued. None while metal is short (a commander: IsMetalEmpty; other builders: IsMetalStalling): it would
-	// stand nanolathing a frame that never finishes.
+	// queued. Not held back while metal is short: the economy stalls nearly always, and the tower is the builder's
+	// cover.
 	// Other builders also help one started in the danger's flee zone on their side of it (no nearer the danger than
 	// they are, and nearer them than the danger), only help or build one that can hit the danger and outranges it
 	// from behind them (else none), and keep it as cornerTask, to finish it (StartCommFlee)
 	const bool isBuilder = !state->IsComm();
-	if (IsBuildingDefence(unit) || (isBuilder ? IsMetalStalling() : circuit->GetEconomyManager()->IsMetalEmpty())) {
+	if (IsBuildingDefence(unit)) {
 		return nullptr;
 	}
 	const int frame = circuit->GetLastFrame();
@@ -3537,7 +3537,7 @@ void CBuilderManager::StartCommFlee(CCircuitUnit* unit, SCommState* state)
 	// Flee once an uncovered seen danger reaches it. Cornered (nowhere better to go): it builds a static defence,
 	// else stays at it (IsHomeFight lets it fight at home).
 	// Other builders finish the defence they were cornered into rather than leave it half-built when the danger
-	// moves and opens an escape: only a health retreat, or metal running out, takes them off it
+	// moves and opens an escape: only a health retreat takes them off it (metal stalls no longer do)
 	// A commander attack's winning duel doesn't (IsCommDuelHeld), nor a besieged factory's defence once at it
 	if (!state->IsExposed(state->nearZone, 1.f) || IsCommDuelHeld(unit, false) || IsAtSiegeJob(unit)) {
 		return;
@@ -3649,7 +3649,8 @@ void CBuilderManager::UpdateTurrets()
 	auto isCooling = [this](const CCircuitUnit* unit) {
 		return turretCooldowns.find(unit->GetId()) != turretCooldowns.end();
 	};
-	const bool isStalling = IsMetalStalling();
+	// No metal-stall skip: an economy that spends its income stalls nearly always, and the turret account
+	// (porcupine.budget) already holds the picker to its share of income
 	bool isOrdered = false;  // one order a second: a group arriving together orders once, the rest help
 
 	// After a flee that ended clear or covered: centred where it started, only defs that hit what it fled from
@@ -3665,7 +3666,7 @@ void CBuilderManager::UpdateTurrets()
 			continue;
 		}
 		CCircuitUnit* unit = kv.first;
-		if (!IsTurretFree(unit) || isCooling(unit) || isStalling) {
+		if (!IsTurretFree(unit) || isCooling(unit)) {
 			continue;  // the request waits
 		}
 		// MakeCommDefence's canHit, without its outrange part: after gunships, only one that hits air
@@ -3681,7 +3682,7 @@ void CBuilderManager::UpdateTurrets()
 
 	// In the field, the first that holds for a constructor orders. Away from it (a choke, our artillery), it only helps
 	// a job near itself too
-	if (isStalling || !(cfg.isNearEnemy || cfg.isShortChoke || cfg.isEnemyLine || cfg.isArtillery)) {
+	if (!(cfg.isNearEnemy || cfg.isShortChoke || cfg.isEnemyLine || cfg.isArtillery)) {
 		return;
 	}
 	std::vector<CCircuitUnit*> builders;
@@ -3858,7 +3859,7 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		return false;
 	}
 	isOrdered = true;
-	OrderTurret(unit, centre, defs, caller, isAlly);
+	OrderTurret(unit, centre, defs, caller, isAlly, budgetMod);  // charged budgetMod x its cost too
 	return true;
 }
 
@@ -4010,7 +4011,7 @@ CBuilderManager::DefenceFound CBuilderManager::FindTurretDefence(const AIFloat3&
 }
 
 IBuilderTask* CBuilderManager::OrderTurret(CCircuitUnit* unit, const AIFloat3& centre,
-		const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly)
+		const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly, float chargeMod)
 {
 	CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
 	const int frame = circuit->GetLastFrame();
@@ -4021,16 +4022,14 @@ IBuilderTask* CBuilderManager::OrderTurret(CCircuitUnit* unit, const AIFloat3& c
 	order.defs = defs;
 	order.caller = caller;
 	order.isAlly = isAlly;
-	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::PICKER);
+	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::PICKER, chargeMod);
 	return picker->Order(order);
 }
 
 int CBuilderManager::OrderCreepTurret(CCircuitUnit* unit, const AIFloat3& centre, float radius, bool isAtLine,
 		int lane)
 {
-	if (IsMetalStalling()) {
-		return 0;
-	}
+	// No metal-stall skip, as UpdateTurrets: the turret account (creep_budget) paces the creep
 	// A tier joins once the account's spare covers its dearest def, as GetCreepCost asks: heavier turrets whenever
 	// the budget allows, light ones while it doesn't. At the line the unlocked tiers too: the check below then asks
 	// for the dearest, so the account saves for it

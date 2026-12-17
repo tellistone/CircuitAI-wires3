@@ -157,7 +157,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.enemy_reach` | `700` | Distance to a known enemy building that starts the near-enemy caller. |
 | `turret.short_choke_reach` | `600` | Distance from a short choke's line that starts the short-choke caller. |
 | `turret.enemy_line_reach` | `800` | Distance from an enemy line choke's line that starts the enemy-line caller. |
-| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account; 0 to 1, 0 = never refused. The turret is still charged its full cost, which may take the account below zero, ahead of every other spender. |
+| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. |
 | `turret.artillery_reach` | `600` | Distance to our attacking artillery that starts the artillery caller. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |
@@ -478,7 +478,7 @@ take 3 to 5. 3 and 4 wait for the choke analysis, which they ask for. In 3 to 5,
 constructor, it helps only a job within `turret.radius` of itself too.
 
 Gates, in order: the caller's switch; the constructor isn't player-led, retreating, fighting, morphing, on a
-defence job or on a HIGH or NOW one; its `turret.cooldown`; metal isn't stalling; the trigger; a light def it can
+defence job or on a HIGH or NOW one; its `turret.cooldown` (a metal stall doesn't stop it); the trigger; a light def it can
 build whose water depths suit the centre (after a flee: that hits what it fled from). Then, if one of our turrets
 of a kind that hits it is being built, or a picker job is queued, within `turret.radius` of the centre, whoever
 queued it, the constructor helps build it instead (no budget, but the cooldown starts). Else, after a flee, the
@@ -551,7 +551,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
      was cancelled before it started waits 60 s, so the next lanes get the count.
    - A lane takes an order every `turret.creep_interval` at most (nor does one stepping to the same ground that
      second). The turret account must hold `turret.creep_budget` x the dearest def it would choose from (point 3);
-     the full cost is charged at the order (`creep` in the account's log). A stall or a short account waits a
+     the full cost is charged at the order (`creep` in the account's log). A short account waits a
      second.
 7. **The picker's threat rule for a creep order**, at the order and again on arrival: a spot inside any known enemy
    static's land range + `creep_margin` is threatened. Elsewhere the threat map's mobile threat passes only where

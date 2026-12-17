@@ -451,9 +451,10 @@ private:
 			const std::function<bool (const std::vector<CCircuitDef*>&, bool)>& isTierOpen = nullptr) const;
 	bool AssistTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
 			const std::function<bool (const CCircuitDef*)>& canHit, bool isHelpNear, const char* caller);
-	// Asks for a turret and starts the cooldown, whatever the result. isAlly: STurretOrder::isAlly
+	// Asks for a turret and starts the cooldown, whatever the result. isAlly: STurretOrder::isAlly. chargeMod: the
+	// share of its cost the turret account is charged (turret.enemy_line_budget on the enemy line)
 	IBuilderTask* OrderTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
-			const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly = true);
+			const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly = true, float chargeMod = 1.f);
 	// Can hit what a flee is from: a flier with anti-air, in deep water with anti-water, else with anti-land
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
@@ -669,7 +670,7 @@ private:
 	bool HasCommEscape(CCircuitUnit* unit, SCommState* state);
 	// An uncovered seen danger within the wide line and nowhere better to flee to
 	bool IsCommCornered(CCircuitUnit* unit, SCommState* state);
-	// Other builders: on the defence they were cornered into (cornerTask), which they finish unless metal stalls
+	// Other builders: on the defence they were cornered into (cornerTask), which they finish (a metal stall doesn't stop them)
 	bool IsFinishingDefence(CCircuitUnit* unit, const SCommState* state) const;
 	// Metal is short and builders pull more than income: their new metal jobs wait (MakeBuilderTask)
 	bool IsMetalStalling() const;
@@ -677,7 +678,7 @@ private:
 	// included), or covered 1.25x there. Other builders: a fight-back task is measured at the start line, and the
 	// flee scars count
 	bool IsCommJobSafe(const SCommState* state, const springai::AIFloat3& pos, const IBuilderTask* task = nullptr);
-	// Cornered: a static defence on its far side from the danger; nullptr = none to build (or metal short), or one
+	// Cornered: a static defence on its far side from the danger; nullptr = none to build, or one
 	// already on the go (the current task). Other builders keep it as cornerTask
 	IBuilderTask* MakeCommDefence(CCircuitUnit* unit, SCommState* state);
 	// The danger exits every pick starts with: true when one decides, outTask then its task, or nullptr to keep at the
