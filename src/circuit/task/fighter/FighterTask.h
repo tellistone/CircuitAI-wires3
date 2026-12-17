@@ -364,10 +364,15 @@ protected:
 	// quota.joint_spots: the orders on the group's target (not escorts, nor melee units sent elsewhere), ranged and
 	// close spots apart, 2 to JOINT_MAX of each, get their firing spots by one min-cost assignment of units to spots
 	// (Hungarian) over each unit's safe candidates (FindFireSpot's outCands), spots within a crowd radius of each other
-	// being one. outSpots: order index -> its spot (a SPOT for OrderOnTarget); a unit with no safe spot, or none left
-	// to it, isn't in it (the greedy pick)
+	// being one. outSpots: order index -> its result for OrderOnTarget: a SPOT from the solve, or the search's own
+	// HOLD, RISKY, KITE or NONE (not searched twice); a unit none of whose safe spots was left to it isn't in it (the
+	// greedy pick)
+	struct SJointSpot {
+		FireSpot spot;
+		springai::AIFloat3 pos;
+	};
 	void SolveJointSpots(std::vector<SFireClaim>& claims, const std::vector<SOrder>& orders, float safeThreat,
-			const float* arcBearing, std::unordered_map<size_t, springai::AIFloat3>& outSpots) const;
+			const float* arcBearing, std::unordered_map<size_t, SJointSpot>& outSpots) const;
 	static constexpr size_t JOINT_MAX = 30;
 
 	// Each unit's health-scaled power (pwr_mod power x sqrt(health %) x GetUnitPowerMod), in the order of 'units'. With

@@ -109,17 +109,9 @@ void CClusterAttackTask::Fight(int frame)
 	fallbackGoal = -RgtVector;
 	CEnemyInfo* enemy = PickTarget(frame);
 	if (enemy == nullptr) {
+		// Nothing in reach it can hit, or every target is held (no safe spot on it, or stalled): its units keep their
+		// last orders (firing spots, holds) rather than walk into the enemies' centre
 		SetTarget(nullptr);
-		// Nothing in reach it can hit: close in on the fight point
-		if (utils::is_valid(view.fightPoint)) {
-			for (CCircuitUnit* unit : units) {
-				if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
-					continue;
-				}
-				unit->GetTravelAct()->StateWait();
-				MoveUnitTo(unit, view.fightPoint, frame);
-			}
-		}
 		return;
 	}
 	SetTarget(enemy);

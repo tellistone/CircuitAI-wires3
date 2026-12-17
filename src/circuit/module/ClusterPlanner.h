@@ -92,6 +92,15 @@ public:
 	bool IsPaused(const IUnitTask* task) const;
 	// The unit is on loan from a task of this type (counted as still on it: scout quotas)
 	bool IsLentFrom(const CCircuitUnit* unit, IFighterTask::FightType type) const;
+	// Each unit on loan from a squad of this type: still that squad's in the owners' counts (raid defence's reserve,
+	// defenders and site guards), or they would recruit more while a cluster fights
+	template<typename F> void ForEachLent(IFighterTask::FightType type, F&& fn) const {
+		for (const auto& kv : loans) {
+			if (kv.second.type == type) {
+				fn(kv.first);
+			}
+		}
+	}
 
 	static constexpr int PASS_FRAMES = 6;  // the pass and every verdict: 0.2 s
 
@@ -156,6 +165,7 @@ private:
 		bool isThreatened = false;  // an enemy that can catch us could be in range of a member within 2 s
 		std::vector<ICoreUnit::Id> reach;
 		std::vector<ICoreUnit::Id> excluded;  // flee_reach left these out of theirs
+		float reachSec = 2.f;  // reach and threat: NEAR_IN_SEC for a contact, NEAR_OUT_SEC for a cluster
 	};
 	struct SLoan {
 		IFighterTask* prior;  // the squad it goes back to; nullptr: that squad ended
@@ -192,7 +202,7 @@ private:
 			bool isRaidHeavy, bool isAllArmy, float* outArriving = nullptr) const;
 	float GetTheirsAt(const springai::AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
 			float* outRaidShare = nullptr) const;
-	bool IsThreatened(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& excluded) const;
+	bool IsThreatened(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& excluded, float sec) const;
 	void ChooseLines(CClusterAttackTask::SView& view, const SJudge& j, const std::vector<size_t>& members, int frame);
 	bool IsCautious(const std::vector<size_t>& members, int frame, std::set<ICoreUnit::Id>* outFled) const;
 	Verdict Decide(const CClusterAttackTask::SView& view, const SJudge& j, Verdict prev) const;
@@ -201,7 +211,8 @@ private:
 	void ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
 			int frame);
 	void PickFallback(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j, int frame);
-	bool IsCornered(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j) const;
+	bool IsCornered(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j,
+			bool wasCornered) const;
 	void HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame);
 
 	CClusterAttackTask* NewCluster(int frame);
@@ -241,7 +252,6 @@ private:
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
 	std::set<CClusterAttackTask*> clusters;  // alive
-	std::map<const CClusterAttackTask*, SFleeState> fleeStates;  // quota.flee_reach, per cluster
 	SFleeState scratchFlee;  // a new contact's evaluation
 	std::map<const IFighterTask*, CClusterAttackTask*> walkIns;  // squad -> the cluster its units walk to
 	std::map<const IFighterTask*, springai::AIFloat3> walkGoals;  // where they were last sent

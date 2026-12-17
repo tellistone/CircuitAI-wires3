@@ -427,7 +427,7 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 	std::stable_sort(orders.begin(), orders.end(), [](const SOrder& a, const SOrder& b) { return a.range > b.range; });
 	float arcBearing;
 	const float* arc = GetFireArcBearing(arcBearing) ? &arcBearing : nullptr;  // once for the whole group
-	std::unordered_map<size_t, AIFloat3> jointSpots;  // quota.joint_spots: order index -> its spot
+	std::unordered_map<size_t, SJointSpot> jointSpots;  // quota.joint_spots: order index -> its search's result
 	if (manager->GetCircuit()->GetMilitaryManager()->IsJointSpots()) {
 		SolveJointSpots(claims, orders, safeThreat, arc, jointSpots);
 	}
@@ -452,10 +452,12 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 			LogBlastKeep(unit, target);
 		}
 		auto jit = jointSpots.find(k);
-		FireSpot spot = (jit != jointSpots.end()) ? FireSpot::SPOT
-				: FindFireSpot(claims, order.claim, safeThreat, arc, isMelee, target, firePos);
+		FireSpot spot;
 		if (jit != jointSpots.end()) {
-			firePos = jit->second;
+			spot = jit->second.spot;
+			firePos = jit->second.pos;
+		} else {
+			spot = FindFireSpot(claims, order.claim, safeThreat, arc, isMelee, target, firePos);
 		}
 		// Melee with no safe spot next to the target: a safe spot within weapon range (the ranged search) before it
 		// holds or walks in anyway. Units without a real gun find nothing new there (their range is as short)
@@ -882,7 +884,7 @@ bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnem
 }
 
 void IFighterTask::SolveJointSpots(std::vector<SFireClaim>& claims, const std::vector<SOrder>& orders, float safeThreat,
-		const float* arcBearing, std::unordered_map<size_t, AIFloat3>& outSpots) const
+		const float* arcBearing, std::unordered_map<size_t, SJointSpot>& outSpots) const
 {
 	// A unit's own "no spot" column: the greedy pick after the others' (rather than a spot it can't use)
 	constexpr float NO_SPOT = 1e4f;
@@ -911,8 +913,11 @@ void IFighterTask::SolveJointSpots(std::vector<SFireClaim>& claims, const std::v
 		for (size_t k : group) {
 			SJoint j{k, {}, {}};
 			AIFloat3 pos;
-			if (FindFireSpot(claims, orders[k].claim, safeThreat, arcBearing, isClose, target, pos, &j.cands) != FireSpot::SPOT) {
-				continue;  // the greedy pick: HOLD, RISKY, KITE or NONE (and melee's ranged retry)
+			const FireSpot spot = FindFireSpot(claims, orders[k].claim, safeThreat, arcBearing, isClose, target, pos,
+					&j.cands);
+			if (spot != FireSpot::SPOT) {
+				outSpots[k] = {spot, pos};  // HOLD, RISKY, KITE or NONE: as found (melee's ranged retry follows)
+				continue;
 			}
 			if (j.cands.empty()) {
 				j.cands.push_back({pos, 0.f});  // planted: where it stands
@@ -971,7 +976,7 @@ void IFighterTask::SolveJointSpots(std::vector<SFireClaim>& claims, const std::v
 				continue;
 			}
 			moved += (best > 0) ? 1 : 0;
-			outSpots[j.order] = j.cands[best].pos;
+			outSpots[j.order] = {FireSpot::SPOT, j.cands[best].pos};
 			claims[orders[j.order].claim].pos = j.cands[best].pos;  // the greedy picks after see it
 		}
 		if (rows >= 3) {
@@ -1532,7 +1537,7 @@ bool IFighterTask::IsStallChecked() const
 {
 	return manager->GetCircuit()->GetMilitaryManager()->GetFightStall().isOn
 		&& ((fightType == FightType::ATTACK) || (fightType == FightType::RAID) || (fightType == FightType::RAID_DEFEND)
-			|| (fightType == FightType::AH));
+			|| (fightType == FightType::AH) || (fightType == FightType::CLUSTER));
 }
 
 void IFighterTask::UpdateStalls(int frame)

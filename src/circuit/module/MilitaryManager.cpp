@@ -1429,6 +1429,9 @@ void CMilitaryManager::ReadConfig()
 	if (raidDefendCurve.empty()) {
 		raidDefendCurve = thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::RAID)];
 	}
+	// quota.cluster: a cluster attack is an attack group (its firing spots, its danger checks), so the attack curve
+	thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::CLUSTER)] =
+			thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::ATTACK)];
 	raidMod = readThrMod("raid", attackMod);
 	scoutMod = readThrMod("scout", attackMod);
 	{
@@ -2214,8 +2217,10 @@ void CMilitaryManager::SetDormant(IFighterTask* task)
 	if (task->IsDead() || !dormantTasks.insert(task).second) {
 		return;
 	}
-	// Off the group lists, and out of whatever held it (its own spot, raid spot or post stays its own)
+	// Off the group lists, and out of whatever held it (its own spot, raid spot or post stays its own). Its target too:
+	// a leaderless task bound to an enemy would count as one more group on it (target picks skip crowded enemies)
 	fightTasks[static_cast<IFighterTask::FT>(task->GetFightType())].erase(task);
+	task->ReleaseTarget();
 	frontline->ReleaseHold(task, 0);
 	OnRallyTaskEnd(attackRally, task);
 	OnRallyTaskEnd(raidRally, task);

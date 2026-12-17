@@ -84,6 +84,9 @@ public:
 
 	SView& GetView() { return view; }
 	const SView& GetView() const { return view; }
+	// quota.flee_reach: the planner's evaluation for this cluster, kept on the task so that its members' hits put a
+	// left-out enemy back in (IFighterTask::OnUnitDamaged). The escape discount itself stays off (isFleeExclOn)
+	SFleeState& UseClusterFleeState() { return UseFleeState(); }
 
 protected:
 	virtual bool IsFormationAllowed(int frame) const override { return false; }  // each unit at its own pace
