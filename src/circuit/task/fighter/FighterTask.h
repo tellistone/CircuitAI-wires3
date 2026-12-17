@@ -358,6 +358,7 @@ protected:
 		float cost;
 	};
 	static constexpr size_t JOINT_CANDS = 4;
+	static constexpr float JOINT_BAND = 1.f;  // a candidate past the first one's cost + this isn't searched (a range of walk)
 	FireSpot FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
 			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos,
 			std::vector<SSpotCand>* outCands = nullptr) const;

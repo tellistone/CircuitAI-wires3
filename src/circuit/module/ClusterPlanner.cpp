@@ -417,7 +417,8 @@ void CClusterPlanner::GatherFoes(int frame)
 		f.pos = pos;
 		f.speed = std::max(def->GetSpeed(), 0.f);
 		f.range = def->GetMaxRange();
-		f.threat = std::max(threat, 0.f);
+		// Our included units are ground units: an enemy that only shoots aircraft is no threat to them (anti-air)
+		f.threat = (def->HasAntiLand() || def->HasAntiWater()) ? std::max(threat, 0.f) : 0.f;
 		f.rangeType = static_cast<int>(CCircuitDef::GetRangeType(edef, pos));
 		f.isMobile = def->IsMobile();
 		const bool isArmed = def->IsAttacker() && (f.threat > 0.f);
@@ -1597,6 +1598,9 @@ void CClusterPlanner::UpdateWalkIns(int frame)
 	// Walks on: straight to the cluster's centre, sent again when it moves on or every WALK_RESEND
 	for (const auto& kv : wanted) {
 		const IFighterTask* squad = kv.first;
+		if (squad->IsDead() || kv.second->IsDead()) {
+			continue;  // ended by a StopWalk's update above: OnTaskEnd already let it go
+		}
 		const AIFloat3& goal = kv.second->GetView().centre;
 		auto git = walkGoals.find(squad);
 		const bool isNew = (walkIns.find(squad) == walkIns.end());

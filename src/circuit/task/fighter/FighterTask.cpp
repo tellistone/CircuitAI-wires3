@@ -428,9 +428,24 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 	float arcBearing;
 	const float* arc = GetFireArcBearing(arcBearing) ? &arcBearing : nullptr;  // once for the whole group
 	std::unordered_map<size_t, SJointSpot> jointSpots;  // quota.joint_spots: order index -> its search's result
+	std::vector<AIFloat3> solvedClaims;  // the claims the solve searched with
 	if (manager->GetCircuit()->GetMilitaryManager()->IsJointSpots()) {
+		solvedClaims.reserve(claims.size());
+		for (const SFireClaim& c : claims) {
+			solvedClaims.push_back(c.pos);
+		}
 		SolveJointSpots(claims, orders, safeThreat, arc, jointSpots);
 	}
+	// A unit the solve found no safe spot for: that search holds only while no claim has moved since (other units'
+	// new spots back up spots near them: it may find one now, as the greedy pick always did)
+	auto isClaimsAsSolved = [&]() {
+		for (size_t i = 0; i < claims.size(); ++i) {
+			if (claims[i].pos != solvedClaims[i]) {
+				return false;
+			}
+		}
+		return true;
+	};
 	for (size_t k = 0; k < orders.size(); ++k) {
 		const SOrder& order = orders[k];
 		SFireClaim& claim = claims[order.claim];
@@ -453,7 +468,7 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 		}
 		auto jit = jointSpots.find(k);
 		FireSpot spot;
-		if (jit != jointSpots.end()) {
+		if ((jit != jointSpots.end()) && ((jit->second.spot == FireSpot::SPOT) || isClaimsAsSolved())) {
 			spot = jit->second.spot;
 			firePos = jit->second.pos;
 		} else {
@@ -1237,7 +1252,12 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	std::iota(order.begin(), order.end(), 0);
 	std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return cands[a].cost < cands[b].cost; });
 	const float margin = circuit->GetMilitaryManager()->GetDangerMargin();
-	// outCands: the walk is checked on further spots, cheapest first, until JOINT_CANDS pass in that pass. true: done
+	// outCands: the walk is checked on further spots, cheapest first, until JOINT_CANDS pass in that pass, or the next
+	// costs over JOINT_BAND more than the first (a spot that dear only matters when every cheaper one is taken, and then
+	// the greedy pick after the solve finds it): the solve costs few walk checks more than the greedy pick
+	auto isPastBand = [&](const SCandidate& c) {
+		return (outCands != nullptr) && !outCands->empty() && (c.cost > outCands->front().cost + JOINT_BAND);
+	};
 	auto takeSpot = [&](const SCandidate& c) {
 		if (outCands->empty()) {
 			outPos = c.pos;
@@ -1252,6 +1272,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		float peak;
 		for (size_t i : order) {
 			SCandidate& c = cands[i];
+			if (isPastBand(c)) {
+				break;
+			}
 			const float share = (i < keptCount) ? 1.f : margin;
 			if (!isDanger(c.pos, c.threat, share) && !checkWalk(c.pos, peak, share)) {
 				if (outCands == nullptr) {
@@ -1269,6 +1292,9 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	}
 	for (size_t i : order) {
 		SCandidate& c = cands[i];
+		if (isPastBand(c)) {
+			break;
+		}
 		if (!isDanger(c.pos, c.threat) && !checkWalk(c.pos, c.walkPeak)) {
 			if (outCands == nullptr) {
 				outPos = c.pos;
