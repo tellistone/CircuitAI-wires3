@@ -3002,7 +3002,8 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 	}
 	UpdateTurretBudget();
 	STurretBudget& b = turretBudget;
-	const float cost = def->GetCostM();
+	// turret.enemy_line_budget: an order on the enemy line is charged that share of its cost (a TurretScope's mod)
+	const float cost = def->GetCostM() * turretChargeMod;
 	b.spent[static_cast<int>(turretSpend)] += cost;
 	if (turretSpend == TurretSpend::PREVENT) {
 		return;  // free

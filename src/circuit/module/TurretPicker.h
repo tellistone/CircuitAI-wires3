@@ -102,7 +102,7 @@ public:
 		float shortChokeReach = 600.f;
 		bool isEnemyLine = true;  // near a choke of the enemy line
 		float enemyLineReach = 800.f;
-		float enemyLineBudget = 0.5f;  // x the balance the account must hold for a choke on the enemy line (0 to 1)
+		float enemyLineBudget = 0.5f;  // x the balance the account must hold for a choke on the enemy line, and x the charge (0 to 1)
 		bool isArtillery = true;  // near our artillery shooting a target in its range, no turret within defendedRadius
 		float artilleryReach = 600.f;
 		std::vector<CCircuitDef*> light;

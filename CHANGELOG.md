@@ -10,7 +10,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **The turret picker's callers reach further (shipped).** Near enemy: `turret.enemy_reach` 800 to 1000. Short
   choke: `turret.short_choke_reach` 750 to 2000, so a constructor up to 2000 elmos from a short choke of our line
   orders a turret at its gap (it is checked before enemy line and artillery, so it now wins more often). Enemy
-  line: `turret.enemy_line_reach` 750 to 2000.
+  line: `turret.enemy_line_reach` 750 to 2000. Artillery: `turret.artillery_reach` 750 to 2000.
+
+- **`turret.enemy_line_budget` also sets the charge.** An enemy-line order (by either choke caller) needed only this x
+  the dearest def's cost in the turret account but was charged the turret's full cost, so it could take the account
+  below zero. It is now charged this x the cost of the turret it builds (0.34 shipped); a refund (the job called off
+  before it starts) and `porcupine.budget.loss_refund` pay back that reduced charge.
 
 - **Porc mode can be turned off (`porcupine.porc_mode`, new in build_chain.json; shipped false, default true).**
   Porc mode gave a cluster the whole `porcupine.land`/`water` list as a chain of towers when its mex spot was richer

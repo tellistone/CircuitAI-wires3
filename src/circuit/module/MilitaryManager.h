@@ -224,13 +224,19 @@ public:
 	 */
 	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, RAID,
 		_SIZE_};
-	class TurretScope {  // the spender of the DEFENCE jobs queued while it lives
+	class TurretScope {  // the spender of the DEFENCE jobs queued while it lives, and the share of their cost charged
 	public:
-		TurretScope(CMilitaryManager* mgr, TurretSpend spend) : mgr(mgr), prev(mgr->turretSpend) { mgr->turretSpend = spend; }
-		~TurretScope() { mgr->turretSpend = prev; }
+		TurretScope(CMilitaryManager* mgr, TurretSpend spend, float chargeMod = 1.f)
+			: mgr(mgr), prev(mgr->turretSpend), prevMod(mgr->turretChargeMod)
+		{
+			mgr->turretSpend = spend;
+			mgr->turretChargeMod = chargeMod;
+		}
+		~TurretScope() { mgr->turretSpend = prev; mgr->turretChargeMod = prevMod; }
 	private:
 		CMilitaryManager* mgr;
 		TurretSpend prev;
+		float prevMod;
 	};
 	bool CanAffordTurret(float cost);
 	// porcupine.budget.since: before it only the reactive spenders draw on the account (a turret near an enemy or
@@ -1224,6 +1230,7 @@ private:
 		float crowdCredit = 0.f;  // since the last log line: turret.crowd_credit for light turrets not placed
 	} turretBudget;
 	TurretSpend turretSpend = TurretSpend::OTHER;
+	float turretChargeMod = 1.f;  // x a tower's cost that ChargeTurret takes (turret.enemy_line_budget: < 1)
 	CCircuitDef* radarDef;
 	CCircuitDef* sonarDef;
 	CCircuitDef* bigGunDef;

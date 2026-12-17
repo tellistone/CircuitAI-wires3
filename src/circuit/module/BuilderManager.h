@@ -451,9 +451,10 @@ private:
 			const std::function<bool (const std::vector<CCircuitDef*>&, bool)>& isTierOpen = nullptr) const;
 	bool AssistTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
 			const std::function<bool (const CCircuitDef*)>& canHit, bool isHelpNear, const char* caller);
-	// Asks for a turret and starts the cooldown, whatever the result. isAlly: STurretOrder::isAlly
+	// Asks for a turret and starts the cooldown, whatever the result. isAlly: STurretOrder::isAlly. chargeMod: the
+	// share of its cost the turret account is charged (turret.enemy_line_budget on the enemy line)
 	IBuilderTask* OrderTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
-			const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly = true);
+			const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly = true, float chargeMod = 1.f);
 	// Can hit what a flee is from: a flier with anti-air, in deep water with anti-water, else with anti-land
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready

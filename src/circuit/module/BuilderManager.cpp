@@ -3859,7 +3859,7 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		return false;
 	}
 	isOrdered = true;
-	OrderTurret(unit, centre, defs, caller, isAlly);
+	OrderTurret(unit, centre, defs, caller, isAlly, budgetMod);  // charged budgetMod x its cost too
 	return true;
 }
 
@@ -4011,7 +4011,7 @@ CBuilderManager::DefenceFound CBuilderManager::FindTurretDefence(const AIFloat3&
 }
 
 IBuilderTask* CBuilderManager::OrderTurret(CCircuitUnit* unit, const AIFloat3& centre,
-		const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly)
+		const std::vector<CCircuitDef*>& defs, const char* caller, bool isAlly, float chargeMod)
 {
 	CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
 	const int frame = circuit->GetLastFrame();
@@ -4022,7 +4022,7 @@ IBuilderTask* CBuilderManager::OrderTurret(CCircuitUnit* unit, const AIFloat3& c
 	order.defs = defs;
 	order.caller = caller;
 	order.isAlly = isAlly;
-	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::PICKER);
+	CMilitaryManager::TurretScope scope(circuit->GetMilitaryManager(), CMilitaryManager::TurretSpend::PICKER, chargeMod);
 	return picker->Order(order);
 }
 
