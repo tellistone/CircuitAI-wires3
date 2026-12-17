@@ -1083,9 +1083,10 @@ void CMilitaryManager::ReadConfig()
 			cfg.horizonSec = num("horizon_sec", cfg.horizonSec, 3.f, 60.f);
 			cfg.releaseSec = num("release_sec", cfg.releaseSec, 0.f, 10.f);
 			cfg.isDraw = flag("draw", cfg.isDraw);
+			cfg.isOneSquad = flag("one_squad", cfg.isOneSquad);
 			circuit->DLOG("CLUSTER config: enable %i, join %.1f s, keep %.1f s, engage %.2f, keep %.2f, horizon %.0f s,"
-					" release %.1f s, draw %i", cfg.isEnabled, cfg.joinSec, cfg.keepSec, cfg.engage, cfg.keep,
-					cfg.horizonSec, cfg.releaseSec, cfg.isDraw);
+					" release %.1f s, draw %i, one_squad %i", cfg.isEnabled, cfg.joinSec, cfg.keepSec, cfg.engage, cfg.keep,
+					cfg.horizonSec, cfg.releaseSec, cfg.isDraw, cfg.isOneSquad);
 		}
 		clusterPlanner = std::make_unique<CClusterPlanner>(circuit, cfg);
 	}

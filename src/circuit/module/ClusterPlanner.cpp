@@ -248,6 +248,9 @@ void CClusterPlanner::Pass()
 	for (size_t c = 0; c < comps.size(); ++c) {
 		SComp& comp = comps[c];
 		CClusterAttackTask* task = comp.task;
+		if ((task == nullptr) && !cfg.isOneSquad && IsOneSquad(comp.mates)) {
+			continue;  // one squad's contact: it fights as itself (its own engage, flee and cornered logic)
+		}
 		SJudge j;
 		Judge(comp.mates, task, frame, j);
 		if (task == nullptr) {
@@ -711,6 +714,23 @@ const IFighterTask* CClusterPlanner::GetSquadOf(const SMate& m) const
 		return static_cast<const CSupportTask*>(m.task)->GetHost();  // compared only
 	}
 	return m.task;
+}
+
+bool CClusterPlanner::IsOneSquad(const std::vector<size_t>& members) const
+{
+	const IFighterTask* squad = nullptr;
+	for (size_t i : members) {
+		const SMate& m = mates[i];
+		if (m.isEscort) {
+			continue;
+		}
+		const IFighterTask* s = GetSquadOf(m);
+		if (m.isComm || (m.cluster != nullptr) || (s == nullptr) || ((squad != nullptr) && (s != squad))) {
+			return false;
+		}
+		squad = s;
+	}
+	return squad != nullptr;
 }
 
 void CClusterPlanner::AddEscorts()

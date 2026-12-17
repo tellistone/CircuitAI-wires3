@@ -70,6 +70,7 @@ public:
 		float horizonSec = 10.f;
 		float releaseSec = 1.f;  // no member near an enemy this long: release
 		bool isDraw = true;  // the debug view (with debug_log)
+		bool isOneSquad = false;  // one_squad: a contact within one squad forms a cluster too (else it fights as itself)
 	};
 
 	CClusterPlanner(CCircuitAI* circuit, const SConfig& cfg);
@@ -192,6 +193,8 @@ private:
 	bool IsNearAny(const SMate& m, int frame) const;
 	void BuildComps(int frame);
 	const IFighterTask* GetSquadOf(const SMate& m) const;  // where it comes from (compared only)
+	// All its units from one squad (escorts aside), none a commander or in a cluster: that squad already fights as one
+	bool IsOneSquad(const std::vector<size_t>& members) const;
 	void AddEscorts();
 	void MatchComps();
 	// Our side, theirs, the fight point and the danger tests for these units (task: the cluster they're in, for its
