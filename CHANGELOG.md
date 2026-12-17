@@ -7,6 +7,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The turret picker's near-enemy caller reaches further (`turret.enemy_reach` 800 to 1000, shipped).** A
+  constructor now orders a turret near an enemy building up to 1000 elmos away.
+
 - **Porc mode can be turned off (`porcupine.porc_mode`, new in build_chain.json; shipped false, default true).**
   Porc mode gave a cluster the whole `porcupine.land`/`water` list as a chain of towers when its mex spot was richer
   than average or 2+ neighbouring clusters were threatened. With it off, every cluster gets only its preventive roll

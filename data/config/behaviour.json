@@ -690,7 +690,7 @@
 		{"mex": 0.33, "defs": ["turretriot", "turretgauss"]},  // Stardust, Gauss
 		{"mex": 0.33, "defs": ["turretheavylaser"]}  // HLT
 	],
-	"enemy_reach": 800,
+	"enemy_reach": 1000,
 	"ally_radius": 500,
 	"cooldown": 5,  // seconds between one constructor's orders, whatever the result
 	"defended_radius": 600  // a defence this near where a flee started, or our artillery (artillery), means no turret
