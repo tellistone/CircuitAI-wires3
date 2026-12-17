@@ -423,6 +423,7 @@ void CBuilderManager::ReadConfig()
 	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	bigAllyRange = std::max(jobs.get("big_assist_ally", 1500.f).asFloat(), 0.f);
 	stallReleaseFrames = std::max(jobs.get("stall_release_sec", 2.f).asFloat(), 0.f) * FRAMES_PER_SEC;
+	stallMexStore = utils::clamp(jobs.get("stall_mex_store", 0.f).asFloat(), 0.f, 1.f);  // 0 = off
 	// mex_rebuild: {"safe_sec": 3, "pull_sec": 20}; missing = those; pull_sec 0 = off
 	const Json::Value& rebuild = root["economy"]["mex_rebuild"];
 	rebuildSafeFrames = std::max(rebuild.get("safe_sec", 3.f).asFloat(), 0.f) * FRAMES_PER_SEC;
@@ -1584,6 +1585,16 @@ bool CBuilderManager::IsOpeningComm(const CCircuitUnit* unit) const
 		&& !economyMgr->IsEnergyEmpty();
 }
 
+// builder_jobs.stall_mex_store: in an energy stall alone (the metal latch off), mex jobs still go ahead while the metal
+// store is under stall_mex_store of its size. A full metal store means energy is all that holds spending back, and a
+// mex costs energy too; a low one, that more metal helps
+bool CBuilderManager::IsMexInEnergyStall() const
+{
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	return (stallMexStore > 0.f) && economyMgr->IsEnergyStall() && !economyMgr->IsMetalStall()
+		&& (economyMgr->GetMetalCur() < stallMexStore * economyMgr->GetMetalStorage());
+}
+
 // Spending: a building (placed or not), terraform, or repairing an unfinished unit; reclaim and finished-unit repair
 // are free (guard and patrol jobs are never candidates)
 static bool IsSpendJob(const IBuilderTask* task)
@@ -1597,11 +1608,14 @@ static bool IsSpendJob(const IBuilderTask* task)
 // While stalling (CEconomyManager::IsStalling): would unit add its build power to spending (IsSpendJob)? Its own job
 // never counts, nor a stall fix (IsStallFix): it runs at ZK's high build priority (CmdPriority), so it takes the scarce
 // resource first and more builders on it do finish it sooner. isOneEach (UpdateStallRelease's rule, while metal
-// stalls): a stall fix only with nobody on it, as build power isn't what holds jobs back then
+// stalls): a stall fix only with nobody on it, as build power isn't what holds jobs back then. isMexOk
+// (IsMexInEnergyStall): a mex job doesn't count either
 static bool IsStallSpend(const CEconomyManager* economyMgr, const IBuilderTask* task, const CCircuitUnit* unit,
-		bool isOneEach)
+		bool isOneEach, bool isMexOk)
 {
-	if ((task == unit->GetTask()) || !IsSpendJob(task)) {
+	if ((task == unit->GetTask()) || !IsSpendJob(task)
+		|| (isMexOk && (task->GetBuildType() == IBuilderTask::BuildType::MEX)))
+	{
 		return false;
 	}
 	return !economyMgr->IsStallFix(task) || (isOneEach && !task->GetAssignees().empty());
@@ -2223,6 +2237,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
 	const bool isOneEach = isStalling && IsStallOneEach();
+	const bool isMexOk = isStalling && IsMexInEnergyStall();  // builder_jobs.stall_mex_store
 	// Never send the commander into a flee zone, measured at the line the flee stops at; nullptr = flee off.
 	// Hide mode's territory test goes with the flee
 	const SCommState* commState = GetCommState(unit);
@@ -2233,7 +2248,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 			|| (isNow && isPrioRepairFull && (candidate->GetBuildType() == IBuilderTask::BuildType::REPAIR))
 			|| !candidate->CanAssignTo(unit)
 			|| (isNotReady && !isNow && (candidate->GetBuildDef() != nullptr))
-			|| (isStalling && IsStallSpend(economyMgr, candidate, unit, isOneEach)))
+			|| (isStalling && IsStallSpend(economyMgr, candidate, unit, isOneEach, isMexOk)))
 		{
 			return -1.f;
 		}
@@ -2333,6 +2348,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
 	const bool isOneEach = isStalling && IsStallOneEach();
+	const bool isMexOk = isStalling && IsMexInEnergyStall();  // builder_jobs.stall_mex_store
 
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CInfluenceMap* inflMap = circuit->GetInflMap();
@@ -2377,7 +2393,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 				|| (isNotReady && !isNow
 					&& (candidate->GetBuildDef() != nullptr)
 					&& !economyMgr->IsIgnoreStallingPull(candidate))
-				|| (isStalling && !isEscalation && IsStallSpend(economyMgr, candidate, unit, isOneEach)))
+				|| (isStalling && !isEscalation && IsStallSpend(economyMgr, candidate, unit, isOneEach, isMexOk)))
 			{
 				continue;
 			}

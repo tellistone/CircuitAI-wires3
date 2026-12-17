@@ -267,6 +267,7 @@ private:
 	bool IsStallOneEach();
 	void UpdateStallRelease();
 	int stallReleaseFrames = 0;  // 0 = off
+	float stallMexStore = 0.f;  // builder_jobs.stall_mex_store: 0 = off (IsMexInEnergyStall)
 	struct SRebuild {
 		int spot;
 		int safeFrame;  // no threat on it since this frame; -1: threat now
@@ -554,6 +555,7 @@ private:
 			bool isOpeningComm = false) const;
 	bool IsMexEnergyLow() const;  // the isEnergyStalling for GetJobRank: opening.energy_ratio in the opening
 	bool IsOpeningComm(const CCircuitUnit* unit) const;
+	bool IsMexInEnergyStall() const;  // builder_jobs.stall_mex_store
 	IBuilderTask* MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange);
 
 	struct SCommDanger {

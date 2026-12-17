@@ -219,6 +219,9 @@
         // gives one up (the farthest, a commander last) until each has one, and a builder joins a stall fix only with
         // nobody on it. Not in an energy stall alone. Missing = 2; 0 = off
         "stall_release_sec": 2,
+        // in an energy stall alone (not metal), mex jobs still go ahead while the metal store is under stall_mex_store of
+        // its size: a fuller store means energy is all that holds spending back. Missing or 0 = off (no new mex jobs)
+        "stall_mex_store": 0.5,
         "chain": true, 
 	// big_assist: a static costing this much metal or more is never started twice at once, builders help the one under
 	// way (0 = off); an ally's frame of it counts within big_assist_ally elmos of our base (0 = never)
