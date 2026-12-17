@@ -20,12 +20,16 @@ public:
 	virtual void AssignTo(CCircuitUnit* unit) override;
 
 	virtual void Start(CCircuitUnit* unit) override;
+	virtual void Execute(CCircuitUnit* unit) override;
 	virtual void Update() override;
 protected:
 	virtual void Finish() override final;
 
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 	virtual void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker) override;
+
+private:
+	std::set<ICoreUnit::Id> guardIds;  // factory.json nano_guard: nanos guarding the frame's factory
 };
 
 } // namespace circuit

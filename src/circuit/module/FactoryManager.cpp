@@ -640,6 +640,8 @@ void CFactoryManager::ReadConfig()
 	/*
 	 * Factories
 	 */
+	// nano_guard: a nano on a frame of its factory guards the factory (GetGuardFactory). Missing = off
+	isNanoGuard = root.get("nano_guard", false).asBool();
 	const bool warnProb = root.get("warn_probability", true).asBool();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	// income_tier_density: [[map player density, mult], ...] scales every factory's income_tier thresholds (and
@@ -2138,6 +2140,48 @@ void CFactoryManager::Watchdog()
 	for (auto& kv : assists) {
 		checkIdler(kv.first);
 	}
+}
+
+CCircuitUnit* CFactoryManager::GetGuardFactory(CCircuitUnit* nano, ICoreUnit::Id targetId)
+{
+	if (!isNanoGuard) {
+		return nullptr;
+	}
+	CCircuitUnit* frame = circuit->GetTeamUnit(targetId);
+	auto it = (frame != nullptr) ? unfinishedUnits.find(frame) : unfinishedUnits.end();
+	auto itA = assists.find(nano);
+	if ((it == unfinishedUnits.end()) || (itA == assists.end())) {
+		return nullptr;
+	}
+	for (CCircuitUnit* fac : it->second->GetAssignees()) {
+		if (itA->second.find(fac) != itA->second.end()) {
+			return fac;
+		}
+	}
+	return nullptr;
+}
+
+CCircuitUnit* CFactoryManager::GetIdleGuardFactory(CCircuitUnit* nano)
+{
+	if (!isNanoGuard) {
+		return nullptr;
+	}
+	auto itA = assists.find(nano);
+	if ((itA == assists.end()) || itA->second.empty()) {
+		return nullptr;
+	}
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = nano->GetPos(frame);
+	CCircuitUnit* best = nullptr;
+	float bestSq = std::numeric_limits<float>::max();
+	for (CCircuitUnit* fac : itA->second) {
+		const float sq = pos.SqDistance2D(fac->GetPos(frame));
+		if (sq < bestSq) {
+			bestSq = sq;
+			best = fac;
+		}
+	}
+	return best;
 }
 
 void CFactoryManager::UpdateIdle()

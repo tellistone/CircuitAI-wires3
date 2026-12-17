@@ -64,6 +64,24 @@ void CSRepairTask::Start(CCircuitUnit* unit)
 	}
 }
 
+void CSRepairTask::Execute(CCircuitUnit* unit)
+{
+	// factory.json nano_guard: on a frame of its factory, guard the factory instead. The engine then helps each next
+	// unit from its first frame, where a repair order ends with the unit and the next one waits on our idle pass and
+	// pick (about 40 frames, as long as the typical job). Update ends the job once the frame is finished
+	CCircuitAI* circuit = manager->GetCircuit();
+	CCircuitUnit* fac = (targetId != -1) ? circuit->GetFactoryManager()->GetGuardFactory(unit, targetId) : nullptr;
+	if (fac == nullptr) {
+		IRepairTask::Execute(unit);
+		return;
+	}
+	guardIds.insert(unit->GetId());
+	TRY_UNIT(circuit, unit,
+		unit->CmdPriority(ClampPriority());
+		unit->GetUnit()->Guard(fac->GetUnit(), UNIT_CMD_OPTION, circuit->GetLastFrame() + FRAMES_PER_SEC * 60);
+	)
+}
+
 void CSRepairTask::Update()
 {
 	CCircuitAI* circuit = manager->GetCircuit();
@@ -104,6 +122,17 @@ void CSRepairTask::Update()
 		if (isAllOut) {
 			return;
 		}
+		// nano_guard: a guarding nano gets no idle event when its frame is finished (it goes on to the next one), so its
+		// job ends here; it keeps guarding, and picks its next job at once (a repair, or the next frame: guard again)
+		if (!guardIds.empty() && !repTarget->GetUnit()->IsBeingBuilt()) {
+			const decltype(units) nanos = units;  // copy: DoneTask empties it
+			manager->DoneTask(this);
+			for (CCircuitUnit* nano : nanos) {
+				factoryMgr->AssistNext(nano);
+			}
+			return;
+		}
+
 		// nano.repair_first: the job order of CFactoryManager::PickAssistJob, looked at again from the first nano. A frame
 		// gives way to what comes before it; a repair only while it's under fire (to a frame or a repair not under fire),
 		// so two repairs never trade places as their lost health shrinks, and a frame never takes over from a frame
@@ -138,7 +167,18 @@ void CSRepairTask::Update()
 void CSRepairTask::Finish()
 {
 	CCircuitAI* circuit = manager->GetCircuit();
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 	for (CCircuitUnit* unit : units) {
+		// factory.json nano_guard: between jobs it guards its factory (at the priority of a job on its frame, high), not
+		// a patrol on its own spot, which the engine often ends at once
+		CCircuitUnit* fac = factoryMgr->GetIdleGuardFactory(unit);
+		if (fac != nullptr) {
+			TRY_UNIT(circuit, unit,
+				unit->CmdPriority(2);
+				unit->GetUnit()->Guard(fac->GetUnit(), 0, circuit->GetLastFrame() + FRAMES_PER_SEC * 60);
+			)
+			continue;
+		}
 		TRY_UNIT(circuit, unit,
 			unit->CmdPriority(0);
 			unit->GetUnit()->PatrolTo(unit->GetPos(circuit->GetLastFrame()), UNIT_COMMAND_OPTION_SHIFT_KEY);  // not the target's spot

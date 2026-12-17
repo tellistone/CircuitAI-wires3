@@ -98,6 +98,12 @@ public:
 	// nano.hand_off: there may be work for nanos at unit (a new frame, a hit, a retreat arriving): the free ones in reach
 	// look for a job now, not when their 3 s wait or the idle pass ends. isHit: a waiting nano looks at most every 1/4 s
 	void AssistNear(CCircuitUnit* unit, bool isHit = false);
+	// factory.json nano_guard: the factory a nano guards for a job on targetId, a frame of that factory in the nano's
+	// reach; nullptr = a plain repair (nano_guard off, not a frame of ours, or the factory out of reach)
+	CCircuitUnit* GetGuardFactory(CCircuitUnit* nano, ICoreUnit::Id targetId);
+	// nano_guard: the nano's factory (the nearest in reach) to guard between jobs; nullptr = none or nano_guard off
+	CCircuitUnit* GetIdleGuardFactory(CCircuitUnit* nano);
+	bool IsNanoGuard() const { return isNanoGuard; }
 
 	// nano.repair_first: a nano's job, the one order for CreateAssistTask and the static repair/reclaim tasks' re-look.
 	// By value per build-power second in Zero-K: a repair gives 1.5 (repairspeed = workertime / 0.666, no metal), a frame
@@ -187,6 +193,7 @@ private:
 	std::set<CCircuitUnit*> lostNanos;  // caretakers a factory's loss left idle (orphans while no factory adopts them)
 	std::vector<CCircuitUnit*> orphanNanos;
 	int orphanFrame = -1;
+	bool isNanoGuard = false;  // factory.json nano_guard
 	std::vector<SLostSite> lostSites;
 
 	CFactoryData* factoryData;
