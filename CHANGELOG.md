@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The turret picker and the creep no longer wait out metal stalls.** A constructor used to skip every picker
+  caller (after flee, near enemy, short choke, enemy line, artillery) and every creep step while metal was stalling.
+  An economy that spends its income stalls nearly all game, so they seldom ran. Now only the turret account
+  (`porcupine.budget`, `turret.enemy_line_budget`, `turret.creep_budget`) and the callers' other gates hold them back.
+  A cornered builder's own tower (`MakeCommDefence`) still waits out a stall.
+
 - **Converge also borrows raider guards (`quota.raid_defence.converge_guards`, new; shipped true, default false).**
   A converge took only the pickets of other posts. It now also takes the free raider guards, the same ones tier 2
   recruiting may take while a raid is on: a guard of the roles, not scouting, not busy with an enemy near its

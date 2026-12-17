@@ -478,7 +478,7 @@ take 3 to 5. 3 and 4 wait for the choke analysis, which they ask for. In 3 to 5,
 constructor, it helps only a job within `turret.radius` of itself too.
 
 Gates, in order: the caller's switch; the constructor isn't player-led, retreating, fighting, morphing, on a
-defence job or on a HIGH or NOW one; its `turret.cooldown`; metal isn't stalling; the trigger; a light def it can
+defence job or on a HIGH or NOW one; its `turret.cooldown` (a metal stall doesn't stop it); the trigger; a light def it can
 build whose water depths suit the centre (after a flee: that hits what it fled from). Then, if one of our turrets
 of a kind that hits it is being built, or a picker job is queued, within `turret.radius` of the centre, whoever
 queued it, the constructor helps build it instead (no budget, but the cooldown starts). Else, after a flee, the
@@ -551,7 +551,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
      was cancelled before it started waits 60 s, so the next lanes get the count.
    - A lane takes an order every `turret.creep_interval` at most (nor does one stepping to the same ground that
      second). The turret account must hold `turret.creep_budget` x the dearest def it would choose from (point 3);
-     the full cost is charged at the order (`creep` in the account's log). A stall or a short account waits a
+     the full cost is charged at the order (`creep` in the account's log). A short account waits a
      second.
 7. **The picker's threat rule for a creep order**, at the order and again on arrival: a spot inside any known enemy
    static's land range + `creep_margin` is threatened. Elsewhere the threat map's mobile threat passes only where

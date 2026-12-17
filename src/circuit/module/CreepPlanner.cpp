@@ -106,7 +106,7 @@ void CCreepPlanner::OrderSteps(int most)
 		}
 		const int result = builderMgr->OrderCreepTurret(unit, lane.end, lane.radius, lane.isAtLine, lane.chokeId);
 		if (result == 0) {
-			break;  // stall or budget: again next second
+			break;  // budget: again next second
 		}
 		if (result == 1) {
 			++busy;

@@ -3649,7 +3649,8 @@ void CBuilderManager::UpdateTurrets()
 	auto isCooling = [this](const CCircuitUnit* unit) {
 		return turretCooldowns.find(unit->GetId()) != turretCooldowns.end();
 	};
-	const bool isStalling = IsMetalStalling();
+	// No metal-stall skip: an economy that spends its income stalls nearly always, and the turret account
+	// (porcupine.budget) already holds the picker to its share of income
 	bool isOrdered = false;  // one order a second: a group arriving together orders once, the rest help
 
 	// After a flee that ended clear or covered: centred where it started, only defs that hit what it fled from
@@ -3665,7 +3666,7 @@ void CBuilderManager::UpdateTurrets()
 			continue;
 		}
 		CCircuitUnit* unit = kv.first;
-		if (!IsTurretFree(unit) || isCooling(unit) || isStalling) {
+		if (!IsTurretFree(unit) || isCooling(unit)) {
 			continue;  // the request waits
 		}
 		// MakeCommDefence's canHit, without its outrange part: after gunships, only one that hits air
@@ -3681,7 +3682,7 @@ void CBuilderManager::UpdateTurrets()
 
 	// In the field, the first that holds for a constructor orders. Away from it (a choke, our artillery), it only helps
 	// a job near itself too
-	if (isStalling || !(cfg.isNearEnemy || cfg.isShortChoke || cfg.isEnemyLine || cfg.isArtillery)) {
+	if (!(cfg.isNearEnemy || cfg.isShortChoke || cfg.isEnemyLine || cfg.isArtillery)) {
 		return;
 	}
 	std::vector<CCircuitUnit*> builders;
@@ -4028,9 +4029,7 @@ IBuilderTask* CBuilderManager::OrderTurret(CCircuitUnit* unit, const AIFloat3& c
 int CBuilderManager::OrderCreepTurret(CCircuitUnit* unit, const AIFloat3& centre, float radius, bool isAtLine,
 		int lane)
 {
-	if (IsMetalStalling()) {
-		return 0;
-	}
+	// No metal-stall skip, as UpdateTurrets: the turret account (creep_budget) paces the creep
 	// A tier joins once the account's spare covers its dearest def, as GetCreepCost asks: heavier turrets whenever
 	// the budget allows, light ones while it doesn't. At the line the unlocked tiers too: the check below then asks
 	// for the dearest, so the account saves for it
