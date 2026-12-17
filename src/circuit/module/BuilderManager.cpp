@@ -430,6 +430,9 @@ void CBuilderManager::ReadConfig()
 	const Json::Value& opening = jobs["opening"];
 	openingMexRank = {1.f / std::max(opening.get("mex_weight", 6.f).asFloat(), 0.01f), jobRanks[2].travelSec};
 	openingReclaimMetal = opening.get("reclaim_metal", 100.f).asFloat();
+	// energy_ratio: missing or < 0 = off (mex jobs drop to NORMAL on IsEnergyStalling, as outside the opening)
+	openingEnergyRatio = opening.get("energy_ratio", -1.f).asFloat();
+	openingCommEnergy = std::max(opening.get("comm_energy", 1.f).asFloat(), 0.01f);  // 1 = off
 	openingPatrolFrames = std::max(opening.get("patrol_sec", 2.f).asFloat(), 1.f) * FRAMES_PER_SEC;
 	nearMexRange = std::max(jobs.get("near_mex", 0.f).asFloat(), 0.f);
 	nearMexRank = {1.f / 1000.f, jobRanks[2].travelSec};  // NOW's weight is 10000; HIGH's travel cap
@@ -1530,8 +1533,8 @@ IUnitTask* CBuilderManager::DefaultMakeTask(CCircuitUnit* unit)
 	return task;
 }
 
-const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask* task, bool isEnergyStalling,
-		const AIFloat3* nearPos) const
+CBuilderManager::SJobRank CBuilderManager::GetJobRank(const IBuilderTask* task, bool isEnergyStalling,
+		const AIFloat3* nearPos, bool isOpeningComm) const
 {
 	switch (task->GetPriority()) {
 		case IBuilderTask::Priority::LOW:    return jobRanks[0];
@@ -1540,7 +1543,7 @@ const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask*
 			const bool isOpening = circuit->GetEconomyManager()->IsOpening();
 			switch (task->GetBuildType()) {
 				// Mex jobs still get picked during an energy stall, but rank as NORMAL so energy jobs (HIGH while
-				// stalling) go first
+				// stalling) go first. isEnergyStalling is IsMexEnergyLow's: in the opening, energy_ratio decides
 				case IBuilderTask::BuildType::MEX:
 					if ((nearPos != nullptr) && (nearPos->SqDistance2D(task->GetPosition()) <= SQUARE(nearMexRange))) {
 						return nearMexRank;  // builder_jobs.near_mex
@@ -1548,12 +1551,37 @@ const CBuilderManager::SJobRank& CBuilderManager::GetJobRank(const IBuilderTask*
 					return isEnergyStalling ? jobRanks[1] : isOpening ? openingMexRank : jobRanks[2];
 				case IBuilderTask::BuildType::RECLAIM:
 					return (isOpening && (task->GetCost() < openingReclaimMetal)) ? jobRanks[1] : jobRanks[2];
+				case IBuilderTask::BuildType::ENERGY:
+					return isOpeningComm ? SJobRank{jobRanks[2].invWeight * openingCommEnergy, jobRanks[2].travelSec}
+							: jobRanks[2];
 				default:
 					return jobRanks[2];
 			}
 		}
 		default:                             return jobRanks[3];  // NOW
 	}
+}
+
+// Mex jobs rank as NORMAL (GetJobRank): energy worse off than metal (IsEnergyStalling). In the opening with
+// builder_jobs.opening.energy_ratio set: only while energy income is under energy_ratio x metal income, or the energy
+// store is nearly empty, so mexes and energy take turns instead of energy jobs one after another
+bool CBuilderManager::IsMexEnergyLow() const
+{
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	if ((openingEnergyRatio < 0.f) || !economyMgr->IsOpening()) {
+		return economyMgr->IsEnergyStalling();
+	}
+	return economyMgr->IsEnergyEmpty()
+		|| (economyMgr->GetAvgEnergyIncome() < openingEnergyRatio * economyMgr->GetAvgMetalIncome());
+}
+
+// builder_jobs.opening.comm_energy: the commander's energy jobs (HIGH) rank as if comm_energy times farther in the
+// opening, so it takes the mexes and constructors the energy near base; not while the energy store is nearly empty
+bool CBuilderManager::IsOpeningComm(const CCircuitUnit* unit) const
+{
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	return (openingCommEnergy != 1.f) && unit->GetCircuitDef()->IsRoleComm() && economyMgr->IsOpening()
+		&& !economyMgr->IsEnergyEmpty();
 }
 
 // Spending: a building (placed or not), terraform, or repairing an unfinished unit; reclaim and finished-unit repair
@@ -2070,10 +2098,12 @@ IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* cur
 		return (newCost < 0.f) ? nullptr : next;  // buildings block the way: never there, always away
 	}
 	if (!isSameKind) {  // forward, another kind: as the picker rates them, a mex near the builder too (near_mex)
-		const bool isEnergyStalling = economyMgr->IsEnergyStalling();
+		const bool isEnergyStalling = IsMexEnergyLow();
 		const AIFloat3* nearPos = IsNearMexOn() ? &pos : nullptr;
-		return (newCost * GetJobRank(next, isEnergyStalling, nearPos).invWeight
-				< jobSwitchOther * curCost * GetJobRank(current, isEnergyStalling, nearPos).invWeight) ? next : nullptr;
+		const bool isOpeningComm = IsOpeningComm(unit);
+		return (newCost * GetJobRank(next, isEnergyStalling, nearPos, isOpeningComm).invWeight
+				< jobSwitchOther * curCost * GetJobRank(current, isEnergyStalling, nearPos, isOpeningComm).invWeight)
+				? next : nullptr;
 	}
 	const float maxSpeed = cdef->GetSpeed() / pathfinder->GetSquareSize() * COST_BASE;
 	const bool isCommitted = !isForward && (curCost <= jobCommitSec * maxSpeed);
@@ -2188,7 +2218,8 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	float metric = std::numeric_limits<float>::max();
 	// Same cap as the pull: idle builders would otherwise all pick priority repairs (NOW outweighs everything)
 	const bool isPrioRepairFull = IsPrioRepairFull(unit);
-	const bool isEnergyStalling = economyMgr->IsEnergyStalling();
+	const bool isEnergyStalling = IsMexEnergyLow();
+	const bool isOpeningComm = IsOpeningComm(unit);  // builder_jobs.opening.comm_energy
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
 	const bool isOneEach = isStalling && IsStallOneEach();
@@ -2214,7 +2245,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 		if (distCost < 0.f) {
 			return -1.f;
 		}
-		const SJobRank& rank = GetJobRank(candidate, isEnergyStalling);
+		const SJobRank rank = GetJobRank(candidate, isEnergyStalling, nullptr, isOpeningComm);
 		const float jobMetric = distCost * rank.invWeight;
 		CCircuitUnit* target = candidate->GetTarget();
 		if ((jobMetric >= best)
@@ -2319,7 +2350,8 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	float farMetric = std::numeric_limits<float>::max();
 	// Same cap as the pull: idle builders would otherwise all pick priority repairs (NOW outweighs everything)
 	const bool isPrioRepairFull = IsPrioRepairFull(unit);
-	const bool isEnergyStalling = economyMgr->IsEnergyStalling();
+	const bool isEnergyStalling = IsMexEnergyLow();
+	const bool isOpeningComm = IsOpeningComm(unit);  // builder_jobs.opening.comm_energy
 	// Never send the commander into a flee zone, measured at the line the flee stops at; nullptr = flee off
 	const SCommState* commState = GetCommState(unit);
 	// Escalation jobs: up to escalation.builder_share of our build power (the rest keeps the economy going), no
@@ -2357,7 +2389,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 			if (distCost < 0.f) {
 				continue;
 			}
-			const SJobRank& rank = GetJobRank(candidate, isEnergyStalling, nearMexPos);
+			const SJobRank rank = GetJobRank(candidate, isEnergyStalling, nearMexPos, isOpeningComm);
 			const float jobMetric = distCost * rank.invWeight;
 			const bool isFar = !isNow && (distCost >= rank.travelSec * maxSpeed);
 			if (jobMetric >= (isFar ? farMetric : metric)) {

@@ -205,8 +205,12 @@
         // forward: same kind nearer than switch_forward x walk left, or another kind rating under switch_other x
         // the current one; back toward base: never within commit_sec seconds of arrival
         "switch_forward": 0.8, "switch_other": 0.5, "commit_sec": 4,
-        // in the opening: HIGH mex jobs weigh mex_weight, reclaim under reclaim_metal ranks normal, idle patrol_sec
-        "opening": {"mex_weight": 6, "reclaim_metal": 100, "patrol_sec": 2},
+        // in the opening: HIGH mex jobs weigh mex_weight, reclaim under reclaim_metal ranks normal, idle patrol_sec.
+        // energy_ratio: mex jobs drop to NORMAL (energy first) only while energy income is under energy_ratio x metal
+        // income or the energy store is nearly empty, not whenever energy is worse off than metal; missing or < 0 = off.
+        // comm_energy: the commander's energy jobs rank as if comm_energy times farther (not while the energy store is
+        // nearly empty), so it takes the mexes and constructors the energy; missing or 1 = off
+        "opening": {"mex_weight": 6, "reclaim_metal": 100, "patrol_sec": 2, "energy_ratio": 0.9, "comm_energy": 2},
         // after the opening: a builder between jobs ranks mex jobs within near_mex elmos of it (straight line, HIGH's travel
         // cap) above all but NOW jobs, and queues one on the nearest open, safe spot there if none is; a builder walking to
         // one keeps it unless a NOW or stall-fix job comes up. Not while energy is short. 0 = off
