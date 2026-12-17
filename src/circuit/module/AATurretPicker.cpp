@@ -90,6 +90,7 @@ void CAATurretPicker::ReadConfig()
 	c.protectRange = std::min(std::max(aa.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.umbrella = std::max(aa.get("umbrella", c.umbrella).asFloat(), 0.f);
 	c.line = std::max(aa.get("line", c.line).asFloat(), 0.f);
+	c.mobileValue = std::max(aa.get("mobile_value", c.mobileValue).asFloat(), 0.f);
 
 	// A list of def names (the defaults when the key is missing); an unknown name is logged
 	auto readNames = [&](const char* key, const std::vector<std::string>& defaults) {
@@ -149,9 +150,9 @@ void CAATurretPicker::ReadConfig()
 	}
 
 	circuit->DLOG("AA TURRET config: %s, %i defs, factor %.2f, mobile_share %.2f, every %.0f s, min_value %.2f, "
-			"protect_range %.2f, overlap %.2f, umbrella %.2f, line %.2f, %i fliers ignored", c.isEnable ? "on" : "off",
-			(int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue, c.protectRange, c.overlap, c.umbrella,
-			c.line, (int)c.ignoreAir.size());
+			"protect_range %.2f, overlap %.2f, umbrella %.2f, line %.2f, mobile_value %.2f, %i fliers ignored",
+			c.isEnable ? "on" : "off", (int)c.defs.size(), c.factor, c.mobileShare, c.interval, c.minValue,
+			c.protectRange, c.overlap, c.umbrella, c.line, c.mobileValue, (int)c.ignoreAir.size());
 }
 
 float CAATurretPicker::GetProtectRange(const CCircuitDef* def) const
@@ -316,6 +317,14 @@ void CAATurretPicker::GatherOurs(SCheck& check) const
 					check.mobileAA += cost * config.mobileShare;
 				} else {
 					check.mobileAway += cost;
+				}
+			}
+			// aa_turret.mobile_value: the ally team's mobiles are assets too (in a factory, at their build progress)
+			if (config.mobileValue > 0.f) {
+				const float value = cost * cdef->GetAAValue() * config.mobileValue
+						* (isBuilt ? 1.f : unit->GetBuildProgress());
+				if (value > 0.f) {
+					check.assets.push_back({pos, value, value});
 				}
 			}
 			continue;

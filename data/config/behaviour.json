@@ -716,7 +716,7 @@
 	"ignore_air": ["planefighter", "planeheavyfighter", "gunshipaa", "planescout", "planelightscout", "gunshiptrans", "gunshipheavytrans", "gunshipcon", "planecon", "athena"],  // enemy fliers left out of the air sum and the mix (Swift, Raptor, Trident, Owl, Sparrow, Charon, Hercules, Wasp, Crane, Athena); every other known flier counts, Blastwings included
 	"mobile_share": 0.5,  // our finished mobile anti_air units within 1500 elmos of our base position count at this x their cost in our AA metal, the most of it seen in the last 60 s (an army stepping out of base doesn't open the budget); those away with the army don't count
 	"interval": 10,  // seconds between checks
-	// Worth: A, the ally team's buildings within the def's air range, each at cost x its aa_value (per unit, below,
+	// Worth: A, the ally team's buildings (and mobiles, mobile_value) within the def's air range, each at cost x its aa_value (per unit, below,
 	// default 1; a nanoframe at max(progress, 0.5) of that; other anti_air statics, Claw mines and missiles left out),
 	// x overlap for each allied AA turret or AA job of ours that covers it, each counted min(M, 1) (a nanoframe nobody
 	// of ours builds, at its progress of that). Rank: A x U x L /
@@ -725,6 +725,7 @@
 	// ground and has a land range of 1200 or less, within it + 100; mobiles in radar or sight now or in the last
 	// 30 s); buildable facing south and in reach of our nearest constructor that builds it (8 cells per def at most)
 	"min_value": 1.0,  // a spot is worth building when A >= this x the def's cost
+	"mobile_value": 1.0,  // the ally team's mobile units (our army, constructors, commanders, aircraft; one in a factory at its build progress) count in A as buildings do, at cost x aa_value x this; overlap applies to them too. They move, so a turret may end up guarding where they stood; 0 = buildings only
 	"protect_range": 0.5,  // A counts a building only within this share of the def's air range (0 to 1): at the edge of its range a bomber gets its bombs off first
 	"overlap": 0.5,  // a building's value x this for each well-suited AA that already covers it (0 to 1)
 	"umbrella": 0.5,  // rank bonus at full ground-turret cover: U = 1 + this x min(G / the def's cost, 1), G the finished allied ground turrets' metal whose land range covers the spot
