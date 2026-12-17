@@ -101,9 +101,12 @@ public:
 	// factory.json nano_guard: the factory a nano guards for a job on targetId, a frame of that factory in the nano's
 	// reach; nullptr = a plain repair (nano_guard off, not a frame of ours, or the factory out of reach)
 	CCircuitUnit* GetGuardFactory(CCircuitUnit* nano, ICoreUnit::Id targetId);
-	// nano_guard: the nano's factory (the nearest in reach) to guard between jobs; nullptr = none or nano_guard off
-	CCircuitUnit* GetIdleGuardFactory(CCircuitUnit* nano);
-	bool IsNanoGuard() const { return isNanoGuard; }
+	// nano_guard: whether the nano's orders hold a guard on fac (nullptr = on any factory in its reach)
+	bool IsGuarding(CCircuitUnit* nano, CCircuitUnit* fac = nullptr) const;
+	// nano_guard: the nano guards fac (nullptr = the nearest factory in its reach). No new order if it already does: a new
+	// order stops the engine's build at once, and the guard only takes up the next unit on a later slow update.
+	// false = it doesn't guard (nano_guard off, or no factory in reach)
+	bool GuardFactory(CCircuitUnit* nano, CCircuitUnit* fac = nullptr);
 
 	// nano.repair_first: a nano's job, the one order for CreateAssistTask and the static repair/reclaim tasks' re-look.
 	// By value per build-power second in Zero-K: a repair gives 1.5 (repairspeed = workertime / 0.666, no metal), a frame

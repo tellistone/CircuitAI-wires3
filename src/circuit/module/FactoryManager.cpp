@@ -2161,27 +2161,69 @@ CCircuitUnit* CFactoryManager::GetGuardFactory(CCircuitUnit* nano, ICoreUnit::Id
 	return nullptr;
 }
 
-CCircuitUnit* CFactoryManager::GetIdleGuardFactory(CCircuitUnit* nano)
+static constexpr int ENGINE_CMD_GUARD = 25;  // engine's CMD_GUARD
+
+bool CFactoryManager::IsGuarding(CCircuitUnit* nano, CCircuitUnit* fac) const
 {
 	if (!isNanoGuard) {
-		return nullptr;
+		return false;
+	}
+	auto itA = assists.find(nano);
+	if (itA == assists.end()) {
+		return false;
+	}
+	// The engine's guard puts its repair of the factory's unit in front of the guard: look past it
+	bool isGuard = false;
+	auto commands = nano->GetUnit()->GetCurrentCommands();
+	for (springai::Command* cmd : commands) {
+		if (cmd->GetId() != ENGINE_CMD_GUARD) {
+			continue;
+		}
+		const std::vector<float> params = cmd->GetParams();
+		if (params.empty()) {
+			continue;
+		}
+		const ICoreUnit::Id guardeeId = static_cast<ICoreUnit::Id>(params[0]);
+		for (CCircuitUnit* f : itA->second) {
+			if (((fac == nullptr) || (f == fac)) && (f->GetId() == guardeeId)) {
+				isGuard = true;
+				break;
+			}
+		}
+		break;  // the first guard is the one the engine runs
+	}
+	utils::free_clear(commands);
+	return isGuard;
+}
+
+bool CFactoryManager::GuardFactory(CCircuitUnit* nano, CCircuitUnit* fac)
+{
+	if (!isNanoGuard) {
+		return false;
 	}
 	auto itA = assists.find(nano);
 	if ((itA == assists.end()) || itA->second.empty()) {
-		return nullptr;
+		return false;
 	}
 	const int frame = circuit->GetLastFrame();
-	const AIFloat3& pos = nano->GetPos(frame);
-	CCircuitUnit* best = nullptr;
-	float bestSq = std::numeric_limits<float>::max();
-	for (CCircuitUnit* fac : itA->second) {
-		const float sq = pos.SqDistance2D(fac->GetPos(frame));
-		if (sq < bestSq) {
-			bestSq = sq;
-			best = fac;
+	if (fac == nullptr) {
+		const AIFloat3& pos = nano->GetPos(frame);
+		float bestSq = std::numeric_limits<float>::max();
+		for (CCircuitUnit* f : itA->second) {
+			const float sq = pos.SqDistance2D(f->GetPos(frame));
+			if (sq < bestSq) {
+				bestSq = sq;
+				fac = f;
+			}
 		}
 	}
-	return best;
+	if (IsGuarding(nano, fac)) {
+		return true;
+	}
+	TRY_UNIT(circuit, nano,
+		nano->GetUnit()->Guard(fac->GetUnit(), UNIT_CMD_OPTION, frame + FRAMES_PER_SEC * 60);
+	)
+	return true;
 }
 
 void CFactoryManager::UpdateIdle()

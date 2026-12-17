@@ -27,9 +27,6 @@ protected:
 
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 	virtual void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker) override;
-
-private:
-	std::set<ICoreUnit::Id> guardIds;  // factory.json nano_guard: nanos guarding the frame's factory
 };
 
 } // namespace circuit
