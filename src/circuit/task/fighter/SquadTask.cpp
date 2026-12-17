@@ -341,7 +341,7 @@ ISquadTask* ISquadTask::CheckMergeTask()
 	CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);
 	// quota.set_piece: no merges into or out of its groups (each is committed and timed on its own)
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
-	if (setPiece->Has(this)) {
+	if (setPiece->Has(this) || (loanCount > 0)) {  // quota.cluster: no merges either way while units are on loan
 		return nullptr;
 	}
 	// quota.protect: a group committed to the commander's fight joins only another committed one, or Merge would hand
@@ -357,7 +357,7 @@ ISquadTask* ISquadTask::CheckMergeTask()
 		candidates.insert(candidates.end(), commAttacks.begin(), commAttacks.end());
 	}
 	for (const IFighterTask* candidate : candidates) {
-		if ((candidate == this) || candidate->IsDead() ||
+		if ((candidate == this) || candidate->IsDead() || (candidate->GetLoanCount() > 0) ||
 			(candidate->GetAttackPower() < attackPower) ||
 			!candidate->CanAssignTo(leader) ||
 			(isProtect && !protect->IsActing(candidate)) || setPiece->Has(candidate))

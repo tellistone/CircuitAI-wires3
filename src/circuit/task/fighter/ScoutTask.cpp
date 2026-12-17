@@ -80,7 +80,7 @@ void CScoutTask::RemoveAssignee(CCircuitUnit* unit)
 	manager->GetCircuit()->GetMilitaryManager()->ReleaseScoutSpot(unit);  // other scouts may pick its spot now
 	IFighterTask::RemoveAssignee(unit);
 	if (units.empty()) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for its scout on loan to a cluster
 	}
 }
 
@@ -282,6 +282,9 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	for (auto it = badTargets.begin(); it != badTargets.end();) {
 		it = (it->second <= frame) ? badTargets.erase(it) : std::next(it);
 	}
+	for (auto it = heldTargets.begin(); it != heldTargets.end();) {
+		it = (it->second <= frame) ? heldTargets.erase(it) : std::next(it);
+	}
 
 	SetTarget(nullptr);  // make adequate enemy->GetTasks().size()
 	CEnemyInfo* bestTarget = nullptr;
@@ -291,7 +294,9 @@ bool CScoutTask::FindTarget(CCircuitUnit* unit, const AIFloat3& pos)
 	const CCircuitAI::EnemyInfos& enemies = circuit->GetEnemyInfos();
 	for (auto& kv : enemies) {
 		CEnemyInfo* enemy = kv.second;
-		if (enemy->IsHidden() || (enemy->GetTasks().size() > 2)) {
+		if (enemy->IsHidden() || (enemy->GetTasks().size() > 2)
+			|| (!heldTargets.empty() && (heldTargets.find(enemy->GetId()) != heldTargets.end())))  // quota.cluster
+		{
 			continue;
 		}
 		const bool isBadTarget = (badTargets.find(enemy->GetId()) != badTargets.end());  // no safe approach found recently

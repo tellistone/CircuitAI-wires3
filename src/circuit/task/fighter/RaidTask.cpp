@@ -230,7 +230,7 @@ void CRaidTask::RemoveAssignee(CCircuitUnit* unit)
 	GetMilitaryMgr()->EndScoutStint(unit);  // left raiding (a merge moves units without this: the stint goes along)
 	ISquadTask::RemoveAssignee(unit);
 	if (leader == nullptr) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for units on loan to a cluster
 	} else {
 		highestRange = std::max(highestRange, leader->GetCircuitDef()->GetLosRadius());
 		highestRange = std::max(highestRange, leader->GetCircuitDef()->GetJumpRange());

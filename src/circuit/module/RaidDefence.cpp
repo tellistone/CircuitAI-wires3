@@ -2323,6 +2323,17 @@ bool CRaidDefence::IsRaidNear(const AIFloat3& pos) const
 	});
 }
 
+bool CRaidDefence::IsNearSite(const AIFloat3& pos) const
+{
+	if (!IsOn()) {
+		return false;
+	}
+	const float sqZone = SQUARE(circuit->GetMilitaryManager()->GetProtect()->GetZone());
+	return std::any_of(sites.begin(), sites.end(), [&pos, sqZone](const SSite& s) {
+		return s.pos.SqDistance2D(pos) <= sqZone;
+	});
+}
+
 bool CRaidDefence::IsRushOn() const
 {
 	return IsOn() && std::any_of(raids.begin(), raids.end(), [this](const SRaid& r) {

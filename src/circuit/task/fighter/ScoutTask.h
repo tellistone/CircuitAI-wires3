@@ -36,6 +36,11 @@ public:
 	// quota.flee_reach: a scout holding a discount checks its danger every poll_frames, and flees at once when it
 	// turns on (its own checks come only with the task's staggered update)
 	virtual bool PollFlee(int frame) override;
+	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our scout fled from)
+	void HoldTarget(ICoreUnit::Id id, int until) {
+		int& held = heldTargets[id];
+		held = std::max(held, until);
+	}
 
 	// Fresh from a raid stint that ended at danger: no new stint for RAID_DELAY_FRAMES (the flee runs first)
 	void DelayRaidStint();
@@ -93,6 +98,7 @@ private:
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: stop, wait
 
 	std::unordered_map<ICoreUnit::Id, int> badTargets;
+	std::unordered_map<ICoreUnit::Id, int> heldTargets;  // HoldTarget: skipped by FindTarget until the frame
 	int lastPathFrame = -1;  // when the current travel path was applied
 	ICoreUnit::Id lastPathTargetId = -1;  // target the current travel path leads to (-1: none)
 	bool isPathCapped = false;  // current travel path avoids tiles above safe threat

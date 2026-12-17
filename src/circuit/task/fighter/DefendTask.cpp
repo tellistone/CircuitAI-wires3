@@ -80,7 +80,7 @@ void CDefendTask::RemoveAssignee(CCircuitUnit* unit)
 	ISquadTask::RemoveAssignee(unit);
 	attackCost = std::max(attackCost - unit->GetCircuitDef()->GetCostM(), 0.f);
 	if (leader == nullptr) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for units on loan to a cluster
 	}
 }
 

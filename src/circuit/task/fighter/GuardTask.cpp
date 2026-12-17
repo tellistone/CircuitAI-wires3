@@ -64,8 +64,9 @@ bool CFGuardTask::IsActive() const
 
 bool CFGuardTask::CanAssignTo(CCircuitUnit* unit) const
 {
-	// One guard per slot, only while the builder needs one, only configured roles
-	if (!units.empty() || !IsActive()) {
+	// One guard per slot, only while the builder needs one, only configured roles. Its guard on loan to a cluster
+	// (quota.cluster) still holds the slot
+	if (!units.empty() || (loanCount > 0) || !IsActive()) {
 		return false;
 	}
 	CMilitaryManager* militaryMgr = static_cast<CMilitaryManager*>(manager);

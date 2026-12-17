@@ -1,0 +1,269 @@
+/*
+ * ClusterPlanner.h
+ *
+ *  Created on: Dec 17, 2026
+ *      Author: Claude
+ */
+
+#ifndef SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
+#define SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
+
+#include "task/fighter/ClusterAttackTask.h"
+#include "task/fighter/FighterTask.h"
+#include "task/fighter/FleeReach.h"
+#include "unit/CoreUnit.h"
+#include "util/Defines.h"
+
+#include "AIFloat3.h"
+
+#include <deque>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <vector>
+
+namespace circuit {
+
+class CCircuitAI;
+class CCircuitDef;
+class CCircuitUnit;
+class CEnemyInfo;
+class IFighterTask;
+class ISquadTask;
+struct SFleeState;
+
+/*
+ * Cluster attacks (quota.cluster): the first fights, won together. Owned by CMilitaryManager, which runs Update every
+ * frame (the pass every 6 frames, CClusterAttackTask's first orders in between).
+ *
+ * Each pass:
+ * - Near: one of our included units is near an enemy when a mobile armed enemy in radar or LOS that it can hit could be
+ *   within the longer of the two weapon ranges within 2 s at their combined speed (3 s to stop being near), or it was hit
+ *   in the last 2 s. The commander: an enemy within its own weapon range, or it was hit.
+ * - Link: from the near units (seeds), any included unit whose time to meet a member (distance over the two speeds) is
+ *   within join_sec joins; members of one cluster stay linked within keep_sec. A unit joins only if it could reach a
+ *   seed within horizon_sec, and only units on the same move area link. A connected group of 2 or more is a candidate.
+ *   Nobody leaves a cluster that falls back.
+ * - Match: each candidate goes to the existing cluster attack holding the largest share of its strength (a split: the
+ *   other part gets a new one; a merge: the stronger takes everyone, the other ends releasing nobody).
+ * - Judge (Judge): the ratio of our strength to theirs at the fight point, each unit counted by its travel time to
+ *   weapon range of it. FIGHT at or above the line, FALL BACK below it under threat, else HOLD. A new candidate on HOLD
+ *   lends nobody; a cluster on HOLD releases everyone. Raiding and scouting squads among them hold its enemies as targets
+ *   for 1 s.
+ * - Lend (per unit, the squad keeps the rest) and release (back to the squad it came from, if that squad is within
+ *   horizon_sec; else a new task). Loans always name the unit's squad, never a cluster.
+ *
+ * Included: scouts, raid groups, attack groups, raid defence (raid defend, guard and defend tasks), the commander (by
+ * its commander-attack gates) and set-piece groups still waiting. Escorts (unarmed support, anti-air only) follow their
+ * squad once all its other units are lent. Not included: artillery, anti-heavy, aircraft, builders, retreating units, a
+ * set piece released onto its target, a commander attack's units.
+ */
+class CClusterPlanner {
+public:
+	using Verdict = CClusterAttackTask::Verdict;
+	struct SConfig {
+		bool isEnabled = false;
+		float joinSec = 3.f;  // time to meet to join a cluster
+		float keepSec = 4.5f;  // ... to stay in one
+		float engage = 1.1f;  // ratio to start fighting, away from raid defence's ground
+		float keep = 0.8f;  // ratio to keep fighting, away from raid defence's ground
+		float horizonSec = 10.f;
+		float releaseSec = 1.f;  // no member near an enemy this long: release
+		bool isDraw = true;  // the debug view (with debug_log)
+	};
+
+	CClusterPlanner(CCircuitAI* circuit, const SConfig& cfg);
+	~CClusterPlanner();
+
+	const SConfig& GetConfig() const { return cfg; }
+	bool IsEnabled() const { return cfg.isEnabled; }
+
+	void Update();  // every frame: the pass every PASS_FRAMES, first orders of new clusters in between
+	void Log();  // CLUSTER minute line
+
+	// Events (CMilitaryManager)
+	void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker);
+	void OnUnitDestroyed(CCircuitUnit* unit);
+	void OnTaskEnd(IFighterTask* task);  // DequeueTask: no pointer outlives its task
+	// A unit left a cluster attack: its loan ends, unless the planner moved it (a release, or another cluster)
+	void OnClusterLeave(CClusterAttackTask* cluster, CCircuitUnit* unit);
+
+	// The task gets no update of its own: dormant (all its units lent), or its units walk in to a cluster
+	bool IsPaused(const IUnitTask* task) const;
+	// The unit is on loan from a task of this type (counted as still on it: scout quotas)
+	bool IsLentFrom(const CCircuitUnit* unit, IFighterTask::FightType type) const;
+
+	static constexpr int PASS_FRAMES = 6;  // the pass and every verdict: 0.2 s
+
+private:
+	// An enemy this pass
+	struct SFoe {
+		CEnemyInfo* info;  // this pass only
+		ICoreUnit::Id id;
+		springai::AIFloat3 pos;
+		float speed;  // elmos per second
+		float range;  // its longest weapon range
+		float threat;  // what it counts for (CEnemyInfo::GetThreat; a fast blip as blip_as)
+		int rangeType;  // CCircuitDef::RangeType our units need to hit it
+		bool isMobile;
+		bool isNearSource;  // mobile, armed, in radar or LOS: can make a unit of ours near
+		bool isRaider;  // a raider or scout (the raid factor)
+		bool isTurret;  // an armed static
+	};
+	// One of our included units this pass
+	struct SMate {
+		CCircuitUnit* unit;
+		IFighterTask* task;  // its task now (nullptr: a commander on its jobs)
+		CClusterAttackTask* cluster;  // its cluster now, or nullptr
+		springai::AIFloat3 pos;
+		float speed;  // elmos per second
+		float range;  // its longest weapon range
+		float ranges[3];  // by CCircuitDef::RangeType
+		float power;  // power x sqrt(health)
+		float raidMod;  // its raid_thr_mod
+		bool isNear;
+		bool isComm;  // our commander (joins through its gates)
+		bool isEscort;  // unarmed support or anti-air only: follows its squad
+		int comp;  // its candidate this pass, -1: none
+	};
+	// Ours that only count (turrets, a commander in a commander attack)
+	struct SOwn {
+		springai::AIFloat3 pos;
+		float speed;
+		float range;
+		float power;
+		float raidMod;
+	};
+	// A connected group this pass
+	struct SComp {
+		std::vector<size_t> mates;  // indices into mates
+		CClusterAttackTask* task = nullptr;  // matched, or made for it
+		bool hasSeed = false;
+		bool isKept = false;  // holds members of a cluster within its release time, or falling back
+		float strength = 0.f;
+	};
+	// The judgement of a group of our units
+	struct SJudge {
+		springai::AIFloat3 fightPoint = -RgtVector;
+		springai::AIFloat3 centre = -RgtVector;
+		float radius = 0.f;
+		float ours = 0.f;
+		float theirs = 0.f;
+		float arriving = 0.f;
+		float ratio = 0.f;
+		bool isRaidHeavy = false;
+		bool isHit = false;  // a member was hit lately
+		bool isThreatened = false;  // an enemy that can catch us could be in range of a member within 2 s
+		std::vector<ICoreUnit::Id> reach;
+		std::vector<ICoreUnit::Id> excluded;  // flee_reach left these out of theirs
+	};
+	struct SLoan {
+		IFighterTask* prior;  // the squad it goes back to; nullptr: that squad ended
+		IFighterTask::FightType type;  // the prior's
+		int frame;
+	};
+	struct SFled {
+		std::vector<ICoreUnit::Id> enemies;
+		int frame;
+	};
+	struct SHealth {
+		float share = 1.f;
+		int frame = -FRAMES_PER_SEC * 10;
+	};
+
+	void Pass();
+	int GetHorizonFrames() const;
+	float GetWeight(float sec) const;  // 1 within FULL_SEC, falling linearly to 0 at the horizon
+	bool IsFleeOn() const;  // quota.flee_reach on for clusters
+	void GatherFoes(int frame);
+	void GatherMates(int frame);
+	float GetHealth(CCircuitUnit* unit, int frame);
+	bool IsIncludedTask(const IFighterTask* task) const;
+	bool IsNearAny(const SMate& m, int frame) const;
+	void BuildComps(int frame);
+	const IFighterTask* GetSquadOf(const SMate& m) const;  // where it comes from (compared only)
+	void AddEscorts();
+	void MatchComps();
+	// Our side, theirs, the fight point and the danger tests for these units (task: the cluster they're in, for its
+	// walking-in squads; may be nullptr)
+	void Judge(const std::vector<size_t>& members, CClusterAttackTask* task, int frame, SJudge& out);
+	// isAllArmy: every included unit of ours, not only the members (a fallback point's score)
+	float GetOursAt(const springai::AIFloat3& point, const std::vector<size_t>& members, CClusterAttackTask* task,
+			bool isRaidHeavy, bool isAllArmy, float* outArriving = nullptr) const;
+	float GetTheirsAt(const springai::AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
+			float* outRaidShare = nullptr) const;
+	bool IsThreatened(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& excluded) const;
+	void ChooseLines(CClusterAttackTask::SView& view, const SJudge& j, const std::vector<size_t>& members, int frame);
+	bool IsCautious(const std::vector<size_t>& members, int frame, std::set<ICoreUnit::Id>* outFled) const;
+	Verdict Decide(const CClusterAttackTask::SView& view, const SJudge& j, Verdict prev) const;
+	Verdict DecideFlee(const CClusterAttackTask::SView& view, SJudge& j, const std::vector<size_t>& members,
+			CClusterAttackTask* task, Verdict prev, int frame);
+	void ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
+			int frame);
+	void PickFallback(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j, int frame);
+	bool IsCornered(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j) const;
+	void HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame);
+
+	CClusterAttackTask* NewCluster(int frame);
+	void SyncMate(SMate& m) const;  // its task and cluster now
+	void Lend(SMate& m, CClusterAttackTask* cluster, int frame);
+	void Release(CCircuitUnit* unit, CClusterAttackTask* cluster, int frame);
+	void ReleaseAll(CClusterAttackTask* cluster, int frame);
+	void EndCluster(CClusterAttackTask* cluster);  // empty, or merged: ends releasing nobody
+	void EndLoan(CCircuitUnit* unit);  // its loan ends (a retreat, a death): a dormant squad with nothing to wait for ends
+	void UpdateWalkIns(int frame);
+	void StopWalk(IFighterTask* squad, int frame);
+	void RecordFlee(CClusterAttackTask* cluster, const std::vector<size_t>& members, const SJudge& j, int frame);
+	void PassFledOn(CCircuitUnit* unit, IFighterTask* task, int frame);  // at release: its squad holds those targets
+	void RunPending(int frame);
+
+	void Draw(CClusterAttackTask* cluster, int frame, bool isForced);
+	void ClearDraw(CClusterAttackTask* cluster);
+	void LogVerdict(const CClusterAttackTask* cluster, const char* what, int frame) const;
+	void LogHold(const SComp& comp, const SJudge& j, int frame);
+
+	CCircuitAI* circuit;
+	SConfig cfg;
+	int passFrame = -PASS_FRAMES;
+	int nextId = 1;
+	bool isPlannerOp = false;  // the planner moves units itself: OnClusterLeave keeps their loans
+
+	std::vector<SFoe> foes;
+	std::vector<SMate> mates;
+	std::unordered_map<CCircuitUnit*, size_t> mateIdx;
+	std::vector<SComp> comps;
+	std::vector<SOwn> turrets;  // read every second
+	int turretFrame = -FRAMES_PER_SEC;
+	std::vector<SOwn> commAttackers;
+	std::unordered_map<ICoreUnit::Id, SHealth> healths;
+	std::unordered_map<ICoreUnit::Id, int> hitFrames;  // our unit -> last hit
+	std::set<ICoreUnit::Id> wasNear;  // near at the last pass (3 s to stop being near)
+	std::map<CCircuitUnit*, SLoan> loans;
+	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
+	std::set<CClusterAttackTask*> clusters;  // alive
+	std::map<const CClusterAttackTask*, SFleeState> fleeStates;  // quota.flee_reach, per cluster
+	SFleeState scratchFlee;  // a new contact's evaluation
+	std::map<const IFighterTask*, CClusterAttackTask*> walkIns;  // squad -> the cluster its units walk to
+	std::map<const IFighterTask*, springai::AIFloat3> walkGoals;  // where they were last sent
+	std::map<const IFighterTask*, int> walkFrames;  // when
+	std::deque<CClusterAttackTask*> pending;  // updates due: new clusters' first orders, at most FIRST_ORDERS a frame
+	std::unordered_map<ICoreUnit::Id, int> holdLogFrames;  // LogHold
+
+	// Last 60 s (Log)
+	int cntFormed = 0;
+	int cntHolds = 0;
+	int cntFights = 0;
+	int cntFallBacks = 0;
+	int cntCornered = 0;
+	int cntLent = 0;
+	int cntReturned = 0;
+	int cntNewTask = 0;
+	int cntMerges = 0;
+	int cntSplits = 0;
+	int cntComm = 0;
+	int logFrame = 0;
+};
+
+} // namespace circuit
+
+#endif // SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_

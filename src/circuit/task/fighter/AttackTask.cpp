@@ -302,7 +302,7 @@ void CAttackTask::RemoveAssignee(CCircuitUnit* unit)
 		HandCommBack(unit, (reason != CommEnd::NONE) ? reason : CommEnd::TAKEN);
 	}
 	if (leader == nullptr) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for units on loan to a cluster
 		return;
 	}
 	if (isComm) {
@@ -1281,13 +1281,22 @@ const char* CommEndName(CommEnd reason)
 CAttackTask* CAttackTask::GetCommAttackOf(CCircuitUnit* unit)
 {
 	IUnitTask* task = unit->GetTask();
+	// A cluster attack (CClusterAttackTask) holds its commander the same way
 	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER)
-		|| (static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::ATTACK))
+		|| ((static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::ATTACK)
+			&& (static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::CLUSTER)))
 	{
 		return nullptr;
 	}
 	CAttackTask* attack = static_cast<CAttackTask*>(task);
 	return (attack->GetComm() == unit) ? attack : nullptr;
+}
+
+void CAttackTask::HoldTarget(const CEnemyInfo* enemy, int frame)
+{
+	if (!IsBanned(heldBans, enemy->GetId(), frame)) {
+		Ban(heldBans, enemy, -1, frame);
+	}
 }
 
 bool CAttackTask::UpdateComm(int frame)
@@ -1438,7 +1447,7 @@ void CAttackTask::AbsorbWeakerTasks()
 	// quota.protect: a group committed to the commander's fight is absorbed only by another committed one (Merge hands
 	// the commit over); a committed group absorbs any. quota.set_piece: no merges into or out of its groups
 	const CSetPiece* setPiece = GetMilitaryMgr()->GetSetPiece();
-	if (setPiece->Has(this)) {
+	if (setPiece->Has(this) || (loanCount > 0)) {  // quota.cluster: no merges either way while units are on loan
 		return;
 	}
 	const bool isProtect = IsProtecting();
@@ -1448,7 +1457,7 @@ void CAttackTask::AbsorbWeakerTasks()
 		CAttackTask* candy = static_cast<CAttackTask*>(t);
 		CCircuitUnit* candyLeader = candy->GetLeader();
 		// Cheap checks first; the small group walks to us, so the line is judged from its side
-		if ((candy == this) || candy->IsDead() || (candyLeader == nullptr)
+		if ((candy == this) || candy->IsDead() || (candyLeader == nullptr) || (candy->GetLoanCount() > 0)
 			|| (!isHost && (candy->reinforce != this) && (!isArmy || candy->IsArmy()))
 			|| (!isProtect && candy->IsProtecting()) || setPiece->Has(candy)
 			|| !CanAssignTo(candyLeader)

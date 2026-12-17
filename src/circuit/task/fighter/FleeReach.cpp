@@ -68,6 +68,7 @@ bool CFleeReach::IsActive(IFighterTask::FightType type) const
 		case IFighterTask::FightType::RAID: return cfg.isRaid;
 		case IFighterTask::FightType::RAID_DEFEND: return cfg.isRaidDefend;
 		case IFighterTask::FightType::SCOUT: return cfg.isScout;
+		case IFighterTask::FightType::CLUSTER: return cfg.isCluster;
 		default: return false;
 	}
 }
