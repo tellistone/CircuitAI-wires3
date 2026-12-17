@@ -662,7 +662,7 @@
 	"after_flee_since": 480,  // seconds of game time before after_flee starts
 	"near_enemy": true,  // a mobile ground constructor with a known enemy building within enemy_reach and no armed ally within ally_radius orders one around itself
 	"short_choke": true,  // a mobile ground constructor within short_choke_reach of a short choke of our current line (one our ground-hitting towers don't cover all of, or that are short of 1.2x the enemy army outside it, 	as quota.hold_choke reads it) orders one centred on the choke's gap; only defensible chokes (choke.defensible), settled 20 s and with no enemy artillery on them in the last 5 minutes (as C)
-	"short_choke_reach": 750,
+	"short_choke_reach": 2000,
 	"enemy_line": true,  // a mobile ground constructor within enemy_line_reach of a choke of the enemy line orders one centred on the choke's gap; the same chokes as short_choke
 	"enemy_line_reach": 750,
 	"enemy_line_budget": 0.34,  // an order at a choke of the enemy line (by enemy_line or short_choke) needs this x the dearest def's cost in the turret account (0 to 1; the default halves it, 0 = never refused); it is still charged the full cost, which may take the account below zero
