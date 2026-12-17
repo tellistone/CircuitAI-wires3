@@ -9,7 +9,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **The turret picker's callers reach further (shipped).** Near enemy: `turret.enemy_reach` 800 to 1000. Short
   choke: `turret.short_choke_reach` 750 to 2000, so a constructor up to 2000 elmos from a short choke of our line
-  orders a turret at its gap (it is checked before enemy line and artillery, so it now wins more often).
+  orders a turret at its gap (it is checked before enemy line and artillery, so it now wins more often). Enemy
+  line: `turret.enemy_line_reach` 750 to 2000.
 
 - **Porc mode can be turned off (`porcupine.porc_mode`, new in build_chain.json; shipped false, default true).**
   Porc mode gave a cluster the whole `porcupine.land`/`water` list as a chain of towers when its mex spot was richer
