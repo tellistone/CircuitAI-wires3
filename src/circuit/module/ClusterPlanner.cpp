@@ -631,7 +631,7 @@ void CClusterPlanner::BuildComps(int frame)
 	// same move area both ways; everyone in a cluster that falls back stays together
 	std::vector<size_t> parent(n);
 	std::iota(parent.begin(), parent.end(), 0);
-	std::function<size_t (size_t)> find = [&](size_t x) {
+	auto find = [&parent](size_t x) {
 		while (parent[x] != x) {
 			parent[x] = parent[parent[x]];
 			x = parent[x];
@@ -1205,7 +1205,9 @@ void CClusterPlanner::PickFallback(CClusterAttackTask* task, const std::vector<s
 	};
 	for (const SMate& m : mates) {
 		if (!m.isEscort) {
-			addCand(m.pos, (m.cluster != task) ? m.cluster : nullptr);
+			// Another cluster's member: that cluster, while it lives (one ended this pass is no destination)
+			const bool isOther = (m.cluster != nullptr) && (m.cluster != task) && (clusters.find(m.cluster) != clusters.end());
+			addCand(m.pos, isOther ? m.cluster : nullptr);
 		}
 	}
 	for (const SOwn& t : turrets) {

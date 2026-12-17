@@ -1858,8 +1858,11 @@ void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	for (size_t i = cfg.riotKeep; i < order.size(); ++i) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(order[i]);
-		const bool isFighting = (unit != nullptr) && IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::DEFEND)
-				&& (static_cast<IFighterTask*>(unit->GetTask())->GetTarget() != nullptr);
+		// In a cluster attack (quota.cluster): fighting too, on loan from its squad
+		const bool isFighting = (unit != nullptr)
+				&& ((IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::DEFEND)
+					&& (static_cast<IFighterTask*>(unit->GetTask())->GetTarget() != nullptr))
+				|| IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::CLUSTER));
 		if (isFighting) {
 			continue;
 		}
