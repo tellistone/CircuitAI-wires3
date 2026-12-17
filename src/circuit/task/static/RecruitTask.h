@@ -10,6 +10,8 @@
 
 #include "task/builder/BuilderTask.h"
 
+#include <unordered_map>
+
 namespace circuit {
 
 class CCircuitDef;
@@ -45,6 +47,8 @@ public:
 private:
 	RecruitType recruitType;
 	float sqradius;
+	// Frame of each factory's last Build: the order reaches the engine's queue only a frame or more later
+	std::unordered_map<CCircuitUnit*, int> buildFrames;
 };
 
 } // namespace circuit

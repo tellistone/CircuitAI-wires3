@@ -94,7 +94,8 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 	};
 	// factory.restart: factories and nanos get jobs in events (UnitFinished, AssistNear), not only from the idle pass
 	// 20 frames on. A UnitIdle that comes once the new orders are given is the last job's: a unit with orders isn't
-	// idle. Acting on it would end a repair or queue a second unit
+	// idle. Acting on it would end a repair or queue a second unit. A factory's Build reaches its queue a frame or more
+	// later, so CRecruitTask::OnUnitIdle also skips an idle that soon after its own order
 	auto staticIdleHandler = [](CCircuitUnit* unit) {
 		if (IsIdle(unit)) {
 			unit->GetTask()->OnUnitIdle(unit);

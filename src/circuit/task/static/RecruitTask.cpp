@@ -170,13 +170,27 @@ void CRecruitTask::Execute(CCircuitUnit* unit)
 		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->Build(buildDef->GetDef(), buildPos, UNIT_COMMAND_BUILD_NO_FACING, 0, frame + FRAMES_PER_SEC * 10);
 		)
+		buildFrames[unit] = frame;
 	} else {
 		manager->AbortTask(this);
 	}
 }
 
+// The order sent in Execute reaches the factory's queue only once the engine runs it, a frame or more on (AI orders go
+// through the network), so until then IsIdle sees an empty queue. A UnitIdle in that gap (the finished unit's, right
+// after factory.restart's Start) would queue the same unit twice. The engine starts the second the moment the first
+// finishes, our UnitFinished then ends the job and its Cancel scraps that frame, and the frame's UnitDestroyed aborts
+// the next job too: about 35 frames a game. A real idle after the gap still restarts: the watchdog's UnitIdle calls
 void CRecruitTask::OnUnitIdle(CCircuitUnit* unit)
 {
+	auto it = buildFrames.find(unit);
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	if ((it != buildFrames.end()) && (frame < it->second + FRAMES_PER_SEC)) {
+		circuit->DLOG("RECRUIT idle skipped | %s #%i | frame %i | %s ordered at %i", unit->GetCircuitDef()->GetDef()->GetName(),
+				unit->GetId(), frame, buildDef->GetDef()->GetName(), it->second);
+		return;
+	}
 	Start(unit);
 }
 
@@ -187,6 +201,7 @@ void CRecruitTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 
 void CRecruitTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
+	buildFrames.erase(unit);
 	RemoveAssignee(unit);
 }
 
