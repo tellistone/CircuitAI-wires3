@@ -67,6 +67,17 @@ const float NO_THEIRS      = 0.01f; // theirs below this: nothing to fear (ratio
 const float NO_THEIRS_RATIO = 99.f;
 const float CIRCLE_MARGIN  = 64.f;  // the debug circle runs this far outside the farthest member
 const int   CIRCLE_SEGMENTS = 24;
+
+// A walk's end: the unit follows its squad's path again, if it has one. A unit that joined the squad since its last
+// path (one back from a cluster too) has a travel action with no path yet, which must not run (ITravelAction reads the
+// path): it waits for its squad's next orders
+void ResumeSquadPath(CCircuitUnit* unit)
+{
+	ITravelAction* travel = unit->GetTravelAct();
+	if ((travel != nullptr) && (travel->GetPath() != nullptr) && !travel->GetPath()->posPath.empty()) {
+		travel->StateActivate();
+	}
+}
 }  // namespace
 
 CClusterPlanner::CClusterPlanner(CCircuitAI* circuit, const SConfig& cfg)
@@ -147,9 +158,7 @@ void CClusterPlanner::OnTaskEnd(IFighterTask* task)
 		for (auto it = walkIns.begin(); it != walkIns.end();) {
 			if (it->second.cluster == cluster) {
 				for (CCircuitUnit* unit : it->first->GetAssignees()) {
-					if (unit->GetTravelAct() != nullptr) {
-						unit->GetTravelAct()->StateActivate();  // its squad's own path again
-					}
+					ResumeSquadPath(unit);  // the rest at its squad's next update
 				}
 				it = walkIns.erase(it);
 			} else {
@@ -1670,9 +1679,7 @@ void CClusterPlanner::StopWalk(IFighterTask* squad, int frame)
 		return;
 	}
 	for (CCircuitUnit* unit : squad->GetAssignees()) {
-		if (unit->GetTravelAct() != nullptr) {
-			unit->GetTravelAct()->StateActivate();  // its squad's path again
-		}
+		ResumeSquadPath(unit);
 		unit->ForceUpdate(frame);
 	}
 	squad->Update();  // its own orders in this pass
