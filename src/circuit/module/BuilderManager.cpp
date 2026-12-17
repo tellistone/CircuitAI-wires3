@@ -3283,8 +3283,8 @@ bool CBuilderManager::GetProtectMeet(CCircuitUnit* unit, AIFloat3& outPos) const
 
 bool CBuilderManager::IsFinishingDefence(CCircuitUnit* unit, const SCommState* state) const
 {
-	return (state != nullptr) && (state->cornerTask != nullptr) && (unit->GetTask() == state->cornerTask)
-		&& !IsMetalStalling();
+	// No metal-stall release: the economy stalls nearly always, and the tower is the builder's cover
+	return (state != nullptr) && (state->cornerTask != nullptr) && (unit->GetTask() == state->cornerTask);
 }
 
 bool CBuilderManager::IsMetalStalling() const
@@ -3343,13 +3343,13 @@ IBuilderTask* CBuilderManager::MakeCommDefence(CCircuitUnit* unit, SCommState* s
 {
 	// The defence adds the cover (GetCommCover counts finished static defences) that lets the builder stay.
 	// A commander shoots while it builds. One at a time: an unfinished one nearby is helped rather than a new one
-	// queued. None while metal is short (a commander: IsMetalEmpty; other builders: IsMetalStalling): it would
-	// stand nanolathing a frame that never finishes.
+	// queued. Not held back while metal is short: the economy stalls nearly always, and the tower is the builder's
+	// cover.
 	// Other builders also help one started in the danger's flee zone on their side of it (no nearer the danger than
 	// they are, and nearer them than the danger), only help or build one that can hit the danger and outranges it
 	// from behind them (else none), and keep it as cornerTask, to finish it (StartCommFlee)
 	const bool isBuilder = !state->IsComm();
-	if (IsBuildingDefence(unit) || (isBuilder ? IsMetalStalling() : circuit->GetEconomyManager()->IsMetalEmpty())) {
+	if (IsBuildingDefence(unit)) {
 		return nullptr;
 	}
 	const int frame = circuit->GetLastFrame();
