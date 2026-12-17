@@ -392,8 +392,15 @@ void CSetupManager::ReadConfig()
 					if (extra.isObject()) {
 						CMilitaryManager::ReadCurve(circuit, extra["density_curve"],
 								commName + ".start.factory." + defName + ".density_curve", "density", facOpeners.back().densityCurve);
+						// Optional "min_allies": N, skip this opener below N players in the allied team (missing = no limit)
+						const Json::Value& minAllies = extra["min_allies"];
+						if (minAllies.isNumeric()) {
+							facOpeners.back().minAllies = minAllies.asInt();
+						} else if (!minAllies.isNull()) {
+							circuit->LOG("CONFIG %s: %s.start.factory.%s.min_allies must be a number", cfgName.c_str(), commName.c_str(), defName.c_str());
+						}
 					} else {
-						circuit->LOG("CONFIG %s: %s opener 3rd element must be an object like {\"density_curve\": [...]}", cfgName.c_str(), defName.c_str());
+						circuit->LOG("CONFIG %s: %s opener 3rd element must be an object like {\"density_curve\": [...], \"min_allies\": N}", cfgName.c_str(), defName.c_str());
 					}
 				}
 			}
@@ -542,13 +549,15 @@ const std::vector<CCircuitDef::RoleT>* CSetupManager::GetOpener(const CCircuitDe
 		return &its->second.defaultStart;
 	}
 
-	// Weight = prob x density_curve at the map player density (missing curve = x1)
+	// Weight = prob x density_curve at the map player density (missing curve = x1), 0 below min_allies
 	const float density = CMilitaryManager::GetMapDensity(circuit);
+	const int allies = circuit->GetAllyTeam()->GetSize();
 	std::vector<float> weights;
 	weights.reserve(ito->second.size());
 	float magnitude = 0.f;
 	for (const SOpener& opener : ito->second) {
-		const float w = std::max(opener.prob * utils::eval_curve(opener.densityCurve, density), 0.f);
+		const float w = (allies < opener.minAllies) ? 0.f
+				: std::max(opener.prob * utils::eval_curve(opener.densityCurve, density), 0.f);
 		weights.push_back(w);
 		magnitude += w;
 	}
@@ -559,8 +568,8 @@ const std::vector<CCircuitDef::RoleT>* CSetupManager::GetOpener(const CCircuitDe
 	for (unsigned i = 0; i < ito->second.size(); ++i) {
 		dice -= weights[i];
 		if (dice < 0.f) {
-			circuit->DLOG("OPENER: %s picked #%u (weight %.3f of %.3f, map player density %.2f)",
-					facDef->GetDef()->GetName(), i, weights[i], magnitude, density);
+			circuit->DLOG("OPENER: %s picked #%u (weight %.3f of %.3f, map player density %.2f, %i allies)",
+					facDef->GetDef()->GetName(), i, weights[i], magnitude, density, allies);
 			return &ito->second[i].queue;
 		}
 	}
