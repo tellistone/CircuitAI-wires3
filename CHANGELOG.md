@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The AA turret picker guards units too (`aa_turret.mobile_value`, new; shipped 1.0, default 0).** A, a spot's
+  worth, counted only the ally team's buildings within the turret's protect range. It now also counts every mobile
+  unit of the ally team there (army, constructors, commanders, aircraft; one in a factory at its build progress), at
+  cost x `aa_value` x `mobile_value`, with the same overlap for AA already covering them. Mobiles move, so a turret
+  may guard where they stood, such as a rally point or the front.
+
 - **The turret picker's callers reach further (shipped).** Near enemy: `turret.enemy_reach` 800 to 1000. Short
   choke: `turret.short_choke_reach` 750 to 2000, so a constructor up to 2000 elmos from a short choke of our line
   orders a turret at its gap (it is checked before enemy line and artillery, so it now wins more often). Enemy

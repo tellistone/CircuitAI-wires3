@@ -34,7 +34,8 @@ class CEnemyInfo;
  *      out of base doesn't open the budget). Allies' AA is left out. Nothing is built until net covers the cheapest AA
  *      def we can build, and nothing is ever cancelled, so our AA follows the peak of enemy air
  *   worth: A, the ally team's building value within protect_range x the def's air range (cost x behaviour.json
- *      aa_value, a nanoframe at max(progress, 0.5) of that; anti_air statics left out), each building's value x
+ *      aa_value, a nanoframe at max(progress, 0.5) of that; anti_air statics left out), and with mobile_value its
+ *      mobile units' (cost x aa_value x mobile_value, one in a factory at its progress of that), each one's value x
  *      overlap^c, c the cover it has from allied AA turrets and our AA jobs, each counted min(M, 1), a nanoframe nobody
  *      of ours builds at its progress of that. A >= min_value x cost
  *   rank: A x U x L / (1 + walk / 2000). U = 1 + umbrella x min(G / cost, 1), G the finished allied ground turrets'
@@ -66,6 +67,7 @@ public:
 		float protectRange = 0.5f;  // share of a def's air range within which it protects a building (A)
 		float umbrella = 0.5f;
 		float line = 0.25f;
+		float mobileValue = 0.f;  // x cost x aa_value: the ally team's mobile units as assets in A; 0 = buildings only
 	};
 
 	CAATurretPicker(CCircuitAI* circuit);
