@@ -1564,13 +1564,17 @@ CBuilderManager::SJobRank CBuilderManager::GetJobRank(const IBuilderTask* task, 
 }
 
 // Mex jobs rank as NORMAL (GetJobRank): energy worse off than metal (IsEnergyStalling). In the opening with
-// builder_jobs.opening.energy_ratio set: only while energy income is under energy_ratio x metal income, or the energy
-// store is nearly empty, so mexes and energy take turns instead of energy jobs one after another
+// builder_jobs.opening.energy_ratio set, only when also energy income is under energy_ratio x metal income or the energy
+// store is nearly empty, so mexes and energy take turns instead of energy jobs one after another. Never drops a mex
+// that IsEnergyStalling alone would keep
 bool CBuilderManager::IsMexEnergyLow() const
 {
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	if (!economyMgr->IsEnergyStalling()) {
+		return false;
+	}
 	if ((openingEnergyRatio < 0.f) || !economyMgr->IsOpening()) {
-		return economyMgr->IsEnergyStalling();
+		return true;
 	}
 	return economyMgr->IsEnergyEmpty()
 		|| (economyMgr->GetAvgEnergyIncome() < openingEnergyRatio * economyMgr->GetAvgMetalIncome());
