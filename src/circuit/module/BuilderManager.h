@@ -267,6 +267,7 @@ private:
 	bool IsStallOneEach();
 	void UpdateStallRelease();
 	int stallReleaseFrames = 0;  // 0 = off
+	float stallMexStore = 0.f;  // builder_jobs.stall_mex_store: 0 = off (IsMexInEnergyStall)
 	struct SRebuild {
 		int spot;
 		int safeFrame;  // no threat on it since this frame; -1: threat now
@@ -549,8 +550,12 @@ private:
 	// Not on the energy latch alone: then metal is as short, and a mex still helps. In the opening (economy.
 	// builder_jobs.opening) a HIGH mex weighs mex_weight, and reclaim of less than reclaim_metal ranks as NORMAL
 	// nearPos: builder_jobs.near_mex is on for a builder there (IsNearMexOn): a mex job within nearMexRange ranks
-	// nearMexRank
-	const SJobRank& GetJobRank(const IBuilderTask* task, bool isEnergyStalling, const springai::AIFloat3* nearPos = nullptr) const;
+	// nearMexRank. isOpeningComm (IsOpeningComm): an energy job ranks as if opening.comm_energy times farther
+	SJobRank GetJobRank(const IBuilderTask* task, bool isEnergyStalling, const springai::AIFloat3* nearPos = nullptr,
+			bool isOpeningComm = false) const;
+	bool IsMexEnergyLow() const;  // the isEnergyStalling for GetJobRank: opening.energy_ratio in the opening
+	bool IsOpeningComm(const CCircuitUnit* unit) const;
+	bool IsMexInEnergyStall() const;  // builder_jobs.stall_mex_store
 	IBuilderTask* MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange);
 
 	struct SCommDanger {
@@ -803,6 +808,8 @@ private:
 	float nearMexRange;  // builder_jobs.near_mex, 0 = off
 	SJobRank nearMexRank;  // above every rank but NOW's, HIGH's travel cap
 	float openingReclaimMetal;  // opening.reclaim_metal
+	float openingEnergyRatio;  // opening.energy_ratio: < 0 = off (IsMexEnergyLow)
+	float openingCommEnergy;  // opening.comm_energy: 1 = off (IsOpeningComm)
 	int openingPatrolFrames;  // opening.patrol_sec: CreateBuilderTask's patrol with nothing to do
 	// MakeSwitchTask's shares of the current job's walk (0 = off) and commit_sec, in seconds
 	float jobSwitch;  // switch: back toward our base, same kind

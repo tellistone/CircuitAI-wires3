@@ -111,6 +111,7 @@ public:
 	// all new spending in a stall (CBuilderManager stall rule), whatever ms_pull says
 	bool IsFactoryOverShare(CCircuitUnit* unit);
 	float GetMetalCur();
+	float GetMetalStorage() { return GetStorage(metalRes); }  // usable metal storage
 	float GetMetalPull();
 	float GetEnergyCur();
 	float GetEnergyPull();
