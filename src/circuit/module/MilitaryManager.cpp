@@ -2028,7 +2028,7 @@ int CMilitaryManager::UnitIdle(CCircuitUnit* unit)
 int CMilitaryManager::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	raidDefence->OnUnitDamaged(unit, attacker);  // any of our units: its assets are economy and builder units
-	clusterPlanner->OnUnitDamaged(unit, attacker);  // quota.cluster: a hit makes it near an enemy
+	// quota.cluster's hits come from CCircuitAI::UnitDamaged: before the modules, and never friendly fire
 	auto search = damagedHandler.find(unit->GetCircuitDef()->GetId());
 	if (search != damagedHandler.end()) {
 		search->second(unit, attacker);

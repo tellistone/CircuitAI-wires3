@@ -82,7 +82,7 @@ public:
 	void Update();  // every frame: the pass every PASS_FRAMES, first orders of new clusters in between
 	void Log();  // CLUSTER minute line
 
-	// Events (CMilitaryManager)
+	// Events (CMilitaryManager; a hit from CCircuitAI::UnitDamaged, before the modules, never friendly fire)
 	void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker);
 	void OnUnitDestroyed(CCircuitUnit* unit);
 	void OnTaskEnd(IFighterTask* task);  // DequeueTask: no pointer outlives its task
@@ -136,7 +136,7 @@ private:
 		bool isEscort;  // unarmed support or anti-air only: follows its squad
 		int comp;  // its candidate this pass, -1: none
 	};
-	// Ours that only count (turrets, a commander in a commander attack)
+	// Ours that only count (turrets; allies: commander attacks, set pieces released onto their targets)
 	struct SOwn {
 		springai::AIFloat3 pos;
 		float speed;
@@ -248,17 +248,29 @@ private:
 	std::vector<SComp> comps;
 	std::vector<SOwn> turrets;  // read every second
 	int turretFrame = -FRAMES_PER_SEC;
-	std::vector<SOwn> commAttackers;
+	std::vector<SOwn> allies;  // fighting beside us under their own orders, counted as ours
 	std::unordered_map<ICoreUnit::Id, SHealth> healths;
-	std::unordered_map<ICoreUnit::Id, int> hitFrames;  // our unit -> last hit
+	// Our unit's last enemy hits (friendly fire never counts): any, the last from an attacker the engine didn't name
+	// (the fog), and the last attacker it did name. A named attacker that died since is no reason to fall back
+	struct SHit {
+		int frame = -1;
+		int fogFrame = -1;
+		ICoreUnit::Id by = -1;
+		int byFrame = -1;
+	};
+	std::unordered_map<ICoreUnit::Id, SHit> hits;
 	std::set<ICoreUnit::Id> wasNear;  // near at the last pass (3 s to stop being near)
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
 	std::set<CClusterAttackTask*> clusters;  // alive
 	SFleeState scratchFlee;  // a new contact's evaluation
-	std::map<const IFighterTask*, CClusterAttackTask*> walkIns;  // squad -> the cluster its units walk to
-	std::map<const IFighterTask*, springai::AIFloat3> walkGoals;  // where they were last sent
-	std::map<const IFighterTask*, int> walkFrames;  // when
+	// A squad walking its units in: the cluster, where they were last sent, and when
+	struct SWalk {
+		CClusterAttackTask* cluster;
+		springai::AIFloat3 goal;
+		int frame;
+	};
+	std::map<const IFighterTask*, SWalk> walkIns;
 	std::deque<CClusterAttackTask*> pending;  // updates due: new clusters' first orders, at most FIRST_ORDERS a frame
 	std::unordered_map<ICoreUnit::Id, int> holdLogFrames;  // LogHold
 

@@ -45,7 +45,7 @@ using namespace springai;
 namespace {
 const float NEAR_IN_SEC    = 2.f;   // near: an enemy could be in range within this at the combined speed ...
 const float NEAR_OUT_SEC   = 3.f;   // ... and no longer near beyond this (hysteresis, no timer)
-const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent makes a unit near, and counts for FALL BACK
+const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
 const float CORNER_KEEP    = 1.5f;  // a cornered cluster stays cornered until its way back is this much clearer
@@ -88,8 +88,25 @@ void CClusterPlanner::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	if (!cfg.isEnabled) {
 		return;
 	}
-	hitFrames[unit->GetId()] = circuit->GetLastFrame();
+	const int frame = circuit->GetLastFrame();
+	SHit& h = hits[unit->GetId()];
+	const bool isFirst = (h.frame < 0) || (frame - h.frame > HIT_FRAMES);
+	h.frame = frame;
+	if (attacker == nullptr) {
+		h.fogFrame = frame;
+	} else {
+		h.by = attacker->GetId();
+		h.byFrame = frame;
+	}
 	healths.erase(unit->GetId());  // read again
+	// A member's first hit (none in the last HIT_FRAMES): its cluster acts at the next poll. The hits of a fight it is
+	// in already wait for its own update (and every pass judges them)
+	IUnitTask* task = unit->GetTask();
+	if (isFirst && (task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)
+		&& (static_cast<IFighterTask*>(task)->GetFightType() == IFighterTask::FightType::CLUSTER))
+	{
+		static_cast<CClusterAttackTask*>(task)->GetView().isUpdateDue = true;
+	}
 }
 
 void CClusterPlanner::OnUnitDestroyed(CCircuitUnit* unit)
@@ -98,7 +115,7 @@ void CClusterPlanner::OnUnitDestroyed(CCircuitUnit* unit)
 		return;
 	}
 	const ICoreUnit::Id id = unit->GetId();
-	hitFrames.erase(id);
+	hits.erase(id);
 	wasNear.erase(id);
 	fled.erase(id);
 	healths.erase(id);
@@ -117,19 +134,23 @@ void CClusterPlanner::OnTaskEnd(IFighterTask* task)
 		}
 		ClearDraw(cluster);
 		pending.erase(std::remove(pending.begin(), pending.end(), cluster), pending.end());
+		// No live cluster names it as where it falls back to (its address may be a new cluster's soon)
+		for (CClusterAttackTask* other : clusters) {
+			if (other->GetView().fallbackTo == cluster) {
+				other->GetView().fallbackTo = nullptr;
+			}
+		}
 		// Ended with units still in it (they go to the idle task, then a new task): their loans end
 		for (CCircuitUnit* unit : cluster->GetAssignees()) {
 			EndLoan(unit);
 		}
 		for (auto it = walkIns.begin(); it != walkIns.end();) {
-			if (it->second == cluster) {
+			if (it->second.cluster == cluster) {
 				for (CCircuitUnit* unit : it->first->GetAssignees()) {
 					if (unit->GetTravelAct() != nullptr) {
 						unit->GetTravelAct()->StateActivate();  // its squad's own path again
 					}
 				}
-				walkGoals.erase(it->first);
-				walkFrames.erase(it->first);
 				it = walkIns.erase(it);
 			} else {
 				++it;
@@ -144,8 +165,6 @@ void CClusterPlanner::OnTaskEnd(IFighterTask* task)
 		}
 	}
 	walkIns.erase(task);
-	walkGoals.erase(task);
-	walkFrames.erase(task);
 }
 
 void CClusterPlanner::OnClusterLeave(CClusterAttackTask* cluster, CCircuitUnit* unit)
@@ -201,8 +220,8 @@ void CClusterPlanner::Pass()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
 	const int frame = circuit->GetLastFrame();
-	for (auto it = hitFrames.begin(); it != hitFrames.end();) {
-		it = (frame - it->second > HIT_FRAMES) ? hitFrames.erase(it) : std::next(it);
+	for (auto it = hits.begin(); it != hits.end();) {
+		it = (frame - it->second.frame > HIT_FRAMES) ? hits.erase(it) : std::next(it);
 	}
 	for (auto it = fled.begin(); it != fled.end();) {
 		it = (frame - it->second.frame > GetHorizonFrames()) ? fled.erase(it) : std::next(it);
@@ -464,7 +483,19 @@ void CClusterPlanner::GatherMates(int frame)
 {
 	mates.clear();
 	mateIdx.clear();
+	allies.clear();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
+	// Allies: a fight of our own beside us under its own orders, counted as ours
+	auto addAllies = [&](const IFighterTask* task) {
+		for (CCircuitUnit* unit : task->GetAssignees()) {
+			const CCircuitDef* cdef = unit->GetCircuitDef();
+			if (!cdef->IsAbleToFly()) {
+				allies.push_back({unit->GetPos(frame), std::max(cdef->GetSpeed(), MIN_SPEED), unit->GetFireRange(),
+						cdef->GetPower() * sqrtf(GetHealth(unit, frame)), cdef->GetRaidThrMod()});
+			}
+		}
+	};
 	auto add = [&](CCircuitUnit* unit, IFighterTask* task) {
 		CCircuitDef* cdef = unit->GetCircuitDef();
 		if (cdef->IsAbleToFly() || (unit->GetArea() == nullptr)) {
@@ -495,10 +526,13 @@ void CClusterPlanner::GatherMates(int frame)
 		IFighterTask::FightType::GUARD, IFighterTask::FightType::SUPPORT, IFighterTask::FightType::CLUSTER})
 	{
 		for (IFighterTask* task : militaryMgr->GetTasks(type)) {
-			if ((type != IFighterTask::FightType::CLUSTER) && !IsIncludedTask(task)) {
+			if (task->IsDead()) {
 				continue;
 			}
-			if (task->IsDead()) {
+			if ((type != IFighterTask::FightType::CLUSTER) && !IsIncludedTask(task)) {
+				if (setPiece->IsReleasedOnTarget(task)) {
+					addAllies(task);  // a set piece on its target: that fight is its own, and ours
+				}
 				continue;
 			}
 			for (CCircuitUnit* unit : task->GetAssignees()) {
@@ -509,18 +543,10 @@ void CClusterPlanner::GatherMates(int frame)
 			}
 		}
 	}
-	// Commander attacks (off the group lists): the commander and the units that joined it, counted as ours
-	commAttackers.clear();
+	// Commander attacks (off the group lists): the commander and the units that joined it
 	for (const IFighterTask* task : militaryMgr->GetCommAttacks()) {
-		if (task->IsDead()) {
-			continue;
-		}
-		for (CCircuitUnit* unit : task->GetAssignees()) {
-			const CCircuitDef* cdef = unit->GetCircuitDef();
-			if (!cdef->IsAbleToFly()) {
-				commAttackers.push_back({unit->GetPos(frame), std::max(cdef->GetSpeed(), MIN_SPEED), unit->GetFireRange(),
-						cdef->GetPower() * sqrtf(GetHealth(unit, frame)), cdef->GetRaidThrMod()});
-			}
+		if (!task->IsDead()) {
+			addAllies(task);
 		}
 	}
 	// Our commanders on their jobs (by their gates, never pulled in by distance); our finished turrets (counted as
@@ -557,8 +583,8 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 	if (m.isEscort) {
 		return false;  // escorts follow their squads
 	}
-	auto hit = hitFrames.find(m.unit->GetId());
-	if ((hit != hitFrames.end()) && (frame - hit->second <= HIT_FRAMES)) {
+	auto hit = hits.find(m.unit->GetId());
+	if ((hit != hits.end()) && (frame - hit->second.frame <= HIT_FRAMES)) {
 		return true;
 	}
 	const float sec = (wasNear.find(m.unit->GetId()) != wasNear.end()) ? NEAR_OUT_SEC : NEAR_IN_SEC;
@@ -855,7 +881,7 @@ float CClusterPlanner::GetOursAt(const AIFloat3& point, const std::vector<size_t
 		// Lending squads' units walking in
 		if (task != nullptr) {
 			for (const auto& kv : walkIns) {
-				if (kv.second != task) {
+				if (kv.second.cluster != task) {
 					continue;
 				}
 				for (CCircuitUnit* unit : kv.first->GetAssignees()) {
@@ -871,8 +897,8 @@ float CClusterPlanner::GetOursAt(const AIFloat3& point, const std::vector<size_t
 	for (const SOwn& t : turrets) {
 		add(t.pos, t.speed, t.range, t.power, t.raidMod, true);
 	}
-	for (const SOwn& c : commAttackers) {
-		add(c.pos, c.speed, c.range, c.power, c.raidMod, false);
+	for (const SOwn& a : allies) {
+		add(a.pos, a.speed, a.range, a.power, a.raidMod, false);
 	}
 	if (outArriving != nullptr) {
 		*outArriving = arriving;
@@ -923,8 +949,14 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 	out.radius = 0.f;
 	for (size_t i : members) {
 		out.radius = std::max(out.radius, out.centre.distance2D(mates[i].pos));
-		auto hit = hitFrames.find(mates[i].unit->GetId());
-		out.isHit |= (hit != hitFrames.end()) && (frame - hit->second <= HIT_FRAMES);
+		auto hit = hits.find(mates[i].unit->GetId());
+		if (out.isHit || (hit == hits.end())) {
+			continue;
+		}
+		// From the fog, or by an attacker still alive (the one that just died in our fight is no reason to leave)
+		const SHit& h = hit->second;
+		out.isHit = ((h.fogFrame >= 0) && (frame - h.fogFrame <= HIT_FRAMES))
+				|| ((h.byFrame >= 0) && (frame - h.byFrame <= HIT_FRAMES) && (circuit->GetEnemyInfo(h.by) != nullptr));
 	}
 	// The fight point: the strength-weighted centre of the enemies within members' reach (in range of a member that can
 	// hit them within NEAR_IN_SEC at the combined speed; a cluster keeps them to NEAR_OUT_SEC, so an enemy at the edge
@@ -1214,8 +1246,8 @@ void CClusterPlanner::PickFallback(CClusterAttackTask* task, const std::vector<s
 	for (const SOwn& t : turrets) {
 		addCand(t.pos, nullptr);
 	}
-	for (const SOwn& c : commAttackers) {
-		addCand(c.pos, nullptr);
+	for (const SOwn& a : allies) {
+		addCand(a.pos, nullptr);
 	}
 	std::sort(cands.begin(), cands.end(), [](const SCand& a, const SCand& b) { return a.dist < b.dist; });
 	if (cands.size() > FALLBACK_CANDS) {
@@ -1602,16 +1634,19 @@ void CClusterPlanner::UpdateWalkIns(int frame)
 			continue;  // ended by a StopWalk's update above: OnTaskEnd already let it go
 		}
 		const AIFloat3& goal = kv.second->GetView().centre;
-		auto git = walkGoals.find(squad);
-		const bool isNew = (walkIns.find(squad) == walkIns.end());
-		walkIns[squad] = kv.second;
-		if (!isNew && (git != walkGoals.end()) && (goal.SqDistance2D(git->second) <= SQUARE(WALK_NEW_GOAL))
-			&& (frame < walkFrames[squad] + WALK_RESEND))
-		{
-			continue;
+		auto wit = walkIns.find(squad);
+		if (wit == walkIns.end()) {
+			walkIns.emplace(squad, SWalk{kv.second, goal, frame});
+		} else {
+			SWalk& w = wit->second;
+			const bool isSame = (w.cluster == kv.second);
+			w.cluster = kv.second;
+			if (isSame && (goal.SqDistance2D(w.goal) <= SQUARE(WALK_NEW_GOAL)) && (frame < w.frame + WALK_RESEND)) {
+				continue;
+			}
+			w.goal = goal;
+			w.frame = frame;
 		}
-		walkGoals[squad] = goal;
-		walkFrames[squad] = frame;
 		for (CCircuitUnit* unit : squad->GetAssignees()) {
 			if ((unit->Blocker() != nullptr) || (unit->GetTravelAct() == nullptr)) {
 				continue;
@@ -1628,8 +1663,6 @@ void CClusterPlanner::UpdateWalkIns(int frame)
 void CClusterPlanner::StopWalk(IFighterTask* squad, int frame)
 {
 	walkIns.erase(squad);
-	walkGoals.erase(squad);
-	walkFrames.erase(squad);
 	if (squad->IsDead() || squad->GetAssignees().empty()) {
 		return;
 	}
@@ -1716,7 +1749,7 @@ void CClusterPlanner::Draw(CClusterAttackTask* cluster, int frame, bool isForced
 		circle(view.fallbackPos, 48.f, 8, 4.f);
 	}
 	for (const auto& kv : walkIns) {
-		if (kv.second != cluster) {
+		if (kv.second.cluster != cluster) {
 			continue;
 		}
 		const AIFloat3& from = static_cast<const ISquadTask*>(kv.first)->GetLeaderPos(frame);

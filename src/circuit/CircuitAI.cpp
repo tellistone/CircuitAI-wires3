@@ -12,6 +12,7 @@
 #include "map/MapManager.h"
 #include "map/ThreatMap.h"
 #include "module/BuilderManager.h"
+#include "module/ClusterPlanner.h"
 #include "module/FactoryManager.h"
 #include "module/EconomyManager.h"
 #include "module/MilitaryManager.h"
@@ -1094,6 +1095,9 @@ int CCircuitAI::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker, int weapon
 		const CCircuitDef::Id attackerDefId = (edef != nullptr) ? edef->GetId()
 				: (IsValidWeaponDefId(weaponId) ? GetWeaponOwnerId(weaponId) : -1);
 		militaryManager->AddRaidDamage(unit, attackerDefId, damage);
+		// quota.cluster: a hit makes it near an enemy (with no attacker named: from the fog); its cluster acts on the
+		// first. Our own splash and death blasts are no enemy contact
+		militaryManager->GetClusterPlanner()->OnUnitDamaged(unit, attacker);
 	}
 
 	for (auto& module : modules) {

@@ -217,8 +217,8 @@ void CClusterAttackTask::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 		OnCommDamaged(unit);  // the builder retreat
 		return;
 	}
-	IFighterTask::OnUnitDamaged(unit, attacker);  // may send it to its retreat: its loan ends
-	view.isUpdateDue = true;  // a member hit: act at the next poll
+	// May send it to its retreat: its loan ends. A member's first hit polls the cluster (CClusterPlanner::OnUnitDamaged)
+	IFighterTask::OnUnitDamaged(unit, attacker);
 }
 
 void CClusterAttackTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
