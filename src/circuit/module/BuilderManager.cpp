@@ -3537,7 +3537,7 @@ void CBuilderManager::StartCommFlee(CCircuitUnit* unit, SCommState* state)
 	// Flee once an uncovered seen danger reaches it. Cornered (nowhere better to go): it builds a static defence,
 	// else stays at it (IsHomeFight lets it fight at home).
 	// Other builders finish the defence they were cornered into rather than leave it half-built when the danger
-	// moves and opens an escape: only a health retreat, or metal running out, takes them off it
+	// moves and opens an escape: only a health retreat takes them off it (metal stalls no longer do)
 	// A commander attack's winning duel doesn't (IsCommDuelHeld), nor a besieged factory's defence once at it
 	if (!state->IsExposed(state->nearZone, 1.f) || IsCommDuelHeld(unit, false) || IsAtSiegeJob(unit)) {
 		return;
