@@ -14,87 +14,87 @@
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder",], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder",], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]], "min_allies": 1}],
-						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]]}]
 					],
 					"factoryamph": [
 						// 2 raid 1 riot 2 con
-						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 2 con 3 raid 1 riot
-						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, grizzly
-						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]]}]
 					],
 					"factoryveh": [
 
 						// greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// less greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 
 						// 8 raid 1 con
-						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]], "min_allies": 1}]
+						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]]}]
 					],
 					"factoryhover": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]], "min_allies": 1}],
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]]}],
 						// golly rush
-						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// crabbe rush rush
-						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// felon rush
-						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryjump": [
-						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// jack rush
-						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -175,87 +175,87 @@
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]], "min_allies": 1}],
-						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]]}]
 					],
 					"factoryamph": [
 						// 2 raid 1 riot 2 con
-						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 2 con 3 raid 1 riot
-						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, grizzly
-						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]]}]
 					],
 					"factoryveh": [
 
 						// greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// less greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 
 						// 8 raid 1 con
-						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]], "min_allies": 1}]
+						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]]}]
 					],
 					"factoryhover": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]], "min_allies": 1}],
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]]}],
 						// golly rush
-						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// crabbe rush rush
-						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// felon rush
-						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryjump": [
-						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// jack rush
-						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -336,87 +336,87 @@
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider",  "raider"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider",  "raider"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]], "min_allies": 1}],
-						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]]}]
 					],
 					"factoryamph": [
 						// 2 raid 1 riot 2 con
-						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 2 con 3 raid 1 riot
-						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, grizzly
-						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]]}]
 					],
 					"factoryveh": [
 
 						// greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// less greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 
 						// 8 raid 1 con
-						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]], "min_allies": 1}]
+						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]]}]
 					],
 					"factoryhover": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]], "min_allies": 1}],
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]]}],
 						// golly rush
-						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// crabbe rush rush
-						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// felon rush
-						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryjump": [
-						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// jack rush
-						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
@@ -494,87 +494,87 @@
 					"factorycloak": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "raider", "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder" ], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder" ], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factorygunship": [
-						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]], "min_allies": 1}],
-						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["builder", "skirmish", "skirmish"], {"density_curve": [[6, 1.0], [96, 0.6]]}],
+						[0.5, ["scout", "builder","scout"], {"density_curve": [[6, 0.1], [96, 1.0]]}]
 					],
 					"factoryamph": [
 						// 2 raid 1 riot 2 con
-						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "builder", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 2 con 3 raid 1 riot
-						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider", "raider", "riot", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.1], [96, 10]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, grizzly
-						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "heavy"], {"density_curve": [[6, 1.0], [16, 0.01]]}]
 					],
 					"factoryveh": [
 
 						// greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "scout", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// less greedy 2 con
-						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "raider", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 
 						// 8 raid 1 con
-						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "raider", "raider", "raider", "raider","raider", "raider", "raider", "builder", "scout", "scout", "scout"], {"density_curve": [[6, 0.01], [96, 1.0]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["scout","raider", "builder", "riot", "scout", "builder", "scout", "vehsupport"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]], "min_allies": 1}]
+						[0.5, ["scout", "vehsupport", "builder", "riot", "scout", "vehsupport", "vehsupport", "vehsupport", "vehsupport", "scout"], {"density_curve": [[6, 1.0], [24, 0.25]]}]
 					],
 					"factoryhover": [
 						// [<weight>, [<role>, <role>, ...], {"density_curve": [[<density>, <mult>], ...], "min_allies": <N>}] (3rd element and each key optional; density_curve scales weight by map player density, as response.json; min_allies: not picked with fewer than N players in the allied team)
 
 						// 2 scout 2 con 1 riot
-						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "builder", "raider", "raider", "raider",  "raider",  "raider", "builder", "riot"], {"density_curve": [[6, 0.5], [96, 1.0]]}],
 						//  8 raid 2 con
-						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["raider", "raider", "raider", "raider", "builder", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 0.25], [96, 1.0]]}],
 						// 8 raid 1 con
-						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]], "min_allies": 1}],
+						[0.5, ["raider","raider", "raider", "raider", "raider","raider", "raider", "raider", "builder"], {"density_curve": [[6, 1.0], [96, 0.1]]}],
 						// 2 scout 2 con 2 riot
-						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]], "min_allies": 1}],
+						[0.25, ["raider","raider", "builder", "riot", "builder", "riot"], {"density_curve": [[6, 1.0], [96, 0.01]]}],
 						// scout, con, riot, sniper
-						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["raider", "builder", "riot", "anti_heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryplane": [
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}]
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["anti_air"], {"density_curve": [[24, 1.0], [96, 1.0]]}]
 					],
 					"factorytank": [
-						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]], "min_allies": 1}],
+						[0.5, ["builder", "scout", "builder", "raider"], {"density_curve": [[24, 0.25], [96, 1.0]]}],
+						[0.5, ["scout", "builder", "scout", "raider"], {"density_curve": [[24, 1.0], [96, 0.25]]}],
 						// golly rush
-						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "super"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryspider": [
-						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["scout", "scout", "scout", "builder", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["scout", "scout", "scout", "scout", "builder", "scout", "scout", "scout", "scout", "riot", "scout", "builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// crabbe rush rush
-						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["scout", "heavy"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryshield": [
-						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["builder", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "raider", "raider", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// felon rush
-						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "assault",  "assault",  "heavy", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					],
 					"factoryjump": [
-						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
-						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]], "min_allies": 1}],
+						[0.5, ["riot", "builder", "raider", "riot","builder"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
+						[0.5, ["builder", "scout", "scout", "builder", "raider"], {"density_curve": [[24, 1.0], [96, 1.0]]}],
 						// jack rush
-						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]], "min_allies": 1}]
+						[0.25, ["assault", "riot",  "riot",  "riot", "raider", "builder"], {"density_curve": [[6, 1.0], [24, 0.01]]}]
 					]
 				},
 				"default": ["raider", "builder", "riot"]
