@@ -560,6 +560,9 @@ void CClusterAttackTask::OnUnitIdle(CCircuitUnit* unit)
 	ISquadTask::OnUnitIdle(unit);  // a coward goes to its retreat
 	if (units.find(unit) != units.end()) {
 		view.isUpdateDue = true;  // new orders at the next poll
+		if (view.verdict == Verdict::FALL_BACK) {
+			GetMilitaryMgr()->GetClusterPlanner()->OnFallBackIdle(unit);  // idle in a fall back: back to its squad
+		}
 	}
 }
 

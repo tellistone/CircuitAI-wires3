@@ -52,6 +52,9 @@ const int   NO_TARGET_FRAMES = FRAMES_PER_SEC * 5;  // released for want of a ta
 const float STUCK_DIST     = 32.f;  // a member walking a path that moves less than this ...
 const int   STUCK_FRAMES   = FRAMES_PER_SEC * 5;  // ... in this long is stuck
 const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster for this long
+const float IDLE_DIST      = 24.f;  // falling back, a member that moves less than this ...
+const int   IDLE_FRAMES    = FRAMES_PER_SEC * 1;  // ... in this long, not firing, is idle (the fall back on this long)
+const int   IDLE_BAN_FRAMES = FRAMES_PER_SEC * 5;  // ... back to its squad, and joins no cluster for this long
 const float GUARD_LEASH    = 600.f; // a guard stays within this of its builder in a cluster (GuardTask's NEAR_VIP_DIST)
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float CLEAR_SEC      = 1.f;   // falling back: under fire while an enemy is within its range + this of its walk
@@ -137,6 +140,11 @@ void CClusterPlanner::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	}
 }
 
+void CClusterPlanner::OnFallBackIdle(CCircuitUnit* unit)
+{
+	idleMarks.insert(unit->GetId());
+}
+
 void CClusterPlanner::OnUnitDestroyed(CCircuitUnit* unit)
 {
 	if (!cfg.isEnabled) {
@@ -147,6 +155,8 @@ void CClusterPlanner::OnUnitDestroyed(CCircuitUnit* unit)
 	wasNear.erase(id);
 	fled.erase(id);
 	healths.erase(id);
+	idleChecks.erase(id);
+	idleMarks.erase(id);
 	EndLoan(unit);
 }
 
@@ -261,9 +271,13 @@ void CClusterPlanner::Pass()
 	for (auto it = moveChecks.begin(); it != moveChecks.end();) {  // a live member's check is never this old (IsStuck)
 		it = (frame - it->second.frame > STUCK_FRAMES * 2) ? moveChecks.erase(it) : std::next(it);
 	}
+	for (auto it = idleChecks.begin(); it != idleChecks.end();) {  // nor this one (IsIdleInFallBack)
+		it = (frame - it->second.frame > IDLE_FRAMES * 2) ? idleChecks.erase(it) : std::next(it);
+	}
 
 	GatherFoes(frame);
 	GatherMates(frame);
+	idleMarks.clear();  // read by the members' checks (IsStuck); the rest left their clusters
 	if (mates.empty() && clusters.empty()) {
 		return;
 	}
@@ -840,7 +854,17 @@ bool CClusterPlanner::IsStuck(const SMate& m, int frame)
 	}
 	if (m.cluster == nullptr) {
 		moveChecks.erase(id);
+		idleChecks.erase(id);
+		idleMarks.erase(id);
 		return false;
+	}
+	if (IsIdleInFallBack(m, frame)) {
+		moveChecks.erase(id);
+		idleChecks.erase(id);
+		stuckUntil[id] = frame + IDLE_BAN_FRAMES;
+		++cntIdle;
+		circuit->DLOG("CLUSTER C%i: #%i idle while falling back, back to its squad", m.cluster->GetView().id, id);
+		return true;
 	}
 	// Only while it walks one of the cluster's paths (approach, fall back): firing, kiting and spot moves
 	// have the attack group's stall checks. Planted on purpose: not stuck (as the squads' regroup)
@@ -860,6 +884,34 @@ bool CClusterPlanner::IsStuck(const SMate& m, int frame)
 	++cntStuck;
 	circuit->DLOG("CLUSTER C%i: #%i stuck, back to its squad", m.cluster->GetView().id, id);
 	return true;
+}
+
+bool CClusterPlanner::IsIdleInFallBack(const SMate& m, int frame)
+{
+	const ICoreUnit::Id id = m.unit->GetId();
+	const bool isMarked = (idleMarks.erase(id) > 0);  // the engine said idle since the last pass
+	const CClusterAttackTask::SView& view = m.cluster->GetView();
+	if (view.verdict != Verdict::FALL_BACK) {
+		idleChecks.erase(id);
+		return false;
+	}
+	auto it = idleChecks.find(id);
+	if ((it == idleChecks.end()) || (m.pos.SqDistance2D(it->second.pos) > SQUARE(IDLE_DIST))) {
+		idleChecks[id] = {m.pos, frame};  // moving (or the first look): standing from now
+		if (!isMarked) {
+			return false;
+		}
+		it = idleChecks.find(id);
+	}
+	// Firing (its weapon reloading): it fights where it stands, not idle. Its paths and orders get the fall back's first
+	// IDLE_FRAMES (a new fall back: units turn and set off)
+	if ((m.unit->GetWeaponReloadLeft(frame) > 0) || (frame - view.verdictFrame < IDLE_FRAMES)) {
+		return false;
+	}
+	// The engine's idle while walking a path is a step reached before the next order: not idle, unless it stands
+	const ITravelAction* travel = m.unit->GetTravelAct();
+	const bool isPathDone = (travel == nullptr) || !travel->IsActive();
+	return (isMarked && isPathDone) || (frame - it->second.frame >= IDLE_FRAMES);
 }
 
 void CClusterPlanner::BuildComps(int frame)
@@ -1164,8 +1216,8 @@ void CClusterPlanner::AddEscorts()
 	}
 	for (size_t i = 0; i < mates.size(); ++i) {
 		SMate& e = mates[i];
-		if (!e.isEscort || (e.comp >= 0)) {
-			continue;
+		if (!e.isEscort || (e.comp >= 0) || e.isStuck) {
+			continue;  // stuck, or idle in a fall back: back to its squad (IsStuck)
 		}
 		int comp = squadComp(e);
 		if ((comp < 0) && e.isAA && isAnyAir && !e.isStuck && !e.isAway && !e.isSetPiece) {
@@ -2303,13 +2355,13 @@ void CClusterPlanner::Log()
 {
 	if (circuit->IsDebugLog() && ((cntFormed > 0) || (cntHolds > 0) || !clusters.empty())) {
 		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i clear,"
-				" %i no target, %i stuck, %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins,"
-				" %i alive, %i loans",
-				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntClear, cntNoTarget, cntStuck, cntLent,
-				cntReturned, cntNewTask, cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()),
+				" %i idle, %i no target, %i stuck, %i lent, %i returned, %i new tasks, %i merges, %i splits,"
+				" %i commander joins, %i alive, %i loans",
+				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntClear, cntIdle, cntNoTarget, cntStuck,
+				cntLent, cntReturned, cntNewTask, cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()),
 				static_cast<int>(loans.size()));
 	}
-	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntClear = cntNoTarget = cntStuck = cntLent
+	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntClear = cntIdle = cntNoTarget = cntStuck = cntLent
 			= cntReturned = cntNewTask = cntMerges = cntSplits = cntComm = 0;
 	// Old HOLD line marks
 	const int frame = circuit->GetLastFrame();

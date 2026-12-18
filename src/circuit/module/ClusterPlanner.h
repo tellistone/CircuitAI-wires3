@@ -20,6 +20,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace circuit {
@@ -50,7 +51,8 @@ struct SFleeState;
  *   weapon range of it. FIGHT at or above the line, FALL BACK below it under threat, else HOLD. A new candidate on HOLD
  *   lends nobody; a cluster on HOLD releases everyone. Raiding and scouting squads among them hold its enemies as targets
  *   for 1 s. A FALL BACK lasts only while under fire (IsUnderFire: hit lately, or an enemy that can fight within its
- *   range + CLEAR_SEC of its walk of a member): clear, the cluster is released (a new candidate forms none).
+ *   range + CLEAR_SEC of its walk of a member): clear, the cluster is released (a new candidate forms none). A member
+ *   idle in a fall back (IsIdleInFallBack) goes back to its squad at once.
  * - Lend (per unit, the squad keeps the rest) and release (back to the squad it came from, if that squad is within
  *   horizon_sec; else a new task). Loans always name the unit's squad, never a cluster.
  *
@@ -90,6 +92,8 @@ public:
 
 	// Events (CMilitaryManager; a hit from CCircuitAI::UnitDamaged, before the modules, never friendly fire)
 	void OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker);
+	// A member of a cluster falling back went idle (the engine's UnitIdle): released at the next pass (IsIdleInFallBack)
+	void OnFallBackIdle(CCircuitUnit* unit);
 	void OnUnitDestroyed(CCircuitUnit* unit);
 	void OnTaskEnd(IFighterTask* task);  // DequeueTask: no pointer outlives its task
 	// A unit left a cluster attack: its loan ends, unless the planner moved it (a release, or another cluster)
@@ -306,8 +310,12 @@ private:
 	std::unordered_map<ICoreUnit::Id, SIgnore> ignores;  // by our unit
 	const SIgnore* GetIgnore(const CCircuitUnit* unit, int frame) const;
 	// The attack group's stuck release: a cluster member walking a path (its travel action active) that has moved under
-	// STUCK_DIST in STUCK_FRAMES is stuck; it goes back to its squad and joins no cluster for STUCK_BAN_FRAMES
+	// STUCK_DIST in STUCK_FRAMES is stuck; it goes back to its squad and joins no cluster for STUCK_BAN_FRAMES. A member
+	// idle while its cluster falls back (IsIdleInFallBack) goes back too, and joins none for IDLE_BAN_FRAMES
 	bool IsStuck(const SMate& m, int frame);
+	// Falling back and not firing (its weapon ready), the fall back on for IDLE_FRAMES: its path done and the engine says
+	// idle (OnFallBackIdle), or it has stood (moved under IDLE_DIST) for IDLE_FRAMES, whatever its orders
+	bool IsIdleInFallBack(const SMate& m, int frame);
 	// Units with a home on our ground stay leashed to it in a cluster too: a raid defence group within FIGHT_RADIUS of
 	// its order's goal (a post, the main body's or a detachment's goal), an anchored riot within (1 + riot_leash) x its
 	// range of its spot (it hunts within riot_leash x its range of it), a guard within GUARD_LEASH of its builder. A
@@ -319,6 +327,8 @@ private:
 	};
 	std::unordered_map<ICoreUnit::Id, SMoveCheck> moveChecks;  // by our unit, while in a cluster
 	std::unordered_map<ICoreUnit::Id, int> stuckUntil;  // by our unit
+	std::unordered_map<ICoreUnit::Id, SMoveCheck> idleChecks;  // by our unit, while its cluster falls back
+	std::unordered_set<ICoreUnit::Id> idleMarks;  // members gone idle in a fall back since the last pass
 	static bool IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId);
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
@@ -342,6 +352,7 @@ private:
 	int cntFights = 0;
 	int cntFallBacks = 0;
 	int cntCornered = 0;
+	int cntIdle = 0;  // members released idle in a fall back
 	int cntClear = 0;  // fall backs ended out of immediate threat (released, or none formed)
 	int cntLent = 0;
 	int cntReturned = 0;
