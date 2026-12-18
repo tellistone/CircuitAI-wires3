@@ -137,6 +137,7 @@ private:
 		bool isComm;  // our commander (joins through its gates)
 		bool isEscort;  // unarmed support or anti-air only: follows its squad
 		bool isStuck;  // a member walking a path and getting nowhere (IsStuck): back to its squad, out for a while
+		bool isSetPiece;  // its squad is committed to the set piece, not yet released: the target is the set piece's
 		int comp;  // its candidate this pass, -1: none
 	};
 	// Ours that only count (turrets; allies: commander attacks, set pieces released onto their targets)

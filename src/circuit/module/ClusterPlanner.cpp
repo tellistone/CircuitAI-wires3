@@ -601,6 +601,7 @@ void CClusterPlanner::GatherMates(int frame)
 		m.isNear = false;
 		m.comp = -1;
 		m.isStuck = IsStuck(m, frame);
+		m.isSetPiece = (m.cluster == nullptr) && (task != nullptr) && setPiece->Has(task);
 		mateIdx[unit] = mates.size();
 		mates.push_back(m);
 	};
@@ -667,15 +668,19 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		return false;  // escorts follow their squads
 	}
 	const SIgnore* ign = GetIgnore(m.unit, frame);
+	// Waiting for a set piece: its target's members are the set piece's (its points, step backs, rushes), not a
+	// cluster's. Another enemy near pulls it in (it leaves the set piece: OnClusterLend)
+	const CSetPiece* setPiece = m.isSetPiece ? circuit->GetMilitaryManager()->GetSetPiece() : nullptr;
 	auto hit = hits.find(m.unit->GetId());
 	if ((hit != hits.end()) && (frame - hit->second.frame <= HIT_FRAMES)
-		&& ((ign == nullptr) || ((hit->second.by < 0) ? !ign->isStrict : !IsIgnored(ign, hit->second.by))))
+		&& ((ign == nullptr) || ((hit->second.by < 0) ? !ign->isStrict : !IsIgnored(ign, hit->second.by)))
+		&& ((setPiece == nullptr) || (hit->second.by < 0) || !setPiece->IsMember(hit->second.by)))
 	{
 		return true;
 	}
 	const float sec = (wasNear.find(m.unit->GetId()) != wasNear.end()) ? NEAR_OUT_SEC : NEAR_IN_SEC;
 	for (const SFoe& f : foes) {
-		if (!f.isNearSource) {
+		if (!f.isNearSource || ((setPiece != nullptr) && setPiece->IsMember(f.id))) {
 			continue;
 		}
 		// Released for want of a target: one of those enemies only within its weapon range (a real contact). Released
@@ -772,6 +777,9 @@ void CClusterPlanner::BuildComps(int frame)
 		const SMate& m = mates[i];
 		if (m.isEscort || m.isStuck) {
 			continue;  // a stuck member goes back to its squad below (in no candidate)
+		}
+		if (m.isSetPiece && !m.isNear) {
+			continue;  // waiting for a set piece: only its own contact with another enemy pulls it in, not distance
 		}
 		if (m.isNear || isKept(m.cluster)) {
 			isEligible[i] = 1;
@@ -1585,8 +1593,10 @@ void CClusterPlanner::HoldTargets(const std::vector<size_t>& members, const std:
 	std::set<IUnitTask*> done;
 	for (size_t i : members) {
 		IUnitTask* task = mates[i].unit->GetTask();
-		if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER) || !done.insert(task).second) {
-			continue;
+		if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER) || mates[i].isSetPiece
+			|| !done.insert(task).second)
+		{
+			continue;  // a group waiting for a set piece takes its targets from it
 		}
 		IFighterTask* fighter = static_cast<IFighterTask*>(task);
 		if (fighter->GetFightType() == IFighterTask::FightType::RAID) {

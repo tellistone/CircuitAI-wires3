@@ -1018,6 +1018,19 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 		}
 		return true;
 	});
+	// quota.cluster: a cluster fighting it is a group of ours in contact too
+	if (!outContact) {
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::CLUSTER)) {
+			const ISquadTask* cluster = static_cast<const ISquadTask*>(t);
+			CCircuitUnit* lead = cluster->GetLeader();
+			if (!cluster->IsDead() && (lead != nullptr)
+				&& IsInContact(cluster, GetFrontPos(cluster, lead, s.centre, frame), list, s))
+			{
+				outContact = true;
+				break;
+			}
+		}
+	}
 	if (outContact) {
 		return false;
 	}
@@ -1062,12 +1075,13 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	{
 		return false;
 	}
-	// Calm: not fleeing, nor fighting anything but the target; not the protect's, nor a rally's host (commanders and
-	// scouts: their callers' gates)
+	// Calm: not fleeing, nor fighting anything but the target; not the protect's, nor a rally's host, nor with units in
+	// a cluster's fight (quota.cluster: its loans; the planner may walk it there) (commanders and scouts: their
+	// callers' gates)
 	if (!isUnit) {
 		const CEnemyInfo* target = task->GetTarget();
 		if (task->IsFleeing(frame) || task->IsProtecting() || IsRallyHost(circuit->GetMilitaryManager(), task)
-			|| (task->IsFighting() && (list.find(target->GetId()) == list.end())))
+			|| (task->GetLoanCount() > 0) || (task->IsFighting() && (list.find(target->GetId()) == list.end())))
 		{
 			return false;
 		}
