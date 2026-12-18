@@ -485,6 +485,15 @@ float CClusterPlanner::GetHealth(CCircuitUnit* unit, int frame)
 	if (frame >= h.frame + HEALTH_FRAMES) {
 		h.frame = frame;
 		h.share = utils::clamp(unit->GetHealthPercent(), 0.f, 1.f);
+		// A shielded unit's shield is part of its health (quota.attack_shield_flee's idea): a Thug, Felon or Aspis ball
+		// with its shields down counts for less, so the cluster neither starts nor keeps a fight on empty shields
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		const float maxShield = cdef->GetMaxShield();
+		const float maxHealth = cdef->GetHealth();
+		if (unit->HasShield() && (maxShield > 0.f) && (maxHealth > 0.f)) {
+			const float shield = utils::clamp(unit->GetShieldPower(), 0.f, maxShield);
+			h.share = (h.share * maxHealth + shield) / (maxHealth + maxShield);
+		}
 	}
 	return h.share;
 }

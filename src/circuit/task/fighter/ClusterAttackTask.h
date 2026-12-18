@@ -16,6 +16,9 @@
 
 namespace circuit {
 
+class CTerrainManager;
+struct STerrainMapArea;
+
 /*
  * Cluster attack (quota.cluster, CClusterPlanner). When one of our armed mobile units comes near an enemy, it and the
  * eligible units round it are judged as one group, whatever squads they belong to. On FIGHT or FALL BACK they are lent
@@ -23,8 +26,10 @@ namespace circuit {
  * an enemy, every unit goes back to the squad it came from (the planner's loans), with no merging.
  *
  * The planner works out the verdict every 6 frames and writes it here (SView); Update acts on it. Fighting keeps the
- * attack group's firing spots (and the joint assignment), melee spots, scoots, kiting, escorts and the commander slot.
- * There is no formation, no merging, reinforcing or gathering, and no own escape: falling back is the verdict's.
+ * attack group's firing spots (and the joint assignment), melee spots, scoots, kiting, escorts and the commander slot,
+ * and its target rules (FindTarget's runner, reach, depth and ranking checks, PickTarget). Falling back walks the attack
+ * group's escape path. There is no formation, no merging, reinforcing or gathering, and no own escape: whether to fall
+ * back is the verdict's.
  */
 class CClusterAttackTask: public CAttackTask {
 public:
@@ -99,13 +104,34 @@ protected:
 private:
 	void Fight(int frame);
 	void FallBack(int frame);
+	// The path of one move type's head: its units walk it to their own places round the point
+	void ApplyFallbackPath(STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query, int epoch);
 	// Among the enemies within members' reach: by value and distance from the centre, without the attack group's threat
-	// gate (the ratio decided). Armed ones first, the raid preferences when raiders hold most of the enemy strength
+	// gate (the ratio decided). Armed ones first, the raid preferences when raiders hold most of the enemy strength,
+	// target_dist_mod and the siege bonus. Only one most of the fighters can go after, reach and hit at its depth; out of
+	// contact, not a runner (the attack group's rules)
 	CEnemyInfo* PickTarget(int frame);
+	struct SPickFighter {
+		CCircuitUnit* unit;
+		float power;
+		springai::AIFloat3 pos;
+	};
+	struct SReachCache {
+		STerrainMapArea* area;
+		float yesRange;  // the shortest range found reachable
+		float noRange;  // the longest range found unreachable
+	};
+	// Its weapons reach the enemy's depth: under water only with anti-water weapons (FindTarget's rule)
+	static bool IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const springai::AIFloat3& ePos);
+	// Its move type gets within range of the enemy (CTerrainManager::CanMobileReachAt), cached per move type
+	static bool IsGroundReachable(CTerrainManager* terrainMgr, STerrainMapArea* area, const springai::AIFloat3& ePos,
+			float range, std::vector<SReachCache>& cache);
 
 	SView view;
 	springai::AIFloat3 fallbackGoal = -RgtVector;  // the point its units were last sent to
 	int fallbackOrderFrame = -1;
+	int fallbackEpoch = 0;  // a new point: paths still coming back to the last one are dropped
+	std::set<CCircuitUnit*> fallbackSent;  // units walking a path to the current point (not sent again)
 };
 
 } // namespace circuit
