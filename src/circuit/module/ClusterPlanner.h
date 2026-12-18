@@ -8,7 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
 #define SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
 
-#include "task/fighter/ClusterAttackTask.h"
+#include "task/fighter/Cluster.h"
 #include "task/fighter/FighterTask.h"
 #include "task/fighter/FleeReach.h"
 #include "unit/CoreUnit.h"
@@ -28,6 +28,7 @@ namespace circuit {
 class CCircuitAI;
 class CCircuitDef;
 class CCircuitUnit;
+class CClusterRaidTask;
 class CEnemyInfo;
 class IFighterTask;
 class IUnitTask;
@@ -36,7 +37,7 @@ struct SFleeState;
 
 /*
  * Cluster attacks (quota.cluster): the first fights, won together. Owned by CMilitaryManager, which runs Update every
- * frame (the pass every 6 frames, CClusterAttackTask's first orders in between).
+ * frame (the pass every 6 frames, new clusters' first orders in between).
  *
  * Each pass:
  * - Near: one of our included units is near an enemy when a mobile armed enemy in radar or LOS that it can hit could be
@@ -73,7 +74,18 @@ struct SFleeState;
  */
 class CClusterPlanner {
 public:
-	using Verdict = CClusterAttackTask::Verdict;
+	using Verdict = CCluster::Verdict;
+	// flee_check: what makes a cluster attack fall back. RATIO: the ratio below its line, threatened or hit (Decide,
+	// DecideFlee); RAID: the raid group's escape check alone (IsRaidFleeDanger), the ratio deciding only fight or hold;
+	// EITHER: either. A new contact (no task yet) always goes by the ratio
+	enum class FleeCheck: char {RATIO = 0, RAID, EITHER};
+	// fall_back: how it falls back (once neither cornered nor clear). GROUP: together to its fall back point
+	// (CClusterAttackTask::FallBack); RELEASE: back to its squads at once, holding those enemies as fled from; RAID: as a
+	// raid group (CClusterRaidTask, all its units, raiders or not), whose escape and re-engage rules take over until the
+	// planner releases it
+	enum class FallBack: char {GROUP = 0, RELEASE, RAID};
+	static const char* FleeCheckName(FleeCheck v);
+	static const char* FallBackName(FallBack v);
 	struct SConfig {
 		bool isEnabled = false;
 		float joinSec = 3.f;  // time to meet to join a cluster
@@ -86,6 +98,8 @@ public:
 		bool isOneSquad = false;  // one_squad: a contact within one squad forms a cluster too (else it fights as itself)
 		float maxRadius = 800.f;  // max_radius: its units within this of its contact (members: KEEP_RADIUS x)
 		float nearRange = 600.f;  // near_range: our weapon range counts toward being near an enemy up to this
+		FleeCheck fleeCheck = FleeCheck::RAID;  // flee_check: "ratio", "raid" or "either"
+		FallBack fallBack = FallBack::RAID;  // fall_back: "group", "release" or "raid"
 	};
 
 	CClusterPlanner(CCircuitAI* circuit, const SConfig& cfg);
@@ -104,10 +118,10 @@ public:
 	void OnUnitDestroyed(CCircuitUnit* unit);
 	void OnTaskEnd(IFighterTask* task);  // DequeueTask: no pointer outlives its task
 	// A unit left a cluster attack: its loan ends, unless the planner moved it (a release, or another cluster)
-	void OnClusterLeave(CClusterAttackTask* cluster, CCircuitUnit* unit);
+	void OnClusterLeave(CCluster* cluster, CCircuitUnit* unit);
 
-	// The task gets no update of its own: dormant (all its units lent), its units walk in to a cluster, a cluster in
-	// raid mode (its raid group has its units), or a raid group left empty (the planner ends it)
+	// The task gets no update of its own: dormant (all its units lent), its units walk in to a cluster, or a cluster's
+	// task left empty (a death, a retreat: the planner ends it)
 	bool IsPaused(const IUnitTask* task) const;
 	// The unit is on loan from a task of this type (counted as still on it: scout quotas)
 	bool IsLentFrom(const CCircuitUnit* unit, IFighterTask::FightType type) const;
@@ -152,7 +166,7 @@ private:
 	struct SMate {
 		CCircuitUnit* unit;
 		IFighterTask* task;  // its task now (nullptr: a commander on its jobs)
-		CClusterAttackTask* cluster;  // its cluster now, or nullptr
+		CCluster* cluster;  // its cluster now, or nullptr
 		springai::AIFloat3 pos;
 		float speed;  // elmos per second
 		float range;  // its longest weapon range
@@ -179,7 +193,7 @@ private:
 	// A connected group this pass
 	struct SComp {
 		std::vector<size_t> mates;  // indices into mates
-		CClusterAttackTask* task = nullptr;  // matched, or made for it
+		CCluster* cluster = nullptr;  // matched, or made for it
 		bool hasSeed = false;
 		bool isKept = false;  // holds members of a cluster within its release time, or falling back
 		float strength = 0.f;
@@ -232,11 +246,11 @@ private:
 	void MatchComps();
 	// Our side, theirs, the fight point and the danger tests for these units (task: the cluster they're in, for its
 	// walking-in squads; may be nullptr)
-	void Judge(const std::vector<size_t>& members, CClusterAttackTask* task, int frame, SJudge& out);
+	void Judge(const std::vector<size_t>& members, CCluster* cluster, int frame, SJudge& out);
 	// isAllArmy: every included unit of ours, not only the members (a fallback point's score)
 	// airCap: their aircraft's part of theirs; our anti-air (members', anti-air turrets') counts up to it, as an attack
 	// group's (quota.escort.no_aa_power, GetAirShare)
-	float GetOursAt(const springai::AIFloat3& point, const std::vector<size_t>& members, CClusterAttackTask* task,
+	float GetOursAt(const springai::AIFloat3& point, const std::vector<size_t>& members, CCluster* cluster,
 			bool isRaidHeavy, bool isAllArmy, float airCap, float* outArriving = nullptr) const;
 	float GetTheirsAt(const springai::AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
 			float* outRaidShare = nullptr, float* outAir = nullptr) const;
@@ -244,50 +258,66 @@ private:
 	// Falling back, still in immediate threat: hit lately, or an enemy that can fight is within its range + CLEAR_SEC
 	// of its walk of a member. Clear: the fall back ends (released, or none formed)
 	bool IsUnderFire(const std::vector<size_t>& members, const SJudge& j) const;
-	void ChooseLines(CClusterAttackTask::SView& view, const SJudge& j, const std::vector<size_t>& members, int frame);
+	void ChooseLines(CCluster::SView& view, const SJudge& j, const std::vector<size_t>& members, int frame);
 	bool IsCautious(const std::vector<size_t>& members, int frame, std::set<ICoreUnit::Id>* outFled) const;
-	Verdict Decide(const CClusterAttackTask::SView& view, const SJudge& j, Verdict prev) const;
-	Verdict DecideFlee(const CClusterAttackTask::SView& view, SJudge& j, const std::vector<size_t>& members,
-			CClusterAttackTask* task, Verdict prev, int frame);
-	void ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
+	Verdict Decide(const CCluster::SView& view, const SJudge& j, Verdict prev) const;
+	Verdict DecideFlee(const CCluster::SView& view, SJudge& j, const std::vector<size_t>& members,
+			CCluster* cluster, Verdict prev, int frame);
+	// quota.flee_reach on these units (escorts aside) toward the fight point, with its haven; once a pass. false: none
+	bool EvaluateFlee(SFleeState& fs, const std::vector<size_t>& members, const SJudge& j, int frame);
+	// flee_check: the raid group's escape check (CRaidTask::IsFleeDanger) on a cluster attack's units
+	bool IsRaidFleeDanger(CCluster* cluster, const std::vector<size_t>& members, const SJudge& j, int frame);
+	void ApplyJudge(CCluster* cluster, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
 			int frame);
 	// FALL BACK: its point (a new one for a new fall back), and whether it is cornered (the point can't be reached
 	// before faster enemies catch us; outCatchers: those enemies). task: nullptr for a new contact (its probe view)
-	bool PickFallBack(CClusterAttackTask::SView& view, CClusterAttackTask* task, const std::vector<size_t>& members,
+	bool PickFallBack(CCluster::SView& view, CCluster* cluster, const std::vector<size_t>& members,
 			const SJudge& j, Verdict prev, int frame, std::vector<ICoreUnit::Id>& outCatchers);
-	void PickFallbackPos(CClusterAttackTask::SView& view, CClusterAttackTask* task, const std::vector<size_t>& members,
+	void PickFallbackPos(CCluster::SView& view, CCluster* cluster, const std::vector<size_t>& members,
 			const SJudge& j, int frame);
-	bool IsCornered(const CClusterAttackTask::SView& view, const std::vector<size_t>& members, const SJudge& j,
+	bool IsCornered(const CCluster::SView& view, const std::vector<size_t>& members, const SJudge& j,
 			std::vector<ICoreUnit::Id>& outCatchers) const;
 	// Its units ignore these enemies as near sources for NO_TARGET_FRAMES (SIgnore); isStrict: even within weapon range
-	void IgnoreFor(CClusterAttackTask* task, const std::vector<ICoreUnit::Id>& enemies, bool isStrict, int frame);
+	void IgnoreFor(CCluster* cluster, const std::vector<ICoreUnit::Id>& enemies, bool isStrict, int frame);
 	void HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame);
 
-	CClusterAttackTask* NewCluster(int frame);
+	// isRaid: in raid mode from the start (its raid group, NewRaidGroup), else a cluster attack
+	CCluster* NewCluster(const std::vector<size_t>& members, bool isRaid, int frame);
 	// Raid mode (CClusterRaidTask): every member that fights a raider or scout (escorts aside), none our commander
 	bool IsRaidOnly(const std::vector<size_t>& members) const;
 	// ... and off our ground (CRaidTask::IsHomeGround): to start, its centre and its fight point (if any); to stay, either
 	bool IsRaidModeGround(const SJudge& j, bool isRaidMode) const;
-	// Its units to a new raid group (escorts back to their squads); members: its candidate's
-	void StartRaid(CClusterAttackTask* cluster, const std::vector<size_t>& members, int frame);
-	void StopRaid(CClusterAttackTask* cluster, int frame);  // its units back from its raid group, which ends
+	// The cluster's raid group (CClusterRaidTask), now its task; members: its candidate's (power multiplier)
+	CClusterRaidTask* NewRaidGroup(const std::shared_ptr<CCluster>& cluster, const std::vector<size_t>& members,
+			int frame);
+	// Its units from its cluster attack to a new raid group (escorts back to their squads), and back to a new cluster
+	// attack; the old task ends (OnTaskEnd leaves the cluster on)
+	void StartRaid(CCluster* cluster, const std::vector<size_t>& members, int frame);
+	void StopRaid(CCluster* cluster, int frame);
 	void SyncMate(SMate& m) const;  // its task and cluster now
 	// The cluster a task is (a cluster attack) or runs for (its raid group); nullptr: none
-	static CClusterAttackTask* ClusterOf(IUnitTask* task);
-	void Lend(SMate& m, CClusterAttackTask* cluster, int frame);
-	void Release(CCircuitUnit* unit, CClusterAttackTask* cluster, int frame);
-	void ReleaseAll(CClusterAttackTask* cluster, int frame);
-	void EndCluster(CClusterAttackTask* cluster);  // empty, or merged: ends releasing nobody
+	static CCluster* ClusterOf(IUnitTask* task);
+	// Raid mode's pass: released after release_sec with nothing to hunt, escape or regroup for; else its members lent
+	void UpdateRaid(CCluster* cluster, const SComp& comp, const SJudge& j, int frame);
+	// A cluster released: its count and log line, the enemies its units ignore (SIgnore) and their squads hold
+	// (HoldTargets; not for NO_TARGET, CORNERED), then ReleaseAll and EndCluster. A flee to record: the caller's
+	enum class Ending: char {NO_TARGET, CORNERED, CLEAR, FELL_BACK, HOLD};
+	void Disband(CCluster* cluster, Ending why, const std::vector<size_t>& members,
+			const std::vector<ICoreUnit::Id>& enemies, int frame);
+	void Lend(SMate& m, CCluster* cluster, int frame);
+	void Release(CCircuitUnit* unit, CCluster* cluster, int frame);
+	void ReleaseAll(CCluster* cluster, int frame);
+	void EndCluster(CCluster* cluster);  // empty, or merged: ends releasing nobody
 	void EndLoan(CCircuitUnit* unit);  // its loan ends (a retreat, a death): a dormant squad with nothing to wait for ends
 	void UpdateWalkIns(int frame);
 	void StopWalk(IFighterTask* squad, int frame);
-	void RecordFlee(CClusterAttackTask* cluster, const std::vector<size_t>& members, const SJudge& j, int frame);
+	void RecordFlee(const std::vector<size_t>& members, const SJudge& j, int frame);
 	void PassFledOn(CCircuitUnit* unit, IFighterTask* task, int frame);  // at release: its squad holds those targets
 	void RunPending(int frame);
 
-	void Draw(CClusterAttackTask* cluster, int frame, bool isForced);
-	void ClearDraw(CClusterAttackTask* cluster);
-	void LogVerdict(const CClusterAttackTask* cluster, const char* what, int frame) const;
+	void Draw(CCluster* cluster, int frame, bool isForced);
+	void ClearDraw(CCluster* cluster);
+	void LogVerdict(const CCluster* cluster, const char* what, int frame) const;
 	void LogHold(const SComp& comp, const SJudge& j, int frame, const char* what);  // what: "hold", "cornered"
 
 	CCircuitAI* circuit;
@@ -302,6 +332,7 @@ private:
 	std::vector<SComp> comps;
 	std::vector<SOwn> turrets;  // read every second
 	std::vector<SOwn> aaTurrets;  // anti-air only, by their range against aircraft: count against theirs only
+	std::vector<ICoreUnit::Id> commIds;  // our commanders, found every second (each pass looks them up)
 	int turretFrame = -FRAMES_PER_SEC;
 	std::vector<SOwn> allies;  // fighting beside us under their own orders, counted as ours
 	std::unordered_map<ICoreUnit::Id, SHealth> healths;
@@ -349,16 +380,16 @@ private:
 	static bool IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId);
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
-	std::set<CClusterAttackTask*> clusters;  // alive
+	std::set<CCluster*> clusters;  // alive
 	SFleeState scratchFlee;  // a new contact's evaluation
 	// A squad walking its units in: the cluster, where they were last sent, and when
 	struct SWalk {
-		CClusterAttackTask* cluster;
+		CCluster* cluster;
 		springai::AIFloat3 goal;
 		int frame;
 	};
 	std::map<const IFighterTask*, SWalk> walkIns;
-	std::deque<CClusterAttackTask*> pending;  // updates due: new clusters' first orders, at most FIRST_ORDERS a frame
+	std::deque<CCluster*> pending;  // updates due: new clusters' first orders, at most FIRST_ORDERS a frame
 	std::unordered_map<ICoreUnit::Id, int> holdLogFrames;  // LogHold
 
 	// Last 60 s (Log)
@@ -369,6 +400,7 @@ private:
 	int cntFights = 0;
 	int cntRaid = 0;  // raid groups (raid mode): formed as one, or a cluster turned one
 	int cntFallBacks = 0;
+	int cntFallRelease = 0;  // fall_back release: released falling back (or none formed)
 	int cntCornered = 0;
 	int cntIdle = 0;  // members released idle in a fall back
 	int cntClear = 0;  // fall backs ended out of immediate threat (released, or none formed)

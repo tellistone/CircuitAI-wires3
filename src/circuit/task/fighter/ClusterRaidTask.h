@@ -10,14 +10,16 @@
 
 #include "task/fighter/RaidTask.h"
 
+#include <memory>
+
 namespace circuit {
 
-class CClusterAttackTask;
+class CCluster;
 
 /*
  * A cluster run as a raid group (quota.cluster, CClusterPlanner): a cluster whose units are all raiders and scouts,
  * outside our ground (the choke map's regions: not ours, nor contested with our buildings in it), holds its units here
- * instead of in its cluster attack (the owner, which the planner keeps for its judgement, debug view and loans). It is
+ * instead of in a cluster attack; the cluster (CCluster: the planner's judgement, debug view and loans) stays. It is
  * the raid group, rule for rule (targets and preferences, when to engage, its escape and haven, firing spots with no
  * risky ones, scoots, roaming when it has nothing to hunt, quota.raid_* and the raid threat curves), but:
  * - CLUSTER, never RAID: no raid group merges into it or chases it, nor does the protect, set piece or rally take it;
@@ -28,7 +30,7 @@ class CClusterAttackTask;
 class CClusterRaidTask: public CRaidTask {
 public:
 	// powerMod: as its units' raid groups judge threat (CClusterPlanner::StartRaid)
-	CClusterRaidTask(ITaskManager* mgr, CClusterAttackTask* owner, float powerMod);
+	CClusterRaidTask(ITaskManager* mgr, const std::shared_ptr<CCluster>& cluster, float powerMod);
 	virtual ~CClusterRaidTask();
 
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override { return false; }  // the planner lends units in
@@ -36,7 +38,7 @@ public:
 	virtual void Update() override;  // none while empty (a death or retreat took its last unit: the planner ends it)
 	virtual bool IsClusterRaid() const override { return true; }
 
-	CClusterAttackTask* GetOwner() const { return owner; }
+	CCluster* GetCluster() const { return cluster.get(); }
 
 protected:
 	virtual bool HasRoom() const override { return false; }
@@ -44,7 +46,7 @@ protected:
 	virtual bool IsChaseAllowed() const override { return false; }
 
 private:
-	CClusterAttackTask* owner;
+	std::shared_ptr<CCluster> cluster;  // the planner's record (it outlives this task)
 };
 
 } // namespace circuit

@@ -49,33 +49,52 @@ const float PICK_CONTACT      = 1.25f;  // x a fighter's range: an enemy this ne
 const float PICK_KEEP         = 1.25f;  // x that for the current target (no flip at the edge)
 }  // namespace
 
-const char* CClusterAttackTask::VerdictName(Verdict v)
+/*
+ * CCluster (task/fighter/Cluster.h)
+ */
+
+const char* CCluster::VerdictName(Verdict v)
 {
 	static const char* names[] = {"HOLD", "FIGHT", "FALL BACK"};
 	return names[static_cast<size_t>(v)];
 }
 
-CClusterAttackTask::CClusterAttackTask(ITaskManager* mgr, int id)
+CCluster::CCluster(int id, int frame)
+{
+	view.id = id;
+	view.formFrame = frame;
+}
+
+void CCluster::SetTask(CClusterAttackTask* t)
+{
+	task = t;
+	attack = t;
+	raid = nullptr;
+}
+
+void CCluster::SetTask(CClusterRaidTask* t)
+{
+	task = t;
+	attack = nullptr;
+	raid = t;
+}
+
+/*
+ * CClusterAttackTask
+ */
+
+CClusterAttackTask::CClusterAttackTask(ITaskManager* mgr, const std::shared_ptr<CCluster>& cluster)
 		: CAttackTask(mgr, 0.f, 1.f)
+		, cluster(cluster)
+		, view(cluster->GetView())
 {
 	fightType = FightType::CLUSTER;  // never among attack groups (merges, reinforcing, the floor, the balance)
 	behaviourType = FightType::CLUSTER;  // its own thr_mod.distance curve and flee_reach entry, not the attack group's
-	view.id = id;
-	view.formFrame = mgr->GetCircuit()->GetLastFrame();
+	cluster->SetTask(this);  // holds the cluster's units from now on
 }
 
 CClusterAttackTask::~CClusterAttackTask()
 {
-}
-
-IFighterTask* CClusterAttackTask::GetHost()
-{
-	return (raidHost != nullptr) ? static_cast<IFighterTask*>(raidHost) : this;
-}
-
-const std::set<CCircuitUnit*>& CClusterAttackTask::GetMembers() const
-{
-	return (raidHost != nullptr) ? raidHost->GetAssignees() : GetAssignees();
 }
 
 void CClusterAttackTask::AssignTo(CCircuitUnit* unit)
@@ -100,7 +119,7 @@ void CClusterAttackTask::RemoveAssignee(CCircuitUnit* unit)
 	if (isComm) {
 		HandCommBack(unit, (reason != CommEnd::NONE) ? reason : CommEnd::TAKEN);
 	}
-	GetMilitaryMgr()->GetClusterPlanner()->OnClusterLeave(this, unit);
+	GetMilitaryMgr()->GetClusterPlanner()->OnClusterLeave(cluster.get(), unit);
 	if (leader != nullptr) {
 		UpdateHighestRange();
 		UpdateEscortMode(manager->GetCircuit()->GetLastFrame());
@@ -184,6 +203,25 @@ void CClusterAttackTask::Fight(int frame, bool isHold)
 	if (!IsInDanger(frame, GetMilitaryMgr()->GetAttackFleeShare()) && IsAnyEndangered()) {
 		PullBackEndangered(frame, true);
 	}
+}
+
+bool CClusterAttackTask::IsInFleeDanger(int frame, float fleeShare, bool isDiscount)
+{
+	if (leader == nullptr) {
+		return false;
+	}
+	if (!isDiscount) {
+		return IsInDanger(frame, fleeShare);  // as its own check, fresher
+	}
+	// Its own checks' results (endangered, the path ahead: UpdateApproach, PullBackEndangered) stay without the discount
+	const std::vector<CCircuitUnit*> ownEndangered = endangered;
+	const bool isOwnPathAheadUnsafe = isPathAheadUnsafe;
+	isFleeExclOn = true;
+	const bool isDanger = IsInDanger(frame, fleeShare);
+	isFleeExclOn = false;
+	endangered = ownEndangered;
+	isPathAheadUnsafe = isOwnPathAheadUnsafe;
+	return isDanger;
 }
 
 void CClusterAttackTask::FallBack(int frame)

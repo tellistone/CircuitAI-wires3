@@ -9,15 +9,15 @@
 #define SRC_CIRCUIT_TASK_FIGHTER_CLUSTERATTACKTASK_H_
 
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/Cluster.h"
 #include "unit/CoreUnit.h"
 
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
 namespace circuit {
-
-class CClusterRaidTask;
 
 /*
  * Cluster attack (quota.cluster, CClusterPlanner). When one of our armed mobile units comes near an enemy, it and the
@@ -35,47 +35,14 @@ class CClusterRaidTask;
  */
 class CClusterAttackTask: public CAttackTask {
 public:
-	enum class Verdict: char {HOLD = 0, FIGHT, FALL_BACK};
-	static const char* VerdictName(Verdict v);
+	using Verdict = CCluster::Verdict;
+	using SView = CCluster::SView;
 	// May a unit of this type go after that enemy, by the attack group's target rules: a type its weapons target and
 	// it may chase (Zero-K's noChaseCategory keeps ground units off planes), a flier only with anti-air, a mobile one
 	// not by an anti-static unit. An unknown blip (edef nullptr): yes
 	static bool CanGoAfter(const CCircuitDef* cdef, const CCircuitDef* edef);
 
-	// The planner's latest judgement and the cluster's state (CClusterPlanner)
-	struct SView {
-		int id = 0;  // C<id> on the debug view and in the log
-		Verdict verdict = Verdict::HOLD;
-		bool isCautious = false;  // members holding most of its strength fled lately: the start line / 0.75
-		bool isRaidGround = false;  // its lines are raid defence's (chosen when it formed)
-		bool isRaidHeavy = false;  // raiders and scouts hold most of the enemy strength
-		float startLine = 1.f;  // ratio to start fighting (without the caution)
-		float keepLine = 1.f;  // ratio to keep fighting
-		float ratio = 0.f;
-		float ours = 0.f;
-		float theirs = 0.f;
-		float arriving = 0.f;  // of ours: walking-in squads' units
-		springai::AIFloat3 centre = -RgtVector;  // strength-weighted centre of the members
-		float radius = 0.f;  // its farthest member from the centre
-		springai::AIFloat3 fightPoint = -RgtVector;  // -RgtVector: no enemy in reach
-		springai::AIFloat3 fallbackPos = -RgtVector;  // while falling back
-		const IFighterTask* fallbackTo = nullptr;  // the other cluster whose member is its fallback point (compared only)
-		std::vector<ICoreUnit::Id> reach;  // enemies within members' reach this pass (target candidates)
-		// Enemies members holding most of its strength fled from: passed on (PickTarget), unless in contact
-		std::set<ICoreUnit::Id> fled;
-		int squadCount = 0;  // squads its units came from
-		int formFrame = -1;
-		int verdictFrame = -1;  // the verdict last changed
-		int nearFrame = -1;  // a member was last near an enemy
-		int targetFrame = -1;  // it last had a target (or was falling back): FIGHT with none for release_sec, released
-		bool isUpdateDue = false;  // act at the next poll: a verdict change, its target gone, a member first hit
-		int labelFrame = -1;
-		int drawFrame = -1;
-		springai::AIFloat3 labelPos = -RgtVector;
-		int figureId = -1;  // the debug view's figure group (-1: none)
-	};
-
-	CClusterAttackTask(ITaskManager* mgr, int id);
+	CClusterAttackTask(ITaskManager* mgr, const std::shared_ptr<CCluster>& cluster);
 	virtual ~CClusterAttackTask();
 
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override { return false; }  // only the planner lends units
@@ -94,20 +61,16 @@ public:
 	virtual bool IsFleeing(int frame) const override { return view.verdict == Verdict::FALL_BACK; }
 	virtual bool IsStandingGround(int frame) const override { return false; }  // cornered: released, not standing
 
+	CCluster* GetCluster() const { return cluster.get(); }
 	SView& GetView() { return view; }
 	const SView& GetView() const { return view; }
 	// quota.flee_reach: the planner's evaluation for this cluster, kept on the task so that its members' hits put a
 	// left-out enemy back in (IFighterTask::OnUnitDamaged). The escape discount itself stays off (isFleeExclOn)
 	SFleeState& UseClusterFleeState() { return UseFleeState(); }
-
-	// Raid mode (CClusterRaidTask): all raiders and scouts, outside our ground. Its units are the raid group's, which
-	// fights as a raid group; this task keeps the planner's view and loans, with no units of its own
-	bool IsRaidMode() const { return raidHost != nullptr; }
-	CClusterRaidTask* GetRaidHost() const { return raidHost; }
-	void SetRaidHost(CClusterRaidTask* host) { raidHost = host; }
-	// The task holding its units: the raid group in raid mode, else itself
-	IFighterTask* GetHost();
-	const std::set<CCircuitUnit*>& GetMembers() const;
+	// quota.cluster.flee_check: the raid group's danger check (ISquadTask::IsInDanger, as CRaidTask::IsFleeDanger) on
+	// its units at fleeShare; isDiscount: without the enemies the planner's evaluation leaves out (UseClusterFleeState).
+	// Its own checks (Fight's pull-back) stay without the discount
+	bool IsInFleeDanger(int frame, float fleeShare, bool isDiscount);
 
 protected:
 	virtual bool IsFormationAllowed(int frame) const override { return false; }  // each unit at its own pace
@@ -164,8 +127,8 @@ private:
 	// Its weapons reach the enemy's depth: under water only with anti-water weapons (FindTarget's rule)
 	static bool IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const springai::AIFloat3& ePos);
 
-	SView view;
-	CClusterRaidTask* raidHost = nullptr;  // raid mode
+	std::shared_ptr<CCluster> cluster;  // the planner's record (it outlives this task)
+	SView& view;  // its view
 	SMove move;
 	std::set<CCircuitUnit*> approachers;  // far members on a route in to the target (no firing spot yet)
 	std::set<CCircuitUnit*> approachFailed;  // no route in for this target, or it ended short: straight to their spots

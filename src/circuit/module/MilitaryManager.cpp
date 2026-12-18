@@ -1086,10 +1086,37 @@ void CMilitaryManager::ReadConfig()
 			cfg.isOneSquad = flag("one_squad", cfg.isOneSquad);
 			cfg.maxRadius = num("max_radius", cfg.maxRadius, 200.f, 5000.f);
 			cfg.nearRange = num("near_range", cfg.nearRange, 100.f, 3000.f);
+			// A word from a list; anything else: the default, with a CONFIG line
+			auto word = [&](const char* key, const std::vector<const char*>& names, int def) {
+				const Json::Value& v = q[key];
+				if (v.isNull()) {
+					return def;
+				}
+				const std::string name = v.isString() ? v.asString() : "";
+				for (size_t i = 0; i < names.size(); ++i) {
+					if (name == names[i]) {
+						return static_cast<int>(i);
+					}
+				}
+				std::string list;
+				for (size_t i = 0; i < names.size(); ++i) {
+					list += std::string(i == 0 ? "\"" : (i + 1 == names.size()) ? " or \"" : ", \"") + names[i] + "\"";
+				}
+				circuit->LOG("CONFIG %s: quota.cluster.%s must be %s, using \"%s\"", cfgName.c_str(), key, list.c_str(),
+						names[def]);
+				return def;
+			};
+			using FleeCheck = CClusterPlanner::FleeCheck;
+			using FallBack = CClusterPlanner::FallBack;
+			cfg.fleeCheck = static_cast<FleeCheck>(word("flee_check", {"ratio", "raid", "either"},
+					static_cast<int>(cfg.fleeCheck)));
+			cfg.fallBack = static_cast<FallBack>(word("fall_back", {"group", "release", "raid"},
+					static_cast<int>(cfg.fallBack)));
 			circuit->DLOG("CLUSTER config: enable %i, join %.1f s, keep %.1f s, engage %.2f, keep %.2f, horizon %.0f s,"
-					" release %.1f s, draw %i, one_squad %i, max_radius %.0f, near_range %.0f", cfg.isEnabled, cfg.joinSec,
-					cfg.keepSec, cfg.engage, cfg.keep, cfg.horizonSec, cfg.releaseSec, cfg.isDraw, cfg.isOneSquad,
-					cfg.maxRadius, cfg.nearRange);
+					" release %.1f s, draw %i, one_squad %i, max_radius %.0f, near_range %.0f, flee_check %s, fall_back %s",
+					cfg.isEnabled, cfg.joinSec, cfg.keepSec, cfg.engage, cfg.keep, cfg.horizonSec, cfg.releaseSec,
+					cfg.isDraw, cfg.isOneSquad, cfg.maxRadius, cfg.nearRange, CClusterPlanner::FleeCheckName(cfg.fleeCheck),
+					CClusterPlanner::FallBackName(cfg.fallBack));
 		}
 		clusterPlanner = std::make_unique<CClusterPlanner>(circuit, cfg);
 	}
