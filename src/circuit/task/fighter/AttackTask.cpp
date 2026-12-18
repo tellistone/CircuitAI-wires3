@@ -1284,7 +1284,8 @@ CAttackTask* CAttackTask::GetCommAttackOf(CCircuitUnit* unit)
 	// A cluster attack (CClusterAttackTask) holds its commander the same way
 	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER)
 		|| ((static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::ATTACK)
-			&& (static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::CLUSTER)))
+			&& (static_cast<IFighterTask*>(task)->GetFightType() != IFighterTask::FightType::CLUSTER))
+		|| static_cast<IFighterTask*>(task)->IsClusterRaid())  // a cluster's raid group: a raid group, never a commander's
 	{
 		return nullptr;
 	}

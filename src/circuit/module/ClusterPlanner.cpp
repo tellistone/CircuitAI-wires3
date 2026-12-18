@@ -432,9 +432,12 @@ void CClusterPlanner::Pass()
 			ChooseLines(view, j, comp.mates, frame);
 		}
 		if (isRaid) {
-			// Hunting, or running from a fight: not idle. Nothing for release_sec: released, as a cluster with no target
+			// Hunting, running from a fight, or gathering its units (the raid group's regroup): not idle. Nothing for
+			// release_sec: released, as a cluster with no target
 			const CClusterRaidTask* host = task->GetRaidHost();
-			if ((host->GetTarget() != nullptr) || host->IsEscaping(frame)) {
+			if ((host->GetTarget() != nullptr) || host->IsEscaping(frame)
+				|| (host->GetState() == IUnitTask::State::REGROUP))
+			{
 				view.targetFrame = frame;
 			}
 			if (host->IsEscaping(frame)) {
