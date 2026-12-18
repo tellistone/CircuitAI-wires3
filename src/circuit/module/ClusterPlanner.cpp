@@ -445,7 +445,13 @@ void CClusterPlanner::Pass()
 		// Into raid mode or out of it: its units move to a new raid group, or back to a new cluster attack. Out: judged
 		// afresh, its lines chosen now (StopRaid: a raid group hunting a target keeps fighting at the keep line). Only
 		// raiders and scouts: any other unit joining makes it a cluster attack at once. A fall back as a raid group stays
-		// one on our ground too
+		// one on our ground too; with fall_back raid, so does a raid group that reaches it running from a fight (as a
+		// cluster attack it would only fall back as a raid group again, its escape begun anew)
+		if (isRaidOnly && cluster->IsRaidMode() && !view.isRaidFallBack && (cfg.fallBack == FallBack::RAID)
+			&& cluster->GetRaid()->IsEscaping(frame) && !IsRaidModeGround(j, true))
+		{
+			view.isRaidFallBack = true;
+		}
 		const bool isRaid = isRaidOnly
 				&& ((cluster->IsRaidMode() && view.isRaidFallBack) || IsRaidModeGround(j, cluster->IsRaidMode()));
 		if (isRaid && !cluster->IsRaidMode()) {
@@ -476,8 +482,15 @@ void CClusterPlanner::Pass()
 			bool isChecked = false;
 			if (IsRaidFleeDanger(cluster, comp.mates, j, frame, isChecked)) {
 				verdict = Verdict::FALL_BACK;
-			} else {
-				isHeldBack = isChecked && (cfg.fleeCheck == FleeCheck::RAID) && (verdict == Verdict::FALL_BACK);
+			} else if (isChecked && (cfg.fleeCheck == FleeCheck::RAID)) {
+				// Its fall back ends once the check clears: released as out of threat (its squads hold those enemies as
+				// fled from), never straight back in. The ratio leaves out a turret beside the fight that the check counts,
+				// so turning back on the ratio would walk it into the same danger again
+				if (prev == Verdict::FALL_BACK) {
+					Disband(cluster, Ending::CLEAR, comp.mates, j.reach, frame);
+					continue;
+				}
+				isHeldBack = (verdict == Verdict::FALL_BACK);
 			}
 		}
 		// Fighting with nothing to pick for release_sec (every enemy near is a runner, out of reach, held, or one most
