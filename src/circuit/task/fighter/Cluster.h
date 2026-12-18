@@ -41,7 +41,8 @@ public:
 		bool isCautious = false;  // members holding most of its strength fled lately: the start line / 0.75
 		bool isRaidGround = false;  // its lines are raid defence's (chosen when it formed)
 		bool isRaidHeavy = false;  // raiders and scouts hold most of the enemy strength
-		bool isRaidFallBack = false;  // fall_back raid: fell back as a raid group, which it stays until released
+		// fall_back raid: fell back as a raid group, which it stays (on our ground too) while all raiders and scouts
+		bool isRaidFallBack = false;
 		float startLine = 1.f;  // ratio to start fighting (without the caution)
 		float keepLine = 1.f;  // ratio to keep fighting
 		float ratio = 0.f;

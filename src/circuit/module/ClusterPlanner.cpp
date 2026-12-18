@@ -404,7 +404,8 @@ void CClusterPlanner::Pass()
 					continue;
 				}
 			}
-			const bool isRaidEscape = (verdict == Verdict::FALL_BACK) && (cfg.fallBack == FallBack::RAID);
+			// fall_back raid: raiders and scouts only fall back as a raid group; any other cluster as a group
+			const bool isRaidEscape = (verdict == Verdict::FALL_BACK) && (cfg.fallBack == FallBack::RAID) && isRaidOnly;
 			cluster = NewCluster(comp.mates, isRaidEscape, frame);
 			comp.cluster = cluster;
 			CCluster::SView& view = cluster->GetView();
@@ -415,7 +416,7 @@ void CClusterPlanner::Pass()
 			view.nearFrame = frame;
 			++cntFormed;
 			if (isRaidEscape) {
-				// fall_back raid: a raid group from the start, its escape first
+				// A raid group from the start, its escape first
 				view.isRaidFallBack = true;
 				++cntFallBacks;
 				RecordFlee(comp.mates, j, frame);
@@ -442,10 +443,11 @@ void CClusterPlanner::Pass()
 			view.nearFrame = frame;
 		}
 		// Into raid mode or out of it: its units move to a new raid group, or back to a new cluster attack. Out: judged
-		// afresh, its lines chosen now (StopRaid: a raid group hunting a target keeps fighting at the keep line). A fall
-		// back as a raid group stays one until released
-		const bool isRaid = (cluster->IsRaidMode() && view.isRaidFallBack)
-				|| (isRaidOnly && IsRaidModeGround(j, cluster->IsRaidMode()));
+		// afresh, its lines chosen now (StopRaid: a raid group hunting a target keeps fighting at the keep line). Only
+		// raiders and scouts: any other unit joining makes it a cluster attack at once. A fall back as a raid group stays
+		// one on our ground too
+		const bool isRaid = isRaidOnly
+				&& ((cluster->IsRaidMode() && view.isRaidFallBack) || IsRaidModeGround(j, cluster->IsRaidMode()));
 		if (isRaid && !cluster->IsRaidMode()) {
 			StartRaid(cluster, comp.mates, frame);
 		} else if (!isRaid && cluster->IsRaidMode()) {
@@ -519,8 +521,9 @@ void CClusterPlanner::Pass()
 				Disband(cluster, Ending::FELL_BACK, comp.mates, j.reach, frame);
 				continue;
 			}
-			if (cfg.fallBack == FallBack::RAID) {
-				// As a raid group from now on: its escape, then its own engage rules, until released (UpdateRaid)
+			if ((cfg.fallBack == FallBack::RAID) && isRaidOnly) {
+				// Raiders and scouts only: a raid group from now on (its escape, then its own engage rules), until released
+				// (UpdateRaid) or another kind of unit joins. Any other cluster falls back as a group
 				++cntFallBacks;
 				RecordFlee(comp.mates, j, frame);
 				view.isRaidFallBack = true;
@@ -2210,8 +2213,9 @@ void CClusterPlanner::StopRaid(CCluster* cluster, int frame)
 		}
 	}
 	// Judged afresh. Hunting: it fights on at the keep line, its orders at once (the polls); else at the start line,
-	// where any verdict is a change and acts at once
+	// where any verdict is a change and acts at once. A cluster attack now, its fall back as a raid group over
 	CCluster::SView& view = cluster->GetView();
+	view.isRaidFallBack = false;
 	view.verdict = isHunting ? Verdict::FIGHT : Verdict::HOLD;
 	view.verdictFrame = frame;
 	view.targetFrame = frame;

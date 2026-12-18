@@ -80,9 +80,9 @@ public:
 	// EITHER: either. A new contact (no task yet) always goes by the ratio
 	enum class FleeCheck: char {RATIO = 0, RAID, EITHER};
 	// fall_back: how it falls back (once neither cornered nor clear). GROUP: together to its fall back point
-	// (CClusterAttackTask::FallBack); RELEASE: back to its squads at once, holding those enemies as fled from; RAID: as a
-	// raid group (CClusterRaidTask, all its units, raiders or not), whose escape and re-engage rules take over until the
-	// planner releases it
+	// (CClusterAttackTask::FallBack); RELEASE: back to its squads at once, holding those enemies as fled from; RAID: a
+	// cluster of raiders and scouts only (IsRaidOnly) as a raid group (CClusterRaidTask), whose escape and re-engage
+	// rules take over until the planner releases it or another kind of unit joins; any other cluster as a GROUP
 	enum class FallBack: char {GROUP = 0, RELEASE, RAID};
 	static const char* FleeCheckName(FleeCheck v);
 	static const char* FallBackName(FallBack v);
