@@ -59,7 +59,8 @@ public:
 		springai::AIFloat3 fallbackPos = -RgtVector;  // while falling back
 		const IFighterTask* fallbackTo = nullptr;  // the other cluster whose member is its fallback point (compared only)
 		std::vector<ICoreUnit::Id> reach;  // enemies within members' reach this pass (target candidates)
-		std::set<ICoreUnit::Id> fled;  // enemies members holding most of its strength fled from: passed on
+		// Enemies members holding most of its strength fled from: passed on (PickTarget), unless in contact
+		std::set<ICoreUnit::Id> fled;
 		int squadCount = 0;  // squads its units came from
 		int formFrame = -1;
 		int verdictFrame = -1;  // the verdict last changed

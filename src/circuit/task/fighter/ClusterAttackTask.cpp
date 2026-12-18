@@ -113,6 +113,13 @@ void CClusterAttackTask::Update()
 	if (units.empty() || (leader == nullptr)) {
 		return;  // the planner ends it
 	}
+	// A unit whose orders were dropped ("plant": unplanted, every move it got while planted was dropped) or that asked
+	// for new ones: its move is sent again (Attack orders it anew by itself: its target was cleared)
+	for (CCircuitUnit* unit : units) {
+		if (unit->IsForceUpdate(frame)) {
+			move.sent.erase(unit);
+		}
+	}
 	UpdateEscortMode(frame);
 	UpdateScoots(frame);  // reload_scoot
 	switch (view.verdict) {
@@ -448,9 +455,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 	bool isBestContact = false;
 	for (ICoreUnit::Id id : view.reach) {
 		CEnemyInfo* enemy = circuit->GetEnemyInfo(id);
-		if ((enemy == nullptr) || enemy->IsHidden() || IsBanned(heldBans, id, frame)
-			|| (view.fled.find(id) != view.fled.end()))
-		{
+		if ((enemy == nullptr) || enemy->IsHidden() || IsBanned(heldBans, id, frame)) {
 			continue;
 		}
 		CCircuitDef* edef = enemy->GetCircuitDef();
@@ -492,6 +497,12 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 		}
 		// Most of the fighters can go after it: never a flier only an escort or one unit can shoot at
 		if ((hit <= 0.f) || (hit < PICK_HIT_SHARE * total)) {
+			continue;
+		}
+		// What its members fled from lately (the flee memory): passed on while out of contact, so the cluster doesn't
+		// turn straight back into it. In contact it is fought: it followed us to the fall back point (or into the fight
+		// the cluster re-formed for), and a cluster that let it go would stand there and be shot
+		if (!isContact && (view.fled.find(id) != view.fled.end())) {
 			continue;
 		}
 		// The attack group's runner rule: out of contact, an enemy moving away faster than the strength that would

@@ -389,6 +389,11 @@ void CClusterPlanner::Pass()
 					}
 				}
 				IgnoreFor(task, catchers, true, frame);
+				// Its flee memory isn't passed on (PassFledOn): those enemies catch its units, and a squad holding them as
+				// fled from wouldn't shoot back. Its own escape decides what it lets go
+				for (CCircuitUnit* unit : task->GetAssignees()) {
+					fled.erase(unit->GetId());
+				}
 				ReleaseAll(task, frame);
 				EndCluster(task);
 				continue;
