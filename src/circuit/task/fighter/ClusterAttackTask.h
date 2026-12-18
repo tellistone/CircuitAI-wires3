@@ -64,6 +64,7 @@ public:
 		int formFrame = -1;
 		int verdictFrame = -1;  // the verdict last changed
 		int nearFrame = -1;  // a member was last near an enemy
+		int targetFrame = -1;  // it last had a target (or was falling back, or cornered): FIGHT with none, released
 		bool isUpdateDue = false;  // act at the next poll: a verdict change, its target gone, a member first hit
 		int labelFrame = -1;
 		int drawFrame = -1;

@@ -44,7 +44,8 @@ using namespace springai;
 
 namespace {
 const float NEAR_IN_SEC    = 2.f;   // near: an enemy could be in range within this at the combined speed ...
-const float NEAR_OUT_SEC   = 3.f;   // ... and no longer near beyond this (hysteresis, no timer)
+const float NEAR_OUT_SEC   = 2.5f;  // ... and no longer near beyond this (hysteresis, no timer)
+const int   NO_TARGET_FRAMES = FRAMES_PER_SEC * 5;  // released for want of a target: its enemies ignored this long
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
@@ -236,6 +237,9 @@ void CClusterPlanner::Pass()
 	for (auto it = fled.begin(); it != fled.end();) {
 		it = (frame - it->second.frame > GetHorizonFrames()) ? fled.erase(it) : std::next(it);
 	}
+	for (auto it = ignores.begin(); it != ignores.end();) {
+		it = (frame >= it->second.until) ? ignores.erase(it) : std::next(it);
+	}
 
 	GatherFoes(frame);
 	GatherMates(frame);
@@ -306,6 +310,7 @@ void CClusterPlanner::Pass()
 			view.isCautious = probe.isCautious;
 			view.fled = probe.fled;
 			view.nearFrame = frame;
+			view.targetFrame = frame;  // release_sec to pick its first target
 			task->UseClusterFleeState() = scratchFlee;  // the evaluation it formed with
 			ApplyJudge(task, j, verdict, comp.mates, frame);
 			for (size_t i : comp.mates) {
@@ -323,9 +328,29 @@ void CClusterPlanner::Pass()
 		}
 		view.isCautious = IsCautious(comp.mates, frame, &view.fled);
 		const Verdict prev = view.verdict;
+		// A target now (its last update picked one), or a fall back or cornered move under way: not idle
+		if ((task->GetTarget() != nullptr) || (prev != Verdict::FIGHT) || view.isCornered) {
+			view.targetFrame = frame;
+		}
 		Verdict verdict = Decide(view, j, prev);
 		if ((verdict != Verdict::FIGHT) && IsFleeOn()) {
 			verdict = DecideFlee(view, j, comp.mates, task, prev, frame);
+		}
+		// Fighting with nothing to pick for release_sec (every enemy near is a runner, out of reach, held, or one most
+		// of it can't hit): no fight to make here. Its units go back to their squads at once, and those enemies don't
+		// bring them together again for NO_TARGET_FRAMES unless one comes within a unit's weapon range
+		if ((verdict == Verdict::FIGHT) && (prev == Verdict::FIGHT) && !view.isCornered
+			&& (frame - view.targetFrame > std::max(static_cast<int>(cfg.releaseSec * FRAMES_PER_SEC), PASS_FRAMES)))
+		{
+			++cntNoTarget;
+			LogVerdict(task, "HOLD: no target, released", frame);
+			const SIgnore ign = {frame + NO_TARGET_FRAMES, j.reach};
+			for (CCircuitUnit* unit : task->GetAssignees()) {
+				ignores[unit->GetId()] = ign;
+			}
+			ReleaseAll(task, frame);
+			EndCluster(task);
+			continue;
 		}
 		if (verdict == Verdict::HOLD) {
 			++cntHolds;
@@ -602,13 +627,22 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 	if (m.isEscort) {
 		return false;  // escorts follow their squads
 	}
+	const SIgnore* ign = GetIgnore(m.unit, frame);
 	auto hit = hits.find(m.unit->GetId());
-	if ((hit != hits.end()) && (frame - hit->second.frame <= HIT_FRAMES)) {
+	if ((hit != hits.end()) && (frame - hit->second.frame <= HIT_FRAMES)
+		&& ((ign == nullptr) || (hit->second.by < 0) || !IsIgnored(ign, hit->second.by)))
+	{
 		return true;
 	}
 	const float sec = (wasNear.find(m.unit->GetId()) != wasNear.end()) ? NEAR_OUT_SEC : NEAR_IN_SEC;
 	for (const SFoe& f : foes) {
 		if (!f.isNearSource) {
+			continue;
+		}
+		// Released for want of a target: one of those enemies only within its weapon range (a real contact)
+		if ((ign != nullptr) && IsIgnored(ign, f.id)
+			&& (m.pos.SqDistance2D(f.pos) > SQUARE(m.ranges[f.rangeType])))
+		{
 			continue;
 		}
 		if ((m.ranges[f.rangeType] <= 0.f)
@@ -628,6 +662,17 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		}
 	}
 	return false;
+}
+
+const CClusterPlanner::SIgnore* CClusterPlanner::GetIgnore(const CCircuitUnit* unit, int frame) const
+{
+	auto it = ignores.find(unit->GetId());
+	return ((it != ignores.end()) && (frame < it->second.until)) ? &it->second : nullptr;
+}
+
+bool CClusterPlanner::IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId)
+{
+	return std::find(ign->enemies.begin(), ign->enemies.end(), enemyId) != ign->enemies.end();
 }
 
 void CClusterPlanner::BuildComps(int frame)
@@ -1903,13 +1948,13 @@ void CClusterPlanner::LogHold(const SComp& comp, const SJudge& j, int frame)
 void CClusterPlanner::Log()
 {
 	if (circuit->IsDebugLog() && ((cntFormed > 0) || (cntHolds > 0) || !clusters.empty())) {
-		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i lent,"
-				" %i returned, %i new tasks, %i merges, %i splits, %i commander joins, %i alive, %i loans",
-				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntLent, cntReturned, cntNewTask, cntMerges,
-				cntSplits, cntComm, static_cast<int>(clusters.size()), static_cast<int>(loans.size()));
+		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i no target,"
+				" %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins, %i alive, %i loans",
+				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntNoTarget, cntLent, cntReturned, cntNewTask,
+				cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()), static_cast<int>(loans.size()));
 	}
-	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntLent = cntReturned = cntNewTask = cntMerges
-			= cntSplits = cntComm = 0;
+	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntNoTarget = cntLent = cntReturned = cntNewTask
+			= cntMerges = cntSplits = cntComm = 0;
 	// Old HOLD line marks
 	const int frame = circuit->GetLastFrame();
 	for (auto it = holdLogFrames.begin(); it != holdLogFrames.end();) {

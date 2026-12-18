@@ -64,11 +64,11 @@ public:
 	struct SConfig {
 		bool isEnabled = false;
 		float joinSec = 3.f;  // time to meet to join a cluster
-		float keepSec = 4.5f;  // ... to stay in one
+		float keepSec = 3.5f;  // ... to stay in one
 		float engage = 1.1f;  // ratio to start fighting, away from raid defence's ground
 		float keep = 0.8f;  // ratio to keep fighting, away from raid defence's ground
 		float horizonSec = 10.f;
-		float releaseSec = 1.f;  // no member near an enemy this long: release
+		float releaseSec = 1.f;  // no member near an enemy, or no target while fighting, this long: release
 		bool isDraw = true;  // the debug view (with debug_log)
 		bool isOneSquad = false;  // one_squad: a contact within one squad forms a cluster too (else it fights as itself)
 		float maxRadius = 800.f;  // max_radius: its units within this of its contact (members: KEEP_RADIUS x)
@@ -261,7 +261,16 @@ private:
 		int byFrame = -1;
 	};
 	std::unordered_map<ICoreUnit::Id, SHit> hits;
-	std::set<ICoreUnit::Id> wasNear;  // near at the last pass (3 s to stop being near)
+	std::set<ICoreUnit::Id> wasNear;  // near at the last pass (NEAR_OUT_SEC to stop being near)
+	// Units of a cluster released for want of a target: the enemies then in its reach make none of them near (nor do
+	// their hits) until 'until', unless within its weapon range, so the same contact doesn't form the same idle cluster
+	struct SIgnore {
+		int until;
+		std::vector<ICoreUnit::Id> enemies;
+	};
+	std::unordered_map<ICoreUnit::Id, SIgnore> ignores;  // by our unit
+	const SIgnore* GetIgnore(const CCircuitUnit* unit, int frame) const;
+	static bool IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId);
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
 	std::set<CClusterAttackTask*> clusters;  // alive
@@ -279,6 +288,7 @@ private:
 	// Last 60 s (Log)
 	int cntFormed = 0;
 	int cntHolds = 0;
+	int cntNoTarget = 0;
 	int cntFights = 0;
 	int cntFallBacks = 0;
 	int cntCornered = 0;
