@@ -1512,8 +1512,13 @@ void CClusterPlanner::PickFallbackPos(CClusterAttackTask::SView& view, CClusterA
 			return;
 		}
 	}
-	// Candidates: any armed unit or turret of ours within the horizon (the cluster's own members and commanders
-	// included), and the haven
+	// Candidates: any armed unit or turret of ours within the horizon (commanders included; not its own members, which
+	// fall back with it), farther than FALLBACK_ARRIVE (a point it would reach at once is no way back: it crept back a
+	// step at a time while shot at), and the haven
+	std::vector<char> isOwn(mates.size(), 0);
+	for (size_t i : members) {
+		isOwn[i] = 1;
+	}
 	struct SCand {
 		AIFloat3 pos;
 		float dist;
@@ -1523,12 +1528,13 @@ void CClusterPlanner::PickFallbackPos(CClusterAttackTask::SView& view, CClusterA
 	std::vector<SCand> cands;
 	auto addCand = [&](const AIFloat3& p, const CClusterAttackTask* owner) {
 		const float d = p.distance2D(j.centre);
-		if (isValid(p, false)) {
+		if ((d > FALLBACK_ARRIVE) && isValid(p, false)) {
 			cands.push_back({p, d, owner, false});
 		}
 	};
-	for (const SMate& m : mates) {
-		if (!m.isEscort) {
+	for (size_t i = 0; i < mates.size(); ++i) {
+		const SMate& m = mates[i];
+		if (!m.isEscort && !isOwn[i] && ((task == nullptr) || (m.cluster != task))) {
 			// Another cluster's member: that cluster, while it lives (one ended this pass is no destination)
 			const bool isOther = (m.cluster != nullptr) && (m.cluster != task) && (clusters.find(m.cluster) != clusters.end());
 			addCand(m.pos, isOther ? m.cluster : nullptr);

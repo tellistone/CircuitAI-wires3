@@ -105,7 +105,8 @@ protected:
 	}
 
 private:
-	void Fight(int frame);
+	// isHold: at its fall back point, nowhere further to go: only what it is in contact with (PickTarget), no route in
+	void Fight(int frame, bool isHold = false);
 	void FallBack(int frame);
 	// Members far from the target walk a threat-aware route in (the attack group's target route weights) rather than
 	// straight across the fight, to a building's firing cell when it has one; near it, their firing spots
@@ -142,7 +143,7 @@ private:
 	// without the attack group's threat gate (the ratio decided). Armed ones first, the raid preferences when raiders
 	// hold most of the enemy strength, target_dist_mod and the siege bonus. Only one most of the fighters can go after,
 	// reach and hit at its depth; out of contact, not a runner (the attack group's rules)
-	CEnemyInfo* PickTarget(int frame);
+	CEnemyInfo* PickTarget(int frame, bool isContactOnly = false);
 	struct SPickFighter {
 		CCircuitUnit* unit;
 		float power;

@@ -32,6 +32,7 @@ using namespace springai;
 namespace {
 const float FALLBACK_SPREAD   = 150.f;  // falling back, each unit keeps its offset from the centre up to this
 const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the last one is sent again at once
+const float FALLBACK_AT       = 200.f;  // the centre this near its fallback point: there (the planner's FALLBACK_ARRIVE)
 const int   MOVE_RETRY        = FRAMES_PER_SEC * 2;  // a move type with no path (pending or none found) asks again
 const int   MOVE_REPLAN       = FRAMES_PER_SEC * 2;  // a move's paths are planned anew this often (the threat moved)
 const float OFF_PATH_DIST     = 300.f;  // a unit this far from its type's path asks for its own (it heads the next ask)
@@ -125,13 +126,13 @@ void CClusterAttackTask::Update()
 	}
 }
 
-void CClusterAttackTask::Fight(int frame)
+void CClusterAttackTask::Fight(int frame, bool isHold)
 {
 	state = State::ENGAGE;
 	if (move.kind == Move::FALL_BACK) {
 		EndMove();  // units on its paths get their firing spots below
 	}
-	CEnemyInfo* enemy = PickTarget(frame);
+	CEnemyInfo* enemy = PickTarget(frame, isHold);
 	if (enemy == nullptr) {
 		// Nothing in reach it can hit, or every target is held (no safe spot on it, or stalled): its units keep their
 		// last orders (firing spots, holds, routes in) rather than walk into the enemies' centre
@@ -142,8 +143,13 @@ void CClusterAttackTask::Fight(int frame)
 		return;
 	}
 	SetTarget(enemy);
-	// Members far from the target: a route in first (IsOutOfReach while on it)
-	UpdateApproach(frame);
+	// Members far from the target: a route in first (IsOutOfReach while on it). Holding at its fall back point: none,
+	// its target is one in contact
+	if (!isHold) {
+		UpdateApproach(frame);
+	} else if (move.kind == Move::APPROACH) {
+		EndMove();
+	}
 	// The attack group's fight: firing spots (joint), melee spots and spread, kiting, escorts, scoots. Every unit the
 	// ratio counted comes
 	Attack(frame);
@@ -163,12 +169,18 @@ void CClusterAttackTask::Fight(int frame)
 
 void CClusterAttackTask::FallBack(int frame)
 {
-	state = State::DISENGAGE;
-	SetTarget(nullptr);
 	const AIFloat3& goal = view.fallbackPos;
-	if (!utils::is_valid(goal)) {
+	// At its point with nowhere further to go (the planner picks the next one once it's there; this is still it: the
+	// haven, or nothing farther from the enemy): it fights from here rather than stand idle under fire. Nowhere at all:
+	// the same
+	if (!utils::is_valid(goal)
+		|| (utils::is_valid(view.centre) && (view.centre.SqDistance2D(goal) <= SQUARE(FALLBACK_AT))))
+	{
+		Fight(frame, true);  // only what is in contact: no walk back into the fight it left
 		return;
 	}
+	state = State::DISENGAGE;
+	SetTarget(nullptr);
 	// The attack group's escape route (threat as cost, no cap: the least-threat way out, never straight through the
 	// enemy). As its escape, a unit keeps its current orders until its path comes back
 	// Planned anew every MOVE_REPLAN, as the attack group's escape (the threat moves while we run)
@@ -359,6 +371,7 @@ void CClusterAttackTask::ApplyMove(Move kind, int epoch, STerrainMapMobileType::
 		// Far off this path (the head's, from near the centre): walking straight to join it could cross the danger it
 		// goes round. It keeps its orders, and heads its type's next ask (SendMove, at once: retryFrame), its own path
 		if (isPath && (unit != query->GetUnit()) && !IsNearPath(unit->GetPos(frame), path->posPath)) {
+			view.isUpdateDue = true;  // its own ask at the next poll (0.2 s), not the next round of updates
 			continue;  // (its head always takes it: a path that starts off it, say from the nearest open cell)
 		}
 		// Each unit to its own place round the goal (its offset from the centre, capped), so they don't pile up
@@ -407,7 +420,7 @@ bool CClusterAttackTask::CanGoAfter(const CCircuitDef* cdef, const CCircuitDef* 
 		&& !(edef->IsAbleToFly() && !cdef->HasAntiAir()) && !(cdef->IsAttrAntiStat() && edef->IsMobile());
 }
 
-CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
+CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
@@ -518,7 +531,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 			isBestContact = isContact;
 		}
 	}
-	return best;
+	return (isContactOnly && !isBestContact) ? nullptr : best;
 }
 
 bool CClusterAttackTask::IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const AIFloat3& ePos)
