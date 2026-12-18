@@ -536,7 +536,9 @@ bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 		}
 		manager->AssignTask(unit, task);  // RemoveAssignee ends the stint; the last unit leaving aborts us
 	}
-	return IsDead();
+	// The last unit leaving aborts us, or (units on loan to a cluster, quota.cluster) leaves us dormant: no units, no
+	// leader, not dead. Either way there is nothing left to update
+	return IsDead() || units.empty();
 }
 
 bool CRaidTask::FindTarget()
