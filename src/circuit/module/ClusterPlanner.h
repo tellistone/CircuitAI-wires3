@@ -123,11 +123,12 @@ private:
 		ICoreUnit::Id id;
 		springai::AIFloat3 pos;
 		float speed;  // elmos per second
-		float range;  // its longest weapon range
+		float range;  // its longest weapon range against ground or water units (ours are: anti-air range doesn't count)
 		float threat;  // what it counts for (CEnemyInfo::GetThreat; a fast blip as blip_as)
 		int rangeType;  // CCircuitDef::RangeType our units need to hit it
 		bool isMobile;
-		bool isNearSource;  // mobile, armed, in radar or LOS: can make a unit of ours near
+		bool isFlier;  // an aircraft: neither near nor in reach (clusters are ground fights), its threat still counts
+		bool isNearSource;  // mobile, armed, not a flier, in radar or LOS: can make a unit of ours near
 		bool isRaider;  // a raider or scout (the raid factor)
 		bool isTurret;  // an armed static
 	};

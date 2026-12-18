@@ -110,6 +110,11 @@ void CClusterPlanner::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 	if (!cfg.isEnabled) {
 		return;
 	}
+	healths.erase(unit->GetId());  // read again
+	// An aircraft's hit draws no units together and holds no fall back (clusters are ground fights)
+	if ((attacker != nullptr) && (attacker->GetCircuitDef() != nullptr) && attacker->GetCircuitDef()->IsAbleToFly()) {
+		return;
+	}
 	const int frame = circuit->GetLastFrame();
 	SHit& h = hits[unit->GetId()];
 	const bool isFirst = (h.frame < 0) || (frame - h.frame > HIT_FRAMES);
@@ -120,7 +125,6 @@ void CClusterPlanner::OnUnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker)
 		h.by = attacker->GetId();
 		h.byFrame = frame;
 	}
-	healths.erase(unit->GetId());  // read again
 	// A member's first hit (none in the last HIT_FRAMES): its cluster acts at the next poll. The hits of a fight it is
 	// in already wait for its own update (and every pass judges them)
 	IUnitTask* task = unit->GetTask();
@@ -552,13 +556,17 @@ void CClusterPlanner::GatherFoes(int frame)
 		f.id = enemy->GetId();
 		f.pos = pos;
 		f.speed = std::max(def->GetSpeed(), 0.f);
-		f.range = def->GetMaxRange();
+		// Against our included units (ground, hover, ships, amphibians): its anti-air range is none of their concern
+		f.range = def->GetGroundRange();
 		// Our included units are ground units: an enemy that only shoots aircraft is no threat to them (anti-air)
 		f.threat = (def->HasAntiLand() || def->HasAntiWater()) ? std::max(threat, 0.f) : 0.f;
 		f.rangeType = static_cast<int>(CCircuitDef::GetRangeType(edef, pos));
 		f.isMobile = def->IsMobile();
+		f.isFlier = def->IsAbleToFly();
 		const bool isArmed = def->IsAttacker() && (f.threat > 0.f);
-		f.isNearSource = f.isMobile && isArmed && enemy->IsInRadarOrLOS() && !enemy->IsHidden();
+		// An aircraft forms, holds or chases off no cluster (a ground fight): its range and speed would draw units
+		// together wherever it flies. Its threat still counts in the ratio (GetTheirsAt)
+		f.isNearSource = f.isMobile && !f.isFlier && isArmed && enemy->IsInRadarOrLOS() && !enemy->IsHidden();
 		f.isRaider = def->IsRaiderOrScout();
 		f.isTurret = !f.isMobile && isArmed;
 		foes.push_back(f);
@@ -617,7 +625,8 @@ void CClusterPlanner::GatherMates(int frame)
 		for (CCircuitUnit* unit : task->GetAssignees()) {
 			const CCircuitDef* cdef = unit->GetCircuitDef();
 			if (!cdef->IsAbleToFly()) {
-				allies.push_back({unit->GetPos(frame), std::max(cdef->GetSpeed(), MIN_SPEED), unit->GetFireRange(),
+				allies.push_back({unit->GetPos(frame), std::max(cdef->GetSpeed(), MIN_SPEED),
+						std::max(unit->GetFireRange(CCircuitDef::RangeType::LAND), unit->GetFireRange(CCircuitDef::RangeType::WATER)),
 						cdef->GetPower() * sqrtf(GetHealth(unit, frame)), cdef->GetRaidThrMod()});
 			}
 		}
@@ -634,7 +643,7 @@ void CClusterPlanner::GatherMates(int frame)
 				? static_cast<CClusterAttackTask*>(task) : nullptr;
 		m.pos = unit->GetPos(frame);
 		m.speed = std::max(cdef->GetSpeed(), MIN_SPEED);
-		m.range = unit->GetFireRange();
+		m.range = std::max(unit->GetFireRange(CCircuitDef::RangeType::LAND), unit->GetFireRange(CCircuitDef::RangeType::WATER));
 		for (int t = 0; t < 3; ++t) {
 			m.ranges[t] = unit->GetFireRange(static_cast<CCircuitDef::RangeType>(t));
 		}
@@ -699,10 +708,11 @@ void CClusterPlanner::GatherMates(int frame)
 			}
 			continue;
 		}
+		// Anti-air turrets aren't (a ground fight's help); a turret counts with its range against ground
 		if (isTurretScan && !cdef->IsMobile() && IFighterTask::IsStaticDefence(cdef) && cdef->IsAttacker()
-			&& !unit->GetUnit()->IsBeingBuilt())
+			&& (cdef->HasAntiLand() || cdef->HasAntiWater()) && !unit->GetUnit()->IsBeingBuilt())
 		{
-			turrets.push_back({unit->GetPos(frame), 0.f, cdef->GetMaxRange(), cdef->GetPower(), cdef->GetRaidThrMod()});
+			turrets.push_back({unit->GetPos(frame), 0.f, cdef->GetGroundRange(), cdef->GetPower(), cdef->GetRaidThrMod()});
 		}
 	}
 }
@@ -1281,8 +1291,8 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 	float pointWeight = 0.f;
 	out.reach.clear();
 	for (const SFoe& f : foes) {
-		if (f.info->IsHidden()) {
-			continue;
+		if (f.info->IsHidden() || f.isFlier) {
+			continue;  // an aircraft is no target of a cluster (its units still shoot it as it passes)
 		}
 		bool isReach = false;
 		for (size_t i : members) {
