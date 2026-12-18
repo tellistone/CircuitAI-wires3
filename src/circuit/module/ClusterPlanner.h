@@ -56,8 +56,11 @@ struct SFleeState;
  *
  * Included: scouts, raid groups, attack groups, raid defence (raid defend, guard and defend tasks), the commander (by
  * its commander-attack gates) and set-piece groups still waiting. Escorts (unarmed support, anti-air only) follow their
- * squad once all its other units are lent. Not included: artillery, anti-heavy, aircraft, builders, retreating units, a
- * set piece released onto its target, a commander attack's units.
+ * squad once all its other units are lent. Anti-air (an anti-air squad's units, an attack group's anti-air escorts) also
+ * joins, whatever its squad does, a candidate that enemy aircraft threaten, while they do; it counts against their
+ * aircraft's threat only, up to it (an attack group's quota.escort.no_aa_power), as anti-air turrets do. Aircraft play
+ * no other part: ours are never members, theirs neither make units near nor are targets. Not included: artillery,
+ * anti-heavy, aircraft, builders, retreating units, a set piece released onto its target, a commander attack's units.
  */
 class CClusterPlanner {
 public:
@@ -128,6 +131,7 @@ private:
 		int rangeType;  // CCircuitDef::RangeType our units need to hit it
 		bool isMobile;
 		bool isFlier;  // an aircraft: neither near nor in reach (clusters are ground fights), its threat still counts
+		bool isAirThreat;  // an armed flier in radar or LOS: anti-air joins a candidate it threatens (AddEscorts)
 		bool isNearSource;  // mobile, armed, not a flier, in radar or LOS: can make a unit of ours near
 		bool isRaider;  // a raider or scout (the raid factor)
 		bool isTurret;  // an armed static
@@ -146,6 +150,7 @@ private:
 		bool isNear;
 		bool isComm;  // our commander (joins through its gates)
 		bool isEscort;  // unarmed support or anti-air only: follows its squad
+		bool isAA;  // armed, anti-air only: counts against their aircraft (GetOursAt), joins where they threaten
 		bool isStuck;  // a member walking a path and getting nowhere (IsStuck): back to its squad, out for a while
 		bool isSetPiece;  // its squad is committed to the set piece, not yet released: the target is the set piece's
 		bool isAway;  // beyond its squad's home leash (IsAwayFromHome): no cluster takes it, a member goes back
@@ -174,6 +179,7 @@ private:
 		float radius = 0.f;
 		float ours = 0.f;
 		float theirs = 0.f;
+		float theirsAir = 0.f;  // their aircraft's part of theirs: our anti-air counts up to it
 		float arriving = 0.f;
 		float ratio = 0.f;
 		bool isRaidHeavy = false;
@@ -216,10 +222,12 @@ private:
 	// walking-in squads; may be nullptr)
 	void Judge(const std::vector<size_t>& members, CClusterAttackTask* task, int frame, SJudge& out);
 	// isAllArmy: every included unit of ours, not only the members (a fallback point's score)
+	// airCap: their aircraft's part of theirs; our anti-air (members', anti-air turrets') counts up to it, as an attack
+	// group's (quota.escort.no_aa_power, GetAirShare)
 	float GetOursAt(const springai::AIFloat3& point, const std::vector<size_t>& members, CClusterAttackTask* task,
-			bool isRaidHeavy, bool isAllArmy, float* outArriving = nullptr) const;
+			bool isRaidHeavy, bool isAllArmy, float airCap, float* outArriving = nullptr) const;
 	float GetTheirsAt(const springai::AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
-			float* outRaidShare = nullptr) const;
+			float* outRaidShare = nullptr, float* outAir = nullptr) const;
 	bool IsThreatened(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& excluded, float sec) const;
 	// Falling back, still in immediate threat: hit lately, or an enemy that can fight is within its range + CLEAR_SEC
 	// of its walk of a member. Clear: the fall back ends (released, or none formed)
@@ -272,6 +280,7 @@ private:
 	std::unordered_map<CCircuitUnit*, size_t> mateIdx;
 	std::vector<SComp> comps;
 	std::vector<SOwn> turrets;  // read every second
+	std::vector<SOwn> aaTurrets;  // anti-air only, by their range against aircraft: count against theirs only
 	int turretFrame = -FRAMES_PER_SEC;
 	std::vector<SOwn> allies;  // fighting beside us under their own orders, counted as ours
 	std::unordered_map<ICoreUnit::Id, SHealth> healths;

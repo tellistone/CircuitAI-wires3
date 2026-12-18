@@ -55,6 +55,8 @@ const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster
 const float GUARD_LEASH    = 600.f; // a guard stays within this of its builder in a cluster (GuardTask's NEAR_VIP_DIST)
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float CLEAR_SEC      = 1.f;   // falling back: under fire while an enemy is within its range + this of its walk
+const float AIR_NEAR_SEC   = 3.f;   // anti-air joins a candidate an armed flier is within its range + this of its flight of
+const float AIR_KEEP_SEC   = 5.f;   // ... and stays in a cluster while one is within this (hysteresis, no timer)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
 const int   HOLD_FRAMES    = FRAMES_PER_SEC * 1;  // a HOLD's enemies held as targets this long (renewed each pass)
@@ -567,6 +569,7 @@ void CClusterPlanner::GatherFoes(int frame)
 		// An aircraft forms, holds or chases off no cluster (a ground fight): its range and speed would draw units
 		// together wherever it flies. Its threat still counts in the ratio (GetTheirsAt)
 		f.isNearSource = f.isMobile && !f.isFlier && isArmed && enemy->IsInRadarOrLOS() && !enemy->IsHidden();
+		f.isAirThreat = f.isFlier && isArmed && enemy->IsInRadarOrLOS() && !enemy->IsHidden();
 		f.isRaider = def->IsRaiderOrScout();
 		f.isTurret = !f.isMobile && isArmed;
 		foes.push_back(f);
@@ -586,6 +589,7 @@ bool CClusterPlanner::IsIncludedTask(const IFighterTask* task) const
 		case IFighterTask::FightType::DEFEND:
 		case IFighterTask::FightType::GUARD:
 		case IFighterTask::FightType::SUPPORT:  // escorts only (AddEscorts)
+		case IFighterTask::FightType::AA:  // anti-air, while enemy aircraft threaten a candidate (AddEscorts)
 			break;
 		default:
 			return false;
@@ -651,6 +655,7 @@ void CClusterPlanner::GatherMates(int frame)
 		m.raidMod = cdef->GetRaidThrMod();
 		m.isComm = cdef->IsRoleComm();
 		m.isEscort = !m.isComm && (!IFighterTask::IsArmedUnit(cdef) || IFighterTask::IsAntiAirOnly(cdef));
+		m.isAA = !m.isComm && IFighterTask::IsArmedUnit(cdef) && IFighterTask::IsAntiAirOnly(cdef);
 		m.isNear = false;
 		m.comp = -1;
 		m.isStuck = IsStuck(m, frame);
@@ -661,7 +666,8 @@ void CClusterPlanner::GatherMates(int frame)
 	};
 	for (IFighterTask::FightType type : {IFighterTask::FightType::SCOUT, IFighterTask::FightType::RAID,
 		IFighterTask::FightType::RAID_DEFEND, IFighterTask::FightType::ATTACK, IFighterTask::FightType::DEFEND,
-		IFighterTask::FightType::GUARD, IFighterTask::FightType::SUPPORT, IFighterTask::FightType::CLUSTER})
+		IFighterTask::FightType::GUARD, IFighterTask::FightType::SUPPORT, IFighterTask::FightType::AA,
+		IFighterTask::FightType::CLUSTER})
 	{
 		for (IFighterTask* task : militaryMgr->GetTasks(type)) {
 			if (task->IsDead()) {
@@ -693,6 +699,7 @@ void CClusterPlanner::GatherMates(int frame)
 	if (isTurretScan) {
 		turretFrame = frame;
 		turrets.clear();
+		aaTurrets.clear();
 	}
 	for (const auto& kv : circuit->GetTeamUnits()) {
 		CCircuitUnit* unit = kv.second;
@@ -708,11 +715,16 @@ void CClusterPlanner::GatherMates(int frame)
 			}
 			continue;
 		}
-		// Anti-air turrets aren't (a ground fight's help); a turret counts with its range against ground
+		// A turret counts with its range against ground. An anti-air one only against their aircraft (no fallback point)
 		if (isTurretScan && !cdef->IsMobile() && IFighterTask::IsStaticDefence(cdef) && cdef->IsAttacker()
-			&& (cdef->HasAntiLand() || cdef->HasAntiWater()) && !unit->GetUnit()->IsBeingBuilt())
+			&& !unit->GetUnit()->IsBeingBuilt())
 		{
-			turrets.push_back({unit->GetPos(frame), 0.f, cdef->GetGroundRange(), cdef->GetPower(), cdef->GetRaidThrMod()});
+			if (cdef->HasAntiLand() || cdef->HasAntiWater()) {
+				turrets.push_back({unit->GetPos(frame), 0.f, cdef->GetGroundRange(), cdef->GetPower(), cdef->GetRaidThrMod()});
+			} else if (cdef->HasAntiAir()) {
+				aaTurrets.push_back({unit->GetPos(frame), 0.f, cdef->GetMaxRange(CCircuitDef::RangeType::AIR),
+						cdef->GetPower(), 1.f});
+			}
 		}
 	}
 }
@@ -1093,18 +1105,13 @@ void CClusterPlanner::AddEscorts()
 			bySquad[squad].push_back(i);
 		}
 	}
-	for (size_t i = 0; i < mates.size(); ++i) {
-		SMate& e = mates[i];
-		if (!e.isEscort) {
-			continue;
-		}
+	auto squadComp = [&](const SMate& e) {
 		const IFighterTask* squad = GetSquadOf(e);
 		auto it = bySquad.find(squad);
 		if ((squad == nullptr) || (it == bySquad.end())) {
-			continue;
+			return -1;
 		}
 		std::map<int, float> byComp;
-		bool isAll = true;
 		bool isAny = false;
 		for (size_t j : it->second) {
 			const SMate& m = mates[j];
@@ -1113,18 +1120,75 @@ void CClusterPlanner::AddEscorts()
 			}
 			isAny = true;
 			if (m.comp < 0) {
-				isAll = false;
-				break;
+				return -1;
 			}
 			byComp[m.comp] += m.power + 1e-3f;
 		}
-		if (!isAny || !isAll) {
-			continue;
+		if (!isAny) {
+			return -1;
 		}
 		auto best = std::max_element(byComp.begin(), byComp.end(),
 				[](const std::pair<const int, float>& a, const std::pair<const int, float>& b) { return a.second < b.second; });
-		e.comp = best->first;
-		comps[e.comp].mates.push_back(i);
+		return best->first;
+	};
+	// Anti-air also joins, whatever its squad does (an anti-air squad's units, an attack group's anti-air escorts), the
+	// candidate that enemy aircraft threaten (an armed flier within its range + AIR_NEAR_SEC of its flight of a member,
+	// AIR_KEEP_SEC once that holds a cluster's members) if it could reach it within join_sec plus its range against
+	// aircraft (x KEEP_RADIUS for a member): its nearest such. Once they're gone, it goes back to its squad
+	std::vector<char> isAirThreatened(comps.size(), 0);
+	bool isAnyAir = false;
+	for (const SFoe& f : foes) {
+		isAnyAir = isAnyAir || f.isAirThreat;
+	}
+	if (isAnyAir) {
+		for (size_t c = 0; c < comps.size(); ++c) {
+			const bool isKept = std::any_of(comps[c].mates.begin(), comps[c].mates.end(),
+					[this](size_t i) { return mates[i].cluster != nullptr; });
+			const float sec = isKept ? AIR_KEEP_SEC : AIR_NEAR_SEC;
+			for (const SFoe& f : foes) {
+				if (!f.isAirThreat) {
+					continue;
+				}
+				const float reach = f.range + sec * f.speed;
+				for (size_t i : comps[c].mates) {
+					if (mates[i].pos.SqDistance2D(f.pos) <= SQUARE(reach)) {
+						isAirThreatened[c] = 1;
+						break;
+					}
+				}
+				if (isAirThreatened[c]) {
+					break;
+				}
+			}
+		}
+	}
+	for (size_t i = 0; i < mates.size(); ++i) {
+		SMate& e = mates[i];
+		if (!e.isEscort || (e.comp >= 0)) {
+			continue;
+		}
+		int comp = squadComp(e);
+		if ((comp < 0) && e.isAA && isAnyAir && !e.isStuck && !e.isAway && !e.isSetPiece) {
+			const float airRange = e.ranges[static_cast<int>(CCircuitDef::RangeType::AIR)];
+			const float join = (cfg.joinSec * e.speed + airRange) * ((e.cluster != nullptr) ? KEEP_RADIUS : 1.f);
+			float minSqDist = SQUARE(join);
+			for (size_t c = 0; c < comps.size(); ++c) {
+				if (!isAirThreatened[c]) {
+					continue;
+				}
+				for (size_t j : comps[c].mates) {
+					const float sqDist = e.pos.SqDistance2D(mates[j].pos);
+					if (!mates[j].isEscort && (sqDist <= minSqDist)) {
+						minSqDist = sqDist;
+						comp = static_cast<int>(c);
+					}
+				}
+			}
+		}
+		if (comp >= 0) {
+			e.comp = comp;
+			comps[comp].mates.push_back(i);
+		}
 	}
 }
 
@@ -1140,7 +1204,7 @@ void CClusterPlanner::MatchComps()
 	for (size_t c = 0; c < comps.size(); ++c) {
 		std::map<CClusterAttackTask*, float> byTask;
 		for (size_t i : comps[c].mates) {
-			if (mates[i].cluster != nullptr) {
+			if ((mates[i].cluster != nullptr) && !mates[i].isEscort) {  // escorts follow (anti-air joins where it's needed)
 				byTask[mates[i].cluster] += mates[i].power + 1e-3f;
 			}
 		}
@@ -1171,35 +1235,42 @@ void CClusterPlanner::MatchComps()
  */
 
 float CClusterPlanner::GetOursAt(const AIFloat3& point, const std::vector<size_t>& members, CClusterAttackTask* task,
-		bool isRaidHeavy, bool isAllArmy, float* outArriving) const
+		bool isRaidHeavy, bool isAllArmy, float airCap, float* outArriving) const
 {
 	float sum = 0.f;
 	float modSum = 0.f;
 	float arriving = 0.f;
-	auto add = [&](const AIFloat3& pos, float speed, float range, float power, float raidMod, bool isStatic) {
+	float aa = 0.f;  // anti-air: only against their aircraft
+	auto weigh = [&](const AIFloat3& pos, float speed, float range, bool isStatic) {
 		const float dist = pos.distance2D(point);
-		float w;
 		if (isStatic) {
-			w = (dist <= range) ? 1.f : 0.f;  // a structure counts in full where it reaches, else not at all
-		} else {
-			w = GetWeight(std::max(dist - range, 0.f) / std::max(speed, MIN_SPEED));
+			return (dist <= range) ? 1.f : 0.f;  // a structure counts in full where it reaches, else not at all
 		}
+		return GetWeight(std::max(dist - range, 0.f) / std::max(speed, MIN_SPEED));
+	};
+	auto add = [&](const AIFloat3& pos, float speed, float range, float power, float raidMod, bool isStatic) {
+		const float w = weigh(pos, speed, range, isStatic);
 		sum += w * power;
 		modSum += w * power * raidMod;
 		return w * power;
 	};
+	// Anti-air by its range against aircraft (the fliers over the fight point)
+	auto addMate = [&](const SMate& m) {
+		if (m.isAA) {
+			if (airCap > 0.f) {
+				aa += weigh(m.pos, m.speed, m.ranges[static_cast<int>(CCircuitDef::RangeType::AIR)], false) * m.power;
+			}
+		} else if (!m.isEscort) {
+			add(m.pos, m.speed, m.range, m.power, m.raidMod, false);
+		}
+	};
 	if (isAllArmy) {
 		for (const SMate& m : mates) {
-			if (!m.isEscort) {
-				add(m.pos, m.speed, m.range, m.power, m.raidMod, false);
-			}
+			addMate(m);
 		}
 	} else {
 		for (size_t i : members) {
-			const SMate& m = mates[i];
-			if (!m.isEscort) {
-				add(m.pos, m.speed, m.range, m.power, m.raidMod, false);
-			}
+			addMate(mates[i]);
 		}
 		// Lending squads' units walking in
 		if (task != nullptr) {
@@ -1223,6 +1294,11 @@ float CClusterPlanner::GetOursAt(const AIFloat3& point, const std::vector<size_t
 	for (const SOwn& a : allies) {
 		add(a.pos, a.speed, a.range, a.power, a.raidMod, false);
 	}
+	if (airCap > 0.f) {
+		for (const SOwn& t : aaTurrets) {
+			aa += weigh(t.pos, t.speed, t.range, true) * t.power;
+		}
+	}
 	if (outArriving != nullptr) {
 		*outArriving = arriving;
 	}
@@ -1230,14 +1306,17 @@ float CClusterPlanner::GetOursAt(const AIFloat3& point, const std::vector<size_t
 	if (isRaidHeavy && (sum > 0.f)) {
 		sum *= std::min(modSum / sum, 1.f);
 	}
-	return sum;
+	// Our anti-air answers their aircraft's part of theirs, and no more (it can't fight the ground): an attack group's
+	// anti-air-only units count so too (quota.escort.no_aa_power, GetAirShare)
+	return sum + std::min(aa, airCap);
 }
 
 float CClusterPlanner::GetTheirsAt(const AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
-		float* outRaidShare) const
+		float* outRaidShare, float* outAir) const
 {
 	float sum = 0.f;
 	float raid = 0.f;
+	float air = 0.f;
 	for (const SFoe& f : foes) {
 		if ((f.threat <= 0.f)
 			|| (!excluded.empty() && (std::find(excluded.begin(), excluded.end(), f.id) != excluded.end())))
@@ -1251,9 +1330,15 @@ float CClusterPlanner::GetTheirsAt(const AIFloat3& point, const std::vector<ICor
 		if (f.isRaider) {
 			raid += w * f.threat;
 		}
+		if (f.isFlier) {
+			air += w * f.threat;
+		}
 	}
 	if (outRaidShare != nullptr) {
 		*outRaidShare = (sum > 0.f) ? raid / sum : 0.f;
+	}
+	if (outAir != nullptr) {
+		*outAir = air;
 	}
 	return sum;
 }
@@ -1330,9 +1415,9 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 	out.fightPoint = point / pointWeight;
 	CTerrainManager::CorrectPosition(out.fightPoint);
 	float raidShare;
-	out.theirs = GetTheirsAt(out.fightPoint, out.excluded, &raidShare);
+	out.theirs = GetTheirsAt(out.fightPoint, out.excluded, &raidShare, &out.theirsAir);
 	out.isRaidHeavy = (raidShare > 0.5f) && circuit->GetMilitaryManager()->IsRaidAttackFactor();
-	out.ours = GetOursAt(out.fightPoint, members, task, out.isRaidHeavy, false, &out.arriving);
+	out.ours = GetOursAt(out.fightPoint, members, task, out.isRaidHeavy, false, out.theirsAir, &out.arriving);
 	out.ratio = (out.theirs > NO_THEIRS) ? out.ours / out.theirs : NO_THEIRS_RATIO;
 	out.isThreatened = IsThreatened(members, out.excluded, reachSec);
 }
@@ -1484,7 +1569,8 @@ CClusterPlanner::Verdict CClusterPlanner::DecideFlee(const CClusterAttackTask::S
 		return Decide(view, j, prev);
 	}
 	float raidShare;
-	j.theirs = GetTheirsAt(j.fightPoint, j.excluded, &raidShare);
+	j.theirs = GetTheirsAt(j.fightPoint, j.excluded, &raidShare, &j.theirsAir);
+	j.ours = GetOursAt(j.fightPoint, members, task, j.isRaidHeavy, false, j.theirsAir, &j.arriving);  // anti-air's cap
 	j.ratio = (j.theirs > NO_THEIRS) ? j.ours / j.theirs : NO_THEIRS_RATIO;
 	j.isThreatened = IsThreatened(members, j.excluded, j.reachSec);
 	return Decide(view, j, prev);
@@ -1640,8 +1726,9 @@ void CClusterPlanner::PickFallbackPos(CClusterAttackTask::SView& view, CClusterA
 	for (SCand& c : cands) {
 		AIFloat3 p = c.pos;
 		pushOut(p);
-		const float theirs = GetTheirsAt(p, j.excluded);
-		const float ours = GetOursAt(p, members, task, j.isRaidHeavy, true);
+		float theirsAir;
+		const float theirs = GetTheirsAt(p, j.excluded, nullptr, &theirsAir);
+		const float ours = GetOursAt(p, members, task, j.isRaidHeavy, true, theirsAir);
 		const float score = (theirs > NO_THEIRS) ? ours / theirs : NO_THEIRS_RATIO;
 		const bool isTie = fabsf(score - bestScore) <= FALLBACK_TIE * std::max(bestScore, 1e-3f);
 		if ((best == nullptr) || (isTie ? (c.dist < bestDist) : (score > bestScore))) {
@@ -1829,7 +1916,8 @@ void CClusterPlanner::Release(CCircuitUnit* unit, CClusterAttackTask* cluster, i
 		bool isBack = prior->GetAssignees().empty()
 				|| (priorType == IFighterTask::FightType::SUPPORT);  // an escort: its task follows the host anyway
 		if (!isBack && ((priorType == IFighterTask::FightType::RAID) || (priorType == IFighterTask::FightType::RAID_DEFEND)
-			|| (priorType == IFighterTask::FightType::ATTACK) || (priorType == IFighterTask::FightType::DEFEND)))
+			|| (priorType == IFighterTask::FightType::ATTACK) || (priorType == IFighterTask::FightType::DEFEND)
+			|| (priorType == IFighterTask::FightType::AA)))
 		{
 			const ISquadTask* squad = static_cast<const ISquadTask*>(prior);
 			const AIFloat3& leaderPos = squad->GetLeaderPos(frame);
