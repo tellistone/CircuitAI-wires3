@@ -136,6 +136,7 @@ private:
 		bool isNear;
 		bool isComm;  // our commander (joins through its gates)
 		bool isEscort;  // unarmed support or anti-air only: follows its squad
+		bool isStuck;  // a member walking a path and getting nowhere (IsStuck): back to its squad, out for a while
 		int comp;  // its candidate this pass, -1: none
 	};
 	// Ours that only count (turrets; allies: commander attacks, set pieces released onto their targets)
@@ -270,6 +271,15 @@ private:
 	};
 	std::unordered_map<ICoreUnit::Id, SIgnore> ignores;  // by our unit
 	const SIgnore* GetIgnore(const CCircuitUnit* unit, int frame) const;
+	// The attack group's stuck release: a cluster member walking a path (its travel action active) that has moved under
+	// STUCK_DIST in STUCK_FRAMES is stuck; it goes back to its squad and joins no cluster for STUCK_BAN_FRAMES
+	bool IsStuck(const SMate& m, int frame);
+	struct SMoveCheck {
+		springai::AIFloat3 pos;
+		int frame;
+	};
+	std::unordered_map<ICoreUnit::Id, SMoveCheck> moveChecks;  // by our unit, while in a cluster
+	std::unordered_map<ICoreUnit::Id, int> stuckUntil;  // by our unit
 	static bool IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId);
 	std::map<CCircuitUnit*, SLoan> loans;
 	std::unordered_map<ICoreUnit::Id, SFled> fled;  // flee memory: our unit -> what it fled from
@@ -289,6 +299,7 @@ private:
 	int cntFormed = 0;
 	int cntHolds = 0;
 	int cntNoTarget = 0;
+	int cntStuck = 0;
 	int cntFights = 0;
 	int cntFallBacks = 0;
 	int cntCornered = 0;

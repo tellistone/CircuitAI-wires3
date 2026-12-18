@@ -46,6 +46,9 @@ namespace {
 const float NEAR_IN_SEC    = 2.f;   // near: an enemy could be in range within this at the combined speed ...
 const float NEAR_OUT_SEC   = 2.5f;  // ... and no longer near beyond this (hysteresis, no timer)
 const int   NO_TARGET_FRAMES = FRAMES_PER_SEC * 5;  // released for want of a target: its enemies ignored this long
+const float STUCK_DIST     = 32.f;  // a member walking a path that moves less than this ...
+const int   STUCK_FRAMES   = FRAMES_PER_SEC * 5;  // ... in this long is stuck
+const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster for this long
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
@@ -240,6 +243,12 @@ void CClusterPlanner::Pass()
 	for (auto it = ignores.begin(); it != ignores.end();) {
 		it = (frame >= it->second.until) ? ignores.erase(it) : std::next(it);
 	}
+	for (auto it = stuckUntil.begin(); it != stuckUntil.end();) {
+		it = (frame >= it->second) ? stuckUntil.erase(it) : std::next(it);
+	}
+	for (auto it = moveChecks.begin(); it != moveChecks.end();) {  // a live member's check is never this old (IsStuck)
+		it = (frame - it->second.frame > STUCK_FRAMES + PASS_FRAMES) ? moveChecks.erase(it) : std::next(it);
+	}
 
 	GatherFoes(frame);
 	GatherMates(frame);
@@ -250,7 +259,7 @@ void CClusterPlanner::Pass()
 	std::set<ICoreUnit::Id> nowNear;
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	for (SMate& m : mates) {
-		m.isNear = IsNearAny(m, frame);
+		m.isNear = !m.isStuck && IsNearAny(m, frame);
 		// A commander on its jobs counts only if it can join (the commander-attack gates), checked only when near
 		if (m.isNear && m.isComm && (m.cluster == nullptr) && !builderMgr->IsSetPieceFree(m.unit, false)) {
 			m.isNear = false;
@@ -562,6 +571,7 @@ void CClusterPlanner::GatherMates(int frame)
 		m.isEscort = !m.isComm && (!IFighterTask::IsArmedUnit(cdef) || IFighterTask::IsAntiAirOnly(cdef));
 		m.isNear = false;
 		m.comp = -1;
+		m.isStuck = IsStuck(m, frame);
 		mateIdx[unit] = mates.size();
 		mates.push_back(m);
 	};
@@ -675,6 +685,36 @@ bool CClusterPlanner::IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId)
 	return std::find(ign->enemies.begin(), ign->enemies.end(), enemyId) != ign->enemies.end();
 }
 
+bool CClusterPlanner::IsStuck(const SMate& m, int frame)
+{
+	const ICoreUnit::Id id = m.unit->GetId();
+	if (stuckUntil.find(id) != stuckUntil.end()) {
+		return true;  // released as stuck lately (pruned in Pass)
+	}
+	if (m.cluster == nullptr) {
+		moveChecks.erase(id);
+		return false;
+	}
+	// Only while it walks one of the cluster's paths (approach, fall back, cornered): firing, kiting and spot moves
+	// have the attack group's stall checks
+	ITravelAction* travel = m.unit->GetTravelAct();
+	auto it = moveChecks.find(id);
+	if ((travel == nullptr) || !travel->IsActive() || (it == moveChecks.end())
+		|| (m.pos.SqDistance2D(it->second.pos) > SQUARE(STUCK_DIST)))
+	{
+		moveChecks[id] = {m.pos, frame};
+		return false;
+	}
+	if (frame - it->second.frame <= STUCK_FRAMES) {
+		return false;
+	}
+	moveChecks.erase(it);
+	stuckUntil[id] = frame + STUCK_BAN_FRAMES;
+	++cntStuck;
+	circuit->DLOG("CLUSTER C%i: #%i stuck, back to its squad", m.cluster->GetView().id, id);
+	return true;
+}
+
 void CClusterPlanner::BuildComps(int frame)
 {
 	comps.clear();
@@ -700,8 +740,8 @@ void CClusterPlanner::BuildComps(int frame)
 	std::vector<char> isEligible(n, 0);
 	for (size_t i = 0; i < n; ++i) {
 		const SMate& m = mates[i];
-		if (m.isEscort) {
-			continue;
+		if (m.isEscort || m.isStuck) {
+			continue;  // a stuck member goes back to its squad below (in no candidate)
 		}
 		if (m.isNear || isKept(m.cluster)) {
 			isEligible[i] = 1;
@@ -1949,12 +1989,14 @@ void CClusterPlanner::Log()
 {
 	if (circuit->IsDebugLog() && ((cntFormed > 0) || (cntHolds > 0) || !clusters.empty())) {
 		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i no target,"
-				" %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins, %i alive, %i loans",
-				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntNoTarget, cntLent, cntReturned, cntNewTask,
-				cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()), static_cast<int>(loans.size()));
+				" %i stuck, %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins, %i alive,"
+				" %i loans",
+				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntNoTarget, cntStuck, cntLent, cntReturned,
+				cntNewTask, cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()),
+				static_cast<int>(loans.size()));
 	}
-	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntNoTarget = cntLent = cntReturned = cntNewTask
-			= cntMerges = cntSplits = cntComm = 0;
+	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntNoTarget = cntStuck = cntLent = cntReturned
+			= cntNewTask = cntMerges = cntSplits = cntComm = 0;
 	// Old HOLD line marks
 	const int frame = circuit->GetLastFrame();
 	for (auto it = holdLogFrames.begin(); it != holdLogFrames.end();) {

@@ -126,12 +126,15 @@ private:
 		Move kind = Move::NONE;
 		springai::AIFloat3 goal = -RgtVector;
 		int epoch = 0;  // a new move: paths still coming back for the last one are dropped
+		int startFrame = -1;  // its paths were last asked for anew (re-planned every MOVE_REPLAN while it lasts)
 		std::set<CCircuitUnit*> sent;  // walking its path (not asked again)
 		std::map<STerrainMapMobileType::Id, int> retryFrame;  // a move type is asked again from then (path pending, none)
 	};
 	// A new move when the kind changes, the goal moves more than newGoalDist, or isForce. true: a new one
 	bool SetMove(Move kind, const springai::AIFloat3& goal, float newGoalDist, bool isForce = false);
 	void EndMove() { SetMove(Move::NONE, -RgtVector, 0.f, true); }
+	// This kind of move under way since MOVE_REPLAN: plan its paths anew
+	bool IsReplanDue(Move kind, int frame) const;
 	// Paths for the units not walking one yet (only: of these), one query per move type not waiting on its own
 	void SendMove(AttackRoute route, const std::set<CCircuitUnit*>* only, int frame);
 	// The path of one move type's head. None found: a straight move to its place (an approacher: its firing spot)

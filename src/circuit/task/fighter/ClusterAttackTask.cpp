@@ -8,6 +8,7 @@
 #include "task/fighter/ClusterAttackTask.h"
 #include "module/ClusterPlanner.h"
 #include "module/MilitaryManager.h"
+#include "module/Protect.h"
 #include "task/TaskManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -32,6 +33,8 @@ namespace {
 const float FALLBACK_SPREAD   = 150.f;  // falling back, each unit keeps its offset from the centre up to this
 const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the last one is sent again at once
 const int   MOVE_RETRY        = FRAMES_PER_SEC * 2;  // a move type with no path (pending or none found) asks again
+const int   MOVE_REPLAN       = FRAMES_PER_SEC * 2;  // a move's paths are planned anew this often (the threat moved)
+const float PICK_COMM_ATTACKER = 3.f;   // quota.protect: an enemy that hit our commander lately ranks this x nearer
 const float CORNER_MOVE_DIST  = 200.f;  // cornered: a quieter spot at least this far away (the attack group's Cornered)
 const float CORNER_QUIETER    = 0.8f;   // ... with at most this share of the threat here, or where it is heading
 const float APPROACH_FAR      = 300.f;  // a member farther than its range + this from the target walks a route in
@@ -171,7 +174,8 @@ void CClusterAttackTask::FallBack(int frame)
 	}
 	// The attack group's escape route (threat as cost, no cap: the least-threat way out, never straight through the
 	// enemy). As its escape, a unit keeps its current orders until its path comes back
-	SetMove(Move::FALL_BACK, goal, FALLBACK_NEW_GOAL);
+	// Planned anew every MOVE_REPLAN, as the attack group's escape (the threat moves while we run)
+	SetMove(Move::FALL_BACK, goal, FALLBACK_NEW_GOAL, IsReplanDue(Move::FALL_BACK, frame));
 	SendMove(AttackRoute::FLEE, nullptr, frame);
 }
 
@@ -195,6 +199,9 @@ bool CClusterAttackTask::UpdateCornered(int frame)
 		return true;
 	}
 	if (isMoving) {
+		if (IsReplanDue(Move::CORNERED, frame)) {
+			SetMove(Move::CORNERED, move.goal, 0.f, true);
+		}
 		SendMove(AttackRoute::CORNERED, nullptr, frame);  // newcomers, types still without a path
 		return true;  // still on the way to a spot that is quiet enough
 	}
@@ -255,7 +262,9 @@ void CClusterAttackTask::UpdateApproach(int frame)
 		}
 		return;
 	}
-	SetMove(Move::APPROACH, GetApproachGoal(frame), APPROACH_NEW_GOAL, isNewTarget);
+	// Planned anew every MOVE_REPLAN (the attack group re-plans a route whose way ahead turned unsafe)
+	SetMove(Move::APPROACH, GetApproachGoal(frame), APPROACH_NEW_GOAL,
+			isNewTarget || IsReplanDue(Move::APPROACH, frame));
 	SendMove(AttackRoute::TARGET, &approachers, frame);
 }
 
@@ -301,10 +310,16 @@ bool CClusterAttackTask::SetMove(Move kind, const AIFloat3& goal, float newGoalD
 	}
 	move.kind = kind;
 	move.goal = goal;
+	move.startFrame = manager->GetCircuit()->GetLastFrame();
 	++move.epoch;
 	move.sent.clear();
 	move.retryFrame.clear();
 	return true;
+}
+
+bool CClusterAttackTask::IsReplanDue(Move kind, int frame) const
+{
+	return (move.kind == kind) && (frame >= move.startFrame + MOVE_REPLAN);
 }
 
 void CClusterAttackTask::SendMove(AttackRoute route, const std::set<CCircuitUnit*>* only, int frame)
@@ -432,6 +447,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 	const float groundRange = GetGroundFireRange();  // the runner rule's "outranges us"
 	const float contactCap = GetContactCap();
 	const float siegeBonus = militaryMgr->GetAttackCells().siegeBonus;
+	const CProtect* protect = militaryMgr->GetProtect();
 	CEnemyInfo* best = nullptr;
 	float bestScore = 0.f;
 	bool isBestContact = false;
@@ -504,6 +520,9 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 		float dist = centre.distance2D(ePos) * ((edef != nullptr) ? edef->GetTargetDistMod() : 1.f);
 		if (IsSiegeTarget(enemy, frame)) {
 			dist /= siegeBonus;
+		}
+		if (protect->IsRecentAttacker(id, frame)) {
+			dist /= PICK_COMM_ATTACKER;  // quota.protect: the commander's attackers first, as a committed attack group
 		}
 		float score = value / (1.f + dist / PICK_DIST);
 		if (enemy == target) {
