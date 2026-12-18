@@ -409,6 +409,18 @@ void CClusterPlanner::Pass()
 		ApplyJudge(task, j, verdict, comp.mates, frame);
 	}
 
+	// Members whose candidate went to no cluster of theirs: the weaker part of a split that holds, is cornered or is one
+	// squad's, or members of another cluster in a candidate released above. Left in their cluster they'd fight on its
+	// verdict, unjudged: back to their squads
+	for (const SMate& m : mates) {
+		if ((m.cluster == nullptr) || (m.comp < 0) || (comps[m.comp].task == m.cluster)
+			|| (clusters.find(m.cluster) == clusters.end()) || m.cluster->IsDead() || (m.unit->GetTask() != m.cluster))
+		{
+			continue;
+		}
+		Release(m.unit, m.cluster, frame);
+	}
+
 	// Clusters no candidate kept (merged into another, or released above): end them
 	alive.assign(clusters.begin(), clusters.end());
 	for (CClusterAttackTask* cluster : alive) {

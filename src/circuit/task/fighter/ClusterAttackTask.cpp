@@ -358,8 +358,8 @@ void CClusterAttackTask::ApplyMove(Move kind, int epoch, STerrainMapMobileType::
 		}
 		// Far off this path (the head's, from near the centre): walking straight to join it could cross the danger it
 		// goes round. It keeps its orders, and heads its type's next ask (SendMove, at once: retryFrame), its own path
-		if (isPath && !IsNearPath(unit->GetPos(frame), path->posPath)) {
-			continue;
+		if (isPath && (unit != query->GetUnit()) && !IsNearPath(unit->GetPos(frame), path->posPath)) {
+			continue;  // (its head always takes it: a path that starts off it, say from the nearest open cell)
 		}
 		// Each unit to its own place round the goal (its offset from the centre, capped), so they don't pile up
 		AIFloat3 offset = unit->GetPos(frame) - centre;
