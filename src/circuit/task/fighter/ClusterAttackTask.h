@@ -11,6 +11,7 @@
 #include "task/fighter/AttackTask.h"
 #include "unit/CoreUnit.h"
 
+#include <map>
 #include <set>
 #include <vector>
 
@@ -27,9 +28,10 @@ struct STerrainMapArea;
  *
  * The planner works out the verdict every 6 frames and writes it here (SView); Update acts on it. Fighting keeps the
  * attack group's firing spots (and the joint assignment), melee spots, scoots, kiting, escorts and the commander slot,
- * and its target rules (FindTarget's runner, reach, depth and ranking checks, PickTarget). Falling back walks the attack
- * group's escape path. There is no formation, no merging, reinforcing or gathering, and no own escape: whether to fall
- * back is the verdict's.
+ * and its target rules (FindTarget's runner, reach, depth and ranking checks, contact first: PickTarget). Its routes:
+ * far members walk the attack group's target route in (to a building's firing cell), falling back its escape route,
+ * cornered its move to a quieter spot. There is no formation, no merging, reinforcing or gathering, and no own escape:
+ * whether to fall back is the verdict's.
  */
 class CClusterAttackTask: public CAttackTask {
 public:
@@ -99,17 +101,47 @@ public:
 
 protected:
 	virtual bool IsFormationAllowed(int frame) const override { return false; }  // each unit at its own pace
-	virtual bool IsOutOfReach(CCircuitUnit* unit, int frame) const override { return false; }  // every member fights
+	// Every member fights; one walking a route in to the target (UpdateApproach) gets its firing spot once near
+	virtual bool IsOutOfReach(CCircuitUnit* unit, int frame) const override {
+		return (move.kind == Move::APPROACH) && (approachers.find(unit) != approachers.end());
+	}
 
 private:
 	void Fight(int frame);
 	void FallBack(int frame);
-	// The path of one move type's head: its units walk it to their own places round the point
-	void ApplyFallbackPath(STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query, int epoch);
-	// Among the enemies within members' reach: by value and distance from the centre, without the attack group's threat
-	// gate (the ratio decided). Armed ones first, the raid preferences when raiders hold most of the enemy strength,
-	// target_dist_mod and the siege bonus. Only one most of the fighters can go after, reach and hit at its depth; out of
-	// contact, not a runner (the attack group's rules)
+	// Cornered (the planner: its fall back point can't be reached before the enemy catches it): as the attack group's
+	// Cornered, to a clearly quieter spot nearby along an escape route, else fight from here. true: moving there
+	bool UpdateCornered(int frame);
+	// Members far from the target walk a threat-aware route in (the attack group's target route weights) rather than
+	// straight across the fight, to a building's firing cell when it has one; near it, their firing spots
+	void UpdateApproach(int frame);
+	// Where the approach goes: the target, or for a cell target (quota.attack_static_cells) its safe firing cell
+	// nearest the centre (the anchor when it has none)
+	springai::AIFloat3 GetApproachGoal(int frame);
+
+	/*
+	 * Group moves along the attack group's routes: one path per move type from its unit nearest the centre (a cluster
+	 * mixes bots, vehicles and hovers), each unit walking it to its own place round the goal
+	 */
+	enum class Move: char {NONE = 0, FALL_BACK, CORNERED, APPROACH};
+	struct SMove {
+		Move kind = Move::NONE;
+		springai::AIFloat3 goal = -RgtVector;
+		int epoch = 0;  // a new move: paths still coming back for the last one are dropped
+		std::set<CCircuitUnit*> sent;  // walking its path (not asked again)
+		std::map<STerrainMapMobileType::Id, int> retryFrame;  // a move type is asked again from then (path pending, none)
+	};
+	// A new move when the kind changes, the goal moves more than newGoalDist, or isForce. true: a new one
+	bool SetMove(Move kind, const springai::AIFloat3& goal, float newGoalDist, bool isForce = false);
+	void EndMove() { SetMove(Move::NONE, -RgtVector, 0.f, true); }
+	// Paths for the units not walking one yet (only: of these), one query per move type not waiting on its own
+	void SendMove(AttackRoute route, const std::set<CCircuitUnit*>* only, int frame);
+	// The path of one move type's head. None found: a straight move to its place (an approacher: its firing spot)
+	void ApplyMove(Move kind, int epoch, STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query);
+	// Among the enemies within members' reach: those in contact first, then by value and distance from the centre,
+	// without the attack group's threat gate (the ratio decided). Armed ones first, the raid preferences when raiders
+	// hold most of the enemy strength, target_dist_mod and the siege bonus. Only one most of the fighters can go after,
+	// reach and hit at its depth; out of contact, not a runner (the attack group's rules)
 	CEnemyInfo* PickTarget(int frame);
 	struct SPickFighter {
 		CCircuitUnit* unit;
@@ -128,10 +160,16 @@ private:
 			float range, std::vector<SReachCache>& cache);
 
 	SView view;
-	springai::AIFloat3 fallbackGoal = -RgtVector;  // the point its units were last sent to
-	int fallbackOrderFrame = -1;
-	int fallbackEpoch = 0;  // a new point: paths still coming back to the last one are dropped
-	std::set<CCircuitUnit*> fallbackSent;  // units walking a path to the current point (not sent again)
+	SMove move;
+	std::set<CCircuitUnit*> approachers;  // far members on a route in to the target (no firing spot yet)
+	std::set<CCircuitUnit*> approachFailed;  // no route in for this target, or it ended short: straight to their spots
+	ICoreUnit::Id approachTargetId = -1;  // approachFailed is for this target
+	ICoreUnit::Id approachMoveTargetId = -1;  // the approach move's target: another one, a new move
+	// The approach's firing cell for a cell target, worked out again at most every CELL_REPLAN
+	springai::AIFloat3 approachCell = -RgtVector;
+	ICoreUnit::Id cellTargetId = -1;
+	int cellEpoch = -1;
+	int cellFrame = -1;
 };
 
 } // namespace circuit

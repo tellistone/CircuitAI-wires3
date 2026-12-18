@@ -31,7 +31,13 @@ using namespace springai;
 namespace {
 const float FALLBACK_SPREAD   = 150.f;  // falling back, each unit keeps its offset from the centre up to this
 const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the last one is sent again at once
-const int   FALLBACK_RESEND   = FRAMES_PER_SEC * 2;  // else the move is sent again this often
+const int   MOVE_RETRY        = FRAMES_PER_SEC * 2;  // a move type with no path (pending or none found) asks again
+const float CORNER_MOVE_DIST  = 200.f;  // cornered: a quieter spot at least this far away (the attack group's Cornered)
+const float CORNER_QUIETER    = 0.8f;   // ... with at most this share of the threat here, or where it is heading
+const float APPROACH_FAR      = 300.f;  // a member farther than its range + this from the target walks a route in
+const float APPROACH_NEAR     = 150.f;  // ... till within its range + this: then its firing spot
+const float APPROACH_NEW_GOAL = 128.f;  // an approach goal this far from the last one: a new route
+const int   CELL_REPLAN       = FRAMES_PER_SEC * 2;  // a cell target's firing cell is worked out again this often
 const float PICK_STICK        = 1.25f;  // the current target's score counts this much more (no flicker)
 const float PICK_DIST         = 400.f;  // a target's score halves at this distance from the centre
 const float PICK_HIT_SHARE    = 0.5f;   // a target: one the units holding this share of the strength can go after
@@ -72,7 +78,9 @@ void CClusterAttackTask::RemoveAssignee(CCircuitUnit* unit)
 		commEnd = CommEnd::NONE;
 	}
 	ISquadTask::RemoveAssignee(unit);
-	fallbackSent.erase(unit);
+	move.sent.erase(unit);
+	approachers.erase(unit);
+	approachFailed.erase(unit);
 	if (isComm) {
 		HandCommBack(unit, (reason != CommEnd::NONE) ? reason : CommEnd::TAKEN);
 	}
@@ -105,7 +113,9 @@ void CClusterAttackTask::Update()
 	UpdateScoots(frame);  // reload_scoot
 	switch (view.verdict) {
 		case Verdict::FIGHT: {
-			Fight(frame);
+			if (!view.isCornered || !UpdateCornered(frame)) {
+				Fight(frame);
+			}
 		} break;
 		case Verdict::FALL_BACK: {
 			FallBack(frame);
@@ -117,17 +127,24 @@ void CClusterAttackTask::Update()
 void CClusterAttackTask::Fight(int frame)
 {
 	state = State::ENGAGE;
-	fallbackGoal = -RgtVector;
+	if ((move.kind == Move::FALL_BACK) || (move.kind == Move::CORNERED)) {
+		EndMove();  // units on its paths get their firing spots below
+	}
 	CEnemyInfo* enemy = PickTarget(frame);
 	if (enemy == nullptr) {
 		// Nothing in reach it can hit, or every target is held (no safe spot on it, or stalled): its units keep their
-		// last orders (firing spots, holds) rather than walk into the enemies' centre
+		// last orders (firing spots, holds, routes in) rather than walk into the enemies' centre
 		SetTarget(nullptr);
+		if (move.kind == Move::APPROACH) {
+			EndMove();
+		}
 		return;
 	}
 	SetTarget(enemy);
-	// The attack group's fight: firing spots (joint), melee spots and spread, kiting, escorts, scoots. Members far from
-	// the target walk straight to their spots (IsOutOfReach: never), so every unit the ratio counted comes
+	// Members far from the target: a route in first (IsOutOfReach while on it)
+	UpdateApproach(frame);
+	// The attack group's fight: firing spots (joint), melee spots and spread, kiting, escorts, scoots. Every unit the
+	// ratio counted comes
 	Attack(frame);
 	// No safe firing spot for anyone, or the group stalls on it: pass on it a while (heldBans), the next pick takes
 	// another target in reach
@@ -151,80 +168,213 @@ void CClusterAttackTask::FallBack(int frame)
 	if (!utils::is_valid(goal)) {
 		return;
 	}
-	const bool isNewGoal = !utils::is_valid(fallbackGoal) || (goal.SqDistance2D(fallbackGoal) > SQUARE(FALLBACK_NEW_GOAL));
-	if (!isNewGoal && (frame < fallbackOrderFrame + FALLBACK_RESEND)) {
-		return;
+	// The attack group's escape route (threat as cost, no cap: the least-threat way out, never straight through the
+	// enemy). As its escape, a unit keeps its current orders until its path comes back
+	SetMove(Move::FALL_BACK, goal, FALLBACK_NEW_GOAL);
+	SendMove(AttackRoute::FLEE, nullptr, frame);
+}
+
+bool CClusterAttackTask::UpdateCornered(int frame)
+{
+	if (frame < corneredFrame + FRAMES_PER_SEC) {
+		return move.kind == Move::CORNERED;  // keep the current move or fight for a second
 	}
-	if (isNewGoal) {
-		fallbackGoal = goal;
-		++fallbackEpoch;  // late paths to the last point are dropped
-		fallbackSent.clear();
+	corneredFrame = frame;
+	const AIFloat3& pos = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
+	AIFloat3 quietPos;
+	const float quietThreat = FindQuietSpot(pos, quietPos);
+	// Already heading somewhere: switch only to a clearly quieter spot
+	const bool isMoving = (move.kind == Move::CORNERED) && (move.goal.SqDistance2D(pos) > SQUARE(CORNER_MOVE_DIST));
+	const float refThreat = GetTaskThreatAt(leader, isMoving ? move.goal : pos);
+	if ((quietPos.SqDistance2D(pos) > SQUARE(CORNER_MOVE_DIST)) && (quietThreat < refThreat * CORNER_QUIETER)) {
+		SetTarget(nullptr);
+		state = State::DISENGAGE;
+		SetMove(Move::CORNERED, quietPos, FALLBACK_NEW_GOAL, true);
+		SendMove(AttackRoute::CORNERED, nullptr, frame);
+		return true;
 	}
-	fallbackOrderFrame = frame;
-	// The attack group's escape path (threat as cost, no cap: the least-threat way out, never straight through the
-	// enemy), one per move type from its unit nearest the centre: a cluster mixes bots, vehicles and hovers. As the
-	// attack group's escape, a unit keeps its current orders until its path comes back. At a resend only units with no
-	// path yet (newcomers, a straight move after no path was found)
-	std::map<STerrainMapMobileType::Id, CCircuitUnit*> heads;
+	if (isMoving) {
+		SendMove(AttackRoute::CORNERED, nullptr, frame);  // newcomers, types still without a path
+		return true;  // still on the way to a spot that is quiet enough
+	}
+	// Nowhere quieter: fight from here
+	return false;
+}
+
+void CClusterAttackTask::UpdateApproach(int frame)
+{
+	const AIFloat3& tPos = target->GetPos();
+	if (approachTargetId != target->GetId()) {
+		approachTargetId = target->GetId();
+		approachFailed.clear();
+	}
+	// Near now (its range + APPROACH_NEAR), or its route ended short of that: its firing spot (Attack)
+	for (auto it = approachers.begin(); it != approachers.end();) {
+		CCircuitUnit* unit = *it;
+		const bool isNear = unit->GetPos(frame).SqDistance2D(tPos) <= SQUARE(GetFireRange(unit) + APPROACH_NEAR);
+		const bool isStopped = (move.kind == Move::APPROACH) && (move.sent.find(unit) != move.sent.end())
+				&& !unit->GetTravelAct()->IsActive();
+		if (isNear || isStopped) {
+			if (isStopped && !isNear) {
+				approachFailed.insert(unit);
+			}
+			move.sent.erase(unit);
+			it = approachers.erase(it);
+		} else {
+			++it;
+		}
+	}
+	// Far from it: a route in rather than a straight walk across the fight. Not escorts (they keep to their discs)
 	for (CCircuitUnit* unit : units) {
-		if ((unit->Blocker() != nullptr) || (fallbackSent.find(unit) != fallbackSent.end())) {
+		if ((unit->Blocker() != nullptr) || (approachers.find(unit) != approachers.end())
+			|| (approachFailed.find(unit) != approachFailed.end()) || IsEscortUnit(unit) || IsScooting(unit))
+		{
 			continue;
 		}
-		CCircuitUnit*& head = heads[unit->GetCircuitDef()->GetMobileId()];
-		if ((head == nullptr)
-			|| (unit->GetPos(frame).SqDistance2D(view.centre) < head->GetPos(frame).SqDistance2D(view.centre)))
+		if (unit->GetPos(frame).SqDistance2D(tPos) > SQUARE(GetFireRange(unit) + APPROACH_FAR)) {
+			approachers.insert(unit);
+		}
+	}
+	if (approachers.empty()) {
+		if (move.kind == Move::APPROACH) {
+			EndMove();
+		}
+		return;
+	}
+	const bool isNewTarget = (move.kind == Move::APPROACH) && (approachMoveTargetId != target->GetId());
+	SetMove(Move::APPROACH, GetApproachGoal(frame), APPROACH_NEW_GOAL, isNewTarget);
+	approachMoveTargetId = target->GetId();
+	SendMove(AttackRoute::TARGET, &approachers, frame);
+}
+
+AIFloat3 CClusterAttackTask::GetApproachGoal(int frame)
+{
+	AIFloat3 anchor;
+	int epoch;
+	if (!GetCellAnchor(target, frame, anchor, epoch)) {
+		return target->GetPos();
+	}
+	if ((cellTargetId == target->GetId()) && (cellEpoch == epoch) && (frame < cellFrame + CELL_REPLAN)) {
+		return approachCell;
+	}
+	cellTargetId = target->GetId();
+	cellEpoch = epoch;
+	cellFrame = frame;
+	approachCell = anchor;
+	// The attack group's firing cells (FillFiringCells): reachable points in range that see the target, below the threat
+	// allowance at our strength. The ratio already took the fight, so with none safe the route goes to the target itself
+	static std::vector<SFiringCell> cells;  // NOTE: micro-opt
+	bool isNoLof;
+	if (FillFiringCells(target, anchor, GetPickStrength(frame), 0.f, target->GetCircuitDef()->IsMobile(), cells, isNoLof)) {
+		const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
+		float minSqDist = std::numeric_limits<float>::max();
+		for (const SFiringCell& cell : cells) {
+			const float sqDist = cell.pos.SqDistance2D(centre);
+			if (sqDist < minSqDist) {
+				minSqDist = sqDist;
+				approachCell = cell.pos;
+			}
+		}
+	}
+	return approachCell;
+}
+
+bool CClusterAttackTask::SetMove(Move kind, const AIFloat3& goal, float newGoalDist, bool isForce)
+{
+	if (!isForce && (move.kind == kind) && (move.goal.SqDistance2D(goal) <= SQUARE(newGoalDist))) {
+		return false;
+	}
+	if (kind != Move::APPROACH) {
+		approachers.clear();
+	}
+	move.kind = kind;
+	move.goal = goal;
+	++move.epoch;
+	move.sent.clear();
+	move.retryFrame.clear();
+	return true;
+}
+
+void CClusterAttackTask::SendMove(AttackRoute route, const std::set<CCircuitUnit*>* only, int frame)
+{
+	// Each move type's unit nearest the centre asks for the type, unless its type waits on a path or found none lately
+	const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
+	std::map<STerrainMapMobileType::Id, CCircuitUnit*> heads;
+	for (CCircuitUnit* unit : units) {
+		if ((unit->Blocker() != nullptr) || (move.sent.find(unit) != move.sent.end())
+			|| ((only != nullptr) && (only->find(unit) == only->end())))
 		{
+			continue;
+		}
+		const STerrainMapMobileType::Id mobileId = unit->GetCircuitDef()->GetMobileId();
+		auto it = move.retryFrame.find(mobileId);
+		if ((it != move.retryFrame.end()) && (frame < it->second)) {
+			continue;
+		}
+		CCircuitUnit*& head = heads[mobileId];
+		if ((head == nullptr) || (unit->GetPos(frame).SqDistance2D(centre) < head->GetPos(frame).SqDistance2D(centre))) {
 			head = unit;
 		}
 	}
 	CCircuitAI* circuit = manager->GetCircuit();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
-	const int epoch = fallbackEpoch;
+	const Move kind = move.kind;
+	const int epoch = move.epoch;
 	for (const auto& kv : heads) {
 		CCircuitUnit* head = kv.second;
 		const STerrainMapMobileType::Id mobileId = kv.first;
 		std::shared_ptr<IPathQuery> query = pathfinder->CreatePathSingleQuery(
-				head, circuit->GetThreatMap(), frame, head->GetPos(frame), goal, pathfinder->GetSquareSize());
-		SetRouteThreat(query.get(), AttackRoute::FLEE);  // as the attack group's escape (Flee)
+				head, circuit->GetThreatMap(), frame, head->GetPos(frame), move.goal, pathfinder->GetSquareSize());
+		SetRouteThreat(query.get(), route);  // the attack group's weights for that route
 		pathQueries[head] = query;  // a newer query for the head drops this one (IsQueryAlive)
 		query->HoldTask(this);
-		pathfinder->RunQuery(query, [this, mobileId, epoch](const IPathQuery* query) {
+		pathfinder->RunQuery(query, [this, kind, epoch, mobileId](const IPathQuery* query) {
 			if (this->IsQueryAlive(query)) {
-				this->ApplyFallbackPath(mobileId, static_cast<const CQueryPathSingle*>(query), epoch);
+				this->ApplyMove(kind, epoch, mobileId, static_cast<const CQueryPathSingle*>(query));
 			}
 		});
+		move.retryFrame[mobileId] = frame + MOVE_RETRY;  // asked again if the path never comes back (its head left)
 	}
 }
 
-void CClusterAttackTask::ApplyFallbackPath(STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query, int epoch)
+void CClusterAttackTask::ApplyMove(Move kind, int epoch, STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query)
 {
-	// Only while still falling back to that point (a FIGHT or a new point since drops it)
-	if ((view.verdict != Verdict::FALL_BACK) || (epoch != fallbackEpoch)) {
-		return;
+	if ((move.kind != kind) || (move.epoch != epoch)) {
+		return;  // another move since
 	}
-	CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
-	const int frame = manager->GetCircuit()->GetLastFrame();
+	CCircuitAI* circuit = manager->GetCircuit();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const int frame = circuit->GetLastFrame();
 	const std::shared_ptr<PathInfo>& path = query->GetPathInfo();
+	const bool isPath = !path->posPath.empty();
+	// A path: the type's newcomers ask at once. None: again in a while (straight moves meanwhile)
+	move.retryFrame[mobileId] = isPath ? frame : frame + MOVE_RETRY;
+	const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
 	for (CCircuitUnit* unit : units) {
 		if ((unit->Blocker() != nullptr) || (unit->GetCircuitDef()->GetMobileId() != mobileId)
-			|| (fallbackSent.find(unit) != fallbackSent.end()))
+			|| (move.sent.find(unit) != move.sent.end())
+			|| ((kind == Move::APPROACH) && (approachers.find(unit) == approachers.end())))
 		{
 			continue;
 		}
-		// Each unit to its own place round the point (its offset from the centre, capped), so they don't pile up
-		AIFloat3 offset = unit->GetPos(frame) - view.centre;
+		if (!isPath && (kind == Move::APPROACH)) {
+			approachers.erase(unit);  // no route in: straight to its firing spot (Attack)
+			approachFailed.insert(unit);
+			continue;
+		}
+		// Each unit to its own place round the goal (its offset from the centre, capped), so they don't pile up
+		AIFloat3 offset = unit->GetPos(frame) - centre;
 		offset.y = 0.f;
 		const float len = offset.Length2D();
 		if (len > FALLBACK_SPREAD) {
 			offset *= FALLBACK_SPREAD / len;
 		}
-		AIFloat3 p = fallbackGoal + offset;
+		AIFloat3 p = move.goal + offset;
 		CTerrainManager::CorrectPosition(p);
 		if (!terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
-			p = fallbackGoal;
+			p = move.goal;
 		}
-		if (path->posPath.empty()) {
-			// No way found: a straight move, sent again at the next resend
+		if (!isPath) {
 			unit->GetTravelAct()->StateWait();
 			MoveUnitTo(unit, p, frame);
 			continue;
@@ -232,7 +382,7 @@ void CClusterAttackTask::ApplyFallbackPath(STerrainMapMobileType::Id mobileId, c
 		// The type's path, joined at its nearest step (ITravelAction::AdvancePathIterator), ending at its own place
 		std::shared_ptr<PathInfo> own = std::make_shared<PathInfo>(*path);
 		own->posPath.back() = p;
-		fallbackSent.insert(unit);
+		move.sent.insert(unit);
 		unit->GetTravelAct()->SetPath(own, NO_SPEED_LIMIT);  // each at its own pace
 		unit->GetTravelAct()->StateActivate();
 	}
@@ -274,6 +424,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 	static std::vector<SReachCache> reachable;  // NOTE: micro-opt
 	CEnemyInfo* best = nullptr;
 	float bestScore = 0.f;
+	bool isBestContact = false;
 	for (ICoreUnit::Id id : view.reach) {
 		CEnemyInfo* enemy = circuit->GetEnemyInfo(id);
 		if ((enemy == nullptr) || enemy->IsHidden() || IsBanned(heldBans, id, frame)
@@ -341,9 +492,12 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 		if (enemy == target) {
 			score *= PICK_STICK;
 		}
-		if (score > bestScore) {
+		// The attack group's rule while engaged: enemies in contact come first, so the cluster finishes the fight it is
+		// in before it walks off to another target (the current one too, once out of contact)
+		if ((isContact && !isBestContact) || ((isContact == isBestContact) && (score > bestScore))) {
 			bestScore = score;
 			best = enemy;
+			isBestContact = isContact;
 		}
 	}
 	return best;
