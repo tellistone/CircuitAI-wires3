@@ -630,7 +630,7 @@ bool CRaidTask::FindTarget()
 	// quota.raid_route_range: a raid group routes only to enemies this near its leader, x ROUTE_KEEP while its last pick
 	// routed (an enemy pacing the edge doesn't flip it between a route and its raid spot each decision), and never
 	// less than the pick range (all an in-range pick may take). With none near enough, it roams its raid spots
-	const float routeRange = (fightType == FightType::RAID) ? militaryMgr->GetRaidRouteRange() : 0.f;
+	const float routeRange = (behaviourType == FightType::RAID) ? militaryMgr->GetRaidRouteRange() : 0.f;
 	const float sqRouteRange = (routeRange > 0.f)
 			? std::max(SQUARE(routeRange * (wasRouting ? ROUTE_KEEP : 1.f)), sqPickRange) : 0.f;
 	bool isRouteCut = false;  // an enemy was left out for raid_route_range (RAID log)
@@ -925,7 +925,11 @@ void CRaidTask::FillWayAhead() const
 
 bool CRaidTask::IsOnHomeGround(const AIFloat3& pos) const
 {
-	CCircuitAI* circuit = manager->GetCircuit();
+	return IsHomeGround(manager->GetCircuit(), pos);
+}
+
+bool CRaidTask::IsHomeGround(CCircuitAI* circuit, const AIFloat3& pos)
+{
 	const float baseRange = circuit->GetMilitaryManager()->GetBaseDefRange();
 	if (circuit->GetSetupManager()->GetBasePos().SqDistance2D(pos) < SQUARE(baseRange)) {
 		return true;  // the base defence radius
@@ -1501,7 +1505,7 @@ bool CRaidTask::Flee(int frame)
 	isFightPending = false;  // the escape replaces any pending roam order
 	nearFightPos = -RgtVector;  // and any Fight order beside a chased group
 	const bool wasFleeing = (frame < fleeFrame + FRAMES_PER_SEC);  // grace: still in the same escape
-	if (!wasFleeing && (fightType == FightType::RAID)) {
+	if (!wasFleeing && (behaviourType == FightType::RAID)) {
 		GetMilitaryMgr()->AddRaidEscape();  // for tuning raid_thr_mod (RAID log): raid groups only
 		if (utils::is_valid(raidSpot) && !IsSoftFlee()) {
 			// As a scout's flee: other groups don't pick it for a while, nor get its mex bonus (quota.raider_spot.mex)

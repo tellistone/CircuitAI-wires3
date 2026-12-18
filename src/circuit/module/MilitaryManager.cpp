@@ -2131,8 +2131,7 @@ IFighterTask* CMilitaryManager::EnqueueTask(IFighterTask::FightType type)
 			break;
 		}
 		case IFighterTask::FightType::RAID: {
-			const float mod = (float)rand() / RAND_MAX * raidMod.len + raidMod.min;
-			task = new CRaidTask(this, raid.avg, 0.75f / mod);
+			task = new CRaidTask(this, raid.avg, NewRaidPowerMod());
 			break;
 		}
 		case IFighterTask::FightType::RAID_DEFEND: {  // quota.raid_defence: a raid group's strength measure
@@ -5819,6 +5818,14 @@ void CMilitaryManager::UpdateFleeReach()
 	const int frame = circuit->GetLastFrame();
 	static std::vector<IFighterTask*> polled;  // NOTE: micro-opt; Update may change the task sets
 	polled.clear();
+	auto poll = [this](IFighterTask* task) {
+		const SFleeState* fleeState = task->GetFleeState();
+		if ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)
+			&& !clusterPlanner->IsPaused(task))  // quota.cluster: walking in to a cluster, the planner orders it
+		{
+			polled.push_back(task);
+		}
+	};
 	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND,
 		IFighterTask::FightType::SCOUT})
 	{
@@ -5826,11 +5833,14 @@ void CMilitaryManager::UpdateFleeReach()
 			continue;
 		}
 		for (IFighterTask* task : GetTasks(type)) {
-			const SFleeState* fleeState = task->GetFleeState();
-			if ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)
-				&& !clusterPlanner->IsPaused(task))  // quota.cluster: walking in to a cluster, the planner orders it
-			{
-				polled.push_back(task);
+			poll(task);
+		}
+	}
+	// quota.cluster: a cluster's raid group (raid mode) polls as a raid group
+	if (fleeReach->IsActive(IFighterTask::FightType::RAID)) {
+		for (IFighterTask* task : GetTasks(IFighterTask::FightType::CLUSTER)) {
+			if (task->IsClusterRaid()) {
+				poll(task);
 			}
 		}
 	}

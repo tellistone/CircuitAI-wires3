@@ -30,6 +30,7 @@ class CCircuitDef;
 class CCircuitUnit;
 class CEnemyInfo;
 class IFighterTask;
+class IUnitTask;
 class ISquadTask;
 struct SFleeState;
 
@@ -55,6 +56,12 @@ struct SFleeState;
  *   idle in a fall back (IsIdleInFallBack) goes back to its squad at once.
  * - Lend (per unit, the squad keeps the rest) and release (back to the squad it came from, if that squad is within
  *   horizon_sec; else a new task). Loans always name the unit's squad, never a cluster.
+ * - Raid mode (StartRaid): a candidate whose units are all raiders and scouts (escorts aside, no commander), off our
+ *   ground (CRaidTask::IsHomeGround; to start, its centre and its fight point; to stay, either), is a raid group
+ *   (CClusterRaidTask): the raid group's rules decide its targets, engage and escape, with no Decide, fall back, cornered
+ *   or HOLD. The planner keeps who is in it, its release (no member near, or no target and no escape for release_sec)
+ *   and the debug view. Escorts stay with their squads. Out of it (another kind of unit joins, or it is on our ground):
+ *   judged afresh as a cluster attack.
  *
  * Included: scouts, raid groups, attack groups, raid defence (raid defend, guard and defend tasks), the commander (by
  * its commander-attack gates) and set-piece groups still waiting. Escorts (unarmed support, anti-air only) follow their
@@ -99,7 +106,8 @@ public:
 	// A unit left a cluster attack: its loan ends, unless the planner moved it (a release, or another cluster)
 	void OnClusterLeave(CClusterAttackTask* cluster, CCircuitUnit* unit);
 
-	// The task gets no update of its own: dormant (all its units lent), or its units walk in to a cluster
+	// The task gets no update of its own: dormant (all its units lent), its units walk in to a cluster, a cluster in
+	// raid mode (its raid group has its units), or a raid group left empty (the planner ends it)
 	bool IsPaused(const IUnitTask* task) const;
 	// The unit is on loan from a task of this type (counted as still on it: scout quotas)
 	bool IsLentFrom(const CCircuitUnit* unit, IFighterTask::FightType type) const;
@@ -256,7 +264,16 @@ private:
 	void HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame);
 
 	CClusterAttackTask* NewCluster(int frame);
+	// Raid mode (CClusterRaidTask): every member that fights a raider or scout (escorts aside), none our commander
+	bool IsRaidOnly(const std::vector<size_t>& members) const;
+	// ... and off our ground (CRaidTask::IsHomeGround): to start, its centre and its fight point (if any); to stay, either
+	bool IsRaidModeGround(const SJudge& j, bool isRaidMode) const;
+	// Its units to a new raid group (escorts back to their squads); members: its candidate's
+	void StartRaid(CClusterAttackTask* cluster, const std::vector<size_t>& members, int frame);
+	void StopRaid(CClusterAttackTask* cluster, int frame);  // its units back from its raid group, which ends
 	void SyncMate(SMate& m) const;  // its task and cluster now
+	// The cluster a task is (a cluster attack) or runs for (its raid group); nullptr: none
+	static CClusterAttackTask* ClusterOf(IUnitTask* task);
 	void Lend(SMate& m, CClusterAttackTask* cluster, int frame);
 	void Release(CCircuitUnit* unit, CClusterAttackTask* cluster, int frame);
 	void ReleaseAll(CClusterAttackTask* cluster, int frame);
@@ -350,6 +367,7 @@ private:
 	int cntNoTarget = 0;
 	int cntStuck = 0;
 	int cntFights = 0;
+	int cntRaid = 0;  // raid groups (raid mode): formed as one, or a cluster turned one
 	int cntFallBacks = 0;
 	int cntCornered = 0;
 	int cntIdle = 0;  // members released idle in a fall back

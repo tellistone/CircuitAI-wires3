@@ -48,6 +48,8 @@ public:
 		int& held = heldTargets[id];
 		held = std::max(held, until);
 	}
+	// Our ground, as quota.raid_home_raiders reads it (IsOnHomeGround); quota.cluster's raid mode too
+	static bool IsHomeGround(CCircuitAI* circuit, const springai::AIFloat3& pos);
 
 protected:
 	/*

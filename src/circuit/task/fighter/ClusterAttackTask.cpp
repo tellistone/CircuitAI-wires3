@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/ClusterAttackTask.h"
+#include "task/fighter/ClusterRaidTask.h"
 #include "module/ClusterPlanner.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
@@ -64,6 +65,16 @@ CClusterAttackTask::CClusterAttackTask(ITaskManager* mgr, int id)
 
 CClusterAttackTask::~CClusterAttackTask()
 {
+}
+
+IFighterTask* CClusterAttackTask::GetHost()
+{
+	return (raidHost != nullptr) ? static_cast<IFighterTask*>(raidHost) : this;
+}
+
+const std::set<CCircuitUnit*>& CClusterAttackTask::GetMembers() const
+{
+	return (raidHost != nullptr) ? raidHost->GetAssignees() : GetAssignees();
 }
 
 void CClusterAttackTask::AssignTo(CCircuitUnit* unit)

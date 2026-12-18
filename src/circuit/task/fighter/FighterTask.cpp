@@ -100,6 +100,7 @@ int IFighterTask::nextSeniority = 0;
 IFighterTask::IFighterTask(ITaskManager* mgr, FightType type, float powerMod, int timeout)
 		: IUnitTask(mgr, Priority::NORMAL, Type::FIGHTER, timeout)
 		, fightType(type)
+		, behaviourType(type)
 		, position(-RgtVector)
 		, attackPower(.0f)
 		, powerMod(powerMod)
@@ -235,7 +236,7 @@ void IFighterTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 
 float IFighterTask::GetThrDistModAt(const AIFloat3& pos) const
 {
-	return manager->GetCircuit()->GetMilitaryManager()->GetThrDistMod(fightType, pos);
+	return manager->GetCircuit()->GetMilitaryManager()->GetThrDistMod(behaviourType, pos);
 }
 
 void IFighterTask::SetTarget(CEnemyInfo* enemy)
@@ -1890,7 +1891,7 @@ bool IFighterTask::IsFleeDangerAt(CCircuitUnit* unit, const AIFloat3& p, float s
 CFleeReach* IFighterTask::GetActiveFleeReach() const
 {
 	CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
-	return ((fleeReach != nullptr) && fleeReach->IsActive(fightType)) ? fleeReach : nullptr;
+	return ((fleeReach != nullptr) && fleeReach->IsActive(behaviourType)) ? fleeReach : nullptr;
 }
 
 bool IFighterTask::IsFleePathAhead() const

@@ -519,6 +519,8 @@ public:
 	}
 
 	float GetRaidFleeShare() const { return raidFleeShare; }
+	// A new raid group's random powerMod: 0.75 / thr_mod.raid (EnqueueTask; a cluster's raid group, quota.cluster)
+	float NewRaidPowerMod() const { return 0.75f / ((float)rand() / RAND_MAX * raidMod.len + raidMod.min); }
 	float GetAttackFleeShare() const { return attackFleeShare; }
 	// quota.raid_flee_grace / quota.attack_flee_grace (frames; 0 = off): an engaged group whose target still passes its
 	// own check re-places its firing spots and pulls back endangered units this long before it flees (ISquadTask::IsInFleeGrace)

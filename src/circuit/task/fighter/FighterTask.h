@@ -56,6 +56,11 @@ protected:
 public:
 
 	FightType GetFightType() const { return fightType; }
+	// The type whose config and rules it follows (threat distance curves, flee reach, raid-only checks): its own, but
+	// a cluster run as a raid group (CClusterRaidTask, quota.cluster) is CLUSTER following RAID
+	FightType GetBehaviourType() const { return behaviourType; }
+	// A cluster run as a raid group (CClusterRaidTask): its owner is the cluster attack the planner keeps
+	virtual bool IsClusterRaid() const { return false; }
 	// quota.cluster (CClusterPlanner): units of this squad on loan to a cluster attack. A squad with loans out never
 	// ends when it runs out of units (it waits, dormant, for them: OnEmpty) and never merges either way
 	int GetLoanCount() const { return loanCount; }
@@ -498,6 +503,7 @@ protected:
 	bool isFleeExclOn = false;  // the discount applies to IsFleeDangerAt (and the keep checks)
 
 	FightType fightType;
+	FightType behaviourType;  // GetBehaviourType
 	springai::AIFloat3 position;  // attack/scout position
 
 	float attackPower;

@@ -17,6 +17,8 @@
 
 namespace circuit {
 
+class CClusterRaidTask;
+
 /*
  * Cluster attack (quota.cluster, CClusterPlanner). When one of our armed mobile units comes near an enemy, it and the
  * eligible units round it are judged as one group, whatever squads they belong to. On FIGHT or FALL BACK they are lent
@@ -98,6 +100,15 @@ public:
 	// left-out enemy back in (IFighterTask::OnUnitDamaged). The escape discount itself stays off (isFleeExclOn)
 	SFleeState& UseClusterFleeState() { return UseFleeState(); }
 
+	// Raid mode (CClusterRaidTask): all raiders and scouts, outside our ground. Its units are the raid group's, which
+	// fights as a raid group; this task keeps the planner's view and loans, with no units of its own
+	bool IsRaidMode() const { return raidHost != nullptr; }
+	CClusterRaidTask* GetRaidHost() const { return raidHost; }
+	void SetRaidHost(CClusterRaidTask* host) { raidHost = host; }
+	// The task holding its units: the raid group in raid mode, else itself
+	IFighterTask* GetHost();
+	const std::set<CCircuitUnit*>& GetMembers() const;
+
 protected:
 	virtual bool IsFormationAllowed(int frame) const override { return false; }  // each unit at its own pace
 	// Every member fights; one walking a route in to the target (UpdateApproach) gets its firing spot once near
@@ -154,6 +165,7 @@ private:
 	static bool IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const springai::AIFloat3& ePos);
 
 	SView view;
+	CClusterRaidTask* raidHost = nullptr;  // raid mode
 	SMove move;
 	std::set<CCircuitUnit*> approachers;  // far members on a route in to the target (no firing spot yet)
 	std::set<CCircuitUnit*> approachFailed;  // no route in for this target, or it ended short: straight to their spots
