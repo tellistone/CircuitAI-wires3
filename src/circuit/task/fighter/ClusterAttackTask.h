@@ -134,6 +134,8 @@ private:
 	bool IsReplanDue(Move kind, int frame) const;
 	// Paths for the units not walking one yet (only: of these), one query per move type not waiting on its own
 	void SendMove(AttackRoute route, const std::set<CCircuitUnit*>* only, int frame);
+	// Within OFF_PATH_DIST of a point of the path (else it asks for its own: ApplyMove)
+	static bool IsNearPath(const springai::AIFloat3& pos, const std::vector<springai::AIFloat3>& path);
 	// The path of one move type's head. None found: a straight move to its place (an approacher: its firing spot)
 	void ApplyMove(Move kind, int epoch, STerrainMapMobileType::Id mobileId, const CQueryPathSingle* query);
 	// Among the enemies within members' reach: those in contact first, then by value and distance from the centre,

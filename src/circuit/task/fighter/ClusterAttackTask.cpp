@@ -34,6 +34,7 @@ const float FALLBACK_SPREAD   = 150.f;  // falling back, each unit keeps its off
 const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the last one is sent again at once
 const int   MOVE_RETRY        = FRAMES_PER_SEC * 2;  // a move type with no path (pending or none found) asks again
 const int   MOVE_REPLAN       = FRAMES_PER_SEC * 2;  // a move's paths are planned anew this often (the threat moved)
+const float OFF_PATH_DIST     = 300.f;  // a unit this far from its type's path asks for its own (it heads the next ask)
 const float PICK_COMM_ATTACKER = 3.f;   // quota.protect: an enemy that hit our commander lately ranks this x nearer
 const float APPROACH_FAR      = 300.f;  // a member farther than its range + this from the target walks a route in
 const float APPROACH_NEAR     = 150.f;  // ... till within its range + this: then its firing spot
@@ -355,6 +356,11 @@ void CClusterAttackTask::ApplyMove(Move kind, int epoch, STerrainMapMobileType::
 			approachFailed.insert(unit);
 			continue;
 		}
+		// Far off this path (the head's, from near the centre): walking straight to join it could cross the danger it
+		// goes round. It keeps its orders, and heads its type's next ask (SendMove, at once: retryFrame), its own path
+		if (isPath && !IsNearPath(unit->GetPos(frame), path->posPath)) {
+			continue;
+		}
 		// Each unit to its own place round the goal (its offset from the centre, capped), so they don't pile up
 		AIFloat3 offset = unit->GetPos(frame) - centre;
 		offset.y = 0.f;
@@ -379,6 +385,16 @@ void CClusterAttackTask::ApplyMove(Move kind, int epoch, STerrainMapMobileType::
 		unit->GetTravelAct()->SetPath(own, NO_SPEED_LIMIT);  // each at its own pace
 		unit->GetTravelAct()->StateActivate();
 	}
+}
+
+bool CClusterAttackTask::IsNearPath(const AIFloat3& pos, const std::vector<AIFloat3>& path)
+{
+	for (const AIFloat3& p : path) {
+		if (pos.SqDistance2D(p) <= SQUARE(OFF_PATH_DIST)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool CClusterAttackTask::CanGoAfter(const CCircuitDef* cdef, const CCircuitDef* edef)

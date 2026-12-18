@@ -12,7 +12,10 @@
 #include "module/RaidDefence.h"
 #include "module/SetPiece.h"
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/DefendTask.h"
 #include "task/fighter/FleeReach.h"
+#include "task/fighter/GuardTask.h"
+#include "task/fighter/RaidDefendTask.h"
 #include "task/fighter/RaidTask.h"
 #include "task/fighter/ScoutTask.h"
 #include "task/fighter/SquadTask.h"
@@ -49,6 +52,7 @@ const int   NO_TARGET_FRAMES = FRAMES_PER_SEC * 5;  // released for want of a ta
 const float STUCK_DIST     = 32.f;  // a member walking a path that moves less than this ...
 const int   STUCK_FRAMES   = FRAMES_PER_SEC * 5;  // ... in this long is stuck
 const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster for this long
+const float GUARD_LEASH    = 600.f; // a guard stays within this of its builder in a cluster (GuardTask's NEAR_VIP_DIST)
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
@@ -260,7 +264,7 @@ void CClusterPlanner::Pass()
 	std::set<ICoreUnit::Id> nowNear;
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
 	for (SMate& m : mates) {
-		m.isNear = !m.isStuck && IsNearAny(m, frame);
+		m.isNear = !m.isStuck && !m.isAway && IsNearAny(m, frame);
 		// A commander on its jobs counts only if it can join (the commander-attack gates), checked only when near
 		if (m.isNear && m.isComm && (m.cluster == nullptr) && !builderMgr->IsSetPieceFree(m.unit, false)) {
 			m.isNear = false;
@@ -602,6 +606,7 @@ void CClusterPlanner::GatherMates(int frame)
 		m.comp = -1;
 		m.isStuck = IsStuck(m, frame);
 		m.isSetPiece = (m.cluster == nullptr) && (task != nullptr) && setPiece->Has(task);
+		m.isAway = IsAwayFromHome(m, frame);
 		mateIdx[unit] = mates.size();
 		mates.push_back(m);
 	};
@@ -720,6 +725,51 @@ bool CClusterPlanner::IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId)
 	return std::find(ign->enemies.begin(), ign->enemies.end(), enemyId) != ign->enemies.end();
 }
 
+bool CClusterPlanner::IsAwayFromHome(const SMate& m, int frame) const
+{
+	const IFighterTask* squad = m.task;
+	if (m.cluster != nullptr) {
+		auto it = loans.find(m.unit);
+		squad = (it != loans.end()) ? it->second.prior : nullptr;
+	}
+	if ((squad == nullptr) || squad->IsDead()) {
+		return false;
+	}
+	AIFloat3 home = -RgtVector;
+	float radius = 0.f;
+	switch (squad->GetFightType()) {
+		case IFighterTask::FightType::RAID_DEFEND: {
+			home = static_cast<const CRaidDefendTask*>(squad)->GetOrder().goal;  // invalid: where it stands
+			radius = CRaidDefence::FIGHT_RADIUS;
+		} break;
+		case IFighterTask::FightType::DEFEND: {
+			if (static_cast<const CDefendTask*>(squad)->IsSolo()) {
+				const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
+				const CRaidDefence::SAnchor* anchor = raidDefence->FindAnchor(m.unit);
+				if (anchor != nullptr) {
+					home = anchor->spot;
+					radius = (1.f + raidDefence->GetConfig().riotLeash) * m.unit->GetCircuitDef()->GetMaxRange();
+				}
+			}
+		} break;
+		case IFighterTask::FightType::GUARD: {
+			CCircuitUnit* vip = circuit->GetTeamUnit(static_cast<const CFGuardTask*>(squad)->GetVipId());
+			if (vip != nullptr) {
+				home = vip->GetPos(frame);
+				radius = GUARD_LEASH;
+			}
+		} break;
+		default: break;
+	}
+	if (!utils::is_valid(home)) {
+		return false;
+	}
+	if (m.cluster != nullptr) {
+		radius *= KEEP_RADIUS;
+	}
+	return m.pos.SqDistance2D(home) > SQUARE(radius);
+}
+
 bool CClusterPlanner::IsStuck(const SMate& m, int frame)
 {
 	const ICoreUnit::Id id = m.unit->GetId();
@@ -775,8 +825,8 @@ void CClusterPlanner::BuildComps(int frame)
 	std::vector<char> isEligible(n, 0);
 	for (size_t i = 0; i < n; ++i) {
 		const SMate& m = mates[i];
-		if (m.isEscort || m.isStuck) {
-			continue;  // a stuck member goes back to its squad below (in no candidate)
+		if (m.isEscort || m.isStuck || m.isAway) {
+			continue;  // a stuck or away member goes back to its squad below (in no candidate)
 		}
 		if (m.isSetPiece && !m.isNear) {
 			continue;  // waiting for a set piece: only its own contact with another enemy pulls it in, not distance

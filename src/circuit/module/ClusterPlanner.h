@@ -104,6 +104,14 @@ public:
 			}
 		}
 	}
+	// ... with the squad it goes back to (nullptr: that squad ended)
+	template<typename F> void ForEachLoan(IFighterTask::FightType type, F&& fn) const {
+		for (const auto& kv : loans) {
+			if (kv.second.type == type) {
+				fn(kv.first, kv.second.prior);
+			}
+		}
+	}
 
 	static constexpr int PASS_FRAMES = 6;  // the pass and every verdict: 0.2 s
 
@@ -138,6 +146,7 @@ private:
 		bool isEscort;  // unarmed support or anti-air only: follows its squad
 		bool isStuck;  // a member walking a path and getting nowhere (IsStuck): back to its squad, out for a while
 		bool isSetPiece;  // its squad is committed to the set piece, not yet released: the target is the set piece's
+		bool isAway;  // beyond its squad's home leash (IsAwayFromHome): no cluster takes it, a member goes back
 		int comp;  // its candidate this pass, -1: none
 	};
 	// Ours that only count (turrets; allies: commander attacks, set pieces released onto their targets)
@@ -285,6 +294,11 @@ private:
 	// The attack group's stuck release: a cluster member walking a path (its travel action active) that has moved under
 	// STUCK_DIST in STUCK_FRAMES is stuck; it goes back to its squad and joins no cluster for STUCK_BAN_FRAMES
 	bool IsStuck(const SMate& m, int frame);
+	// Units with a home on our ground stay leashed to it in a cluster too: a raid defence group within FIGHT_RADIUS of
+	// its order's goal (a post, the main body's or a detachment's goal), an anchored riot within (1 + riot_leash) x its
+	// range of its spot (it hunts within riot_leash x its range of it), a guard within GUARD_LEASH of its builder. A
+	// member KEEP_RADIUS x that. Beyond: true (its squad's own orders bring it back)
+	bool IsAwayFromHome(const SMate& m, int frame) const;
 	struct SMoveCheck {
 		springai::AIFloat3 pos;
 		int frame;

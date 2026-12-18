@@ -1766,6 +1766,16 @@ void CRaidDefence::UpdateAnchors()
 				hunters.insert(task->GetLeader()->GetId());
 			}
 		}
+		// A solo hunter on loan to a cluster attack (quota.cluster; its own task waits dormant) keeps its anchor: the
+		// cluster holds it to its spot (CClusterPlanner::IsAwayFromHome), and it comes back to it
+		militaryMgr->GetClusterPlanner()->ForEachLoan(IFighterTask::FightType::DEFEND,
+				[&hunters](CCircuitUnit* unit, const IFighterTask* prior) {
+			if ((prior != nullptr) && static_cast<const CDefendTask*>(prior)->IsSolo()
+				&& !unit->GetCircuitDef()->IsAttrNoRaidDef())
+			{
+				hunters.insert(unit->GetId());
+			}
+		});
 	}
 	std::erase_if(anchors, [this, &hunters](const auto& kv) {
 		return (hunters.find(kv.first) == hunters.end()) || (FindSite(kv.second.siteId) < 0);
