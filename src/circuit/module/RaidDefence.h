@@ -304,6 +304,9 @@ public:
 	bool IsRaidOn() const { return IsOn() && ((threatT > 0.f) || siege.isOutnumbered); }
 	// A tracked raid (not a rush) within protect's zone of pos: a raider there doesn't leave for a guard slot
 	bool IsRaidNear(const springai::AIFloat3& pos) const;
+	// On (IsOn) and one of its sites within protect's zone of pos: raid defence's ground, where a cluster attack
+	// (quota.cluster) judges fights with cof_attack and cof_fight
+	bool IsNearSite(const springai::AIFloat3& pos) const;
 	// A main role of ours that defends (matched as guard.roles: its own name or the role it acts as); not a flyer, nor
 	// a scout
 	bool IsRole(const CCircuitDef* cdef) const;

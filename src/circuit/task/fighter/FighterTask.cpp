@@ -24,6 +24,7 @@
 #include "unit/CircuitDef.h"
 #include "task/static/ArtyMath.h"
 #include "CircuitAI.h"
+#include "util/math/Hungarian.h"
 #include "util/Utils.h"
 
 #include "Log.h"
@@ -99,6 +100,7 @@ int IFighterTask::nextSeniority = 0;
 IFighterTask::IFighterTask(ITaskManager* mgr, FightType type, float powerMod, int timeout)
 		: IUnitTask(mgr, Priority::NORMAL, Type::FIGHTER, timeout)
 		, fightType(type)
+		, behaviourType(type)
 		, position(-RgtVector)
 		, attackPower(.0f)
 		, powerMod(powerMod)
@@ -154,6 +156,15 @@ void IFighterTask::RemoveAssignee(CCircuitUnit* unit)
 			spotBans.end());
 	if (unit->HasShield()) {
 		shields.erase(unit);
+	}
+}
+
+void IFighterTask::OnEmpty()
+{
+	if (loanCount > 0) {
+		manager->GetCircuit()->GetMilitaryManager()->SetDormant(this);  // its lent units come back to it
+	} else {
+		manager->AbortTask(this);
 	}
 }
 
@@ -225,7 +236,7 @@ void IFighterTask::OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 
 float IFighterTask::GetThrDistModAt(const AIFloat3& pos) const
 {
-	return manager->GetCircuit()->GetMilitaryManager()->GetThrDistMod(fightType, pos);
+	return manager->GetCircuit()->GetMilitaryManager()->GetThrDistMod(behaviourType, pos);
 }
 
 void IFighterTask::SetTarget(CEnemyInfo* enemy)
@@ -417,7 +428,27 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 	std::stable_sort(orders.begin(), orders.end(), [](const SOrder& a, const SOrder& b) { return a.range > b.range; });
 	float arcBearing;
 	const float* arc = GetFireArcBearing(arcBearing) ? &arcBearing : nullptr;  // once for the whole group
-	for (const SOrder& order : orders) {
+	std::unordered_map<size_t, SJointSpot> jointSpots;  // quota.joint_spots: order index -> its search's result
+	std::vector<AIFloat3> solvedClaims;  // the claims the solve searched with
+	if (manager->GetCircuit()->GetMilitaryManager()->IsJointSpots()) {
+		solvedClaims.reserve(claims.size());
+		for (const SFireClaim& c : claims) {
+			solvedClaims.push_back(c.pos);
+		}
+		SolveJointSpots(claims, orders, safeThreat, arc, jointSpots);
+	}
+	// A unit the solve found no safe spot for: that search holds only while no claim has moved since (other units'
+	// new spots back up spots near them: it may find one now, as the greedy pick always did)
+	auto isClaimsAsSolved = [&]() {
+		for (size_t i = 0; i < claims.size(); ++i) {
+			if (claims[i].pos != solvedClaims[i]) {
+				return false;
+			}
+		}
+		return true;
+	};
+	for (size_t k = 0; k < orders.size(); ++k) {
+		const SOrder& order = orders[k];
 		SFireClaim& claim = claims[order.claim];
 		CCircuitUnit* unit = claim.unit;
 		AIFloat3 firePos;
@@ -436,7 +467,14 @@ void IFighterTask::OrderOnTarget(std::vector<SFireClaim>& claims, std::vector<SO
 		if (IsBlastOutranged(unit, target)) {
 			LogBlastKeep(unit, target);
 		}
-		FireSpot spot = FindFireSpot(claims, order.claim, safeThreat, arc, isMelee, target, firePos);
+		auto jit = jointSpots.find(k);
+		FireSpot spot;
+		if ((jit != jointSpots.end()) && ((jit->second.spot == FireSpot::SPOT) || isClaimsAsSolved())) {
+			spot = jit->second.spot;
+			firePos = jit->second.pos;
+		} else {
+			spot = FindFireSpot(claims, order.claim, safeThreat, arc, isMelee, target, firePos);
+		}
 		// Melee with no safe spot next to the target: a safe spot within weapon range (the ranged search) before it
 		// holds or walks in anyway. Units without a real gun find nothing new there (their range is as short)
 		if (isMelee && ((FireSpot::HOLD == spot) || (FireSpot::RISKY == spot))) {
@@ -861,6 +899,108 @@ bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnem
 	return true;
 }
 
+void IFighterTask::SolveJointSpots(std::vector<SFireClaim>& claims, const std::vector<SOrder>& orders, float safeThreat,
+		const float* arcBearing, std::unordered_map<size_t, SJointSpot>& outSpots) const
+{
+	// A unit's own "no spot" column: the greedy pick after the others' (rather than a spot it can't use)
+	constexpr float NO_SPOT = 1e4f;
+	constexpr float BLOCKED = 1e6f;  // not one of its candidates
+	struct SJoint {
+		size_t order;
+		std::vector<SSpotCand> cands;
+		std::vector<int> slots;  // each candidate's slot
+	};
+	std::vector<size_t> group;
+	std::vector<SJoint> joints;
+	std::vector<AIFloat3> slots;
+	for (const bool isClose : {false, true}) {
+		group.clear();
+		for (size_t k = 0; k < orders.size(); ++k) {
+			const SOrder& o = orders[k];
+			if ((o.discRadius <= 0.f) && (o.enemy == target) && (IsCloseSpot(claims[o.claim].unit, target) == isClose)) {
+				group.push_back(k);
+			}
+		}
+		if ((group.size() < 2) || (group.size() > JOINT_MAX)) {
+			continue;
+		}
+		joints.clear();
+		slots.clear();
+		for (size_t k : group) {
+			SJoint j{k, {}, {}};
+			AIFloat3 pos;
+			const FireSpot spot = FindFireSpot(claims, orders[k].claim, safeThreat, arcBearing, isClose, target, pos,
+					&j.cands);
+			if (spot != FireSpot::SPOT) {
+				outSpots[k] = {spot, pos};  // HOLD, RISKY, KITE or NONE: as found (melee's ranged retry follows)
+				continue;
+			}
+			if (j.cands.empty()) {
+				j.cands.push_back({pos, 0.f});  // planted: where it stands
+			}
+			// Spots within a crowd radius are one (melee close spots: a body's width, as FindFireSpot crowds them)
+			const float crowdR = isClose
+					? std::min(crowdRadius, claims[orders[k].claim].unit->GetCircuitDef()->GetRadius() * 2.f)
+					: crowdRadius;
+			for (const SSpotCand& c : j.cands) {
+				int slot = -1;
+				for (size_t s = 0; s < slots.size(); ++s) {
+					if (slots[s].SqDistance2D(c.pos) < SQUARE(crowdR)) {
+						slot = s;
+						break;
+					}
+				}
+				if (slot < 0) {
+					slot = slots.size();
+					slots.push_back(c.pos);
+				}
+				j.slots.push_back(slot);
+			}
+			joints.push_back(std::move(j));
+		}
+		if (joints.size() < 2) {
+			continue;
+		}
+		const int rows = joints.size();
+		const int nSlots = slots.size();
+		const int cols = nSlots + rows;
+		std::vector<float> cost(rows * cols, BLOCKED);
+		for (int r = 0; r < rows; ++r) {
+			const SJoint& j = joints[r];
+			for (size_t i = 0; i < j.cands.size(); ++i) {
+				float& c = cost[r * cols + j.slots[i]];
+				c = std::min(c, j.cands[i].cost);
+			}
+			cost[r * cols + nSlots + r] = NO_SPOT;
+		}
+		const std::vector<int> assign = hungarian::Solve(cost, rows, cols);
+		int moved = 0;  // not on its own cheapest spot
+		for (int r = 0; r < rows; ++r) {
+			const SJoint& j = joints[r];
+			const int col = assign[r];
+			if ((col < 0) || (col >= nSlots)) {
+				continue;
+			}
+			// Its own candidate on that slot (the cheapest one, if two of its own were merged)
+			int best = -1;
+			for (size_t i = 0; i < j.cands.size(); ++i) {
+				if ((j.slots[i] == col) && ((best < 0) || (j.cands[i].cost < j.cands[best].cost))) {
+					best = i;
+				}
+			}
+			if (best < 0) {
+				continue;
+			}
+			moved += (best > 0) ? 1 : 0;
+			outSpots[j.order] = {FireSpot::SPOT, j.cands[best].pos};
+			claims[orders[j.order].claim].pos = j.cands[best].pos;  // the greedy picks after see it
+		}
+		if (rows >= 3) {
+			manager->GetCircuit()->GetMilitaryManager()->CountJointSolve(rows, moved);
+		}
+	}
+}
+
 bool IFighterTask::IsOnFreshSpot(CCircuitUnit* unit, int frame, bool isRiskyOnly) const
 {
 	auto it = fireSpots.find(unit);
@@ -868,7 +1008,8 @@ bool IFighterTask::IsOnFreshSpot(CCircuitUnit* unit, int frame, bool isRiskyOnly
 }
 
 IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
-		const float* arcBearing, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos) const
+		const float* arcBearing, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos,
+		std::vector<SSpotCand>* outCands) const
 {
 	CCircuitUnit* unit = claims[self].unit;
 	const float range = isClose ? GetCloseRange(unit, enemy) : GetFireRange(unit, enemy);  // close: next to it
@@ -1112,23 +1253,61 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	std::iota(order.begin(), order.end(), 0);
 	std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return cands[a].cost < cands[b].cost; });
 	const float margin = circuit->GetMilitaryManager()->GetDangerMargin();
+	// outCands: the walk is checked on further spots, cheapest first, until JOINT_CANDS pass in that pass, or the next
+	// costs over JOINT_BAND more than the first (a spot that dear only matters when every cheaper one is taken, and then
+	// the greedy pick after the solve finds it): the solve costs few walk checks more than the greedy pick
+	auto isPastBand = [&](const SCandidate& c) {
+		return (outCands != nullptr) && !outCands->empty() && (c.cost > outCands->front().cost + JOINT_BAND);
+	};
+	auto takeSpot = [&](const SCandidate& c) {
+		if (outCands->empty()) {
+			outPos = c.pos;
+		}
+		outCands->push_back({c.pos, c.cost});
+		return outCands->size() >= JOINT_CANDS;
+	};
+	if (outCands != nullptr) {
+		outCands->clear();
+	}
 	if (margin < 1.f) {
 		float peak;
 		for (size_t i : order) {
 			SCandidate& c = cands[i];
+			if (isPastBand(c)) {
+				break;
+			}
 			const float share = (i < keptCount) ? 1.f : margin;
 			if (!isDanger(c.pos, c.threat, share) && !checkWalk(c.pos, peak, share)) {
-				outPos = c.pos;
-				return FireSpot::SPOT;
+				if (outCands == nullptr) {
+					outPos = c.pos;
+					return FireSpot::SPOT;
+				}
+				if (takeSpot(c)) {
+					break;
+				}
 			}
+		}
+		if ((outCands != nullptr) && !outCands->empty()) {
+			return FireSpot::SPOT;
 		}
 	}
 	for (size_t i : order) {
 		SCandidate& c = cands[i];
-		if (!isDanger(c.pos, c.threat) && !checkWalk(c.pos, c.walkPeak)) {
-			outPos = c.pos;
-			return FireSpot::SPOT;
+		if (isPastBand(c)) {
+			break;
 		}
+		if (!isDanger(c.pos, c.threat) && !checkWalk(c.pos, c.walkPeak)) {
+			if (outCands == nullptr) {
+				outPos = c.pos;
+				return FireSpot::SPOT;
+			}
+			if (takeSpot(c)) {
+				break;
+			}
+		}
+	}
+	if ((outCands != nullptr) && !outCands->empty()) {
+		return FireSpot::SPOT;
 	}
 	// KITE: it stands too near a kited enemy and no spot is clear of them all: a step out, straight away from the one it
 	// is deepest in first, then to either side. The first safe one (spot and walk); else, unless here is safe (HOLD),
@@ -1385,7 +1564,7 @@ bool IFighterTask::IsStallChecked() const
 {
 	return manager->GetCircuit()->GetMilitaryManager()->GetFightStall().isOn
 		&& ((fightType == FightType::ATTACK) || (fightType == FightType::RAID) || (fightType == FightType::RAID_DEFEND)
-			|| (fightType == FightType::AH));
+			|| (fightType == FightType::AH) || (fightType == FightType::CLUSTER));
 }
 
 void IFighterTask::UpdateStalls(int frame)
@@ -1712,7 +1891,7 @@ bool IFighterTask::IsFleeDangerAt(CCircuitUnit* unit, const AIFloat3& p, float s
 CFleeReach* IFighterTask::GetActiveFleeReach() const
 {
 	CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
-	return ((fleeReach != nullptr) && fleeReach->IsActive(fightType)) ? fleeReach : nullptr;
+	return ((fleeReach != nullptr) && fleeReach->IsActive(behaviourType)) ? fleeReach : nullptr;
 }
 
 bool IFighterTask::IsFleePathAhead() const

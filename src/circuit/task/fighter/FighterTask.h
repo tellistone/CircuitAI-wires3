@@ -12,10 +12,12 @@
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace circuit {
@@ -30,8 +32,9 @@ struct SFleeState;
 class IFighterTask: public IUnitTask {
 public:
 	// RAID_DEFEND: raiders defending our ground (CRaidDefendTask, quota.raid_defence)
+	// CLUSTER: a temporary fight of units lent by their squads (CClusterAttackTask, quota.cluster)
 	enum class FightType: char {RALLY = 0, GUARD, DEFEND, SCOUT, RAID, ATTACK, BOMB, MELEE, ARTY, AA, AH, SUPPORT, SUPER,
-		RAID_DEFEND, _SIZE_};
+		RAID_DEFEND, CLUSTER, _SIZE_};
 	using FT = std::underlying_type<FightType>::type;
 
 protected:
@@ -53,6 +56,18 @@ protected:
 public:
 
 	FightType GetFightType() const { return fightType; }
+	// The type whose config and rules it follows (threat distance curves, flee reach, raid-only checks): its own, but
+	// a cluster run as a raid group (CClusterRaidTask, quota.cluster) is CLUSTER following RAID
+	FightType GetBehaviourType() const { return behaviourType; }
+	// A cluster run as a raid group (CClusterRaidTask): its owner is the cluster attack the planner keeps
+	virtual bool IsClusterRaid() const { return false; }
+	// quota.cluster (CClusterPlanner): units of this squad on loan to a cluster attack. A squad with loans out never
+	// ends when it runs out of units (it waits, dormant, for them: OnEmpty) and never merges either way
+	int GetLoanCount() const { return loanCount; }
+	void AddLoan() { ++loanCount; }
+	void RemoveLoan() { loanCount = std::max(loanCount - 1, 0); }
+	// No units of its own, some on loan: kept alive, no update and no orders until one comes back
+	bool IsDormant() const { return units.empty() && (loanCount > 0); }
 	// quota.flee_reach: the group's discount (nullptr: none kept, the feature is off for its type)
 	SFleeState* GetFleeState() const { return fleeState.get(); }
 	// The poll (CMilitaryManager::UpdateFleeReach), for a group holding a discount every poll_frames: true when its
@@ -115,6 +130,11 @@ public:
 	int64_t GetSpreadRank() const { return (static_cast<int64_t>(targetFrame) << 32) | static_cast<uint32_t>(seniority); }
 
 protected:
+	// Its last unit left: the task ends, but with units on loan to a cluster it waits for them, dormant
+	// (CMilitaryManager::SetDormant). Squads call this where they used to abort when empty
+	void OnEmpty();
+	int loanCount = 0;  // GetLoanCount
+
 	void SetTarget(CEnemyInfo* enemy);
 	// The task's thr_mod multiplier from its distance-from-base curve (quota.thr_mod.distance.<task>), read at the spot
 	// being judged (an enemy, a destination, a unit's own position): divide a threat allowance by it. 1 if not configured.
@@ -336,8 +356,30 @@ protected:
 	// For the unit of claims[self]; the other claims crowd spots and back them up. arcBearing: GetFireArcBearing
 	// (nullptr: none), then the unit's own and kept spots count only if on that arc. isClose: melee's close spots
 	// (GetSpotRange), else within weapon range (Attack tries this for melee too when no close spot is safe)
+	// outCands (quota.joint_spots): on SPOT, up to JOINT_CANDS safe spots of the same pass (margin or line), cheapest
+	// first, with their costs; outPos is the first
+	struct SSpotCand {
+		springai::AIFloat3 pos;
+		float cost;
+	};
+	static constexpr size_t JOINT_CANDS = 4;
+	static constexpr float JOINT_BAND = 1.f;  // a candidate past the first one's cost + this isn't searched (a range of walk)
 	FireSpot FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
-			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos) const;
+			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos,
+			std::vector<SSpotCand>* outCands = nullptr) const;
+	// quota.joint_spots: the orders on the group's target (not escorts, nor melee units sent elsewhere), ranged and
+	// close spots apart, 2 to JOINT_MAX of each, get their firing spots by one min-cost assignment of units to spots
+	// (Hungarian) over each unit's safe candidates (FindFireSpot's outCands), spots within a crowd radius of each other
+	// being one. outSpots: order index -> its result for OrderOnTarget: a SPOT from the solve, or the search's own
+	// HOLD, RISKY, KITE or NONE (not searched twice); a unit none of whose safe spots was left to it isn't in it (the
+	// greedy pick)
+	struct SJointSpot {
+		FireSpot spot;
+		springai::AIFloat3 pos;
+	};
+	void SolveJointSpots(std::vector<SFireClaim>& claims, const std::vector<SOrder>& orders, float safeThreat,
+			const float* arcBearing, std::unordered_map<size_t, SJointSpot>& outSpots) const;
+	static constexpr size_t JOINT_MAX = 30;
 
 	// Each unit's health-scaled power (pwr_mod power x sqrt(health %) x GetUnitPowerMod), in the order of 'units'. With
 	// shields in the group, power has the unit's share of their charges (GetShieldShares) in place of its own full shield.
@@ -461,6 +503,7 @@ protected:
 	bool isFleeExclOn = false;  // the discount applies to IsFleeDangerAt (and the keep checks)
 
 	FightType fightType;
+	FightType behaviourType;  // GetBehaviourType
 	springai::AIFloat3 position;  // attack/scout position
 
 	float attackPower;

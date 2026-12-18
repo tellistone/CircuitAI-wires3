@@ -81,6 +81,9 @@ public:
 	 * go on as a normal attack group (CMilitaryManager::PromoteCommAttack)
 	 */
 	void SetComm(CCircuitUnit* unit) { comm = unit; }
+	// quota.cluster: pass on this target a while, as when no unit had a safe firing spot on it (heldBans: 6, 12, 24 s):
+	// an enemy our units fled from in a cluster attack
+	void HoldTarget(const CEnemyInfo* enemy, int frame);
 	CCircuitUnit* GetComm() const { return comm; }
 	// The commander attack unit is in (it is its commander), else nullptr
 	static CAttackTask* GetCommAttackOf(CCircuitUnit* unit);
@@ -114,7 +117,7 @@ protected:
 	virtual void OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrder>& orders, int frame, bool isRepeat,
 			int timeout) override;
 
-private:
+protected:  // CClusterAttackTask builds on these
 	// A target route goal: one candidate target, or one firing cell of a cell target (quota.attack_static_cells:
 	// a building, or a parked mobile)
 	struct STargetGoal {
@@ -446,7 +449,7 @@ public:
 	// The same for a group of cdef (CAntiHeavyTask)
 	static bool GetSightLiftsFor(CMilitaryManager* militaryMgr, CCircuitDef* cdef, const CEnemyInfo* enemy,
 			float& outAimLift, float& outTargetLift);
-private:
+protected:  // CClusterAttackTask builds on these
 	float GetGroundFireRange() const { return std::max(fireRangeLand, fireRangeWater); }
 	/*
 	 * Contact: an enemy we are already fighting. Within its contact reach (GetContactReach) of one of our units that

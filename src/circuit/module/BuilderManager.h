@@ -529,6 +529,10 @@ public:
 	// ... and joins it in a commander attack of its own with no target yet, which the set piece then holds (its filter,
 	// comm_reach and its end instead of IsCommTargetOk, the leash and max_sec); nullptr: a gate failed
 	CAttackTask* StartSetPieceAttack(CCircuitUnit* unit, bool isRush);
+	// quota.cluster: the commander joins a cluster attack (CClusterAttackTask) as its commander, through the same gates
+	// as a set piece's (IsSetPieceFree, not urgent jobs). It leaves as from any commander attack (HandCommBack,
+	// OnCommAttackEnd: its cooldown and target bans). false: a gate is shut, it stays on its job
+	bool JoinClusterAttack(CCircuitUnit* unit, CAttackTask* task);
 	// Its attack's duel is still won at 1.0x where it stands (isAlpha: their D-gun taken as ready): neither the flee
 	// nor the health retreat (with isAlpha) takes it out; both commanders walk at about the same speed
 	bool IsCommDuelHeld(CCircuitUnit* unit, bool isAlpha);

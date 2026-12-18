@@ -62,7 +62,7 @@ void CSupportTask::RemoveAssignee(CCircuitUnit* unit)
 {
 	IFighterTask::RemoveAssignee(unit);
 	if (units.empty()) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for units on loan to a cluster
 	}
 }
 

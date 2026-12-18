@@ -43,6 +43,13 @@ public:
 	virtual bool IsFleeing(int frame) const override { return frame < fleeFrame; }  // running from an escape
 	// quota.flee_reach: the poll's check of a group holding a discount (IFighterTask::PollFlee)
 	virtual bool PollFlee(int frame) override;
+	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our units fled from)
+	void HoldTarget(ICoreUnit::Id id, int until) {
+		int& held = heldTargets[id];
+		held = std::max(held, until);
+	}
+	// Our ground, as quota.raid_home_raiders reads it (IsOnHomeGround); quota.cluster's raid mode too
+	static bool IsHomeGround(CCircuitAI* circuit, const springai::AIFloat3& pos);
 
 protected:
 	/*

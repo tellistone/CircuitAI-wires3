@@ -4540,6 +4540,32 @@ CAttackTask* CBuilderManager::StartSetPieceAttack(CCircuitUnit* unit, bool isRus
 	return BeginCommAttack(unit, state, nullptr);
 }
 
+bool CBuilderManager::JoinClusterAttack(CCircuitUnit* unit, CAttackTask* task)
+{
+	if (!IsSetPieceFree(unit, false)) {
+		return false;
+	}
+	SCommState* state = GetCommState(unit);
+	const int frame = circuit->GetLastFrame();
+	if (!IsCommAnchorKept(state, frame)) {
+		state->anchor = unit->GetPos(frame);  // a new chain of attacks: the leash's centre
+	}
+	state->attackTask = task;
+	state->attackStart = frame;
+	state->attackTargetId = -1;
+	state->attackTargetDef = nullptr;
+	state->attackKills = 0;
+	state->duelId = -1;
+	if (isFleeLog) {
+		circuit->DLOG("COMM ATTACK start | %s | id: %i | frame: %i | cluster", unit->GetCircuitDef()->GetDef()->GetName(),
+				unit->GetId(), frame);
+	}
+	task->SetComm(unit);
+	AssignTask(unit, task);  // CAttackTask::AssignTo takes it out of our idle task
+	unit->ForceUpdate(frame);
+	return true;
+}
+
 CAttackTask* CBuilderManager::BeginCommAttack(CCircuitUnit* unit, SCommState* state, CEnemyInfo* target)
 {
 	const int frame = circuit->GetLastFrame();

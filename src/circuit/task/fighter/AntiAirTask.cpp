@@ -95,7 +95,7 @@ void CAntiAirTask::RemoveAssignee(CCircuitUnit* unit)
 	splitPending.erase(unit);
 	ISquadTask::RemoveAssignee(unit);
 	if (leader == nullptr) {
-		manager->AbortTask(this);
+		OnEmpty();  // ends, or waits dormant for units on loan to a cluster
 	}
 }
 

@@ -80,6 +80,7 @@ public:
 		bool isRaid = true;
 		bool isRaidDefend = true;
 		bool isScout = true;
+		bool isCluster = true;  // cluster attacks (CClusterAttackTask): their ratio and fall-back test (quota.cluster)
 		float catchRatio = 0.95f;  // only enemies slower than this x our speed are left out
 		int pollFrames = 6;  // a group holding a discount checks its danger this often
 		float grantSec = 0.2f;  // a new enemy is left out only with this much time to spare

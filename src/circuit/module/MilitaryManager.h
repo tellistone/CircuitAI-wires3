@@ -50,6 +50,7 @@ class CProtect;
 class CRaidDefence;
 class CFleeReach;
 class CSetPiece;
+class CClusterPlanner;
 class CFrontline;
 class CTurretPicker;
 class CAATurretPicker;
@@ -107,6 +108,11 @@ public:
 	void PromoteCommAttack(CAttackTask* task);
 	// Registers a new fight task under type for updates and GetTasks
 	IFighterTask* AddFightTask(IFighterTask::FightType type, IFighterTask* task);
+	// quota.cluster: a squad with all its units on loan to cluster attacks (IFighterTask::OnEmpty). It leaves GetTasks
+	// (nothing that walks the group lists finds a squad without a leader) and the protect, set piece, rally and front
+	// holds it had; it stays in the updates, which skip it (CClusterPlanner::IsPaused), until a unit comes back
+	void SetDormant(IFighterTask* task);
+	void WakeDormant(IFighterTask* task);  // back in GetTasks: a lent unit returns to it
 	IFighterTask* EnqueueDefend(IFighterTask::FightType promote, float power);
 	IFighterTask* EnqueueDefend(IFighterTask::FightType check, IFighterTask::FightType promote, float power);
 	IFighterTask* EnqueueGuard(CCircuitUnit* vip);
@@ -513,6 +519,8 @@ public:
 	}
 
 	float GetRaidFleeShare() const { return raidFleeShare; }
+	// A new raid group's random powerMod: 0.75 / thr_mod.raid (EnqueueTask; a cluster's raid group, quota.cluster)
+	float NewRaidPowerMod() const { return 0.75f / ((float)rand() / RAND_MAX * raidMod.len + raidMod.min); }
 	float GetAttackFleeShare() const { return attackFleeShare; }
 	// quota.raid_flee_grace / quota.attack_flee_grace (frames; 0 = off): an engaged group whose target still passes its
 	// own check re-places its firing spots and pulls back endangered units this long before it flees (ISquadTask::IsInFleeGrace)
@@ -609,6 +617,13 @@ public:
 	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
 	// quota.set_piece: one planned attack by every group in reach on an enemy force on our ground (CSetPiece)
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
+	// quota.cluster: units near enemies fight as one, whatever squads they belong to (CClusterPlanner)
+	CClusterPlanner* GetClusterPlanner() const { return clusterPlanner.get(); }
+	// quota.joint_spots: the units being re-spotted in an Attack pass get their firing spots by one joint assignment
+	// (IFighterTask::OrderOnTarget), in every fighting task
+	bool IsJointSpots() const { return isJointSpots; }
+	// A joint solve of 3+ units (moved: not on its own cheapest spot): a DLOG every 50
+	void CountJointSolve(int units, int moved);
 	// What a group's strength is multiplied by at pos: the largest of the protect's, the set piece's and (a defence
 	// group) quota.raid_defence's plan boost (CRaidDefendTask::GetPlanBoost)
 	float GetCommitBoost(const IFighterTask* task, const springai::AIFloat3& pos) const;
@@ -771,6 +786,7 @@ private:
 	// quota.flee_reach: every frame, raid, raid defence and scout groups holding a discount check their danger every
 	// poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
 	void UpdateFleeReach();
+	void UpdateClusters();  // quota.cluster, every frame (CClusterPlanner::Update)
 	void UpdateCaptureHide();
 	// An enemy heavy seen within AH_HUNT_FRAMES: anti-heavy units in attack and gathering groups (where they go while
 	// there is none) and support tasks leave for anti-heavy squads, every 2 s, if a heavy they can shoot is within their
@@ -1080,6 +1096,12 @@ private:
 	std::unique_ptr<CRaidDefence> raidDefence;  // quota.raid_defence
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
+	std::unique_ptr<CClusterPlanner> clusterPlanner;  // quota.cluster
+	std::set<IFighterTask*> dormantTasks;  // SetDormant: off fightTasks
+	bool isJointSpots = true;  // quota.joint_spots
+	int jointSolves = 0;  // CountJointSolve, since its last line
+	int jointUnits = 0;
+	int jointMoved = 0;
 	bool attackPathDynamic[static_cast<int>(AttackRoute::_SIZE_)];  // quota.attack_path_dynamic_cost
 	float attackFleePathMaxWeight;  // quota.attack_flee_path_max_weight
 	float attackSpotThreat;  // quota.attack_spot_threat

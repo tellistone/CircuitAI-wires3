@@ -8,6 +8,7 @@
 #include "module/RaidDefence.h"
 #include "module/AttackBalance.h"
 #include "module/BuilderManager.h"
+#include "module/ClusterPlanner.h"
 #include "module/EconomyManager.h"
 #include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
@@ -271,6 +272,7 @@ void CRaidDefence::ScanRaiders()
 	std::map<int, std::pair<int, CCircuitUnit*>> byMobile;  // mobile id -> count, its first unit
 	raiderCount = defendingCount = 0;
 	raiderPower = 0.f;
+	const CClusterPlanner* planner = circuit->GetMilitaryManager()->GetClusterPlanner();
 	for (CCircuitUnit* unit : circuit->GetMilitaryManager()->GetArmy()) {
 		const CCircuitDef* cdef = unit->GetCircuitDef();
 		if (!IsRole(cdef)) {
@@ -278,7 +280,9 @@ void CRaidDefence::ScanRaiders()
 		}
 		++raiderCount;
 		raiderPower += GetOurPower(unit);
-		defendingCount += IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::RAID_DEFEND) ? 1 : 0;
+		// A defender on loan to a cluster attack (quota.cluster) still defends
+		defendingCount += (IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::RAID_DEFEND)
+				|| planner->IsLentFrom(unit, IFighterTask::FightType::RAID_DEFEND)) ? 1 : 0;
 		std::pair<int, CCircuitUnit*>& entry = byMobile[cdef->GetMobileId()];
 		entry.second = (entry.second == nullptr) ? unit : entry.second;
 		++entry.first;
@@ -775,6 +779,10 @@ void CRaidDefence::CollectGroups(int frame)
 					task->IsFleeing(frame)});
 		}
 	}
+	// Defenders on loan to a cluster attack (quota.cluster): still in the reserve (counted, no orders), or the need
+	// would pull more raiders into defence while they fight, and let them go when they come back
+	circuit->GetMilitaryManager()->GetClusterPlanner()->ForEachLent(IFighterTask::FightType::RAID_DEFEND,
+			[this](CCircuitUnit* unit) { reserveR += GetOurPower(unit); });
 }
 
 void CRaidDefence::MeasureSites()
@@ -845,16 +853,21 @@ void CRaidDefence::MeasureSites()
 			addRiot(i, unit);
 		}
 	}
+	auto addGuard = [&](CCircuitUnit* unit) {
+		const int i = FindGuardSite(unit);
+		if ((i >= 0) && unit->GetCircuitDef()->IsRoleRiot()) {
+			addRiot(i, unit);
+		} else if (i >= 0) {
+			sites[i].guards += GetOurPower(unit);
+		}
+	};
 	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::GUARD)) {
 		for (CCircuitUnit* unit : t->GetAssignees()) {
-			const int i = FindGuardSite(unit);
-			if ((i >= 0) && unit->GetCircuitDef()->IsRoleRiot()) {
-				addRiot(i, unit);
-			} else if (i >= 0) {
-				sites[i].guards += GetOurPower(unit);
-			}
+			addGuard(unit);
 		}
 	}
+	// Guards on loan to a cluster attack (quota.cluster) still guard their sites (they fight nearby, and come back)
+	circuit->GetMilitaryManager()->GetClusterPlanner()->ForEachLent(IFighterTask::FightType::GUARD, addGuard);
 	// A target: a tracked raid reaches it within horizon_sec, and no later than the attractive site it reaches soonest
 	// (converge's guess of its target)
 	for (const SRaid& r : raids) {
@@ -1753,6 +1766,16 @@ void CRaidDefence::UpdateAnchors()
 				hunters.insert(task->GetLeader()->GetId());
 			}
 		}
+		// A solo hunter on loan to a cluster attack (quota.cluster; its own task waits dormant) keeps its anchor: the
+		// cluster holds it to its spot (CClusterPlanner::IsAwayFromHome), and it comes back to it
+		militaryMgr->GetClusterPlanner()->ForEachLoan(IFighterTask::FightType::DEFEND,
+				[&hunters](CCircuitUnit* unit, const IFighterTask* prior) {
+			if ((prior != nullptr) && static_cast<const CDefendTask*>(prior)->IsSolo()
+				&& !unit->GetCircuitDef()->IsAttrNoRaidDef())
+			{
+				hunters.insert(unit->GetId());
+			}
+		});
 	}
 	std::erase_if(anchors, [this, &hunters](const auto& kv) {
 		return (hunters.find(kv.first) == hunters.end()) || (FindSite(kv.second.siteId) < 0);
@@ -1845,8 +1868,11 @@ void CRaidDefence::ReleaseRiots(const std::set<ICoreUnit::Id>& hunters)
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	for (size_t i = cfg.riotKeep; i < order.size(); ++i) {
 		CCircuitUnit* unit = circuit->GetTeamUnit(order[i]);
-		const bool isFighting = (unit != nullptr) && IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::DEFEND)
-				&& (static_cast<IFighterTask*>(unit->GetTask())->GetTarget() != nullptr);
+		// In a cluster attack (quota.cluster): fighting too, on loan from its squad
+		const bool isFighting = (unit != nullptr)
+				&& ((IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::DEFEND)
+					&& (static_cast<IFighterTask*>(unit->GetTask())->GetTarget() != nullptr))
+				|| IFighterTask::IsOnFightTask(unit, IFighterTask::FightType::CLUSTER));
 		if (isFighting) {
 			continue;
 		}
@@ -2320,6 +2346,17 @@ bool CRaidDefence::IsRaidNear(const AIFloat3& pos) const
 	const float zone = circuit->GetMilitaryManager()->GetProtect()->GetZone();
 	return std::any_of(raids.begin(), raids.end(), [&pos, zone](const SRaid& r) {
 		return r.isTracked && !r.isRush && (r.pos.SqDistance2D(pos) <= SQUARE(zone));
+	});
+}
+
+bool CRaidDefence::IsNearSite(const AIFloat3& pos) const
+{
+	if (!IsOn()) {
+		return false;
+	}
+	const float sqZone = SQUARE(circuit->GetMilitaryManager()->GetProtect()->GetZone());
+	return std::any_of(sites.begin(), sites.end(), [&pos, sqZone](const SSite& s) {
+		return s.pos.SqDistance2D(pos) <= sqZone;
 	});
 }
 

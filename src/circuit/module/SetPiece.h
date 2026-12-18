@@ -254,6 +254,11 @@ public:
 	// Farther than comm_reach from the target's edge: a committed commander's leash
 	bool IsBeyondCommReach(const springai::AIFloat3& pos) const;
 	void OnTaskEnd(const IFighterTask* task);  // CMilitaryManager::DequeueTask: no pointer outlives its task
+	// quota.cluster: a unit of this group is about to be lent to a cluster attack. Waiting for the set piece (not yet
+	// released onto its target), the group leaves it as an ordinary squad (reverted: the abandon check decides the rest)
+	void OnClusterLend(const IFighterTask* task, int frame);
+	// Released onto the set piece's target: that fight is already coordinated, so its units stay out of clusters
+	bool IsReleasedOnTarget(const IFighterTask* task) const;
 	// Artillery (step 2, the top comment)
 	bool HasArty(const IFighterTask* task) const { return arties.find(task) != arties.end(); }
 	void LeaveArty(const IFighterTask* task);  // no firing spot on the members, or no route to one: not again this run
@@ -265,7 +270,8 @@ public:
 
 private:
 	enum class EndWhy: char {LOG_ONLY, CLEARED, LOST, ABANDON, STALL, LEFT, NO_GROUPS, RIOT, COUNT};
-	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, COUNT};  // LOST: its task ended (OnTaskEnd)
+	// LOST: its task ended (OnTaskEnd); CLUSTER: a unit of it was lent to a cluster attack (OnClusterLend)
+	enum class RevertWhy: char {LATE, ENGAGED, PICK, PROTECT, LOST, CLUSTER, COUNT};
 	struct SMember {
 		float threat;
 		float raidThreat = 0.f;  // on the raid view: x its type's raid_thr_mod

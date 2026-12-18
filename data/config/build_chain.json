@@ -25,7 +25,7 @@
 	"ally_cover": true,
 	// Porc mode: a rich mex spot, or a cluster with 2+ threatened neighbours, gets the whole land/water list as a
 	// chain, each tower waiting for the turret account. false = never: every cluster gets its preventive roll only
-	"porc_mode": false,
+	"porc_mode": true,
 
 
 	"budget": {"share": 0.13, "bank_sec": 300, "loss_refund": 2, "start": 90, "wait_sec": 0, "mex_loss": 0,

@@ -102,9 +102,9 @@ static constexpr int MAX_AWAY_STREAK = 3;  // ... an away target's up to 8x
 // By EndWhy, and by RevertWhy: the log's name, the chat's text
 static const char* const END_NAMES[] = {"log only", "cleared", "lost", "abandon", "stall", "left", "no groups",
 		"riot"};
-static const char* const REVERT_NAMES[] = {"late", "engaged", "pick", "protect", "lost"};
+static const char* const REVERT_NAMES[] = {"late", "engaged", "pick", "protect", "lost", "cluster"};
 static const char* const REVERT_TEXTS[] = {"late", "caught in a fight", "pulled off by other enemies", "to protect",
-		"lost"};
+		"lost", "pulled into a cluster"};
 
 // The slip margin for a walk: SLIP_FRAMES or SLIP_SHARE of it, the longer (a route estimate errs either way, the
 // further on a long walk)
@@ -1018,6 +1018,19 @@ bool CSetPiece::CollectCandidates(const Members& list, const SShape& s, int fram
 		}
 		return true;
 	});
+	// quota.cluster: a cluster fighting it is a group of ours in contact too
+	if (!outContact) {
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::CLUSTER)) {
+			const ISquadTask* cluster = static_cast<const ISquadTask*>(t);
+			CCircuitUnit* lead = cluster->GetLeader();
+			if (!cluster->IsDead() && (lead != nullptr)
+				&& IsInContact(cluster, GetFrontPos(cluster, lead, s.centre, frame), list, s))
+			{
+				outContact = true;
+				break;
+			}
+		}
+	}
 	if (outContact) {
 		return false;
 	}
@@ -1062,12 +1075,13 @@ bool CSetPiece::MakeCandidate(ISquadTask* task, CCircuitUnit* lead, CScoutTask* 
 	{
 		return false;
 	}
-	// Calm: not fleeing, nor fighting anything but the target; not the protect's, nor a rally's host (commanders and
-	// scouts: their callers' gates)
+	// Calm: not fleeing, nor fighting anything but the target; not the protect's, nor a rally's host, nor with units in
+	// a cluster's fight (quota.cluster: its loans; the planner may walk it there) (commanders and scouts: their
+	// callers' gates)
 	if (!isUnit) {
 		const CEnemyInfo* target = task->GetTarget();
 		if (task->IsFleeing(frame) || task->IsProtecting() || IsRallyHost(circuit->GetMilitaryManager(), task)
-			|| (task->IsFighting() && (list.find(target->GetId()) == list.end())))
+			|| (task->GetLoanCount() > 0) || (task->IsFighting() && (list.find(target->GetId()) == list.end())))
 		{
 			return false;
 		}
@@ -2270,6 +2284,10 @@ void CSetPiece::Rush(SCommit& chased, float allBase, int frame)
 
 void CSetPiece::Revert(const IFighterTask* task, RevertWhy why, int frame)
 {
+	static_assert(sizeof(REVERT_NAMES) / sizeof(REVERT_NAMES[0]) == static_cast<size_t>(RevertWhy::COUNT),
+			"a name per RevertWhy");
+	static_assert(sizeof(REVERT_TEXTS) / sizeof(REVERT_TEXTS[0]) == static_cast<size_t>(RevertWhy::COUNT),
+			"a text per RevertWhy");
 	auto it = commits.find(task);
 	if (it == commits.end()) {
 		return;
@@ -2281,6 +2299,23 @@ void CSetPiece::Revert(const IFighterTask* task, RevertWhy why, int frame)
 	lateJoins.insert(task);  // let go: it doesn't join again this run (Join)
 	commits.erase(it);
 	LetGo(group, frame);
+}
+
+void CSetPiece::OnClusterLend(const IFighterTask* task, int frame)
+{
+	auto it = commits.find(task);
+	if ((it != commits.end()) && !it->second.isReleased) {
+		Revert(task, RevertWhy::CLUSTER, frame);
+	}
+}
+
+bool CSetPiece::IsReleasedOnTarget(const IFighterTask* task) const
+{
+	if (commits.empty()) {
+		return false;
+	}
+	auto it = commits.find(task);
+	return (it != commits.end()) && it->second.isReleased;
 }
 
 void CSetPiece::LetGo(ISquadTask* task, int frame)

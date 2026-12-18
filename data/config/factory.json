@@ -182,7 +182,7 @@
 	},
 
 	"factoryhover": {
-		"importance": [11.00, 1.1],
+		"importance": [1.00, 1.1],
 		"require_energy": false,
 
 		"income_tier": [16, 24, 32, 40, 56, 72, 100],
