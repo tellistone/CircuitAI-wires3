@@ -52,11 +52,12 @@ const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
-const float CORNER_KEEP    = 1.5f;  // a cornered cluster stays cornered until its way back is this much clearer
 const int   HOLD_FRAMES    = FRAMES_PER_SEC * 1;  // a HOLD's enemies held as targets this long (renewed each pass)
 const int   RAID_HELD_FRAMES = FRAMES_PER_SEC * 5;  // at release: what its units fled from, held by a raid or scout task
 const float TURRET_MARGIN  = 64.f;  // a fallback point stays this far outside every enemy turret's range
-const float KEEP_RADIUS    = 1.25f; // a member stays in its cluster within this x max_radius of the contact (no flicker)
+const float KEEP_RADIUS    = 1.25f; // a member stays in its cluster within this x its leash and max_radius (no flicker)
+const float CORE_SHARE     = 0.5f;  // a contact's core: our near units within this x max_radius of its strongest one
+const int   COMP_ROUNDS    = 3;     // a spread group splits into at most this many clusters per pass
 const float FALLBACK_ARRIVE = 200.f;  // the centre this near its fallback point: reached, the next one
 const size_t FALLBACK_CANDS = 24;   // fallback candidates judged, nearest first
 const float FALLBACK_TIE   = 0.05f; // scores this close: the nearer point
@@ -247,7 +248,7 @@ void CClusterPlanner::Pass()
 		it = (frame >= it->second) ? stuckUntil.erase(it) : std::next(it);
 	}
 	for (auto it = moveChecks.begin(); it != moveChecks.end();) {  // a live member's check is never this old (IsStuck)
-		it = (frame - it->second.frame > STUCK_FRAMES + PASS_FRAMES) ? moveChecks.erase(it) : std::next(it);
+		it = (frame - it->second.frame > STUCK_FRAMES * 2) ? moveChecks.erase(it) : std::next(it);
 	}
 
 	GatherFoes(frame);
@@ -307,7 +308,16 @@ void CClusterPlanner::Pass()
 			if (verdict == Verdict::HOLD) {
 				++cntHolds;
 				HoldTargets(comp.mates, j.reach, frame);
-				LogHold(comp, j, frame);
+				LogHold(comp, j, frame, "hold");
+				continue;
+			}
+			// Cornered from the start: none formed, each squad uses its own escape or cornered logic
+			std::vector<ICoreUnit::Id> catchers;
+			if ((verdict == Verdict::FALL_BACK)
+				&& PickFallBack(probe, nullptr, comp.mates, j, Verdict::HOLD, frame, catchers))
+			{
+				++cntCornered;
+				LogHold(comp, j, frame, "cornered");
 				continue;
 			}
 			task = NewCluster(frame);
@@ -318,6 +328,8 @@ void CClusterPlanner::Pass()
 			view.isRaidGround = probe.isRaidGround;
 			view.isCautious = probe.isCautious;
 			view.fled = probe.fled;
+			view.fallbackPos = probe.fallbackPos;
+			view.fallbackTo = probe.fallbackTo;
 			view.nearFrame = frame;
 			view.targetFrame = frame;  // release_sec to pick its first target
 			task->UseClusterFleeState() = scratchFlee;  // the evaluation it formed with
@@ -337,8 +349,8 @@ void CClusterPlanner::Pass()
 		}
 		view.isCautious = IsCautious(comp.mates, frame, &view.fled);
 		const Verdict prev = view.verdict;
-		// A target now (its last update picked one), or a fall back or cornered move under way: not idle
-		if ((task->GetTarget() != nullptr) || (prev != Verdict::FIGHT) || view.isCornered) {
+		// A target now (its last update picked one), or a fall back under way: not idle
+		if ((task->GetTarget() != nullptr) || (prev != Verdict::FIGHT)) {
 			view.targetFrame = frame;
 		}
 		Verdict verdict = Decide(view, j, prev);
@@ -347,19 +359,36 @@ void CClusterPlanner::Pass()
 		}
 		// Fighting with nothing to pick for release_sec (every enemy near is a runner, out of reach, held, or one most
 		// of it can't hit): no fight to make here. Its units go back to their squads at once, and those enemies don't
-		// bring them together again for NO_TARGET_FRAMES unless one comes within a unit's weapon range
-		if ((verdict == Verdict::FIGHT) && (prev == Verdict::FIGHT) && !view.isCornered
+		// bring them together again for NO_TARGET_FRAMES unless one comes within a unit's weapon range (a unit released
+		// so twice: not even then, SIgnore)
+		if ((verdict == Verdict::FIGHT) && (prev == Verdict::FIGHT)
 			&& (frame - view.targetFrame > std::max(static_cast<int>(cfg.releaseSec * FRAMES_PER_SEC), PASS_FRAMES)))
 		{
 			++cntNoTarget;
 			LogVerdict(task, "HOLD: no target, released", frame);
-			const SIgnore ign = {frame + NO_TARGET_FRAMES, j.reach};
-			for (CCircuitUnit* unit : task->GetAssignees()) {
-				ignores[unit->GetId()] = ign;
-			}
+			IgnoreFor(task, j.reach, false, frame);
 			ReleaseAll(task, frame);
 			EndCluster(task);
 			continue;
+		}
+		// Cornered (its fall back point can't be reached before faster enemies catch it): released at once, before any
+		// newcomer is lent. Each squad uses its own escape or cornered logic, and those enemies (in reach, or catching
+		// it) don't bring its units together again for NO_TARGET_FRAMES, even within weapon range
+		if (verdict == Verdict::FALL_BACK) {
+			std::vector<ICoreUnit::Id> catchers;
+			if (PickFallBack(view, task, comp.mates, j, prev, frame, catchers)) {
+				++cntCornered;
+				LogVerdict(task, "cornered, released", frame);
+				for (ICoreUnit::Id id : j.reach) {
+					if (std::find(catchers.begin(), catchers.end(), id) == catchers.end()) {
+						catchers.push_back(id);
+					}
+				}
+				IgnoreFor(task, catchers, true, frame);
+				ReleaseAll(task, frame);
+				EndCluster(task);
+				continue;
+			}
 		}
 		if (verdict == Verdict::HOLD) {
 			++cntHolds;
@@ -640,7 +669,7 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 	const SIgnore* ign = GetIgnore(m.unit, frame);
 	auto hit = hits.find(m.unit->GetId());
 	if ((hit != hits.end()) && (frame - hit->second.frame <= HIT_FRAMES)
-		&& ((ign == nullptr) || (hit->second.by < 0) || !IsIgnored(ign, hit->second.by)))
+		&& ((ign == nullptr) || ((hit->second.by < 0) ? !ign->isStrict : !IsIgnored(ign, hit->second.by))))
 	{
 		return true;
 	}
@@ -649,9 +678,10 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		if (!f.isNearSource) {
 			continue;
 		}
-		// Released for want of a target: one of those enemies only within its weapon range (a real contact)
+		// Released for want of a target: one of those enemies only within its weapon range (a real contact). Released
+		// so twice: not even then
 		if ((ign != nullptr) && IsIgnored(ign, f.id)
-			&& (m.pos.SqDistance2D(f.pos) > SQUARE(m.ranges[f.rangeType])))
+			&& (ign->isStrict || (m.pos.SqDistance2D(f.pos) > SQUARE(m.ranges[f.rangeType]))))
 		{
 			continue;
 		}
@@ -695,11 +725,11 @@ bool CClusterPlanner::IsStuck(const SMate& m, int frame)
 		moveChecks.erase(id);
 		return false;
 	}
-	// Only while it walks one of the cluster's paths (approach, fall back, cornered): firing, kiting and spot moves
-	// have the attack group's stall checks
+	// Only while it walks one of the cluster's paths (approach, fall back): firing, kiting and spot moves
+	// have the attack group's stall checks. Planted on purpose: not stuck (as the squads' regroup)
 	ITravelAction* travel = m.unit->GetTravelAct();
 	auto it = moveChecks.find(id);
-	if ((travel == nullptr) || !travel->IsActive() || (it == moveChecks.end())
+	if ((travel == nullptr) || !travel->IsActive() || m.unit->IsPlanted() || (it == moveChecks.end())
 		|| (m.pos.SqDistance2D(it->second.pos) > SQUARE(STUCK_DIST)))
 	{
 		moveChecks[id] = {m.pos, frame};
@@ -766,9 +796,12 @@ void CClusterPlanner::BuildComps(int frame)
 	}
 	// Union-find over a pool: linked within join_sec at the combined speed (keep_sec within one cluster), on the same
 	// move area both ways; everyone in a cluster that falls back stays together. Then each component of 2 units or more,
-	// with a seed or a kept cluster's members, is held to max_radius around its contact (its near units' strength-
-	// weighted centre; all of its units' if none is near): a member of a cluster stays within KEEP_RADIUS x that. A
-	// chain of units across the map is no cluster: what falls outside goes into outLeft
+	// with a seed or a kept cluster's members, is held round its contact: the core of near units round its strongest
+	// near unit (all of its units if none is near). Each unit within its leash of the core's strength-weighted centre
+	// (join_sec of travel at its own speed + its range up to near_range) and max_radius; a member of the cluster that
+	// holds most of the core, KEEP_RADIUS x both; a member of a cluster that falls back, KEEP_RADIUS x max_radius only.
+	// A group spread over two contacts, or a chain across the map, is no one cluster: what falls outside goes into
+	// outLeft, and makes its own next round
 	std::vector<size_t> parent(n);
 	auto find = [&parent](size_t x) {
 		while (parent[x] != x) {
@@ -825,26 +858,62 @@ void CClusterPlanner::BuildComps(int frame)
 			if (group.size() < 2) {
 				continue;
 			}
-			// The contact
-			AIFloat3 anchor(ZeroVector);
-			float weight = 0.f;
-			for (const bool isNearOnly : {true, false}) {
-				for (size_t i : group) {
-					if (!isNearOnly || mates[i].isNear) {
-						const float w = mates[i].power + 0.1f;
-						anchor += mates[i].pos * w;
-						weight += w;
+			// The contact: the core round the near unit with the most near strength within CORE_SHARE x max_radius of it
+			std::vector<size_t> cands;
+			for (size_t i : group) {
+				if (mates[i].isNear) {
+					cands.push_back(i);
+				}
+			}
+			if (cands.empty()) {
+				cands = group;  // a kept cluster with nobody near (within its release time)
+			}
+			const float sqCore = SQUARE(cfg.maxRadius * CORE_SHARE);
+			size_t best = cands.front();
+			float bestPower = -1.f;
+			for (size_t a : cands) {
+				float power = 0.f;
+				for (size_t b : cands) {
+					if (mates[a].pos.SqDistance2D(mates[b].pos) <= sqCore) {
+						power += mates[b].power + 0.1f;
 					}
 				}
-				if (weight > 0.f) {
-					break;
+				if (power > bestPower) {
+					bestPower = power;
+					best = a;
+				}
+			}
+			AIFloat3 anchor(ZeroVector);
+			float weight = 0.f;
+			std::map<const CClusterAttackTask*, float> coreBy;
+			for (size_t b : cands) {
+				if (mates[best].pos.SqDistance2D(mates[b].pos) <= sqCore) {
+					const float w = mates[b].power + 0.1f;
+					anchor += mates[b].pos * w;
+					weight += w;
+					coreBy[mates[b].cluster] += w;
 				}
 			}
 			anchor /= weight;
+			// The cluster holding most of the core: its members get the wider leash (they stay rather than flicker)
+			const CClusterAttackTask* owner = nullptr;
+			float ownerW = 0.f;
+			for (const auto& kv : coreBy) {
+				if ((kv.first != nullptr) && (kv.second > ownerW)) {
+					owner = kv.first;
+					ownerW = kv.second;
+				}
+			}
 			SComp comp;
 			for (size_t i : group) {
 				const SMate& m = mates[i];
-				const float radius = (m.cluster != nullptr) ? cfg.maxRadius * KEEP_RADIUS : cfg.maxRadius;
+				const bool isFallBack = (m.cluster != nullptr) && (m.cluster->GetView().verdict == Verdict::FALL_BACK);
+				const bool isOwn = (m.cluster != nullptr) && (m.cluster == owner);
+				float radius = cfg.maxRadius * ((isOwn || isFallBack) ? KEEP_RADIUS : 1.f);
+				if (!isFallBack) {  // falling back, the fast ones string out ahead: they stay
+					const float leash = cfg.joinSec * m.speed + std::min(m.range, cfg.nearRange);
+					radius = std::min(radius, leash * (isOwn ? KEEP_RADIUS : 1.f));
+				}
 				if (m.pos.SqDistance2D(anchor) > SQUARE(radius)) {
 					outLeft.push_back(i);
 					continue;
@@ -864,12 +933,13 @@ void CClusterPlanner::BuildComps(int frame)
 			comps.push_back(std::move(comp));
 		}
 	};
-	// Twice: the units a component left out can make their own (a second contact along a chain)
-	std::vector<size_t> left;
-	formComps(elig, left);
-	if (left.size() >= 2) {
-		std::vector<size_t> rest;
-		formComps(left, rest);
+	// Up to COMP_ROUNDS times: the units a component left out can make their own (another contact, along a chain or
+	// where a cluster spread out); the rest go back to their squads
+	std::vector<size_t> pool = std::move(elig);
+	for (int round = 0; (round < COMP_ROUNDS) && (pool.size() >= 2); ++round) {
+		std::vector<size_t> left;
+		formComps(pool, left);
+		pool = std::move(left);
 	}
 }
 
@@ -1294,7 +1364,6 @@ void CClusterPlanner::ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verd
 {
 	CClusterAttackTask::SView& view = task->GetView();
 	const Verdict prev = view.verdict;
-	const bool wasCornered = view.isCornered;
 	view.centre = j.centre;
 	view.radius = j.radius;
 	view.fightPoint = j.fightPoint;
@@ -1312,27 +1381,17 @@ void CClusterPlanner::ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verd
 		}
 	}
 	view.squadCount = static_cast<int>(squads.size());
-	view.isCornered = false;
-	if (verdict == Verdict::FALL_BACK) {
-		if (prev != Verdict::FALL_BACK) {
-			view.fallbackPos = -RgtVector;  // a new fall back: a new point
-		}
-		PickFallback(task, members, j, frame);
-		// Cornered: the point can't be reached before the enemies that catch us close to range: stand and fight
-		if (IsCornered(task, members, j, wasCornered)) {
-			view.isCornered = true;
-			verdict = Verdict::FIGHT;
-		}
-	} else {
+	// FALL BACK: its point was picked with the cornered test (PickFallBack), before any newcomer was lent
+	if (verdict != Verdict::FALL_BACK) {
 		view.fallbackPos = -RgtVector;
 		view.fallbackTo = nullptr;
 	}
 	view.verdict = verdict;
-	if ((verdict != prev) || (view.isCornered != wasCornered)) {
+	if (verdict != prev) {
 		view.verdictFrame = frame;
 		view.isUpdateDue = true;
 		if (verdict == Verdict::FIGHT) {
-			++(view.isCornered ? cntCornered : cntFights);
+			++cntFights;
 		} else if (verdict == Verdict::FALL_BACK) {
 			++cntFallBacks;
 			RecordFlee(task, members, j, frame);
@@ -1344,10 +1403,19 @@ void CClusterPlanner::ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verd
 	}
 }
 
-void CClusterPlanner::PickFallback(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j,
-		int frame)
+bool CClusterPlanner::PickFallBack(CClusterAttackTask::SView& view, CClusterAttackTask* task,
+		const std::vector<size_t>& members, const SJudge& j, Verdict prev, int frame, std::vector<ICoreUnit::Id>& outCatchers)
 {
-	CClusterAttackTask::SView& view = task->GetView();
+	if (prev != Verdict::FALL_BACK) {
+		view.fallbackPos = -RgtVector;  // a new fall back: a new point
+	}
+	PickFallbackPos(view, task, members, j, frame);
+	return IsCornered(view, members, j, outCatchers);
+}
+
+void CClusterPlanner::PickFallbackPos(CClusterAttackTask::SView& view, CClusterAttackTask* task,
+		const std::vector<size_t>& members, const SJudge& j, int frame)
+{
 	float slowest = std::numeric_limits<float>::max();
 	CCircuitUnit* slowUnit = nullptr;
 	for (size_t i : members) {
@@ -1450,10 +1518,10 @@ void CClusterPlanner::PickFallback(CClusterAttackTask* task, const std::vector<s
 	view.fallbackTo = best->owner;
 }
 
-bool CClusterPlanner::IsCornered(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j,
-		bool wasCornered) const
+bool CClusterPlanner::IsCornered(const CClusterAttackTask::SView& view, const std::vector<size_t>& members,
+		const SJudge& j, std::vector<ICoreUnit::Id>& outCatchers) const
 {
-	const CClusterAttackTask::SView& view = task->GetView();
+	outCatchers.clear();
 	if (!utils::is_valid(view.fallbackPos)) {
 		return false;
 	}
@@ -1466,8 +1534,8 @@ bool CClusterPlanner::IsCornered(CClusterAttackTask* task, const std::vector<siz
 	if (slowest == std::numeric_limits<float>::max()) {
 		return false;
 	}
-	// Once cornered, the way out must be clearly open (CORNER_KEEP x the time) before it runs: no stand-run-stand
-	const float backSec = j.centre.distance2D(view.fallbackPos) / slowest * (wasCornered ? CORNER_KEEP : 1.f);
+	// A cornered cluster is released (its units then ignore these enemies a while): no hysteresis needed
+	const float backSec = j.centre.distance2D(view.fallbackPos) / slowest;
 	// An enemy faster than us closes the gap to its range at the difference of the speeds: in range before we get there?
 	for (const SFoe& f : foes) {
 		if (!f.isNearSource || (f.speed <= slowest)
@@ -1480,10 +1548,30 @@ bool CClusterPlanner::IsCornered(CClusterAttackTask* task, const std::vector<siz
 			gap = std::min(gap, std::max(mates[i].pos.distance2D(f.pos) - f.range, 0.f));
 		}
 		if (gap / (f.speed - slowest) < backSec) {
-			return true;
+			outCatchers.push_back(f.id);
 		}
 	}
-	return false;
+	return !outCatchers.empty();
+}
+
+void CClusterPlanner::IgnoreFor(CClusterAttackTask* task, const std::vector<ICoreUnit::Id>& enemies, bool isStrict,
+		int frame)
+{
+	// A unit released so again before its last ignore ran out (it re-formed and had nothing to pick again): strict, with
+	// the enemies of both
+	for (CCircuitUnit* unit : task->GetAssignees()) {
+		SIgnore ign = {frame + NO_TARGET_FRAMES, enemies, isStrict};
+		const SIgnore* old = GetIgnore(unit, frame);
+		if (old != nullptr) {
+			for (ICoreUnit::Id id : old->enemies) {
+				if (!IsIgnored(&ign, id)) {
+					ign.enemies.push_back(id);
+				}
+			}
+			ign.isStrict = true;
+		}
+		ignores[unit->GetId()] = std::move(ign);
+	}
 }
 
 void CClusterPlanner::HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame)
@@ -1912,8 +2000,7 @@ void CClusterPlanner::Draw(CClusterAttackTask* cluster, int frame, bool isForced
 		circle(unit->GetPos(frame), 24.f, 6, 2.f);
 	}
 	if (group != 0) {
-		const AIColor color = (view.verdict == Verdict::FALL_BACK) ? AIColor(1.f, 0.2f, 0.2f)
-				: view.isCornered ? AIColor(1.f, 0.6f, 0.f) : AIColor(0.2f, 1.f, 0.2f);
+		const AIColor color = (view.verdict == Verdict::FALL_BACK) ? AIColor(1.f, 0.2f, 0.2f) : AIColor(0.2f, 1.f, 0.2f);
 		fig->SetColor(group, color, 255);
 	}
 	view.figureId = group;
@@ -1926,8 +2013,8 @@ void CClusterPlanner::Draw(CClusterAttackTask* cluster, int frame, bool isForced
 			circuit->GetDrawer()->DeletePointsAndLines(view.labelPos);
 		}
 		char text[200];
-		snprintf(text, sizeof(text), "C%i %s%s %.1fx: ours %.0f (+%.0f arriving) / theirs %.0f, %i units from %i squads%s",
-				view.id, CClusterAttackTask::VerdictName(view.verdict), view.isCornered ? " (cornered)" : "", view.ratio,
+		snprintf(text, sizeof(text), "C%i %s %.1fx: ours %.0f (+%.0f arriving) / theirs %.0f, %i units from %i squads%s",
+				view.id, CClusterAttackTask::VerdictName(view.verdict), view.ratio,
 				view.ours, view.arriving, view.theirs, static_cast<int>(cluster->GetAssignees().size()), view.squadCount,
 				view.isCautious ? ", cautious" : "");
 		view.labelPos = view.centre;
@@ -1959,28 +2046,28 @@ void CClusterPlanner::LogVerdict(const CClusterAttackTask* cluster, const char* 
 		return;
 	}
 	const CClusterAttackTask::SView& view = cluster->GetView();
-	circuit->DLOG("CLUSTER C%i %s at frame %i: %s%s %.2fx (start %.2f%s, keep %.2f%s): ours %.0f (+%.0f arriving) /"
+	circuit->DLOG("CLUSTER C%i %s at frame %i: %s %.2fx (start %.2f%s, keep %.2f%s): ours %.0f (+%.0f arriving) /"
 			" theirs %.0f, %i units from %i squads, %i enemies in reach, at (%.0f, %.0f)", view.id, what, frame,
-			CClusterAttackTask::VerdictName(view.verdict), view.isCornered ? " (cornered)" : "", view.ratio,
+			CClusterAttackTask::VerdictName(view.verdict), view.ratio,
 			view.startLine, view.isCautious ? " cautious" : "", view.keepLine, view.isRaidGround ? ", raid defence's" : "",
 			view.ours, view.arriving, view.theirs, static_cast<int>(cluster->GetAssignees().size()), view.squadCount,
 			static_cast<int>(view.reach.size()), view.centre.x, view.centre.z);
 }
 
-void CClusterPlanner::LogHold(const SComp& comp, const SJudge& j, int frame)
+void CClusterPlanner::LogHold(const SComp& comp, const SJudge& j, int frame, const char* what)
 {
 	if (!circuit->IsDebugLog()) {
 		return;
 	}
-	// One line when a HOLD contact starts (per lead unit, at most every HOLD_LOG_FRAMES)
+	// One line when a HOLD (or cornered) contact starts (per lead unit, at most every HOLD_LOG_FRAMES)
 	const SMate& lead = mates[comp.mates.front()];
 	int& last = holdLogFrames[lead.unit->GetId()];
 	if ((last != 0) && (frame - last < HOLD_LOG_FRAMES)) {
 		return;
 	}
 	last = frame;
-	circuit->DLOG("CLUSTER hold at frame %i: %.2fx: ours %.0f / theirs %.0f, %i units, %i enemies in reach%s, at"
-			" (%.0f, %.0f): nobody lent", frame, j.ratio, j.ours, j.theirs, static_cast<int>(comp.mates.size()),
+	circuit->DLOG("CLUSTER %s at frame %i: %.2fx: ours %.0f / theirs %.0f, %i units, %i enemies in reach%s, at"
+			" (%.0f, %.0f): nobody lent", what, frame, j.ratio, j.ours, j.theirs, static_cast<int>(comp.mates.size()),
 			static_cast<int>(j.reach.size()), utils::is_valid(j.fightPoint) ? "" : " (no fight point)", j.centre.x,
 			j.centre.z);
 }

@@ -216,9 +216,16 @@ private:
 			CClusterAttackTask* task, Verdict prev, int frame);
 	void ApplyJudge(CClusterAttackTask* task, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
 			int frame);
-	void PickFallback(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j, int frame);
-	bool IsCornered(CClusterAttackTask* task, const std::vector<size_t>& members, const SJudge& j,
-			bool wasCornered) const;
+	// FALL BACK: its point (a new one for a new fall back), and whether it is cornered (the point can't be reached
+	// before faster enemies catch us; outCatchers: those enemies). task: nullptr for a new contact (its probe view)
+	bool PickFallBack(CClusterAttackTask::SView& view, CClusterAttackTask* task, const std::vector<size_t>& members,
+			const SJudge& j, Verdict prev, int frame, std::vector<ICoreUnit::Id>& outCatchers);
+	void PickFallbackPos(CClusterAttackTask::SView& view, CClusterAttackTask* task, const std::vector<size_t>& members,
+			const SJudge& j, int frame);
+	bool IsCornered(const CClusterAttackTask::SView& view, const std::vector<size_t>& members, const SJudge& j,
+			std::vector<ICoreUnit::Id>& outCatchers) const;
+	// Its units ignore these enemies as near sources for NO_TARGET_FRAMES (SIgnore); isStrict: even within weapon range
+	void IgnoreFor(CClusterAttackTask* task, const std::vector<ICoreUnit::Id>& enemies, bool isStrict, int frame);
 	void HoldTargets(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& enemies, int frame);
 
 	CClusterAttackTask* NewCluster(int frame);
@@ -237,7 +244,7 @@ private:
 	void Draw(CClusterAttackTask* cluster, int frame, bool isForced);
 	void ClearDraw(CClusterAttackTask* cluster);
 	void LogVerdict(const CClusterAttackTask* cluster, const char* what, int frame) const;
-	void LogHold(const SComp& comp, const SJudge& j, int frame);
+	void LogHold(const SComp& comp, const SJudge& j, int frame, const char* what);  // what: "hold", "cornered"
 
 	CCircuitAI* circuit;
 	SConfig cfg;
@@ -264,10 +271,13 @@ private:
 	std::unordered_map<ICoreUnit::Id, SHit> hits;
 	std::set<ICoreUnit::Id> wasNear;  // near at the last pass (NEAR_OUT_SEC to stop being near)
 	// Units of a cluster released for want of a target: the enemies then in its reach make none of them near (nor do
-	// their hits) until 'until', unless within its weapon range, so the same contact doesn't form the same idle cluster
+	// their hits) until 'until', unless within its weapon range, so the same contact doesn't form the same idle cluster.
+	// Released so again before 'until' (it re-formed on one in weapon range and still had nothing to pick): strict, the
+	// enemies of both releases, not even within weapon range, nor hits from the fog
 	struct SIgnore {
 		int until;
 		std::vector<ICoreUnit::Id> enemies;
+		bool isStrict;
 	};
 	std::unordered_map<ICoreUnit::Id, SIgnore> ignores;  // by our unit
 	const SIgnore* GetIgnore(const CCircuitUnit* unit, int frame) const;

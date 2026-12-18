@@ -26,9 +26,10 @@ namespace circuit {
  * The planner works out the verdict every 6 frames and writes it here (SView); Update acts on it. Fighting keeps the
  * attack group's firing spots (and the joint assignment), melee spots, scoots, kiting, escorts and the commander slot,
  * and its target rules (FindTarget's runner, reach, depth and ranking checks, contact first: PickTarget). Its routes:
- * far members walk the attack group's target route in (to a building's firing cell), falling back its escape route,
- * cornered its move to a quieter spot. There is no formation, no merging, reinforcing or gathering, and no own escape:
- * whether to fall back is the verdict's.
+ * far members walk the attack group's target route in (to a building's firing cell), falling back its escape route.
+ * There is no formation, no merging, reinforcing or gathering, and no own escape: whether to fall back is the verdict's.
+ * A cornered cluster (its fall back point can't be reached before faster enemies catch it) is released at once: each
+ * squad then uses its own escape or cornered logic.
  */
 class CClusterAttackTask: public CAttackTask {
 public:
@@ -43,7 +44,6 @@ public:
 	struct SView {
 		int id = 0;  // C<id> on the debug view and in the log
 		Verdict verdict = Verdict::HOLD;
-		bool isCornered = false;  // FALL BACK can't reach its point before the enemies that catch us: it fights
 		bool isCautious = false;  // members holding most of its strength fled lately: the start line / 0.75
 		bool isRaidGround = false;  // its lines are raid defence's (chosen when it formed)
 		bool isRaidHeavy = false;  // raiders and scouts hold most of the enemy strength
@@ -64,7 +64,7 @@ public:
 		int formFrame = -1;
 		int verdictFrame = -1;  // the verdict last changed
 		int nearFrame = -1;  // a member was last near an enemy
-		int targetFrame = -1;  // it last had a target (or was falling back, or cornered): FIGHT with none, released
+		int targetFrame = -1;  // it last had a target (or was falling back): FIGHT with none for release_sec, released
 		bool isUpdateDue = false;  // act at the next poll: a verdict change, its target gone, a member first hit
 		int labelFrame = -1;
 		int drawFrame = -1;
@@ -89,7 +89,7 @@ public:
 	virtual void OnUnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker) override;
 
 	virtual bool IsFleeing(int frame) const override { return view.verdict == Verdict::FALL_BACK; }
-	virtual bool IsStandingGround(int frame) const override { return view.isCornered; }
+	virtual bool IsStandingGround(int frame) const override { return false; }  // cornered: released, not standing
 
 	SView& GetView() { return view; }
 	const SView& GetView() const { return view; }
@@ -107,9 +107,6 @@ protected:
 private:
 	void Fight(int frame);
 	void FallBack(int frame);
-	// Cornered (the planner: its fall back point can't be reached before the enemy catches it): as the attack group's
-	// Cornered, to a clearly quieter spot nearby along an escape route, else fight from here. true: moving there
-	bool UpdateCornered(int frame);
 	// Members far from the target walk a threat-aware route in (the attack group's target route weights) rather than
 	// straight across the fight, to a building's firing cell when it has one; near it, their firing spots
 	void UpdateApproach(int frame);
@@ -121,7 +118,7 @@ private:
 	 * Group moves along the attack group's routes: one path per move type from its unit nearest the centre (a cluster
 	 * mixes bots, vehicles and hovers), each unit walking it to its own place round the goal
 	 */
-	enum class Move: char {NONE = 0, FALL_BACK, CORNERED, APPROACH};
+	enum class Move: char {NONE = 0, FALL_BACK, APPROACH};
 	struct SMove {
 		Move kind = Move::NONE;
 		springai::AIFloat3 goal = -RgtVector;

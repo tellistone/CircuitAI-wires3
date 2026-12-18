@@ -35,8 +35,6 @@ const float FALLBACK_NEW_GOAL = 64.f;   // a fallback point this far from the la
 const int   MOVE_RETRY        = FRAMES_PER_SEC * 2;  // a move type with no path (pending or none found) asks again
 const int   MOVE_REPLAN       = FRAMES_PER_SEC * 2;  // a move's paths are planned anew this often (the threat moved)
 const float PICK_COMM_ATTACKER = 3.f;   // quota.protect: an enemy that hit our commander lately ranks this x nearer
-const float CORNER_MOVE_DIST  = 200.f;  // cornered: a quieter spot at least this far away (the attack group's Cornered)
-const float CORNER_QUIETER    = 0.8f;   // ... with at most this share of the threat here, or where it is heading
 const float APPROACH_FAR      = 300.f;  // a member farther than its range + this from the target walks a route in
 const float APPROACH_NEAR     = 150.f;  // ... till within its range + this: then its firing spot
 const float APPROACH_NEW_GOAL = 128.f;  // an approach goal this far from the last one: a new route
@@ -117,9 +115,7 @@ void CClusterAttackTask::Update()
 	UpdateScoots(frame);  // reload_scoot
 	switch (view.verdict) {
 		case Verdict::FIGHT: {
-			if (!view.isCornered || !UpdateCornered(frame)) {
-				Fight(frame);
-			}
+			Fight(frame);
 		} break;
 		case Verdict::FALL_BACK: {
 			FallBack(frame);
@@ -131,7 +127,7 @@ void CClusterAttackTask::Update()
 void CClusterAttackTask::Fight(int frame)
 {
 	state = State::ENGAGE;
-	if ((move.kind == Move::FALL_BACK) || (move.kind == Move::CORNERED)) {
+	if (move.kind == Move::FALL_BACK) {
 		EndMove();  // units on its paths get their firing spots below
 	}
 	CEnemyInfo* enemy = PickTarget(frame);
@@ -177,36 +173,6 @@ void CClusterAttackTask::FallBack(int frame)
 	// Planned anew every MOVE_REPLAN, as the attack group's escape (the threat moves while we run)
 	SetMove(Move::FALL_BACK, goal, FALLBACK_NEW_GOAL, IsReplanDue(Move::FALL_BACK, frame));
 	SendMove(AttackRoute::FLEE, nullptr, frame);
-}
-
-bool CClusterAttackTask::UpdateCornered(int frame)
-{
-	if (frame < corneredFrame + FRAMES_PER_SEC) {
-		return move.kind == Move::CORNERED;  // keep the current move or fight for a second
-	}
-	corneredFrame = frame;
-	const AIFloat3& pos = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
-	AIFloat3 quietPos;
-	const float quietThreat = FindQuietSpot(pos, quietPos);
-	// Already heading somewhere: switch only to a clearly quieter spot
-	const bool isMoving = (move.kind == Move::CORNERED) && (move.goal.SqDistance2D(pos) > SQUARE(CORNER_MOVE_DIST));
-	const float refThreat = GetTaskThreatAt(leader, isMoving ? move.goal : pos);
-	if ((quietPos.SqDistance2D(pos) > SQUARE(CORNER_MOVE_DIST)) && (quietThreat < refThreat * CORNER_QUIETER)) {
-		SetTarget(nullptr);
-		state = State::DISENGAGE;
-		SetMove(Move::CORNERED, quietPos, FALLBACK_NEW_GOAL, true);
-		SendMove(AttackRoute::CORNERED, nullptr, frame);
-		return true;
-	}
-	if (isMoving) {
-		if (IsReplanDue(Move::CORNERED, frame)) {
-			SetMove(Move::CORNERED, move.goal, 0.f, true);
-		}
-		SendMove(AttackRoute::CORNERED, nullptr, frame);  // newcomers, types still without a path
-		return true;  // still on the way to a spot that is quiet enough
-	}
-	// Nowhere quieter: fight from here
-	return false;
 }
 
 void CClusterAttackTask::UpdateApproach(int frame)
