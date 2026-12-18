@@ -49,7 +49,8 @@ struct SFleeState;
  * - Judge (Judge): the ratio of our strength to theirs at the fight point, each unit counted by its travel time to
  *   weapon range of it. FIGHT at or above the line, FALL BACK below it under threat, else HOLD. A new candidate on HOLD
  *   lends nobody; a cluster on HOLD releases everyone. Raiding and scouting squads among them hold its enemies as targets
- *   for 1 s.
+ *   for 1 s. A FALL BACK lasts only while under fire (IsUnderFire: hit lately, or an enemy that can fight within its
+ *   range + CLEAR_SEC of its walk of a member): clear, the cluster is released (a new candidate forms none).
  * - Lend (per unit, the squad keeps the rest) and release (back to the squad it came from, if that squad is within
  *   horizon_sec; else a new task). Loans always name the unit's squad, never a cluster.
  *
@@ -219,6 +220,9 @@ private:
 	float GetTheirsAt(const springai::AIFloat3& point, const std::vector<ICoreUnit::Id>& excluded,
 			float* outRaidShare = nullptr) const;
 	bool IsThreatened(const std::vector<size_t>& members, const std::vector<ICoreUnit::Id>& excluded, float sec) const;
+	// Falling back, still in immediate threat: hit lately, or an enemy that can fight is within its range + CLEAR_SEC
+	// of its walk of a member. Clear: the fall back ends (released, or none formed)
+	bool IsUnderFire(const std::vector<size_t>& members, const SJudge& j) const;
 	void ChooseLines(CClusterAttackTask::SView& view, const SJudge& j, const std::vector<size_t>& members, int frame);
 	bool IsCautious(const std::vector<size_t>& members, int frame, std::set<ICoreUnit::Id>* outFled) const;
 	Verdict Decide(const CClusterAttackTask::SView& view, const SJudge& j, Verdict prev) const;
@@ -328,6 +332,7 @@ private:
 	int cntFights = 0;
 	int cntFallBacks = 0;
 	int cntCornered = 0;
+	int cntClear = 0;  // fall backs ended out of immediate threat (released, or none formed)
 	int cntLent = 0;
 	int cntReturned = 0;
 	int cntNewTask = 0;

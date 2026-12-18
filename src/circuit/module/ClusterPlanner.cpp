@@ -54,6 +54,7 @@ const int   STUCK_FRAMES   = FRAMES_PER_SEC * 5;  // ... in this long is stuck
 const int   STUCK_BAN_FRAMES = FRAMES_PER_SEC * 10;  // ... and joins no cluster for this long
 const float GUARD_LEASH    = 600.f; // a guard stays within this of its builder in a cluster (GuardTask's NEAR_VIP_DIST)
 const int   HIT_FRAMES     = FRAMES_PER_SEC * 2;  // a hit this recent: near, and FALL BACK (fog, or a live attacker)
+const float CLEAR_SEC      = 1.f;   // falling back: under fire while an enemy is within its range + this of its walk
 const float FULL_SEC       = 2.f;   // a unit within this of weapon range of the fight point counts in full
 const float CAUTION        = 0.75f; // fled lately: the start line / this
 const int   HOLD_FRAMES    = FRAMES_PER_SEC * 1;  // a HOLD's enemies held as targets this long (renewed each pass)
@@ -324,6 +325,13 @@ void CClusterPlanner::Pass()
 				LogHold(comp, j, frame, "cornered");
 				continue;
 			}
+			// Nothing about to fire on it: no fall back to make, its squads see to it (as a HOLD)
+			if ((verdict == Verdict::FALL_BACK) && !IsUnderFire(comp.mates, j)) {
+				++cntClear;
+				HoldTargets(comp.mates, j.reach, frame);
+				LogHold(comp, j, frame, "fall back, clear");
+				continue;
+			}
 			task = NewCluster(frame);
 			comp.task = task;
 			CClusterAttackTask::SView& view = task->GetView();
@@ -395,6 +403,21 @@ void CClusterPlanner::Pass()
 					fled.erase(unit->GetId());
 				}
 				ReleaseAll(task, frame);
+				EndCluster(task);
+				continue;
+			}
+			// Out of immediate threat (no enemy that can fight within its range + CLEAR_SEC of its walk of a member, no
+			// hit lately): released, its squads take it from here. Those enemies don't bring its units together again for
+			// NO_TARGET_FRAMES unless one comes within a unit's weapon range; its squads hold them as fled from
+			if (!IsUnderFire(comp.mates, j)) {
+				++cntClear;
+				LogVerdict(task, "fall back, clear: released", frame);
+				if (prev != Verdict::FALL_BACK) {
+					RecordFlee(task, comp.mates, j, frame);  // a fall back all the same: passed on as one (PassFledOn)
+				}
+				IgnoreFor(task, j.reach, false, frame);
+				ReleaseAll(task, frame);
+				HoldTargets(comp.mates, j.reach, frame);  // the squads they went back to
 				EndCluster(task);
 				continue;
 			}
@@ -1325,6 +1348,29 @@ bool CClusterPlanner::IsThreatened(const std::vector<size_t>& members, const std
 	return false;
 }
 
+bool CClusterPlanner::IsUnderFire(const std::vector<size_t>& members, const SJudge& j) const
+{
+	// Hit lately (fog, or a live attacker), or an enemy that can fight is in range of a member, or a moment's walk from
+	// it (at its own speed: falling back, ours takes us away). The flee reach's left-out enemies don't count
+	if (j.isHit) {
+		return true;
+	}
+	for (const SFoe& f : foes) {
+		if (!f.isNearSource
+			|| (!j.excluded.empty() && (std::find(j.excluded.begin(), j.excluded.end(), f.id) != j.excluded.end())))
+		{
+			continue;
+		}
+		const float reach = f.range + CLEAR_SEC * f.speed;
+		for (size_t i : members) {
+			if (mates[i].pos.SqDistance2D(f.pos) <= SQUARE(reach)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void CClusterPlanner::ChooseLines(CClusterAttackTask::SView& view, const SJudge& j, const std::vector<size_t>& members,
 		int frame)
 {
@@ -2158,15 +2204,15 @@ void CClusterPlanner::LogHold(const SComp& comp, const SJudge& j, int frame, con
 void CClusterPlanner::Log()
 {
 	if (circuit->IsDebugLog() && ((cntFormed > 0) || (cntHolds > 0) || !clusters.empty())) {
-		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i no target,"
-				" %i stuck, %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins, %i alive,"
-				" %i loans",
-				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntNoTarget, cntStuck, cntLent, cntReturned,
-				cntNewTask, cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()),
+		circuit->DLOG("CLUSTER minute: %i formed, %i hold checks, %i fights, %i fall backs, %i cornered, %i clear,"
+				" %i no target, %i stuck, %i lent, %i returned, %i new tasks, %i merges, %i splits, %i commander joins,"
+				" %i alive, %i loans",
+				cntFormed, cntHolds, cntFights, cntFallBacks, cntCornered, cntClear, cntNoTarget, cntStuck, cntLent,
+				cntReturned, cntNewTask, cntMerges, cntSplits, cntComm, static_cast<int>(clusters.size()),
 				static_cast<int>(loans.size()));
 	}
-	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntNoTarget = cntStuck = cntLent = cntReturned
-			= cntNewTask = cntMerges = cntSplits = cntComm = 0;
+	cntFormed = cntHolds = cntFights = cntFallBacks = cntCornered = cntClear = cntNoTarget = cntStuck = cntLent
+			= cntReturned = cntNewTask = cntMerges = cntSplits = cntComm = 0;
 	// Old HOLD line marks
 	const int frame = circuit->GetLastFrame();
 	for (auto it = holdLogFrames.begin(); it != holdLogFrames.end();) {
