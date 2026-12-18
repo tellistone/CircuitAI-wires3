@@ -59,6 +59,7 @@ CClusterAttackTask::CClusterAttackTask(ITaskManager* mgr, int id)
 		: CAttackTask(mgr, 0.f, 1.f)
 {
 	fightType = FightType::CLUSTER;  // never among attack groups (merges, reinforcing, the floor, the balance)
+	behaviourType = FightType::CLUSTER;  // its own thr_mod.distance curve and flee_reach entry, not the attack group's
 	view.id = id;
 	view.formFrame = mgr->GetCircuit()->GetLastFrame();
 }
