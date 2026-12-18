@@ -12,6 +12,11 @@
 "income_tier_density": [[3, 0.25], [96, 2.0]],
 // Utility param: warning on unit's total probability not equal to 100%
 "warn_probability": true,
+// Caretakers on a unit of their own factory guard the factory, so they help each next unit from its first frame (a
+// repair order ends with its unit, and the next waits about 40 frames on the AI's pick); between jobs they guard it too.
+// Repairs and nearby structure frames still come first. Off for now: an 18 v 18 test against ZKGBAI showed no clear
+// gain. false or missing = off (repair orders, a patrol between jobs)
+"nano_guard": false,
 
 // Define factories
 "factory": {

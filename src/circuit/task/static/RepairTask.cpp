@@ -64,6 +64,24 @@ void CSRepairTask::Start(CCircuitUnit* unit)
 	}
 }
 
+void CSRepairTask::Execute(CCircuitUnit* unit)
+{
+	// factory.json nano_guard: on a frame of its factory, guard the factory instead. The engine then takes up each next
+	// unit itself, where a repair order ends with the unit and the next one waits on our idle pass and pick. The job
+	// still ends with its frame (CFactoryManager::UnitFinished), and the nano.repair_first re-look below still runs
+	CCircuitAI* circuit = manager->GetCircuit();
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
+	CCircuitUnit* fac = (targetId != -1) ? factoryMgr->GetGuardFactory(unit, targetId) : nullptr;
+	if (fac == nullptr) {
+		IRepairTask::Execute(unit);
+		return;
+	}
+	TRY_UNIT(circuit, unit,
+		unit->CmdPriority(ClampPriority());
+	)
+	factoryMgr->GuardFactory(unit, fac);
+}
+
 void CSRepairTask::Update()
 {
 	CCircuitAI* circuit = manager->GetCircuit();
@@ -138,9 +156,21 @@ void CSRepairTask::Update()
 void CSRepairTask::Finish()
 {
 	CCircuitAI* circuit = manager->GetCircuit();
+	CFactoryManager* factoryMgr = circuit->GetFactoryManager();
 	for (CCircuitUnit* unit : units) {
+		// factory.json nano_guard: a nano that guards its factory goes on with it, at the same priority, until its next
+		// job; any other guards the nearest factory in reach (at low priority, as the patrol), not a patrol on its own
+		// spot, which the engine often ends at once
+		if (factoryMgr->IsGuarding(unit)) {
+			continue;
+		}
 		TRY_UNIT(circuit, unit,
 			unit->CmdPriority(0);
+		)
+		if (factoryMgr->GuardFactory(unit)) {
+			continue;
+		}
+		TRY_UNIT(circuit, unit,
 			unit->GetUnit()->PatrolTo(unit->GetPos(circuit->GetLastFrame()), UNIT_COMMAND_OPTION_SHIFT_KEY);  // not the target's spot
 		)
 	}

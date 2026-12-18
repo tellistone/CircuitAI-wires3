@@ -640,6 +640,8 @@ void CFactoryManager::ReadConfig()
 	/*
 	 * Factories
 	 */
+	// nano_guard: a nano on a frame of its factory guards the factory (GetGuardFactory). Missing = off
+	isNanoGuard = root.get("nano_guard", false).asBool();
 	const bool warnProb = root.get("warn_probability", true).asBool();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	// income_tier_density: [[map player density, mult], ...] scales every factory's income_tier thresholds (and
@@ -2138,6 +2140,90 @@ void CFactoryManager::Watchdog()
 	for (auto& kv : assists) {
 		checkIdler(kv.first);
 	}
+}
+
+CCircuitUnit* CFactoryManager::GetGuardFactory(CCircuitUnit* nano, ICoreUnit::Id targetId)
+{
+	if (!isNanoGuard) {
+		return nullptr;
+	}
+	CCircuitUnit* frame = circuit->GetTeamUnit(targetId);
+	auto it = (frame != nullptr) ? unfinishedUnits.find(frame) : unfinishedUnits.end();
+	auto itA = assists.find(nano);
+	if ((it == unfinishedUnits.end()) || (itA == assists.end())) {
+		return nullptr;
+	}
+	for (CCircuitUnit* fac : it->second->GetAssignees()) {
+		if (itA->second.find(fac) != itA->second.end()) {
+			return fac;
+		}
+	}
+	return nullptr;
+}
+
+static constexpr int ENGINE_CMD_GUARD = 25;  // engine's CMD_GUARD
+
+bool CFactoryManager::IsGuarding(CCircuitUnit* nano, CCircuitUnit* fac) const
+{
+	if (!isNanoGuard) {
+		return false;
+	}
+	auto itA = assists.find(nano);
+	if (itA == assists.end()) {
+		return false;
+	}
+	// The engine's guard puts its repair of the factory's unit in front of the guard: look past it
+	bool isGuard = false;
+	auto commands = nano->GetUnit()->GetCurrentCommands();
+	for (springai::Command* cmd : commands) {
+		if (cmd->GetId() != ENGINE_CMD_GUARD) {
+			continue;
+		}
+		const std::vector<float> params = cmd->GetParams();
+		if (params.empty()) {
+			continue;
+		}
+		const ICoreUnit::Id guardeeId = static_cast<ICoreUnit::Id>(params[0]);
+		for (CCircuitUnit* f : itA->second) {
+			if (((fac == nullptr) || (f == fac)) && (f->GetId() == guardeeId)) {
+				isGuard = true;
+				break;
+			}
+		}
+		break;  // the first guard is the one the engine runs
+	}
+	utils::free_clear(commands);
+	return isGuard;
+}
+
+bool CFactoryManager::GuardFactory(CCircuitUnit* nano, CCircuitUnit* fac)
+{
+	if (!isNanoGuard) {
+		return false;
+	}
+	auto itA = assists.find(nano);
+	if ((itA == assists.end()) || itA->second.empty()) {
+		return false;
+	}
+	const int frame = circuit->GetLastFrame();
+	if (fac == nullptr) {
+		const AIFloat3& pos = nano->GetPos(frame);
+		float bestSq = std::numeric_limits<float>::max();
+		for (CCircuitUnit* f : itA->second) {
+			const float sq = pos.SqDistance2D(f->GetPos(frame));
+			if (sq < bestSq) {
+				bestSq = sq;
+				fac = f;
+			}
+		}
+	}
+	if (IsGuarding(nano, fac)) {
+		return true;
+	}
+	TRY_UNIT(circuit, nano,
+		nano->GetUnit()->Guard(fac->GetUnit(), UNIT_CMD_OPTION, frame + FRAMES_PER_SEC * 60);
+	)
+	return true;
 }
 
 void CFactoryManager::UpdateIdle()
