@@ -33,7 +33,7 @@ CClusterRaidTask::~CClusterRaidTask()
 
 void CClusterRaidTask::RemoveAssignee(CCircuitUnit* unit)
 {
-	// As CRaidTask::RemoveAssignee, but never ends itself when empty: the planner ends it (with its owner)
+	// As CRaidTask::RemoveAssignee, but never ends itself when empty: the planner ends it (EndCluster, a mode change)
 	GetMilitaryMgr()->EndScoutStint(unit);
 	ISquadTask::RemoveAssignee(unit);
 	if (leader != nullptr) {

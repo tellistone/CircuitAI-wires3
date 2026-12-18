@@ -379,6 +379,15 @@ void CClusterPlanner::Pass()
 					LogHold(comp, j, frame, "cornered");
 					continue;
 				}
+				// flee_check raid: only the raid check falls back, and it needs a task's units. Not cornered, a new contact
+				// below the line holds (its squads' own escapes see to it); else a cluster released on HOLD would form again
+				// at once as a fall back by the ratio
+				if (cfg.fleeCheck == FleeCheck::RAID) {
+					++cntHolds;
+					HoldTargets(comp.mates, j.reach, frame);
+					LogHold(comp, j, frame, "hold");
+					continue;
+				}
 				// Nothing about to fire on it: no fall back to make, its squads see to it (as a HOLD)
 				if (!IsUnderFire(comp.mates, j)) {
 					++cntClear;
@@ -457,13 +466,16 @@ void CClusterPlanner::Pass()
 		if ((verdict != Verdict::FIGHT) && IsFleeOn()) {
 			verdict = DecideFlee(view, j, comp.mates, cluster, prev, frame);
 		}
-		// flee_check raid or either: the raid group's escape check on its units makes it fall back; raid: only it (the
-		// ratio below the line holds instead, released)
+		// flee_check raid or either: the raid group's escape check on its units makes it fall back. isHeldBack: raid, and
+		// only the ratio's verdict falls back: it holds instead (released), unless cornered. No check made (a commander in
+		// it): the ratio's verdict stands
+		bool isHeldBack = false;
 		if (cfg.fleeCheck != FleeCheck::RATIO) {
-			if (IsRaidFleeDanger(cluster, comp.mates, j, frame)) {
+			bool isChecked = false;
+			if (IsRaidFleeDanger(cluster, comp.mates, j, frame, isChecked)) {
 				verdict = Verdict::FALL_BACK;
-			} else if ((cfg.fleeCheck == FleeCheck::RAID) && (verdict == Verdict::FALL_BACK)) {
-				verdict = Verdict::HOLD;
+			} else {
+				isHeldBack = isChecked && (cfg.fleeCheck == FleeCheck::RAID) && (verdict == Verdict::FALL_BACK);
 			}
 		}
 		// Fighting with nothing to pick for release_sec (every enemy near is a runner, out of reach, held, or one most
@@ -485,6 +497,10 @@ void CClusterPlanner::Pass()
 					}
 				}
 				Disband(cluster, Ending::CORNERED, comp.mates, catchers, frame);
+				continue;
+			}
+			if (isHeldBack) {
+				Disband(cluster, Ending::HOLD, comp.mates, j.reach, frame);
 				continue;
 			}
 			// Out of immediate threat (no enemy that can fight within its range + CLEAR_SEC of its walk of a member, no
@@ -1713,10 +1729,13 @@ bool CClusterPlanner::EvaluateFlee(SFleeState& fs, const std::vector<size_t>& me
 }
 
 bool CClusterPlanner::IsRaidFleeDanger(CCluster* cluster, const std::vector<size_t>& members, const SJudge& j,
-		int frame)
+		int frame, bool& outIsChecked)
 {
+	// A commander in it: its allowance is the commander's cover test (CAttackTask::GetBaseAllowedThreatAt), no danger
+	// ever, so no check
 	CClusterAttackTask* attack = cluster->GetAttack();
-	if ((attack == nullptr) || attack->GetAssignees().empty()) {
+	outIsChecked = (attack != nullptr) && !attack->GetAssignees().empty() && (attack->GetComm() == nullptr);
+	if (!outIsChecked) {
 		return false;
 	}
 	// As CRaidTask::IsFleeDanger: the threat on its units at quota.raid_flee_share of its strength (or on its leader's
@@ -2173,6 +2192,8 @@ void CClusterPlanner::StopRaid(CCluster* cluster, int frame)
 {
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	CClusterRaidTask* raid = cluster->GetRaid();
+	// A raid group hunting a target (not running from one); asked first: the moves and its end let go of its target
+	const bool isHunting = (raid->GetTarget() != nullptr) && !raid->IsEscaping(frame);
 	const std::set<CCircuitUnit*> members = raid->GetAssignees();  // copy: the moves change it
 	CClusterAttackTask* attack = new CClusterAttackTask(militaryMgr, cluster->shared_from_this());  // its task now
 	militaryMgr->AddFightTask(IFighterTask::FightType::CLUSTER, attack);
@@ -2188,10 +2209,9 @@ void CClusterPlanner::StopRaid(CCluster* cluster, int frame)
 			mates[it->second].task = attack;
 		}
 	}
-	// Judged afresh. A raid group hunting a target (not running from one) fights on at the keep line, its orders at
-	// once (the polls); else at the start line, where any verdict is a change and acts at once
+	// Judged afresh. Hunting: it fights on at the keep line, its orders at once (the polls); else at the start line,
+	// where any verdict is a change and acts at once
 	CCluster::SView& view = cluster->GetView();
-	const bool isHunting = (raid->GetTarget() != nullptr) && !raid->IsEscaping(frame);
 	view.verdict = isHunting ? Verdict::FIGHT : Verdict::HOLD;
 	view.verdictFrame = frame;
 	view.targetFrame = frame;
@@ -2446,8 +2466,8 @@ void CClusterPlanner::UpdateWalkIns(int frame)
 			continue;
 		}
 		const CCluster::SView& view = cluster->GetView();
-		if (view.verdict == Verdict::HOLD) {
-			continue;
+		if ((view.verdict == Verdict::HOLD) || (cluster->IsRaidMode() && cluster->GetRaid()->IsEscaping(frame))) {
+			continue;  // nothing to join, or a raid group running from its fight
 		}
 		const ISquadTask* squad = static_cast<const ISquadTask*>(prior);
 		const AIFloat3& leaderPos = squad->GetLeaderPos(frame);

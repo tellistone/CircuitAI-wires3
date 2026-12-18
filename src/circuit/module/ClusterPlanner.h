@@ -265,8 +265,10 @@ private:
 			CCluster* cluster, Verdict prev, int frame);
 	// quota.flee_reach on these units (escorts aside) toward the fight point, with its haven; once a pass. false: none
 	bool EvaluateFlee(SFleeState& fs, const std::vector<size_t>& members, const SJudge& j, int frame);
-	// flee_check: the raid group's escape check (CRaidTask::IsFleeDanger) on a cluster attack's units
-	bool IsRaidFleeDanger(CCluster* cluster, const std::vector<size_t>& members, const SJudge& j, int frame);
+	// flee_check: the raid group's escape check (CRaidTask::IsFleeDanger) on a cluster attack's units. outIsChecked:
+	// false with no units yet, or a commander in it (its allowance has no limit): the ratio decides
+	bool IsRaidFleeDanger(CCluster* cluster, const std::vector<size_t>& members, const SJudge& j, int frame,
+			bool& outIsChecked);
 	void ApplyJudge(CCluster* cluster, const SJudge& j, Verdict verdict, const std::vector<size_t>& members,
 			int frame);
 	// FALL BACK: its point (a new one for a new fall back), and whether it is cornered (the point can't be reached
