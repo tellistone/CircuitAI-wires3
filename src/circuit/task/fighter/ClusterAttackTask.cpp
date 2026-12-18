@@ -42,6 +42,7 @@ const float PICK_STICK        = 1.25f;  // the current target's score counts thi
 const float PICK_DIST         = 400.f;  // a target's score halves at this distance from the centre
 const float PICK_HIT_SHARE    = 0.5f;   // a target: one the units holding this share of the strength can go after
 const float PICK_CONTACT      = 1.25f;  // x a fighter's range: an enemy this near one is in contact (runners are shot)
+const float PICK_KEEP         = 1.25f;  // x that for the current target (no flip at the edge)
 }  // namespace
 
 const char* CClusterAttackTask::VerdictName(Verdict v)
@@ -204,9 +205,21 @@ bool CClusterAttackTask::UpdateCornered(int frame)
 void CClusterAttackTask::UpdateApproach(int frame)
 {
 	const AIFloat3& tPos = target->GetPos();
-	if (approachTargetId != target->GetId()) {
+	const bool isNewTarget = (approachTargetId != target->GetId());
+	if (isNewTarget) {
 		approachTargetId = target->GetId();
 		approachFailed.clear();
+	}
+	// Pulled back from danger at the last check (PullBackEndangered): its firing spot (threat-scored) from now on, not
+	// a route back into what it was pulled from
+	for (CCircuitUnit* unit : endangered) {
+		if (units.find(unit) == units.end()) {
+			continue;  // left since (the list is the last check's)
+		}
+		if (approachers.erase(unit) > 0) {
+			move.sent.erase(unit);
+		}
+		approachFailed.insert(unit);
 	}
 	// Near now (its range + APPROACH_NEAR), or its route ended short of that: its firing spot (Attack)
 	for (auto it = approachers.begin(); it != approachers.end();) {
@@ -231,8 +244,9 @@ void CClusterAttackTask::UpdateApproach(int frame)
 		{
 			continue;
 		}
-		if (unit->GetPos(frame).SqDistance2D(tPos) > SQUARE(GetFireRange(unit) + APPROACH_FAR)) {
-			approachers.insert(unit);
+		const float range = GetFireRange(unit);
+		if ((range > 0.f) && (unit->GetPos(frame).SqDistance2D(tPos) > SQUARE(range + APPROACH_FAR))) {
+			approachers.insert(unit);  // not one that can't shoot it (anti-air only): Attack places it as before
 		}
 	}
 	if (approachers.empty()) {
@@ -241,9 +255,7 @@ void CClusterAttackTask::UpdateApproach(int frame)
 		}
 		return;
 	}
-	const bool isNewTarget = (move.kind == Move::APPROACH) && (approachMoveTargetId != target->GetId());
 	SetMove(Move::APPROACH, GetApproachGoal(frame), APPROACH_NEW_GOAL, isNewTarget);
-	approachMoveTargetId = target->GetId();
 	SendMove(AttackRoute::TARGET, &approachers, frame);
 }
 
@@ -420,8 +432,6 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 	const float groundRange = GetGroundFireRange();  // the runner rule's "outranges us"
 	const float contactCap = GetContactCap();
 	const float siegeBonus = militaryMgr->GetAttackCells().siegeBonus;
-	// Reach by move type, worked out once per enemy (a cluster mixes a few move types)
-	static std::vector<SReachCache> reachable;  // NOTE: micro-opt
 	CEnemyInfo* best = nullptr;
 	float bestScore = 0.f;
 	bool isBestContact = false;
@@ -436,9 +446,12 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 		const AIFloat3& ePos = enemy->GetPos();
 		const CCircuitDef::RangeType rt = CCircuitDef::GetRangeType(edef, ePos);
 		// The attack group's target checks (FindTarget), per fighter: a type it may go after, at a height its weapons
-		// reach (under water too), on ground its move type gets within range of (a cliff top, across water)
-		const float elevation = map->GetElevationAt(ePos.x, ePos.z);
-		const float height = ePos.y - elevation;
+		// reach (a flier, above the land or water under it), at a depth they reach (under water), on ground its move
+		// type gets within range of (a cliff top, across water). The elevation is an engine call: only when needed
+		const bool isFlier = (edef != nullptr) && edef->IsAbleToFly();
+		const bool isUnder = (ePos.y < 0.f);
+		const float elevation = (isFlier || isUnder) ? map->GetElevationAt(ePos.x, ePos.z) : 0.f;
+		const float height = isFlier ? ePos.y - std::max(elevation, 0.f) : 0.f;
 		// In contact (the attack group's IsInContact): within a fighter's range, or the enemy's own range reaches one
 		// (an outranging skirmisher stepping back as it shoots us is fought, not let go as a runner)
 		float eRange = 0.f;
@@ -446,21 +459,25 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame)
 			eRange = 0.f;
 		}
 		const float eReach = std::min(eRange, contactCap) + DEFAULT_SLACK;
-		reachable.clear();
+		const float keep = (enemy == target) ? PICK_KEEP : 1.f;
 		float hit = 0.f;
 		float hitSpeed = 0.f;
 		bool isContact = false;
 		for (const SPickFighter& f : fighters) {
 			const CCircuitDef* cdef = f.unit->GetCircuitDef();
 			const float range = f.unit->GetFireRange(rt);
-			if ((range <= 0.f) || (height > range) || !CanGoAfter(cdef, edef) || !IsYReachable(cdef, edef, elevation, ePos)
-				|| !IsGroundReachable(terrainMgr, f.unit->GetArea(), ePos, range, reachable))
+			if ((range <= 0.f) || (height > range) || !CanGoAfter(cdef, edef)
+				|| (isUnder && !IsYReachable(cdef, edef, elevation, ePos))
+				|| !terrainMgr->CanMobileReachAt(f.unit->GetArea(), ePos, range))  // cached per move type
 			{
 				continue;
 			}
 			hit += f.power;
 			hitSpeed += f.power * cdef->GetSpeed();
-			isContact = isContact || (f.pos.SqDistance2D(ePos) <= SQUARE(std::max(range * PICK_CONTACT, eReach)));
+			// The current target stays in contact out to PICK_KEEP x (the attack group's TARGET_KEEP): an enemy at the
+			// edge doesn't flip the pick by turns
+			isContact = isContact
+					|| (f.pos.SqDistance2D(ePos) <= SQUARE(std::max(range * PICK_CONTACT, eReach) * keep));
 		}
 		// Most of the fighters can go after it: never a flier only an escort or one unit can shoot at
 		if ((hit <= 0.f) || (hit < PICK_HIT_SHARE * total)) {
@@ -511,33 +528,6 @@ bool CClusterAttackTask::IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef
 		return true;
 	}
 	return (edef != nullptr) ? edef->IsYTargetable(elevation, ePos.y) : (ePos.y >= -SQUARE_SIZE * 5);
-}
-
-bool CClusterAttackTask::IsGroundReachable(CTerrainManager* terrainMgr, STerrainMapArea* area, const AIFloat3& ePos,
-		float range, std::vector<SReachCache>& cache)
-{
-	if (area == nullptr) {
-		return true;  // a flier
-	}
-	// Reach grows with range: a yes holds for longer ranges, a no for shorter ones (one engine-free look per move type
-	// and range band, not per unit)
-	auto it = std::find_if(cache.begin(), cache.end(), [area](const SReachCache& c) { return c.area == area; });
-	if (it == cache.end()) {
-		it = cache.insert(cache.end(), {area, std::numeric_limits<float>::max(), -1.f});
-	}
-	if (range >= it->yesRange) {
-		return true;
-	}
-	if (range <= it->noRange) {
-		return false;
-	}
-	const bool isOk = terrainMgr->CanMobileReachAt(area, ePos, range);
-	if (isOk) {
-		it->yesRange = range;
-	} else {
-		it->noRange = range;
-	}
-	return isOk;
 }
 
 void CClusterAttackTask::OnUnitIdle(CCircuitUnit* unit)

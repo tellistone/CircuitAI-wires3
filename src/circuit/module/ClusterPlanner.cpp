@@ -616,17 +616,14 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		{
 			continue;  // it can't hit that one or may not go after it (a flier over a ground-only unit, a plane, a diver)
 		}
-		// Up to near_range: a long-range unit shooting from afar is in no close fight (it joins when close to others)
+		// Up to near_range: a long-range unit shooting from afar is in no close fight (it joins when close to others).
+		// Not near one on ground its move type can't get within range of (a cliff top, across water): nothing to fight
 		const float myRange = std::min(m.ranges[f.rangeType], cfg.nearRange);
 		const float sqDist = m.pos.SqDistance2D(f.pos);
-		if (m.isComm) {
-			if (sqDist <= SQUARE(myRange)) {  // the commander: only within its own weapon range
-				return true;
-			}
-			continue;
-		}
-		const float reach = std::max(myRange, f.range) + sec * (m.speed + f.speed);
-		if (sqDist <= SQUARE(reach)) {
+		const float reach = m.isComm ? myRange : std::max(myRange, f.range) + sec * (m.speed + f.speed);
+		if ((sqDist <= SQUARE(reach))  // the commander: only within its own weapon range
+			&& circuit->GetTerrainManager()->CanMobileReachAt(m.unit->GetArea(), f.pos, m.ranges[f.rangeType]))
+		{
 			return true;
 		}
 	}
@@ -1026,6 +1023,7 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 	// doesn't end and start a fight every pass)
 	const float reachSec = (task != nullptr) ? NEAR_OUT_SEC : NEAR_IN_SEC;
 	out.reachSec = reachSec;
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	AIFloat3 point(ZeroVector);
 	float pointWeight = 0.f;
 	out.reach.clear();
@@ -1043,9 +1041,12 @@ void CClusterPlanner::Judge(const std::vector<size_t>& members, CClusterAttackTa
 			{
 				continue;
 			}
-			// Our range up to near_range, as for being near: what a long-range member alone reaches holds no cluster
+			// Our range up to near_range, as for being near: what a long-range member alone reaches holds no cluster.
+			// Not on ground its move type can't get within range of (a cliff top, across water: the pick's rule)
 			const float reach = std::max(std::min(myRange, cfg.nearRange), f.range) + reachSec * (m.speed + f.speed);
-			if (m.pos.SqDistance2D(f.pos) <= SQUARE(reach)) {
+			if ((m.pos.SqDistance2D(f.pos) <= SQUARE(reach))
+				&& terrainMgr->CanMobileReachAt(m.unit->GetArea(), f.pos, myRange))
+			{
 				isReach = true;
 				break;
 			}

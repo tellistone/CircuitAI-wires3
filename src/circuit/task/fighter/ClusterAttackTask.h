@@ -17,9 +17,6 @@
 
 namespace circuit {
 
-class CTerrainManager;
-struct STerrainMapArea;
-
 /*
  * Cluster attack (quota.cluster, CClusterPlanner). When one of our armed mobile units comes near an enemy, it and the
  * eligible units round it are judged as one group, whatever squads they belong to. On FIGHT or FALL BACK they are lent
@@ -148,23 +145,14 @@ private:
 		float power;
 		springai::AIFloat3 pos;
 	};
-	struct SReachCache {
-		STerrainMapArea* area;
-		float yesRange;  // the shortest range found reachable
-		float noRange;  // the longest range found unreachable
-	};
 	// Its weapons reach the enemy's depth: under water only with anti-water weapons (FindTarget's rule)
 	static bool IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const springai::AIFloat3& ePos);
-	// Its move type gets within range of the enemy (CTerrainManager::CanMobileReachAt), cached per move type
-	static bool IsGroundReachable(CTerrainManager* terrainMgr, STerrainMapArea* area, const springai::AIFloat3& ePos,
-			float range, std::vector<SReachCache>& cache);
 
 	SView view;
 	SMove move;
 	std::set<CCircuitUnit*> approachers;  // far members on a route in to the target (no firing spot yet)
 	std::set<CCircuitUnit*> approachFailed;  // no route in for this target, or it ended short: straight to their spots
-	ICoreUnit::Id approachTargetId = -1;  // approachFailed is for this target
-	ICoreUnit::Id approachMoveTargetId = -1;  // the approach move's target: another one, a new move
+	ICoreUnit::Id approachTargetId = -1;  // the approach's target: another one, a new move and approachFailed anew
 	// The approach's firing cell for a cell target, worked out again at most every CELL_REPLAN
 	springai::AIFloat3 approachCell = -RgtVector;
 	ICoreUnit::Id cellTargetId = -1;
