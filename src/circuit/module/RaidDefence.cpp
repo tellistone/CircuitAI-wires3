@@ -1754,7 +1754,8 @@ void CRaidDefence::UpdateAnchors()
 	// turret cover, then short (turrets, riots and the called commander don't hold the biggest raid reaching it), then
 	// riotless and uncovered, then the fewest riots, then the soonest raided. Riots, and the called commander, count at
 	// every site within riot_spread_dist. An anchored one moves only to a better tier, or as good, short and 2 riots
-	// fewer, and never while a raid makes for its own site; else it interposes there (UpdateAnchor)
+	// fewer, and never while a raid makes for its own site, or (riot_stay_sec) its own site is short without it and a
+	// raid reaches it within riot_stay_sec, no later than the better site; else it interposes there (UpdateAnchor)
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	std::set<ICoreUnit::Id> hunters;
 	if (!militaryMgr->IsSoloHuntOver()) {
@@ -1816,18 +1817,21 @@ void CRaidDefence::UpdateAnchors()
 		const int best = FindBest(n, [](size_t) { return true; }, [this, &tier, &count](size_t i) {
 			return std::make_tuple(tier(i), -count[i], -sites[i].earlyAny);
 		});
-		// One whose own site a raid makes for stays: it doesn't walk off the fight coming to it
-		const bool isFree = (own < 0) || !sites[own].isTarget;
-		const bool isMove = isFree && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
+		// One whose own site a raid makes for stays: it doesn't walk off the fight coming to it; nor one whose own
+		// site, short without it, a raid reaches within riot_stay_sec, no later than the best
+		const bool isStay = (own >= 0) && (sites[own].isTarget || ((best >= 0) && isShort(own)
+				&& (sites[own].early < cfg.riotStaySec) && (sites[own].early <= sites[best].early)));
+		const bool isMove = !isStay && (best >= 0) && ((own < 0) || (tier(own) < tier(best))
 				|| (isShort(best) && (tier(own) == tier(best)) && (count[own] > count[best])));
 		const int to = isMove ? best : own;
 		if (to < 0) {
 			continue;
 		}
 		if (isMove) {
-			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f)",
-					circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id, sites[to].id,
-					(own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z);
+			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f); earliest raid there %.0f s, "
+					"at its own %.0f s", circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id,
+					sites[to].id, (own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z, sites[to].early,
+					(own >= 0) ? sites[own].early : -1.f);
 			anchors[id] = SAnchor{sites[to].id};
 		}
 		need[to] -= powerOf(id);

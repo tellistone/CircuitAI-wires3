@@ -133,7 +133,8 @@ class ISquadTask;
  *   riots don't stand side by side at neighbouring sites. An anchored one goes there too when that is a better tier
  *   (riotless bare constructor, short, riotless and uncovered) than its own judged without it, or as good, short, and
  *   its own has 2 riots more, unless a tracked raid makes for its own (reaches it within horizon_sec, and no later than
- *   the attractive site it reaches soonest); else it stays, whatever the odds there: it doesn't follow the raids from
+ *   the attractive site it reaches soonest), or its own is short without it and a raid reaches it within riot_stay_sec
+ *   and no later than the better site; else it stays, whatever the odds there: it doesn't follow the raids from
  *   site to site. One riot answers a tier: the rest spread by need and count. It interposes rather than chases: half
  *   its range outside its site toward the site's earliest raid (a phantom in standby), past its static farthest out
  *   that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no raid: the site); it
@@ -224,6 +225,9 @@ public:
 		bool isConvergeGuards = false;
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
+		// riot_stay_sec: an anchored riot whose own site is short without it stays while a raid reaches that site
+		// within this, no later than the better site; 0: off (only a tracked raid making for it holds it)
+		float riotStaySec = 0.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
 		// lead_sec: our raiders and riots head where a moving raider will be, at most this far ahead
