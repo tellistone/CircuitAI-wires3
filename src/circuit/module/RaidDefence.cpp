@@ -1794,9 +1794,11 @@ void CRaidDefence::UpdateAnchors()
 			count[i] += (sites[i].pos.SqDistance2D(sites[j].pos) <= SQUARE(cfg.riotSpreadDist)) ? add : 0;
 		}
 	};
-	// The riots anchored and guarding at each site (MeasureSites), so none parks beside a guard
+	// The riots anchored and guarding at each site (MeasureSites), so none parks beside a guard. With riot_bmax each
+	// site is short against the bigger of its biggest raid and Bmax: one yardstick, so a raid's moves don't flip it
 	for (size_t i = 0; i < n; ++i) {
-		need[i] = sites[i].biggest - sites[i].cover - sites[i].comm - sites[i].riots;
+		const float biggest = cfg.isRiotBmax ? std::max(sites[i].biggest, threatBmax) : sites[i].biggest;
+		need[i] = biggest - sites[i].cover - sites[i].comm - sites[i].riots;
 		spread(i, sites[i].riotCount);
 	}
 	const int called = FindSite(call.post.siteId);
