@@ -1830,10 +1830,11 @@ void CRaidDefence::UpdateAnchors()
 			continue;
 		}
 		if (isMove) {
+			auto earlyOf = [this](int i) { return ((i >= 0) && (sites[i].early < NONE_SEC)) ? sites[i].early : -1.f; };
 			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f); earliest raid there %.0f s, "
-					"at its own %.0f s", circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id,
-					sites[to].id, (own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z, sites[to].early,
-					(own >= 0) ? sites[own].early : -1.f);
+					"at its own %.0f s (-1: none)", circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id,
+					sites[to].id, (own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z, earlyOf(to),
+					earlyOf(own));
 			anchors[id] = SAnchor{sites[to].id};
 		}
 		need[to] -= powerOf(id);
