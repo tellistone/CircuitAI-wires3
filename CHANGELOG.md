@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Low-health units keep out of napalm (`napalm`, new; on, `max_health` 1000).** Zero-K's weapon_area_damage
+  gadget tells native AIs about each Firewalker and Inferno fire it can see (`AREA_DAMAGE` Lua message). Mobile
+  ground units with less than `max_health` health now price every burning 64-elmo path cell at `path_cost` (600),
+  so their paths go round it, and out of combat (no hit but napalm for 3 s, no target in range) they walk to the
+  nearest spot `margin` (24) + their radius clear of the fire. A builder whose job is inside the fire, or a unit its
+  task sent back in 3 times, waits outside until it burns out. `max_health` 0 turns it off.
+
 - **The AA turret picker guards units too (`aa_turret.mobile_value`, new; shipped 1.0, default 0).** A, a spot's
   worth, counted only the ally team's buildings within the turret's protect range. It now also counts every mobile
   unit of the ally team there (army, constructors, commanders, aircraft; one in a factory at its build progress), at
