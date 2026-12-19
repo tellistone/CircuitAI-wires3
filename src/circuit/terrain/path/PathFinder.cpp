@@ -14,6 +14,7 @@
 #include "terrain/TerrainData.h"
 #include "terrain/TerrainManager.h"
 #include "map/ThreatMap.h"
+#include "map/NapalmZones.h"
 #include "task/fighter/FighterTask.h"
 #include "unit/CircuitUnit.h"
 #include "unit/UnitManager.h"
@@ -475,6 +476,15 @@ void CPathFinder::FillMapData(IPathQuery* query, CCircuitUnit* unit, CThreatMap*
 	if (hiGround > 0.f) {  // up to hiGround off on ridges: flat ground costs as before (and A* searches it as fast)
 		moveFun = [&sectors, hiGround, fun = std::move(moveFun)](int index) {
 			return fun(index) - hiGround * sectors[index].GetRidgeShare();
+		};
+	}
+
+	// Burning ground (CNapalmZones): a low-health unit's paths go round it. The layer is a snapshot the query keeps
+	CNapalmZones* napalm = (unit->GetManager() == nullptr) ? nullptr : unit->GetManager()->GetCircuit()->GetNapalmZones();
+	std::shared_ptr<const FloatVec> napalmCost = (napalm == nullptr) ? nullptr : napalm->GetPathCost(unit);
+	if (napalmCost != nullptr) {
+		moveFun = [napalmCost, fun = std::move(moveFun)](int index) {
+			return fun(index) + (*napalmCost)[index];
 		};
 	}
 

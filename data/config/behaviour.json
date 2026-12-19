@@ -5,6 +5,14 @@
  
 {
 "debug_log": false,
+"napalm": {
+	// Burning ground (Firewalker, Inferno missile) that Zero-K reports once it is in sight (weapon_area_damage's
+	// AREA_DAMAGE message). Mobile ground units with less health than max_health path round it, and out of combat
+	// walk out of it; a builder whose job is inside it waits outside till it burns out. 0 = off
+	"max_health": 1000,
+	"margin": 24,      // elmos kept clear of a zone's edge, plus the unit's radius
+	"path_cost": 600   // extra path cost of a burning 64-elmo cell (a plain cell costs 1-3)
+},
 "quota": {
 	"scout": 2,  // max scout units out of raiders
 	"scout_per_mex": 1.0,

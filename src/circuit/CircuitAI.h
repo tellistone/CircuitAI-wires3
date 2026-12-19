@@ -54,6 +54,7 @@ class CSetupManager;
 class CEnemyManager;
 class CMapManager;
 class CThreatMap;
+class CNapalmZones;
 class CInfluenceMap;
 class CPathFinder;
 class CTerrainManager;
@@ -305,6 +306,7 @@ public:
 	CThreatMap*       GetThreatMap()       const;
 	CInfluenceMap*    GetInflMap()         const;
 	CPathFinder*      GetPathfinder()      const { return pathfinder.get(); }
+	CNapalmZones*     GetNapalmZones()     const { return napalmZones.get(); }  // burning ground (AREA_DAMAGE)
 	CTerrainManager*  GetTerrainManager()  const { return terrainManager.get(); }
 	CBuilderManager*  GetBuilderManager()  const { return builderManager.get(); }
 	CFactoryManager*  GetFactoryManager()  const { return factoryManager.get(); }
@@ -360,9 +362,11 @@ private:
 	std::shared_ptr<CFactoryManager> factoryManager;
 	std::shared_ptr<CEconomyManager> economyManager;
 	std::shared_ptr<CMilitaryManager> militaryManager;
+	std::shared_ptr<CNapalmZones> napalmZones;
 	std::vector<std::shared_ptr<IModule>> modules;
 
 	friend class CInitScript;
+	friend class CNapalmZones;  // UnitIdle: a held unit's swallowed idle, on release
 	CInitScript* script;  // owner
 	// TODO: Move into GameAttribute? Or use locally
 	int airCategory;  // over surface

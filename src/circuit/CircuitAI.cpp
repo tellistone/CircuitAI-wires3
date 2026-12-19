@@ -10,6 +10,7 @@
 #include "script/InitScript.h"
 #include "setup/SetupManager.h"
 #include "map/MapManager.h"
+#include "map/NapalmZones.h"
 #include "map/ThreatMap.h"
 #include "module/BuilderManager.h"
 #include "module/ClusterPlanner.h"
@@ -695,6 +696,13 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 	modules.push_back(factoryManager);
 	modules.push_back(economyManager);  // NOTE: Units use manager, but ain't assigned here
 
+	// Burning ground reported by Zero-K (LuaMessage AREA_DAMAGE): low-health units avoid it
+	napalmZones = std::make_shared<CNapalmZones>(this, setupManager->GetConfig());
+	if (napalmZones->IsOn()) {
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CNapalmZones::Update, napalmZones.get()), 10,
+				skirmishAIId % 10);
+	}
+
 	if (isCheating) {
 		cheats->SetEnabled(true);
 		cheats->SetEventsEnabled(true);
@@ -745,6 +753,7 @@ int CCircuitAI::Release(int reason)
 	modules.clear();
 	scriptManager = nullptr;
 	militaryManager = nullptr;
+	napalmZones = nullptr;
 	economyManager = nullptr;
 	factoryManager = nullptr;
 	builderManager = nullptr;
@@ -1048,6 +1057,9 @@ int CCircuitAI::UnitFinished(CCircuitUnit* unit)
 
 int CCircuitAI::UnitIdle(CCircuitUnit* unit)
 {
+	if ((napalmZones != nullptr) && napalmZones->OnUnitIdle(unit)) {
+		return 0;  // waits outside burning ground; CNapalmZones sends the idle on release
+	}
 	for (auto& module : modules) {
 		module->UnitIdle(unit);
 	}
@@ -1080,6 +1092,9 @@ int CCircuitAI::UnitDamaged(CCircuitUnit* unit, CEnemyInfo* attacker, int weapon
 //	unit->SetDamagedFrame(lastFrame);
 	if (damage >= 0.01f) {  // as Zero-K's unit_repair_speed.lua counts a hit (CFactoryManager::IsRepairSlow)
 		unit->SetDamagedFrame(lastFrame);
+	}
+	if (napalmZones != nullptr) {
+		napalmZones->OnUnitDamaged(unit, weaponId, damage, isFriendlyFire);
 	}
 
 	// Unseen attacker: paint a fake enemy on the threat map. Skip friendly fire, or our own army
@@ -1339,6 +1354,11 @@ int CCircuitAI::LuaMessage(const char* inData)
 	} else
 	if (strncmp(inData, "ENABLE_CONTROL:", 15) == 0) {
 		EnableControl(inData + 15);
+	} else
+	if (strncmp(inData, "AREA_DAMAGE:", 12) == 0) {
+		if ((napalmZones != nullptr) && napalmZones->IsOn() && !napalmZones->AddZone(inData + 12)) {
+			DLOG("NAPALM malformed message: %s", inData);
+		}
 	}
 	return 0;  // signaling: OK
 }
