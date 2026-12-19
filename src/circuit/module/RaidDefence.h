@@ -133,12 +133,13 @@ class ISquadTask;
  *   riots don't stand side by side at neighbouring sites. An anchored one goes there too when that is a better tier
  *   (riotless bare constructor, short, riotless and uncovered) than its own judged without it, or as good, short, and
  *   its own has 2 riots more, unless a tracked raid makes for its own (reaches it within horizon_sec, and no later than
- *   the attractive site it reaches soonest), or its own is short without it and a raid reaches it within riot_stay_sec
- *   and no later than the better site; else it stays, whatever the odds there: it doesn't follow the raids from
- *   site to site. One riot answers a tier: the rest spread by need and count. It interposes rather than chases: half
- *   its range outside its site toward the site's earliest raid (a phantom in standby), past its static farthest out
- *   that way (at most half the way left), shifting as the raid moves (past anchor_move_dist; no raid: the site); it
- *   waits there with no target (quota.solo_hunt's parking) and hunts only within riot_leash x its range of that spot.
+ *   the attractive site it reaches soonest), or its own is short without it and the called commander (a call counts the
+ *   riots in) and a raid reaches it within riot_stay_sec and no later than the better site; else it stays, whatever the
+ *   odds there: it doesn't follow the raids from site to site. One riot answers a tier: the rest spread by need and
+ *   count. It interposes rather than chases: half its range outside its site toward the site's earliest raid (a phantom
+ *   in standby), past its static farthest out that way (at most half the way left), shifting as the raid moves (past
+ *   anchor_move_dist; no raid: the site); it waits there with no target (quota.solo_hunt's parking) and hunts only
+ *   within riot_leash x its range of that spot.
  *   An anchored riot (role riot), with riot_melee, closes in on its target as a melee unit does (close spots, no
  *   kiting); with riot_ignore_raiders it reads the enemy raiders (counted, not a rush) as no threat where it picks
  *   targets and firing spots. When the spot moves it walks straight toward halfway from its site to that raid till its
@@ -225,8 +226,9 @@ public:
 		bool isConvergeGuards = false;
 		// riot_spread_dist: riots pick sites counting a riot, and the called commander, at every site this near its own
 		float riotSpreadDist = 480.f;
-		// riot_stay_sec: an anchored riot whose own site is short without it stays while a raid reaches that site
-		// within this, no later than the better site; 0: off (only a tracked raid making for it holds it)
+		// riot_stay_sec: an anchored riot whose own site is short without it and the called commander stays while a
+		// raid reaches that site within this, no later than the better site; 0: off (only a tracked raid making for
+		// it holds it)
 		float riotStaySec = 0.f;
 		float watchDist = 460.f;  // watch_dist: a quiet site's pickets stand this far out toward its approach
 		float horizonSec = 15.f;  // how far ahead the plan looks, in a raid's travel
