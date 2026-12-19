@@ -18,6 +18,9 @@
 	// Multiplier curves [[<x>, <multiplier>], ...], linear between points, flat beyond the ends
 	"prevent_map": [[64, 1.00], [256, 0.66]],  // x = map area in 512-elmo squares (16x16 = 256) / players on our team
 	"prevent_mex": [[0.33, 1.0], [0.66, 2.0]],  // x = ally-team finished mexes / all metal spots
+	// x = map player density, as response.json density_curve (map area in 512-elmo squares / 2 / allied team size:
+	// 16x16 1v1 = 128, 8x8 5v5 = 6.4); stacks with prevent_map. Missing or [] = x1
+	// "prevent_density": [[6, 1.00], [128, 1.00]],
 	"prevent_air": "turretmissile",  // first tower after a sighting of a flying enemy; "" = off
         "geo": true,
 
@@ -26,6 +29,7 @@
 	// Porc mode: a rich mex spot, or a cluster with 2+ threatened neighbours, gets the whole land/water list as a
 	// chain, each tower waiting for the turret account. false = never: every cluster gets its preventive roll only
 	"porc_mode": true,
+	"porc_mode_min_density": 13,  // porc mode off when the map player density (as prevent_density's x) is below this; 0 = never
 
 
 	"budget": {"share": 0.13, "bank_sec": 300, "loss_refund": 2, "start": 90, "wait_sec": 0, "mex_loss": 0,

@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
+  (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
+  new, shipped missing = x1).** Porc mode is off from the start when the map player density (as `density_curve` in
+  response.json reads it) is under `porc_mode_min_density`. `prevent_density` is a [[density, mult], ...] curve that
+  multiplies the preventive roll's chance, stacking with `prevent_map`. Both are in the `PREVENT config` line.
+
 - **Builders help an ally's big static at HIGH priority, and at any range for a type with the attribute
   `big_assist_any` (behaviour.json, new; no type has it shipped).** An ally's nanoframe of a `builder_jobs.big_assist`
   static (1000 metal or more) within `big_assist_ally` of our base got a NORMAL repair job for our builders. It is

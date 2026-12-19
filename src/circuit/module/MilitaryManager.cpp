@@ -1719,15 +1719,26 @@ void CMilitaryManager::ReadConfig()
 		ReadCurve(porc["prevent_map"], "porcupine.prevent_map", "map area per player", mapCurve);
 		ReadCurve(porc["prevent_mex"], "porcupine.prevent_mex", "mex share", prevent.mexCurve);
 		prevent.mapX = mapSize / std::max(teamSize, 1.f);
-		prevent.mapMult = utils::eval_curve(mapCurve, prevent.mapX);
+		// prevent_density: x = map player density (GetMapDensity), as response.<role>.density_curve; folds into mapMult
+		prevent.densityMult = ReadDensityMult(circuit, porc["prevent_density"], "porcupine.prevent_density");
+		prevent.mapMult = utils::eval_curve(mapCurve, prevent.mapX) * prevent.densityMult;
+		// porc_mode_min_density: porc mode off below this map player density; 0 = never
+		const float porcMinDensity = std::max(porc.get("porc_mode_min_density", 0.f).asFloat(), 0.f);
+		const float density = GetMapDensity(circuit);
+		if (prevent.isPorcMode && (density < porcMinDensity)) {
+			prevent.isPorcMode = false;
+			circuit->DLOG("PREVENT porc_mode off: map player density %.2f under porc_mode_min_density %.2f", density,
+					porcMinDensity);
+		}
 		const Json::Value& air = porc["prevent_air"];
 		const std::string airName = air.isString() ? air.asString() : "";
 		prevent.airDef = airName.empty() ? nullptr : circuit->GetCircuitDef(airName.c_str());
 		if (!airName.empty() && (prevent.airDef == nullptr)) {
 			circuit->LOG("CONFIG %s: porcupine.prevent_air has unknown UnitDef '%s'", cfgName.c_str(), airName.c_str());
 		}
-		circuit->DLOG("PREVENT config: %.2f per cluster x map %.2f (%.0f per player on our team), reroll %.0f s, sighting %.0f s, air %s, own clusters %s, ally cover %s",
-				prevent.base, prevent.mapMult, prevent.mapX, rerollSec, sightSec,
+		circuit->DLOG("PREVENT config: %.2f per cluster x map %.2f (%.0f per player on our team, density x%.2f), porc mode %s, reroll %.0f s, sighting %.0f s, air %s, own clusters %s, ally cover %s",
+				prevent.base, prevent.mapMult, prevent.mapX, prevent.densityMult, prevent.isPorcMode ? "on" : "off",
+				rerollSec, sightSec,
 				(prevent.airDef != nullptr) ? prevent.airDef->GetDef()->GetName() : "off",
 				prevent.isOwnOnly ? "on" : "off", prevent.isAllyCover ? "on" : "off");
 	}
