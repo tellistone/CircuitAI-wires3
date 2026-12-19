@@ -1222,7 +1222,8 @@ private:
 		int waitFrames = FRAMES_PER_SEC * 120;  // budget.wait_sec: the most a base or hub turret waits for the balance
 		int sinceFrame = FRAMES_PER_SEC * 120;  // budget.since (IsTurretEarly)
 		float mapX = 0.f;  // map area in 512-elmo squares / players on our team
-		float mapMult = 1.f;  // budget.map at mapX, fixed for the game
+		float mapMult = 1.f;  // budget.map at mapX x budget.density_curve, fixed for the game
+		float densityMult = 1.f;  // budget.density_curve at GetMapDensity (as response.<role>.density_curve)
 		std::vector<std::pair<float, float>> mexCurve;  // budget.mex: x = ally-team finished mexes / all spots
 		float mexMult = 1.f;  // budget.mex now, refreshed every 10 s
 		float mexX = 0.f;

@@ -1751,12 +1751,15 @@ void CMilitaryManager::ReadConfig()
 	ReadCurve(budget["army_ratio"], "porcupine.budget.army_ratio", "enemy army per team / ours", tb.ratioCurve);
 	tb.ratioSince = int(std::max(budget.get("army_ratio_since", 0.f).asFloat(), 0.f) * FRAMES_PER_SEC);
 	tb.mapX = mapSize / std::max(teamSize, 1.f);
-	tb.mapMult = utils::eval_curve(budgetMap, tb.mapX);
+	// density_curve: x = map player density (GetMapDensity), as response.<role>.density_curve; folds into mapMult
+	tb.densityMult = ReadDensityMult(circuit, budget["density_curve"], "porcupine.budget.density_curve");
+	tb.mapMult = utils::eval_curve(budgetMap, tb.mapX) * tb.densityMult;
 	tb.mexMult = utils::eval_curve(tb.mexCurve, 0.f);
-	circuit->DLOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team)"
+	circuit->DLOG("TURRET BUDGET config: share %.2f x income x min(ms_pull, 1) x map %.2f (%.0f per player on our team,"
+			" density_curve x%.2f)"
 			" x mex curve (%u points) x army curve (%u points, from %i s) x army_ratio curve (%u points, from %i s),"
 			" bank %.0f s, loss refund x%.1f, mex loss %.0f, planned towers from %i s",
-			tb.share, tb.mapMult, tb.mapX, (unsigned)tb.mexCurve.size(), (unsigned)tb.armyCurve.size(),
+			tb.share, tb.mapMult, tb.mapX, tb.densityMult, (unsigned)tb.mexCurve.size(), (unsigned)tb.armyCurve.size(),
 			tb.armySince / FRAMES_PER_SEC, (unsigned)tb.ratioCurve.size(), tb.ratioSince / FRAMES_PER_SEC,
 			tb.bankSec, tb.lossRefund, tb.mexLoss, tb.sinceFrame / FRAMES_PER_SEC);
 

@@ -30,6 +30,10 @@
 
 	"budget": {"share": 0.13, "bank_sec": 300, "loss_refund": 2, "start": 90, "wait_sec": 0, "mex_loss": 0,
 		"map": [[64, 1.00], [256, 0.66]],
+		// density_curve: [[<density>, <mult>], ...] x the budget rate, same as response.json density_curve (x = map
+		// area in 512-elmo squares / 2 / allied team size: 16x16 1v1 = 128, 8x8 5v5 = 6.4); stacks with "map".
+		// Missing or [] = x1
+		// "density_curve": [[6, 1.00], [128, 1.00]],
 		"mex": [[0.20, 0.50], [0.6, 1.34]],
 		// "army_ratio": [[0.5, 0.66], [2, 1.34]],
 		"army": [[0.25, 1.00], [0.35, 0.34]], "army_since": 400, "since": 0},
