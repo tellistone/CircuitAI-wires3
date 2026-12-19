@@ -8,7 +8,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Changed
 
 - **Raid defence and the solo hunt can stay off on crowded maps (`raid_defence.min_density`,
-  `solo_hunt.min_density`, new; shipped 0 = never).** Each is off from the start when the map player density, as
+  `solo_hunt.min_density`, new; shipped 13, default 0 = never).** Each is off from the start when the map player density, as
   `density_curve` in response.json reads it (the map's area per player of the ally team: width/64 x height/64 x 0.5 /
   allies; 48 on Red Comet 1v1), is under its `min_density`. Logged as `RAIDDEF off` and `SOLO_HUNT: off`.
 
