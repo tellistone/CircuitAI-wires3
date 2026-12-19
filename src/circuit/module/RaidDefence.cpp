@@ -1794,9 +1794,11 @@ void CRaidDefence::UpdateAnchors()
 			count[i] += (sites[i].pos.SqDistance2D(sites[j].pos) <= SQUARE(cfg.riotSpreadDist)) ? add : 0;
 		}
 	};
-	// The riots anchored and guarding at each site (MeasureSites), so none parks beside a guard
+	// The riots anchored and guarding at each site (MeasureSites), so none parks beside a guard. With riot_bmax each
+	// site is short against the bigger of its biggest raid and Bmax: one yardstick, so a raid's moves don't flip it
 	for (size_t i = 0; i < n; ++i) {
-		need[i] = sites[i].biggest - sites[i].cover - sites[i].comm - sites[i].riots;
+		const float biggest = cfg.isRiotBmax ? std::max(sites[i].biggest, threatBmax) : sites[i].biggest;
+		need[i] = biggest - sites[i].cover - sites[i].comm - sites[i].riots;
 		spread(i, sites[i].riotCount);
 	}
 	const int called = FindSite(call.post.siteId);
@@ -1830,10 +1832,11 @@ void CRaidDefence::UpdateAnchors()
 			continue;
 		}
 		if (isMove) {
+			auto earlyOf = [this](int i) { return ((i >= 0) && (sites[i].early < NONE_SEC)) ? sites[i].early : -1.f; };
 			circuit->DLOG("RAIDDEF anchor: %s %i to site #%i (from #%i) at (%.0f, %.0f); earliest raid there %.0f s, "
-					"at its own %.0f s", circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id,
-					sites[to].id, (own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z, sites[to].early,
-					(own >= 0) ? sites[own].early : -1.f);
+					"at its own %.0f s (-1: none)", circuit->GetTeamUnit(id)->GetCircuitDef()->GetDef()->GetName(), id,
+					sites[to].id, (own >= 0) ? sites[own].id : -1, sites[to].pos.x, sites[to].pos.z, earlyOf(to),
+					earlyOf(own));
 			anchors[id] = SAnchor{sites[to].id};
 		}
 		need[to] -= powerOf(id);

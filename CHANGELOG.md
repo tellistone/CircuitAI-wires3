@@ -22,6 +22,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   a raid reaches that site within `riot_stay_sec`, unless a raid reaches the better site sooner. Riots still don't go
   after raids. The `RAIDDEF anchor` line gives the earliest raid's time at both sites.
 
+- **Riots judge every site against one yardstick (`raid_defence.riot_bmax`, new; shipped true, default false).** A site
+  counted as short against the biggest raid reaching it within `horizon_sec`, or against Bmax (the biggest raid the
+  enemy could send) when none did. A site turned from short to held and back as a small raid came into the horizon or
+  left it, so about 1 riot move in 5 went back within 60 s to the site it had left. With `riot_bmax` a site is short
+  against the bigger of the two. In 30 games against raidrush on Red Comet, with `riot_stay_sec` 30: bounces 20 to 6
+  (of 119 and 123 moves), income +5.5 ± 2.3, mexes at 6 min +1.8 ± 0.9, metal lost to raiders -311 ± 183,
+  factories lost -0.3 ± 0.2.
+
 - **The AA turret picker guards units too (`aa_turret.mobile_value`, new; shipped 1.0, default 0).** A, a spot's
   worth, counted only the ally team's buildings within the turret's protect range. It now also counts every mobile
   unit of the ally team there (army, constructors, commanders, aircraft; one in a factory at its build progress), at
