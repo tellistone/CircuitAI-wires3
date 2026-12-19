@@ -81,6 +81,7 @@ void CTurretPicker::ReadConfig()
 	c.chokeEcon = turret.get("choke_econ", c.chokeEcon).asFloat();
 	c.chokeEnemy = turret.get("choke_enemy", c.chokeEnemy).asFloat();
 	c.chokeCap = turret.get("choke_cap", c.chokeCap).asFloat();
+	c.chokeShield = turret.get("choke_shield", c.chokeShield).asFloat();
 	c.protectRange = std::min(std::max(turret.get("protect_range", c.protectRange).asFloat(), 0.f), 1.f);
 	c.isAfterFlee = turret.get("after_flee", c.isAfterFlee).asBool();
 	c.afterFleeSince = turret.get("after_flee_since", c.afterFleeSince).asFloat();
@@ -614,11 +615,82 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 				worth.emplace(c, SWorth{config.choke, 0.f}).first->second.metal += config.chokeEnemy;
 			}
 		}
+		// turret.choke_shield: an enemy line choke shields the current line chokes behind it, those of the stretch of
+		// ground between the lines (neither side's held ground) it opens onto. It adds this x their C (before the cap),
+		// split among the enemy line chokes into that stretch by the traffic through each: the pass most of the enemy's
+		// routes to that stretch come by shields the most. Not for a choke on both lines (no ground between)
+		std::map<int, float> shield;  // enemy line choke -> its shield, before the cap
+		if ((config.chokeShield > 0.f) && !worth.empty()) {
+			const CRegionGraph& graph = chokeMap->GetGraph();
+			const std::vector<CRegionGraph::SRegion>& regions = graph.GetRegions();
+			auto isBetween = [&](int r) {
+				return (r >= 0) && !chokeMap->IsOurGround(r) && !chokeMap->IsEnemyGround(r);
+			};
+			std::vector<int> stretchOf(regions.size(), -1);  // region -> its stretch, -1: held ground
+			int stretchCount = 0;
+			for (int r0 = 0; r0 < (int)regions.size(); ++r0) {
+				if ((stretchOf[r0] >= 0) || !isBetween(r0)) {
+					continue;
+				}
+				std::vector<int> open = {r0};
+				stretchOf[r0] = stretchCount;
+				while (!open.empty()) {
+					const int r = open.back();
+					open.pop_back();
+					for (int k : regions[r].chokes) {
+						const int o = (chokes[k].regionA == r) ? chokes[k].regionB : chokes[k].regionA;
+						if (isBetween(o) && (stretchOf[o] < 0)) {
+							stretchOf[o] = stretchCount;
+							open.push_back(o);
+						}
+					}
+				}
+				++stretchCount;
+			}
+			auto stretchAt = [&](int c) {  // the stretch a line choke opens onto, -1: none (on both lines)
+				const int a = stretchOf[chokes[c].regionA], b = stretchOf[chokes[c].regionB];
+				return (a >= 0) ? a : b;
+			};
+			std::vector<float> behind(stretchCount, 0.f);  // the C of our line chokes onto each stretch
+			for (int c : line) {
+				const auto it = worth.find(c);
+				const int st = stretchAt(c);
+				if ((it != worth.end()) && (st >= 0)) {
+					behind[st] += it->second.metal;
+				}
+			}
+			std::vector<std::vector<int>> gates(stretchCount);  // the live enemy line chokes onto each stretch
+			for (int c : chokeMap->GetEnemyLine()) {
+				const int st = isLive(c) ? stretchAt(c) : -1;
+				if ((st >= 0) && (behind[st] > 0.f)) {
+					gates[st].push_back(c);
+				}
+			}
+			for (int st = 0; st < stretchCount; ++st) {
+				if (gates[st].empty()) {
+					continue;
+				}
+				const std::vector<float> parts = chokeMap->GetTrafficShares(gates[st]);
+				for (size_t i = 0; i < gates[st].size(); ++i) {
+					shield[gates[st][i]] = config.chokeShield * behind[st] * parts[i];
+				}
+			}
+		}
 		for (const auto& [c, w] : worth) {
 			const AIFloat3 pos = chokeMap->GetCellPos(chokes[c].centre);
 			if ((w.metal > 0.f) && (pos.SqDistance2D(centre) <= sqReach)) {
-				const float metal = (config.chokeCap > 0.f) ? std::min(w.metal, config.chokeCap) : w.metal;
-				g.raws.push_back({ground(pos), metal, CTurretValue::Kind::CHOKE, w.econ / w.metal});
+				// The cap holds the base and the shield each: a choke maxed out by choke_enemy still ranks by what it
+				// shields
+				const float base = (config.chokeCap > 0.f) ? std::min(w.metal, config.chokeCap) : w.metal;
+				const auto it = shield.find(c);
+				const float extra = (it == shield.end()) ? 0.f
+						: (config.chokeCap > 0.f) ? std::min(it->second, config.chokeCap) : it->second;
+				const float metal = base + extra;
+				if ((extra > 0.f) && circuit->IsDebugLog()) {
+					circuit->DLOG("TURRET choke_shield: enemy line choke %i at (%.0f, %.0f) C %.0f + shield %.0f",
+							chokes[c].id, pos.x, pos.z, base, extra);
+				}
+				g.raws.push_back({ground(pos), metal, CTurretValue::Kind::CHOKE, (base * w.econ / w.metal) / metal});
 			}
 		}
 	}

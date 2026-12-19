@@ -147,6 +147,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.choke` | `100` | Metal a choke of our current line or the enemy line in range adds (C). |
 | `turret.choke_econ` | `1.0` | A choke of our current line adds this × our economy to C: the cost of our and allied energy, pylons and factories on our held ground, split among the current line chokes by the traffic through each (evenly with no traffic). Mexes are left out; they steer the traffic. 0 = off. |
 | `turret.choke_enemy` | `400` | Metal a choke of the enemy line adds to C, on top of `turret.choke` (and of the economy share for a choke on both lines). |
+| `turret.choke_shield` | `0` | An enemy line choke adds this × the C of the current line chokes behind it (those onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by traffic; capped by `turret.choke_cap` on its own. 0 = off. Shipped `0.5`. |
 | `turret.choke_cap` | `1000` | The most C one choke carries, before depth and halving, so the busiest pass doesn't soak up every turret. 0 = no cap. |
 | `turret.choke_depth` | `1.0` | C × (1 − this × the choke's distance ÷ range). At 1, a choke is worth all of its C right under the turret and nothing at the edge of its range; at 0, the same anywhere in range. A tower covering the choke halves its C for the next by as much: fully when it stands on it, by a quarter when the choke is halfway out at 1. |
 | `turret.not_defence` | `["staticheavyarty", "zenith", "mahlazer", "starlight_satellite", "raveparty", "staticnuke", "staticantinuke"]` | Armed statics that defend nothing in the field: Big Bertha, Zenith, Starlight and its Glint, Disco Rave Party, Trinity and the Antinuke. They never cover a target, and the callers don't count them as a defence or as allied power. Claw mines and missiles are left out the same way, by their `mobilebuilding` mark. |
@@ -404,7 +405,13 @@ cost:
   choke adds `turret.choke_econ` × our economy (the cost of our and allied energy, pylons and factories on our
   held ground), split among the current line's chokes by the traffic field across each one's line: the enemy's routes
   to what we hold show which pass shuts it in, a base one region back or behind two passes too. An enemy line choke
-  adds `turret.choke_enemy`; a choke on both lines adds both. The whole is capped at `turret.choke_cap` and × (1 −
+  adds `turret.choke_enemy`; a choke on both lines adds both. With `turret.choke_shield`, an enemy line choke also
+  adds that × the C (before the cap) of the current line chokes behind it: those onto the same stretch of ground
+  between the lines (regions neither side holds, joined through their chokes), split among the enemy line chokes onto
+  that stretch by the traffic across each. So the pass that would shut off three of our line chokes counts about three
+  times one that shuts off a single one. A choke on both lines has no ground between and gets none. The shield is
+  capped at `turret.choke_cap` on its own, so a choke `choke_enemy` already maxes out still ranks by what it shields.
+  The rest is capped at `turret.choke_cap` and × (1 −
   `turret.choke_depth` × its distance ÷ range). A choke gets none until it has settled after a graph rebuild, or while
   enemy artillery is on it, as choke defence waits; its part of the economy isn't moved onto the others. A spot that
   counts a choke's economy doesn't count the same economy buildings in A again: A keeps only what is left over. One choke's worth at most. Every other target counts in full anywhere in range, so without the depth a

@@ -647,6 +647,7 @@
 	"choke_econ": 0.5,   // our line: + this × our economy, split by traffic through each line choke; 0 = off
 	"choke_enemy": 1000,  // enemy line: + this flat metal
 	"choke_cap": 1000,   // most C one choke can carry; 0 = no cap
+	"choke_shield": 0.5,  // an enemy line choke adds this x the C of our line chokes behind it (onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by traffic; capped by choke_cap on its own; 0 = off
 	"choke_depth": 1.0,  // C × (1 − this × distance ÷ range); 0 = flat anywhere in range	"openness": {"bands": [0.35, 0.65, 0.05]},  // [<chokepointed below>, <open above>, <margin around them>]
         "not_defence": ["staticheavyarty", "zenith", "mahlazer", "starlight_satellite", "raveparty", "staticnuke", "staticantinuke"],  // Big Bertha, Zenith, Starlight and its Glint, Disco Rave Party, Trinity, Antinuke
 	"choke": 100,  // metal a choke of our current line (or the enemy line) in range adds (C)

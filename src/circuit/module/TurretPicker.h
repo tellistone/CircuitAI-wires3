@@ -59,7 +59,8 @@ struct STurretOrder {
  *   C, turret.choke when a choke of our current line or the enemy line has its middle in range; a current line
  *      choke adds turret.choke_econ x our economy (energy, pylons, factories on our held ground) split among the
  *      current line's chokes by the traffic through each, an enemy line choke turret.choke_enemy (one on both lines, both),
- *      at most turret.choke_cap, none for a choke not settled or with enemy artillery on it;
+ *      at most turret.choke_cap, none for a choke not settled or with enemy artillery on it; an enemy line choke also
+ *      turret.choke_shield x the C of the current line chokes behind it (CTurretPicker::Gather), capped on its own;
  *      x (1 - turret.choke_depth x its distance / range): worth the most on the choke, so a turret stands at it, not
  *      just reaching it with its outer range
  * each one the def hits, in a clear line of fire (high-arc: any), and halved for every tower of ours or an ally's,
@@ -91,6 +92,9 @@ public:
 		float chokeEcon = 1.f;  // x our economy, split among the current line chokes by traffic, added to C
 		float chokeEnemy = 400.f;  // metal an enemy line choke adds to C
 		float chokeCap = 1000.f;  // the most C one choke carries; 0 = no cap
+		// An enemy line choke adds this x the C of the current line chokes behind it (onto the same stretch between
+		// the lines), split among that stretch's enemy line chokes by traffic; capped by chokeCap on its own. 0 = off
+		float chokeShield = 0.f;
 		// Armed statics that defend nothing in the field: no tower covering a target, nor a defence to the callers
 		std::vector<CCircuitDef*> notDefence;
 		// Callers (CBuilderManager::UpdateTurrets)

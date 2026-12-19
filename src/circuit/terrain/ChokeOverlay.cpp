@@ -324,7 +324,7 @@ bool CChokeOverlay::SetTurretValue(const std::string& key, const std::string& va
 		{"ally", &c.ally}, {"protect_range", &c.protectRange}, {"enemy", &c.enemy}, {"front", &c.front},
 		{"view", &c.view},
 		{"height", &c.height}, {"choke", &c.choke}, {"choke_depth", &c.chokeDepth}, {"choke_econ", &c.chokeEcon},
-		{"choke_enemy", &c.chokeEnemy}, {"choke_cap", &c.chokeCap},
+		{"choke_enemy", &c.chokeEnemy}, {"choke_cap", &c.chokeCap}, {"choke_shield", &c.chokeShield},
 		{"enemy_reach", &c.enemyReach}, {"ally_radius", &c.allyRadius}, {"cooldown", &c.cooldown},
 		{"share", circuit->GetMilitaryManager()->GetTurretShare()}, {"after_flee_since", &c.afterFleeSince}, {"defended_radius", &c.defendedRadius},
 		{"short_choke_reach", &c.shortChokeReach}, {"enemy_line_reach", &c.enemyLineReach},

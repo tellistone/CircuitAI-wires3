@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
+  `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat
+  `choke_enemy`. An enemy line choke now also adds `choke_shield` x the C of the current line chokes behind it (those
+  onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by the traffic
+  across each. The shield has its own `choke_cap`, so a choke already at the cap still ranks by what it shields.
+  `choke_overlay set choke_shield` changes it live; DLOG `TURRET choke_shield` lines show it per order.
+
 - **The creep can step out from a mex as well as a turret (behaviour.json `turret.creep_mex`, new; shipped true,
   default false).** A creep step started from our finished ground turret nearest the lane's target. With
   `creep_mex` our finished mexes are anchors too: the nearest of either (in the lane's two regions first) is the
