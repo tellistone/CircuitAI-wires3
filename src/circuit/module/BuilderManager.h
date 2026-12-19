@@ -73,8 +73,8 @@ public:
 	// mex board on, only for danger, a NOW job or a stall fix (MakeUrgentTask). Else by direction (IsJobForward), on
 	// the walk left by its cost map (economy.builder_jobs): forward, a job of the same kind nearer than switch_forward x
 	// the current one, or of another kind that rates under switch_other x it; back, the same kind nearer than switch x
-	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut off.
-	// Never from a big frame (big_assist) to another job of its def
+	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut
+	// off. Never from a big frame (big_assist) to another job of its def
 	IUnitTask* MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current);
 	// economy.builder_jobs.big_assist: a static costing that much metal or more is never started twice at once, builders
 	// help the one under way. For such a def: our job of this type, queued or under way; an allied AI's escalation
@@ -779,7 +779,9 @@ private:
 	void UpdateIdle();
 	void UpdateBuild();
 	void UpdateEscort();
-	void UpdateBigFrames();  // builder_jobs.big_assist: repair jobs for big frames, every 3 s
+	// builder_jobs.big_assist, every 3 s: repair jobs for big frames; our unplaced jobs of a type with a frame up are
+	// dropped
+	void UpdateBigFrames();
 	// big_assist: a big frame or job (pos) with none of our builders on it, in enemy-held ground and under enemy weapons,
 	// as a builder's pick skips a job. Influence alone (it spreads far past weapon reach) left a frame out while the new
 	// one's site, tested by threat alone, went up beside it

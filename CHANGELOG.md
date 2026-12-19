@@ -10,7 +10,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Builders help an ally's big static at HIGH priority, and at any range for a type with the attribute
   `big_assist_any` (behaviour.json, new; no type has it shipped).** An ally's nanoframe of a `builder_jobs.big_assist`
   static (1000 metal or more) within `big_assist_ally` of our base got a NORMAL repair job for our builders. It is
-  HIGH now, and raised to HIGH if it was lower. A type with `big_assist_any` counts at any range, even with
+  HIGH now, and raised to HIGH if it was lower; NORMAL while a frame of ours of its type is up too, so two allies'
+  builders don't cross over to each other's frame. A type with `big_assist_any` counts at any range, even with
   `big_assist_ally` 0: no second one of ours is started while an ally builds one anywhere, and our builders go to help.
 
 - **Raid defence and the solo hunt can stay off on crowded maps (`raid_defence.min_density`,
@@ -1015,6 +1016,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     is never reclaimed.
   - A constructor within build range of a big job's frame or site is no longer taken off it by the turret picker or an
     escort, and a constructor on a big frame never switches to another job of the same type.
+  - A job of ours queued before a frame of its type went up could still be placed beside it: the frame of an ally
+    that queued the same type in the same second (seen in a 2v2 test), or ours that lost its job. The job is now
+    dropped once such a frame is up, and its builders go to the frame.
   - Escalation mode no longer starts a superweapon or Singularity while one is under way.
   - A big frame or job with none of our builders on it is left out (no help, a new one may start) only in enemy-held
     ground that is also under enemy weapons (threat over 1), as a builder's job pick skips it. Influence alone spreads

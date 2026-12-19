@@ -2075,9 +2075,13 @@ void CBuilderManager::UpdateBigFrames()
 	// builder_jobs.big_assist: a frame of a big static not lost to the enemy (IsBigLost) with no job of ours gets a
 	// repair job, which our builders pick: ours (NORMAL: its builders died, its job timed out, its builder was taken off
 	// it as it started it and no job holds its site), or an ally's within big_assist_ally of our base, or anywhere for a
-	// type with the big_assist_any attribute (HIGH, and raised to it if lower, as when escalation ends)
+	// type with the big_assist_any attribute (HIGH, raised to it if lower, as when escalation ends; NORMAL while a
+	// frame of ours of its type stands too, so the builders of two allies don't cross over to each other's)
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
+	std::set<CCircuitDef::Id> ownDefs;  // a frame of ours stands
+	std::set<CCircuitDef::Id> frameDefs;  // a frame of ours or an ally's that counts stands
+	std::vector<CAllyUnit*> allyFrames;
 	circuit->UpdateFriendlyUnits();
 	for (const auto& kv : circuit->GetFriendlyUnits()) {
 		CAllyUnit* au = kv.second;
@@ -2087,16 +2091,54 @@ void CBuilderManager::UpdateBigFrames()
 		}
 		const AIFloat3& pos = au->GetPos(frame);
 		CCircuitUnit* own = circuit->GetTeamUnit(au->GetId());
-		if (((own != nullptr) && (repairedUnits.find(au->GetId()) != repairedUnits.end())) || IsBigLost(nullptr, pos)) {
-			continue;
-		}
 		if (own != nullptr) {
-			if ((unfinishedUnits.find(own) == unfinishedUnits.end()) && (reclaimedUnits.find(own) == reclaimedUnits.end())) {
+			if (reclaimedUnits.find(own) != reclaimedUnits.end()) {
+				continue;
+			}
+			auto itu = unfinishedUnits.find(own);
+			auto itr = repairedUnits.find(au->GetId());
+			const IBuilderTask* job = (itu != unfinishedUnits.end()) ? itu->second
+					: (itr != repairedUnits.end()) ? itr->second : nullptr;
+			if (IsBigLost(job, pos)) {
+				continue;
+			}
+			ownDefs.insert(udef->GetId());
+			frameDefs.insert(udef->GetId());
+			if (job == nullptr) {
 				EnqueueRepair(IBuilderTask::Priority::NORMAL, own);
 			}
-		} else if ((basePos.SqDistance2D(pos) <= SQUARE(bigAllyRange)) || udef->IsAttrBigAny()) {
-			GetFrameRepair(au, IBuilderTask::Priority::HIGH);
+		} else if (((basePos.SqDistance2D(pos) <= SQUARE(bigAllyRange)) || udef->IsAttrBigAny())
+			&& !IsBigLost(nullptr, pos))
+		{
+			frameDefs.insert(udef->GetId());
+			allyFrames.push_back(au);
 		}
+	}
+	for (CAllyUnit* au : allyFrames) {
+		const bool isOursToo = ownDefs.find(au->GetCircuitDef()->GetId()) != ownDefs.end();
+		IBuilderTask* task = GetFrameRepair(au, isOursToo ? IBuilderTask::Priority::NORMAL
+				: IBuilderTask::Priority::HIGH);
+		if (isOursToo && (task->GetPriority() == IBuilderTask::Priority::HIGH)) {
+			task->ChangePriority(IBuilderTask::Priority::NORMAL);  // ours went up after it
+		}
+	}
+	// A job of ours not placed yet, queued before the frame stood (an ally's, or ours that lost its job), would start a
+	// second one beside it: dropped, its builders help the frame
+	std::vector<IBuilderTask*> dropJobs;
+	for (IBuilderTask::BuildType type : {IBuilderTask::BuildType::ENERGY, IBuilderTask::BuildType::BIG_GUN}) {
+		for (IBuilderTask* task : GetTasks(type)) {
+			if ((task->GetTarget() == nullptr) && (task->GetBuildDef() != nullptr)
+				&& (frameDefs.find(task->GetBuildDef()->GetId()) != frameDefs.end()))
+			{
+				dropJobs.push_back(task);
+			}
+		}
+	}
+	for (IBuilderTask* task : dropJobs) {
+		circuit->DLOG("BIG_ASSIST: drop the %s job at (%.0f, %.0f), %i builders: a frame of it stands",
+				task->GetBuildDef()->GetDef()->GetName(), task->GetPosition().x, task->GetPosition().z,
+				static_cast<int>(task->GetAssignees().size()));
+		AbortTask(task);
 	}
 }
 
