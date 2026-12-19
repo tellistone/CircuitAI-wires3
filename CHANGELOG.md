@@ -7,6 +7,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **An anchored riot stays at a site a raid is about to reach (`raid_defence.riot_stay_sec`, new; shipped 30, default
+  0 = off).** A riot judged its own site without itself every second and moved to any site of a better tier (riotless
+  with a bare constructor, short, riotless and uncovered), held only by a tracked raid making for its own site within
+  `horizon_sec`. The called commander counts as a riot at its site from the call on, and a site with no raid coming
+  counts as short against Bmax: a commander called from a frontline site to a factory a raid was closing on made the
+  factory look held and the frontline riotless, so the factory's riot could swap places with the commander.
+  Now it also stays while its own site is short without it and the called commander (a call counts the riots in) and
+  a raid reaches that site within `riot_stay_sec`, unless a raid reaches the better site sooner. Riots still don't go
+  after raids. The `RAIDDEF anchor` line gives the earliest raid's time at both sites.
+
 - **The AA turret picker guards units too (`aa_turret.mobile_value`, new; shipped 1.0, default 0).** A, a spot's
   worth, counted only the ally team's buildings within the turret's protect range. It now also counts every mobile
   unit of the ally team there (army, constructors, commanders, aircraft; one in a factory at its build progress), at
