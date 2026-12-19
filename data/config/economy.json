@@ -113,6 +113,10 @@
 
 	// Metal excess to income ratio, -1 to disable
 	"excess": -1.0,
+        // mex_front bias and comm_bias: a number, or a density curve [[<density>, <bias>], ...] that gives the bias at
+        // the map player density (x as response.json density_curve: map area in 512-elmo squares / 2 / allied team
+        // size, 16x16 1v1 = 128, 8x8 5v5 = 6.4), linear between points, flat beyond the ends; clamped to [-0.9, 0.9].
+        // e.g. "bias": [[6, 0.2], [128, 0.6]]. comm_bias missing = bias
         "mex_front": {"bias": 0.5, "comm_bias": 0.9,  "clusters": 3, "started": 0.3},
 
         // Constructor reclaim jobs.
