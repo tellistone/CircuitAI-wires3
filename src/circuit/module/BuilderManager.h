@@ -73,16 +73,22 @@ public:
 	// mex board on, only for danger, a NOW job or a stall fix (MakeUrgentTask). Else by direction (IsJobForward), on
 	// the walk left by its cost map (economy.builder_jobs): forward, a job of the same kind nearer than switch_forward x
 	// the current one, or of another kind that rates under switch_other x it; back, the same kind nearer than switch x
-	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut off
+	// and not within commit_sec of arrival, another kind only if NOW or a stall fix. Any job if the current one is cut
+	// off. Never from a big frame (big_assist) to another job of its def
 	IUnitTask* MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* current);
 	// economy.builder_jobs.big_assist: a static costing that much metal or more is never started twice at once, builders
 	// help the one under way. For such a def: our job of this type, queued or under way; an allied AI's escalation
 	// claim on the singu; or a frame of it, ours or an ally's within big_assist_ally of our base (any range with our
-	// builders on it). With none of our builders on it, nothing in enemy-held ground counts
+	// builders on it, or for a type with the big_assist_any attribute). Not one lost to the enemy (IsBigLost)
 	bool IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType type);
+	// Not a Zero-K mobilebuilding: the terraunit is a terraform's placeholder at a nominal 100000 metal
 	bool IsBigDef(const CCircuitDef* cdef) const {
-		return (bigAssistCost > 0.f) && !cdef->IsMobile() && (cdef->GetCostM() >= bigAssistCost);
+		return (bigAssistCost > 0.f) && !cdef->IsMobile() && !cdef->IsMobileBuilding()
+			&& (cdef->GetCostM() >= bigAssistCost);
 	}
+	// At work on a big static (big_assist): its job's frame or site within build range. The turret picker and escorts
+	// leave it there
+	bool IsAtBigWork(CCircuitUnit* unit) const;
 	// A job at jobPos is no nearer our base than unit is now, give or take its build range
 	bool IsJobForward(CCircuitUnit* unit, const springai::AIFloat3& jobPos) const;
 	// economy.builder_jobs.chain: a builder whose job ends takes its next job in the same frame (AssignNext), not on
@@ -411,7 +417,7 @@ public:
 	bool PromoteTurretJob(const springai::AIFloat3& centre, float radius, IBuilderTask::Priority priority);
 	// What the turret account must hold for a creep order from defs: turret.creep_budget x the dearest; < 0 if none
 	float GetCreepCost(const std::vector<CCircuitDef*>& defs) const;
-	// Not player-led, retreating, morphing, on a defence job or on a HIGH or NOW one
+	// Not player-led, retreating, morphing, on a defence job, on a HIGH or NOW one, or at work on a big static
 	bool IsTurretFree(CCircuitUnit* unit) const;
 	// A static defence of ours or an ally's (a nanoframe or a queued job of ours too) within radius of centre, of a
 	// kind canHit accepts; outPos its position
@@ -773,7 +779,17 @@ private:
 	void UpdateIdle();
 	void UpdateBuild();
 	void UpdateEscort();
-	void UpdateBigFrames();  // builder_jobs.big_assist: repair jobs for big frames, every 3 s
+	// builder_jobs.big_assist, every 3 s: repair jobs for big frames; our unplaced jobs of a type with a frame up are
+	// dropped
+	void UpdateBigFrames();
+	// big_assist: a big frame or job (pos) with none of our builders on it, in enemy-held ground and under enemy weapons,
+	// as a builder's pick skips a job. Influence alone (it spreads far past weapon reach) left a frame out while the new
+	// one's site, tested by threat alone, went up beside it
+	bool IsBigLost(const IBuilderTask* job, const springai::AIFloat3& pos) const;
+	// A big frame (big_assist) our builder started off its job (taken off it as it started it, gone idle): the queued
+	// job of its def whose site it stands on takes it, its builders repair it; with none, UpdateBigFrames gives it a
+	// repair job. Reclaimed (or left), it kept that job's site taken, and the job's next builder started another beside it
+	void LinkSiteJob(CCircuitUnit* frame);
 
 	Handlers2 createdHandler;
 	Handlers1 finishedHandler;

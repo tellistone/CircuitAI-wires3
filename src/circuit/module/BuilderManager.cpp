@@ -675,6 +675,9 @@ int CBuilderManager::UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder)
 
 	IUnitTask* task = builder->GetTask();
 	if ((task == nullptr) || task->GetType() != IUnitTask::Type::BUILDER) {
+		if (unit->GetUnit()->IsBeingBuilt() && IsBigDef(unit->GetCircuitDef())) {
+			LinkSiteJob(unit);  // its builder left the job as it started it (idle, a retreat, a fight)
+		}
 		return 0; //signaling: OK
 	}
 
@@ -697,6 +700,8 @@ int CBuilderManager::UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder)
 			// FIXME: DEBUG
 			taskB->UpdateTarget(unit);
 			unfinishedUnits[unit] = taskB;
+		} else if (IsBigDef(unit->GetCircuitDef())) {
+			LinkSiteJob(unit);  // its builder was taken off the job as it started it: not reclaimed
 		} else {
 			// reclaim lost unit
 			AssignTask(builder, EnqueueReclaim(IBuilderTask::Priority::HIGH, unit));
@@ -1981,13 +1986,8 @@ bool CBuilderManager::IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType t
 	if (!IsBigDef(cdef)) {
 		return false;
 	}
-	// With none of our builders on it, nothing in enemy-held ground counts
-	CInfluenceMap* inflMap = circuit->GetInflMap();
-	auto isHeld = [inflMap](const IBuilderTask* job, const AIFloat3& pos) {
-		return ((job != nullptr) && !job->GetAssignees().empty()) || (inflMap->GetInfluenceAt(pos) >= -INFL_EPS);
-	};
 	for (IBuilderTask* task : buildTasks[static_cast<IBuilderTask::BT>(type)]) {
-		if ((task->GetBuildDef() == cdef) && isHeld(task, task->GetPosition())) {
+		if ((task->GetBuildDef() == cdef) && !IsBigLost(task, task->GetPosition())) {
 			return true;
 		}
 	}
@@ -1998,8 +1998,8 @@ bool CBuilderManager::IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType t
 	{
 		return true;
 	}
-	// A frame of it: ours, or an ally's within big_assist_ally of our base or with our builders on it. Its job (ours)
-	// or repair job (UpdateBigFrames makes one) is where our builders help
+	// A frame of it: ours, or an ally's within big_assist_ally of our base (anywhere with the big_assist_any attribute)
+	// or with our builders on it. Its job (ours) or repair job (UpdateBigFrames makes one) is where our builders help
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
 	circuit->UpdateFriendlyUnits();
 	for (const auto& kv : circuit->GetFriendlyUnits()) {
@@ -2018,46 +2018,127 @@ bool CBuilderManager::IsBigUnderWay(CCircuitDef* cdef, IBuilderTask::BuildType t
 				: (itr != repairedUnits.end()) ? itr->second : nullptr;
 		const AIFloat3& pos = au->GetPos(frame);
 		if ((own == nullptr) && ((job == nullptr) || job->GetAssignees().empty())
-			&& (basePos.SqDistance2D(pos) > SQUARE(bigAllyRange)))
+			&& (basePos.SqDistance2D(pos) > SQUARE(bigAllyRange)) && !udef->IsAttrBigAny())
 		{
 			continue;  // an ally's, beyond our builders' walk
 		}
-		if (isHeld(job, pos)) {
+		if (!IsBigLost(job, pos)) {
 			return true;
 		}
 	}
 	return false;
 }
 
+bool CBuilderManager::IsBigLost(const IBuilderTask* job, const AIFloat3& pos) const
+{
+	return ((job == nullptr) || job->GetAssignees().empty())
+		&& (circuit->GetInflMap()->GetInfluenceAt(pos) < -INFL_EPS)
+		&& (circuit->GetThreatMap()->GetAllThreatAt(pos) > THREAT_MIN);
+}
+
+bool CBuilderManager::IsAtBigWork(CCircuitUnit* unit) const
+{
+	const IUnitTask* task = unit->GetTask();
+	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::BUILDER)) {
+		return false;
+	}
+	const IBuilderTask* taskB = static_cast<const IBuilderTask*>(task);
+	CCircuitDef* bdef = taskB->GetBuildDef();
+	if ((bdef == nullptr) || !IsBigDef(bdef)) {
+		return false;
+	}
+	const float range = unit->GetCircuitDef()->GetBuildDistance() + bdef->GetRadius();
+	return unit->GetPos(circuit->GetLastFrame()).SqDistance2D(taskB->GetPosition()) <= SQUARE(range);
+}
+
+void CBuilderManager::LinkSiteJob(CCircuitUnit* frame)
+{
+	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
+		for (IBuilderTask* task : tasks) {
+			if ((task->GetTarget() == nullptr) && (task->GetBuildType() != IBuilderTask::BuildType::REPAIR)
+				&& (task->GetBuildDef() != nullptr) && (*task->GetBuildDef() == *frame->GetCircuitDef())
+				&& task->IsEqualBuildPos(frame))
+			{
+				circuit->DLOG("BIG_ASSIST: %s #%i started off its job, the job on its site takes it", frame->GetCircuitDef()->GetDef()->GetName(), frame->GetId());
+				task->UpdateTarget(frame);
+				unfinishedUnits[frame] = task;
+				return;
+			}
+		}
+	}
+	circuit->DLOG("BIG_ASSIST: %s #%i started off its job, no job on its site: a repair job comes", frame->GetCircuitDef()->GetDef()->GetName(), frame->GetId());
+}
+
 void CBuilderManager::UpdateBigFrames()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
-	// builder_jobs.big_assist: a frame of a big static on safe ground with no job of ours gets a repair job, which our
-	// builders pick: ours (its builders died, its job timed out), or an ally's within big_assist_ally of our base
+	// builder_jobs.big_assist: a frame of a big static not lost to the enemy (IsBigLost) with no job of ours gets a
+	// repair job, which our builders pick: ours (NORMAL: its builders died, its job timed out, its builder was taken off
+	// it as it started it and no job holds its site), or an ally's within big_assist_ally of our base, or anywhere for a
+	// type with the big_assist_any attribute (HIGH, raised to it if lower, as when escalation ends; NORMAL while a
+	// frame of ours of its type stands too, so the builders of two allies don't cross over to each other's)
 	const int frame = circuit->GetLastFrame();
-	CInfluenceMap* inflMap = circuit->GetInflMap();
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
+	std::set<CCircuitDef::Id> ownDefs;  // a frame of ours stands
+	std::set<CCircuitDef::Id> frameDefs;  // a frame of ours or an ally's that counts stands
+	std::vector<CAllyUnit*> allyFrames;
 	circuit->UpdateFriendlyUnits();
 	for (const auto& kv : circuit->GetFriendlyUnits()) {
 		CAllyUnit* au = kv.second;
 		const CCircuitDef* udef = au->GetCircuitDef();
-		if ((udef == nullptr) || !IsBigDef(udef) || (repairedUnits.find(au->GetId()) != repairedUnits.end())
-			|| !au->GetUnit()->IsBeingBuilt())
-		{
+		if ((udef == nullptr) || !IsBigDef(udef) || !au->GetUnit()->IsBeingBuilt()) {
 			continue;
 		}
 		const AIFloat3& pos = au->GetPos(frame);
-		if (inflMap->GetInfluenceAt(pos) < -INFL_EPS) {
-			continue;
-		}
 		CCircuitUnit* own = circuit->GetTeamUnit(au->GetId());
 		if (own != nullptr) {
-			if ((unfinishedUnits.find(own) == unfinishedUnits.end()) && (reclaimedUnits.find(own) == reclaimedUnits.end())) {
+			if (reclaimedUnits.find(own) != reclaimedUnits.end()) {
+				continue;
+			}
+			auto itu = unfinishedUnits.find(own);
+			auto itr = repairedUnits.find(au->GetId());
+			const IBuilderTask* job = (itu != unfinishedUnits.end()) ? itu->second
+					: (itr != repairedUnits.end()) ? itr->second : nullptr;
+			if (IsBigLost(job, pos)) {
+				continue;
+			}
+			ownDefs.insert(udef->GetId());
+			frameDefs.insert(udef->GetId());
+			if (job == nullptr) {
 				EnqueueRepair(IBuilderTask::Priority::NORMAL, own);
 			}
-		} else if (basePos.SqDistance2D(pos) <= SQUARE(bigAllyRange)) {
-			GetFrameRepair(au, IBuilderTask::Priority::NORMAL);
+		} else if (((basePos.SqDistance2D(pos) <= SQUARE(bigAllyRange)) || udef->IsAttrBigAny())
+			&& !IsBigLost(nullptr, pos))
+		{
+			frameDefs.insert(udef->GetId());
+			allyFrames.push_back(au);
 		}
+	}
+	for (CAllyUnit* au : allyFrames) {
+		const bool isOursToo = ownDefs.find(au->GetCircuitDef()->GetId()) != ownDefs.end();
+		IBuilderTask* task = GetFrameRepair(au, isOursToo ? IBuilderTask::Priority::NORMAL
+				: IBuilderTask::Priority::HIGH);
+		if (isOursToo && (task->GetPriority() == IBuilderTask::Priority::HIGH)) {
+			task->ChangePriority(IBuilderTask::Priority::NORMAL);  // ours went up after it
+		}
+	}
+	// A job of ours not placed yet, queued before the frame stood (an ally's, or ours that lost its job), would start a
+	// second one beside it: dropped, its builders help the frame
+	std::vector<IBuilderTask*> dropJobs;
+	for (IBuilderTask::BuildType type : {IBuilderTask::BuildType::ENERGY, IBuilderTask::BuildType::BIG_GUN}) {
+		for (IBuilderTask* task : GetTasks(type)) {
+			if ((task->GetTarget() == nullptr) && (task->GetBuildDef() != nullptr)
+				&& (frameDefs.find(task->GetBuildDef()->GetId()) != frameDefs.end()))
+			{
+				dropJobs.push_back(task);
+			}
+		}
+	}
+	for (IBuilderTask* task : dropJobs) {
+		circuit->DLOG("BIG_ASSIST: drop the %s job at (%.0f, %.0f), %i builders: a frame of it stands",
+				task->GetBuildDef()->GetDef()->GetName(), task->GetPosition().x, task->GetPosition().z,
+				static_cast<int>(task->GetAssignees().size()));
+		AbortTask(task);
 	}
 }
 
@@ -2093,6 +2174,12 @@ IUnitTask* CBuilderManager::MakeSwitchTask(CCircuitUnit* unit, IBuilderTask* cur
 		return (task == current) ? nullptr : task;  // a fight, a wait: always
 	}
 	IBuilderTask* next = static_cast<IBuilderTask*>(task);
+	// builder_jobs.big_assist: never from a big frame (ours or an ally's) to another job of its def: finish one first
+	if ((next->GetBuildDef() != nullptr) && (next->GetBuildDef() == current->GetBuildDef()) && IsBigDef(next->GetBuildDef())
+		&& ((current->GetTarget() != nullptr) || (current->GetBuildType() == IBuilderTask::BuildType::REPAIR)))
+	{
+		return nullptr;
+	}
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const bool isUrgent = (next->GetPriority() == IBuilderTask::Priority::NOW) || economyMgr->IsStallFix(next);
 	const bool isForward = IsJobForward(unit, next->GetPosition());
@@ -2636,13 +2723,17 @@ IBuilderTask* CBuilderManager::StartEscalation(int kind)
 		if (superDef == nullptr) {
 			return nullptr;
 		}
+		if (IsBigUnderWay(superDef, IBuilderTask::BuildType::BIG_GUN)) {
+			return nullptr;  // builder_jobs.big_assist: one stuck here (not lost) still counts; the next update dices again
+		}
 		if (militaryMgr->IsEscalationFront(superDef)) {
 			project.isFrontStale = false;  // retried once as the rest
 		}
 		return EnqueueBigGun(IBuilderTask::Priority::NOW, superDef, militaryMgr->GetEscalationSuperPos(superDef, isFrontOk));
 	}
 	CCircuitDef* singuDef = militaryMgr->GetEscalationSingu();
-	return ((singuDef == nullptr) || !singuDef->IsAvailable(circuit->GetLastFrame())) ? nullptr
+	return ((singuDef == nullptr) || !singuDef->IsAvailable(circuit->GetLastFrame())
+			|| IsBigUnderWay(singuDef, IBuilderTask::BuildType::ENERGY)) ? nullptr
 			: circuit->GetEconomyManager()->EnqueueEscalationEnergy(singuDef);
 }
 
@@ -2941,7 +3032,8 @@ void CBuilderManager::UpdateEscort()
 				if ((curTask->GetPriority() == IBuilderTask::Priority::NOW)
 					|| (static_cast<int>(curTask->GetPriority()) > escort.maxPriority)
 					|| (taskB->GetBuildType() == IBuilderTask::BuildType::REPAIR)
-					|| (taskB->GetBuildType() == IBuilderTask::BuildType::GUARD))
+					|| (taskB->GetBuildType() == IBuilderTask::BuildType::GUARD)
+					|| IsAtBigWork(worker))
 				{
 					continue;
 				}
@@ -3929,7 +4021,7 @@ bool CBuilderManager::IsTurretFree(CCircuitUnit* unit) const
 		case IUnitTask::Type::BUILDER: {
 			const IBuilderTask* taskB = static_cast<const IBuilderTask*>(task);
 			return (taskB->GetBuildType() != IBuilderTask::BuildType::DEFENCE)
-				&& (taskB->GetPriority() < IBuilderTask::Priority::HIGH);
+				&& (taskB->GetPriority() < IBuilderTask::Priority::HIGH) && !IsAtBigWork(unit);
 		}
 		default: {
 			return false;  // player-led, retreating, fighting

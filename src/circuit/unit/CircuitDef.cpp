@@ -59,6 +59,7 @@ CCircuitDef::AttrName CCircuitDef::attrNames = {
 	{"light_plant",  CCircuitDef::AttrType::LIGHT_PLANT},
 	{"always_melee", CCircuitDef::AttrType::ALWAYS_MELEE},
 	{"no_raid_defence", CCircuitDef::AttrType::NO_RAID_DEF},
+	{"big_assist_any",  CCircuitDef::AttrType::BIG_ANY},
 };
 CCircuitDef::FireName CCircuitDef::fireNames = {
 	{"hold",   CCircuitDef::FireType::HOLD},
