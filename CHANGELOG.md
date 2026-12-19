@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Builders help an ally's big static at HIGH priority, and at any range for a type with the attribute
+  `big_assist_any` (behaviour.json, new; no type has it shipped).** An ally's nanoframe of a `builder_jobs.big_assist`
+  static (1000 metal or more) within `big_assist_ally` of our base got a NORMAL repair job for our builders. It is
+  HIGH now, and raised to HIGH if it was lower. A type with `big_assist_any` counts at any range, even with
+  `big_assist_ally` 0: no second one of ours is started while an ally builds one anywhere, and our builders go to help.
+
 - **Raid defence and the solo hunt can stay off on crowded maps (`raid_defence.min_density`,
   `solo_hunt.min_density`, new; shipped 13, default 0 = never).** Each is off from the start when the map player density, as
   `density_curve` in response.json reads it (the map's area per player of the ally team: width/64 x height/64 x 0.5 /
@@ -1000,6 +1006,22 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     backs off from a heavy that closes in. Before, it shot from wherever it stood. With no such spot it still does.
 
 ### Fixed
+
+- **A big static (`builder_jobs.big_assist`) is no longer started a second time beside its own half-built frame.**
+  - A constructor could be taken off a Singularity or fusion job in the frame it placed it: by the turret picker, an
+    escort, a retreat, going idle. The engine still made the nanoframe, which then matched no job, so it was
+    reclaimed as a lost unit. Its site stayed taken, and the job's next constructor started it again up to 700 elmos
+    away. Such a frame now goes to the queued job of its type whose site it stands on (or else gets a repair job) and
+    is never reclaimed.
+  - A constructor within build range of a big job's frame or site is no longer taken off it by the turret picker or an
+    escort, and a constructor on a big frame never switches to another job of the same type.
+  - Escalation mode no longer starts a superweapon or Singularity while one is under way.
+  - A big frame or job with none of our builders on it is left out (no help, a new one may start) only in enemy-held
+    ground that is also under enemy weapons (threat over 1), as a builder's job pick skips it. Influence alone spreads
+    well past weapon reach: a frame dropped out while the new one's site, checked against threat only, went up beside
+    it.
+  - A terraform's terraunit (nominally 100000 metal) counted as a big static, so an ally's terraform near our base got
+    a repair job and drew our builders. It is left out.
 
 - **Nano towers no longer sit out a factory's new unit for about 3 s** (`nano.hand_off`). A factory starts its next
   unit only once the last one has left the pad, often 0.5 to 1.5 s after it finished. In that gap the idle pass gives

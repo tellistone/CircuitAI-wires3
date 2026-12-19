@@ -780,6 +780,8 @@
 		// "dg_cost" - DGun by metal cost instead of by threat
 		// "anti_stat" - only static targets
 		// "no_dgun" - do not use DGun
+		// "big_assist_any" - an ally's nanoframe of it gets our builders' help at any distance (economy.json
+		//                    builder_jobs.big_assist_ally limits the rest); only for a type of big_assist metal or more
 //		"attribute": ["boost", "no_strafe"],
  
 		// Fire state (open by default)
