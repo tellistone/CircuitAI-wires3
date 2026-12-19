@@ -170,8 +170,8 @@ class ISquadTask;
  * siege_prevent_sec after. What factories build is never changed. Enemy mobiles within siege_zero_dist of our factories
  * have thr_mod 0 for target picks (GetFreeThreatAt).
  * The window: the plan runs until the ally team's finished mexes reach mex_share of the map's spots; then every group
- * is
- * released for good. Logs: RAIDDEF state every 10 s while there is something to show; converge, anchor, call,
+ * is released for good. Off from the start on a map more crowded than min_density (map player density, as
+ * density_curve's: the map's area per player of the ally team; 0: never; quota.solo_hunt has its own). Logs: RAIDDEF state every 10 s while there is something to show; converge, anchor, call,
  * recruit and release lines; late (a raid's first hit on our assets, and how far off we were); a loss line for each
  * mex, constructor or factory lost (LogLoss); RAIDDEF minute.
  */
