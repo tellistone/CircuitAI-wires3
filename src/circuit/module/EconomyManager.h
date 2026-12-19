@@ -392,8 +392,8 @@ private:
 	std::vector<int> testedSpots;  // GetTestedSpots
 	int testedFrame = -1;
 	float mexJobMod;
-	float mexFrontBias;
-	float mexFrontCommBias;  // mex_front.comm_bias: bias when a commander starts the search
+	float mexFrontBias;  // mex_front.bias: a number or a density curve, fixed at the start
+	float mexFrontCommBias;  // mex_front.comm_bias: bias when a commander starts the search (number or density curve)
 	unsigned mexFrontClusters;
 	float mexFrontStarted;
 	float reclaimValueExp;

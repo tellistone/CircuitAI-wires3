@@ -494,8 +494,44 @@ void CEconomyManager::Init()
 	isAllyMexMax = mexCap.get((unsigned)1, true).asBool();
 	mexJobMod = std::max(econ.get("mex_jobs", 1.5f).asFloat(), 0.f);
 	const Json::Value& mexFront = econ["mex_front"];
-	mexFrontBias = utils::clamp(mexFront.get("bias", 0.15f).asFloat(), -0.9f, 0.9f);
-	mexFrontCommBias = utils::clamp(mexFront.get("comm_bias", mexFrontBias).asFloat(), -0.9f, 0.9f);  // missing = bias
+	{
+		// bias and comm_bias: a number, or [[<density>, <bias>], ...] at the map player density (as
+		// response.<role>.density_curve, but the curve gives the bias itself: linear between points, flat beyond the
+		// ends, may be negative); fixed for the game, clamped to [-0.9, 0.9]
+		const std::string& cfgName = circuit->GetSetupManager()->GetConfigName();
+		const float density = CMilitaryManager::GetMapDensity(circuit);
+		auto readBias = [this, &cfgName, density](const Json::Value& value, const char* key, float def) {
+			if (value.isNull()) {
+				return def;
+			}
+			if (value.isNumeric()) {
+				return value.asFloat();
+			}
+			std::vector<std::pair<float, float>> curve;
+			if (value.isArray()) {
+				for (const Json::Value& pt : value) {
+					if (!pt.isArray() || (pt.size() < 2) || !pt[0].isNumeric() || !pt[1].isNumeric()) {
+						circuit->LOG("CONFIG %s: mex_front.%s points must be [<density>, <bias>]", cfgName.c_str(), key);
+						continue;
+					}
+					curve.emplace_back(pt[0].asFloat(), pt[1].asFloat());
+				}
+			} else {
+				circuit->LOG("CONFIG %s: mex_front.%s must be a number or a list of [<density>, <bias>] points",
+						cfgName.c_str(), key);
+			}
+			if (curve.empty()) {
+				return def;
+			}
+			std::sort(curve.begin(), curve.end());
+			const float bias = utils::eval_curve(curve, density);
+			circuit->DLOG("DENSITY: mex_front.%s %.3f (map player density %.2f)", key, bias, density);
+			return bias;
+		};
+		mexFrontBias = utils::clamp(readBias(mexFront["bias"], "bias", 0.15f), -0.9f, 0.9f);
+		// missing = bias
+		mexFrontCommBias = utils::clamp(readBias(mexFront["comm_bias"], "comm_bias", mexFrontBias), -0.9f, 0.9f);
+	}
 	mexFrontClusters = std::max(mexFront.get("clusters", 3).asInt(), 1);
 	mexFrontStarted = utils::clamp(mexFront.get("started", 0.3f).asFloat(), 0.f, 0.9f);
 
