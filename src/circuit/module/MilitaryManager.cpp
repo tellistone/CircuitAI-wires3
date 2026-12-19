@@ -922,6 +922,12 @@ void CMilitaryManager::ReadConfig()
 				return int(num(key, float(def) / FRAMES_PER_SEC, lo, hi) * FRAMES_PER_SEC);
 			};
 			cfg.isEnabled = flag("enable");
+			// min_density: off on a map more crowded than this (map player density, as density_curve's); 0: never
+			const float minDensity = num("min_density", 0.f, 0.f, 100000.f);
+			if (cfg.isEnabled && (density < minDensity)) {
+				cfg.isEnabled = false;
+				circuit->DLOG("RAIDDEF off: map player density %.2f under min_density %.2f", density, minDensity);
+			}
 			cfg.isRaidFactor = flag("raid_factor");
 			cfg.isInterposeFirst = flag("interpose_first");
 			cfg.isMoveAtOnce = flag("move_at_once");
@@ -1596,7 +1602,13 @@ void CMilitaryManager::ReadConfig()
 			// "solo_hunt" attribute: hunters whatever their role (attributes are read by now)
 			auto& allDefs = circuit->GetCircuitDefs();
 			const bool isAttr = std::any_of(allDefs.begin(), allDefs.end(), [](const CCircuitDef& d) { return d.IsAttrSoloHunt(); });
-			soloHunt.isOver = ((soloHunt.roleMask == 0) && !isAttr) || (soloHunt.mexShare <= 0.f);
+			// min_density: off on a map more crowded than this (map player density, as density_curve's); 0: never
+			const float minDensity = std::max(solo.get("min_density", 0.f).asFloat(), 0.f);
+			soloHunt.isOver = ((soloHunt.roleMask == 0) && !isAttr) || (soloHunt.mexShare <= 0.f)
+					|| (density < minDensity);
+			if (density < minDensity) {
+				circuit->DLOG("SOLO_HUNT: off: map player density %.2f under min_density %.2f", density, minDensity);
+			}
 		}
 	}
 

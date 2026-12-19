@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Raid defence and the solo hunt can stay off on crowded maps (`raid_defence.min_density`,
+  `solo_hunt.min_density`, new; shipped 0 = never).** Each is off from the start when the map player density, as
+  `density_curve` in response.json reads it (the map's area per player of the ally team: width/64 x height/64 x 0.5 /
+  allies; 48 on Red Comet 1v1), is under its `min_density`. Logged as `RAIDDEF off` and `SOLO_HUNT: off`.
+
 - **An anchored riot stays at a site a raid is about to reach (`raid_defence.riot_stay_sec`, new; shipped 30, default
   0 = off).** A riot judged its own site without itself every second and moved to any site of a better tier (riotless
   with a bare constructor, short, riotless and uncovered), held only by a tracked raid making for its own site within
