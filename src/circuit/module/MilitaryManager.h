@@ -1189,7 +1189,8 @@ private:
 		int rerollFrames;  // prevent_reroll[0]
 		int sightFrames;  // prevent_reroll[1]
 		float mapX;  // map area in 512-elmo squares / players on our team
-		float mapMult;  // prevent_map at mapX, fixed for the game
+		float mapMult;  // prevent_map at mapX x prevent_density, fixed for the game
+		float densityMult;  // prevent_density at GetMapDensity (as response.<role>.density_curve; missing = 1)
 		std::vector<std::pair<float, float>> mexCurve;  // prevent_mex: x = ally-team finished mexes / all spots
 		CCircuitDef* airDef;  // prevent_air: first tower after a sighting of a flying enemy, nullptr = off
 		bool isGeo;  // porcupine.geo: geothermal vents are defended like mex clusters
