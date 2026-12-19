@@ -162,6 +162,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |
 | `turret.creep_interval` | `10` | Seconds between orders on one lane at the least. |
+| `turret.creep_mex` | `false` | Our finished mexes are anchors too: a step may start from the mex nearest the target, as from a turret, stepping `turret.creep_step` x the longest land range of the `turret.light` defs available. So the creep can start with no turret of ours yet. Shipped `true`. |
 | `turret.creep_step` | `0.7` | A step's length, x the land range of the turret it steps from. A lane whose step would be shorter than a quarter of that is at the enemy's line. |
 | `turret.creep_margin` | `64` | Elmos a creep turret keeps outside every known enemy static's land range. |
 | `turret.creep_radius` | `250` | The picker's radius about a step's end on the target (half the step, if less, short of it). A finished defence within it of the target claims the lane; within it of the gap, a turret is past it. |
@@ -513,7 +514,8 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
 2. **Claims.** A lane rests while a finished ground defence (ours or an ally's; not AA) stands within
    `turret.creep_radius` of its target. Once our turret there has held the region 20 s, held ground turns it ours and the line moves on to its
    exits; the turret is the next lanes' anchor.
-3. **Steps.** From our finished turret that hits ground nearest the target, in the lane's two regions (else
+3. **Steps.** From our finished turret that hits ground nearest the target (with `turret.creep_mex`, or our finished
+   mex nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else
    anywhere), and only if the target is nearer the enemy than that turret (no flanks or back doors):
    `turret.creep_step` x its land range toward the lane's gap until within `turret.creep_radius` of it, so steps go
    through the gap the graph found, then toward the target, landing on it once within a step. The end is pulled
@@ -528,7 +530,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    whatever our mex share; the picker tries the heaviest first, so the creep builds heavier turrets whenever the
    budget allows. At the line (a step on the target, or pulled back by enemy range) it also offers the tiers our mex
    share has unlocked, and the money check asks for the dearest, so the account saves for it. The creep starts from a first ground turret of ours that another
-   caller (porc, the field callers) built; staking the middle before that is for later work.
+   caller (porc, the field callers) built, or with `turret.creep_mex` from our first finished mex.
 4. **Rests.** `turret.creep_losses` of our ground-hitting turrets lost in the outer region or within a step of the
    end since the lane's last rest (from the unit-destroyed event), or two failed steps within 2 minutes (no spot, or
    a creep job dropped on arrival), rest the lane 2 minutes. Each rest within 10 minutes of the last doubles, up to 16

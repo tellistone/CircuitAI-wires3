@@ -42,6 +42,7 @@ static constexpr float KEEP_TARGET = 1.2f;  // a lane keeps its target until ano
 CCreepPlanner::CCreepPlanner(CCircuitAI* circuit)
 		: circuit(circuit)
 		, skips{}
+		, mexAnchors(0)
 		, lineSize(0)
 		, logFrame(0)
 {
@@ -72,11 +73,11 @@ void CCreepPlanner::Update()
 	if (frame >= logFrame) {
 		logFrame = frame + LOG_FRAMES;
 		circuit->DLOG("CREEP %i of %i steps queued or under way, %i lanes of a line of %i; this second skipped: %i not "
-				"live, %i resting, %i stepping, %i claimed, %i helped, %i no turret, %i no progress, %i in enemy reach, "
-				"%i with no builder near, %i ends under threat; %i lost lately", (int)jobLanes.size(), most,
-				(int)lanes.size(), lineSize, skips[NOT_LIVE], skips[RESTING], skips[STEPPING], skips[CLAIMED],
-				skips[HELPED], skips[NO_ANCHOR], skips[NO_PROGRESS], skips[IN_REACH], skips[NO_BUILDER],
-				skips[THREATENED], (int)losses.size());
+				"live, %i resting, %i stepping, %i claimed, %i helped, %i no anchor, %i no progress, %i in enemy reach, "
+				"%i with no builder near, %i ends under threat; %i lost lately; anchors %i turrets, %i mexes",
+				(int)jobLanes.size(), most, (int)lanes.size(), lineSize, skips[NOT_LIVE], skips[RESTING], skips[STEPPING],
+				skips[CLAIMED], skips[HELPED], skips[NO_ANCHOR], skips[NO_PROGRESS], skips[IN_REACH], skips[NO_BUILDER],
+				skips[THREATENED], (int)losses.size(), (int)guns.size() - mexAnchors, mexAnchors);
 	}
 }
 
@@ -170,7 +171,27 @@ void CCreepPlanner::Gather()
 		const CCircuitDef* cdef = unit->GetCircuitDef();
 		if (picker->IsGroundGun(cdef) && !unit->GetUnit()->IsBeingBuilt()) {
 			const AIFloat3& pos = unit->GetPos(frame);
-			guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND), chokeMap->GetRegionAt(pos)});
+			guns.push_back({pos, cdef->GetMaxRange(CCircuitDef::RangeType::LAND), chokeMap->GetRegionAt(pos), false});
+		}
+	}
+	// turret.creep_mex: our finished mexes anchor too, stepping as the longest-ranged light turret available would
+	mexAnchors = 0;
+	if (picker->GetConfig().isCreepMex) {
+		float mexRange = 0.f;
+		for (const CCircuitDef* d : picker->GetConfig().light) {
+			if (d->IsAvailable(frame) && picker->IsGroundGun(d)) {
+				mexRange = std::max(mexRange, d->GetMaxRange(CCircuitDef::RangeType::LAND));
+			}
+		}
+		if (mexRange > 0.f) {
+			for (const auto& kv : circuit->GetTeamUnits()) {
+				CCircuitUnit* unit = kv.second;
+				if (unit->GetCircuitDef()->IsMex() && !unit->GetUnit()->IsBeingBuilt()) {
+					const AIFloat3& pos = unit->GetPos(frame);
+					guns.push_back({pos, mexRange, chokeMap->GetRegionAt(pos), true});
+					++mexAnchors;
+				}
+			}
 		}
 	}
 	enemyReach.clear();
@@ -225,7 +246,7 @@ void CCreepPlanner::MakeLanes()
 	}
 	Gather();
 	if (guns.empty()) {
-		skips[NO_ANCHOR] = lineSize;  // the creep starts from a first turret another caller builds
+		skips[NO_ANCHOR] = lineSize;  // the creep starts from a first turret another caller builds (or a mex)
 		return;
 	}
 	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
@@ -346,7 +367,8 @@ AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo) const
 
 const CCreepPlanner::SGun* CCreepPlanner::ChooseAnchor(int inner, int outer, const AIFloat3& target) const
 {
-	// Our gun nearest the target in the lane's two regions, else anywhere (guns isn't empty)
+	// Our gun (or, with turret.creep_mex, mex) nearest the target in the lane's two regions, else anywhere (guns
+	// isn't empty)
 	auto nearest = [&](bool isInLane) {
 		const SGun* best = nullptr;
 		for (const SGun& g : guns) {

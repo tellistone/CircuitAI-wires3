@@ -26,7 +26,8 @@ class IBuilderTask;
  *   outer region's choke (no enemy artillery on it) nearest the enemy's held ground beyond it, kept until another is
  *   20% nearer, or its centre if it has none (or is the enemy's last ground); enemy-held ground too: the step stops at
  *   their turrets' range.
- * - A step: from our finished turret that hits ground nearest the target, in the lane's two regions (else anywhere),
+ * - A step: from our finished turret that hits ground nearest the target (turret.creep_mex: or our finished mex
+ *   nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else anywhere),
  *   turret.creep_step x its range toward the lane's gap until within turret.creep_radius of it, then toward the target,
  *   landing on it once within a step; pulled back to a half, then a quarter, out of every known enemy static's range +
  *   turret.creep_margin. None that doesn't bring the anchor nearer the enemy. Light defs, and each turret.tiers
@@ -77,8 +78,9 @@ private:
 	};
 	struct SGun {
 		springai::AIFloat3 pos;
-		float range;
+		float range;  // a mex's: the longest land range of the turret.light defs available
 		int region;
+		bool isMex;
 	};
 	enum Skip: int {NOT_LIVE, RESTING, STEPPING, CLAIMED, HELPED, NO_ANCHOR, NO_PROGRESS, IN_REACH, NO_BUILDER,
 			THREATENED, _SIZE_};
@@ -105,7 +107,8 @@ private:
 	std::vector<std::pair<springai::AIFloat3, int>> losses;  // our ground-hitting turrets lost, when
 	std::map<int, SMemo> memos;  // line choke id -> its rests and target
 	// This second's (Gather)
-	std::vector<SGun> guns;  // our finished ground-hitting turrets: the anchors
+	std::vector<SGun> guns;  // our finished ground-hitting turrets (and with turret.creep_mex our finished mexes): the anchors
+	int mexAnchors;  // this second's anchors that are mexes, for the log
 	std::vector<int> jobLanes;  // the lanes of our creep jobs, queued or being built
 	std::vector<std::pair<springai::AIFloat3, float>> enemyReach;  // known enemy ones: land range + creep_margin
 	std::vector<std::pair<int, springai::AIFloat3>> enemyAt;  // the enemy's held ground (its side if none): region, centre

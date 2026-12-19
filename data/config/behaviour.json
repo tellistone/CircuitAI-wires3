@@ -678,6 +678,7 @@
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	
 	"creep": true,  
+	"creep_mex": true,  // a step may also start from our finished mex nearest the target (as the turret nearest it), stepping as the longest-ranged available light turret; false = turrets only
  
 // lanes: the live chokes of our current line, highest frontline rank first. Each steps from our nearest ground-hitting turret in its two regions, through its gap, toward the region beyond's exit nearest the enemy (enemy-held ground too), stopping at their turrets' range, and only if that brings us nearer the enemy. A finished ground defence by the target claims the lane; one of ours being built or queued at the step is helped. A step's end under threat waits. creep_losses of our turrets lost there, or two failed steps in 2 minutes, rest the lane 2 minutes, doubling while it keeps failing. Starts from a first ground turret another caller builds. Between steps a pusher guards its lane's turret while the account fills for its next order
 	"creep_builders": 1,  // pushers: the commander first (not while hide mode holds it), then the free mobile ground constructors nearest a lane (swapped for one at under half the distance); each takes the highest-ranked of the three lanes nearest it

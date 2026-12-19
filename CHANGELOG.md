@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The creep can step out from a mex as well as a turret (behaviour.json `turret.creep_mex`, new; shipped true,
+  default false).** A creep step started from our finished ground turret nearest the lane's target. With
+  `creep_mex` our finished mexes are anchors too: the nearest of either (in the lane's two regions first) is the
+  anchor, and a mex steps `creep_step` x the longest land range of the `turret.light` defs available. With porc and
+  preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
+  counts the anchors (turrets, mexes).
+
 - **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
   (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
   new, shipped missing = x1).** Porc mode is off from the start when the map player density (as `density_curve` in

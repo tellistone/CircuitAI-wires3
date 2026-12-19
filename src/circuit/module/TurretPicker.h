@@ -128,6 +128,7 @@ public:
 		float cooldown = 30.f;  // seconds
 		// The creep (CCreepPlanner): builders step turrets forward to just outside enemy static range
 		bool isCreep = true;
+		bool isCreepMex = false;  // our finished mexes anchor steps too, as the longest-ranged light turret
 		int creepBuilders = 1;  // steps queued or under way at once, each a HIGH job for any builder
 		float creepIncome = 30.f;  // metal/s of income per extra step at once; 0 = none
 		float creepInterval = 10.f;  // seconds between orders on one lane

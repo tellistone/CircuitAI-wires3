@@ -97,6 +97,7 @@ void CTurretPicker::ReadConfig()
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
 	c.isCreep = turret.get("creep", c.isCreep).asBool();
+	c.isCreepMex = turret.get("creep_mex", c.isCreepMex).asBool();
 	c.creepBuilders = turret.get("creep_builders", c.creepBuilders).asInt();
 	c.creepIncome = turret.get("creep_income", c.creepIncome).asFloat();
 	c.creepInterval = turret.get("creep_interval", c.creepInterval).asFloat();
