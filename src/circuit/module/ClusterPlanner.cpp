@@ -872,6 +872,16 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		if (!f.isNearSource || ((setPiece != nullptr) && setPiece->IsMember(f.id))) {
 			continue;
 		}
+		// The commander: an enemy that can hit it, within that enemy's weapon range of it (not its own, and no travel
+		// time); never pulled in by distance. Released so twice for want of a target: not even then
+		if (m.isComm) {
+			if ((f.range > 0.f) && (m.pos.SqDistance2D(f.pos) <= SQUARE(f.range))
+				&& ((ign == nullptr) || !ign->isStrict || !IsIgnored(ign, f.id)))
+			{
+				return true;
+			}
+			continue;
+		}
 		// Released for want of a target: one of those enemies only within its weapon range (a real contact). Released
 		// so twice: not even then
 		if ((ign != nullptr) && IsIgnored(ign, f.id)
@@ -888,8 +898,8 @@ bool CClusterPlanner::IsNearAny(const SMate& m, int frame) const
 		// Not near one on ground its move type can't get within range of (a cliff top, across water): nothing to fight
 		const float myRange = std::min(m.ranges[f.rangeType], cfg.nearRange);
 		const float sqDist = m.pos.SqDistance2D(f.pos);
-		const float reach = m.isComm ? myRange : std::max(myRange, f.range) + sec * (m.speed + f.speed);
-		if ((sqDist <= SQUARE(reach))  // the commander: only within its own weapon range
+		const float reach = std::max(myRange, f.range) + sec * (m.speed + f.speed);
+		if ((sqDist <= SQUARE(reach))
 			&& circuit->GetTerrainManager()->CanMobileReachAt(m.unit->GetArea(), f.pos, m.ranges[f.rangeType]))
 		{
 			return true;

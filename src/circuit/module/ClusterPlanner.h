@@ -42,7 +42,8 @@ struct SFleeState;
  * Each pass:
  * - Near: one of our included units is near an enemy when a mobile armed enemy in radar or LOS that it can hit could be
  *   within the longer of the two weapon ranges within 2 s at their combined speed (3 s to stop being near), or it was hit
- *   in the last 2 s. The commander: an enemy within its own weapon range, or it was hit.
+ *   in the last 2 s. The commander: a mobile armed enemy in radar or LOS has it within that enemy's weapon range, or it
+ *   was hit.
  * - Link: from the near units (seeds), any included unit whose time to meet a member (distance over the two speeds) is
  *   within join_sec joins; members of one cluster stay linked within keep_sec. A unit joins only if it could reach a
  *   seed within horizon_sec, and only units on the same move area link. A connected group of 2 or more is a candidate.
