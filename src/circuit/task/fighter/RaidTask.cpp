@@ -255,6 +255,9 @@ void CRaidTask::Start(CCircuitUnit* unit)
 void CRaidTask::Update()
 {
 	++updCount;
+	if (leader == nullptr) {
+		return;  // dormant (all units on loan to a cluster, quota.cluster): nothing to merge, flee or attack with
+	}
 
 	/*
 	 * Merge tasks if possible
@@ -1494,6 +1497,9 @@ AIFloat3 CRaidTask::GetFleeHaven() const
 
 bool CRaidTask::Flee(int frame)
 {
+	if (leader == nullptr) {
+		return false;  // no units left (the last ones left in this update): GetFleeHaven reads the leader
+	}
 	CCircuitAI* circuit = manager->GetCircuit();
 	const AIFloat3 dest = GetFleeHaven();
 	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(FLEE_HOME_DIST)) {

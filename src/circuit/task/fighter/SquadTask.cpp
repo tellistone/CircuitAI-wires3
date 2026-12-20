@@ -328,6 +328,9 @@ bool ISquadTask::IsMergeSafe() const
 
 ISquadTask* ISquadTask::CheckMergeTask()
 {
+	if (leader == nullptr) {
+		return nullptr;  // dormant (units on loan to a cluster) or emptied: nothing to merge
+	}
 	const ISquadTask* task = nullptr;
 
 	CCircuitAI* circuit = manager->GetCircuit();
