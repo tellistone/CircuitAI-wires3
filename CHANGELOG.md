@@ -1014,6 +1014,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **A squad with no units left can't read its missing leader in a raid group's update, escape or merge check.** A
+  raid group whose units are all on loan to a cluster waits dormant, with no leader. The fight update skips dormant
+  groups, and since #325 the update stops when scout stints take its last units. Guards now cover the rest of that
+  path anyway: `CRaidTask::Update` returns at once with no leader, `CRaidTask::Flee` gives up, and
+  `ISquadTask::CheckMergeTask` finds no merge. The crash they guard against (`CRaidTask::GetFleeHaven` reading a null
+  leader) hit 2 of 200 benchmark games on 0369f9e4, before #325.
+
 - **A big static (`builder_jobs.big_assist`) is no longer started a second time beside its own half-built frame.**
   - A constructor could be taken off a Singularity or fusion job in the frame it placed it: by the turret picker, an
     escort, a retreat, going idle. The engine still made the nanoframe, which then matched no job, so it was
