@@ -27,7 +27,8 @@ struct SAreaData;
  * corner square), so either side of a cliff edge is a node of its own. Two nodes of neighbouring cells are joined if a
  * square of one touches a square of the other the same way, so narrow chokes and cliffs stay as they are.
  * Built on the main thread and read-only after: the controller's jobs read it on the work thread. Shared by the ally
- * team (CAllyTeam::GetStrategyGrids), rebuilt when a terraform changes the heightmap
+ * team (CAllyTeam::GetStrategyGrids), rebuilt when the type's areas are (STerrainMapMobileType::areaVersion: a
+ * terraform changed where it can go)
  */
 class CStrategyGrid {
 public:

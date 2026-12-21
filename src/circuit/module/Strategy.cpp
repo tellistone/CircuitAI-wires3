@@ -27,7 +27,6 @@
 #include "unit/enemy/EnemyManager.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "CircuitAI.h"
-#include "util/GameAttribute.h"
 #include "util/Scheduler.h"
 #include "util/Utils.h"
 
@@ -48,6 +47,9 @@ static constexpr float APPROACH_BAND = 256.f;  // GetApproach walks are cached i
 static constexpr int APPROACH_NEW_MAX = 16;  // new GetApproach walks per cycle at most (main thread)
 static constexpr int SUMMARY_CYCLES = 10;  // the cycle summary line every this many cycles
 static constexpr int STALE_FRAMES = FRAMES_PER_SEC * 20;  // a cycle in flight this long is given up
+// Group maps stop at this x the horizon of walking: a farther objective's gain (value / travel) is rarely the best, and
+// a map over the whole map costs ~3x as much
+static constexpr float GROUP_MAP_HORIZONS = 2.f;
 
 static float MsSince(const std::chrono::steady_clock::time_point& t0)
 {
@@ -159,7 +161,7 @@ struct CStrategy::SCycle {
 	}
 
 	/*
-	 * Movement classes of our eligible groups (one job each for the target maps and race, one for the group maps)
+	 * Movement classes of the groups it moves (their maps in one job: RunClass)
 	 */
 	struct SClass {
 		int mobileId;
@@ -174,14 +176,12 @@ struct CStrategy::SCycle {
 		std::vector<std::shared_ptr<const std::vector<std::pair<int, float>>>> approach;  // per cluster (ours)
 		std::vector<float> race;
 		std::vector<int> peaks;
-		float ms = 0.f;  // its race job
-		float groupMs = 0.f;  // its group maps' job
+		float ms = 0.f;  // its maps, race and peaks
 	};
 	std::vector<SClass> classes;
 	int trafficWidth = 0;
 	int trafficHeight = 0;
 	int trafficCell = 1;
-	int pendingJobs = 0;
 	float clusterMs = 0.f;
 	float approachMs = 0.f;
 	float snapshotMs = 0.f;
@@ -260,10 +260,7 @@ void CStrategy::Update()
 	}
 	auto c = std::make_shared<SCycle>();
 	c->serial = ++serial;
-	Snapshot(*c);
-	const bool isAnyMoved = std::any_of(c->groups.begin(), c->groups.end(),
-			[](const SCycle::SGroup& g) { return g.isMoved; });
-	if (!isAnyMoved && commits.empty()) {
+	if (!Snapshot(*c)) {
 		return;  // nothing to move
 	}
 	pending = c;
@@ -276,7 +273,7 @@ void CStrategy::Update()
 			}));
 }
 
-void CStrategy::Snapshot(SCycle& c)
+bool CStrategy::Snapshot(SCycle& c)
 {
 	const auto t0 = std::chrono::steady_clock::now();
 	c.startTime = t0;
@@ -292,8 +289,8 @@ void CStrategy::Snapshot(SCycle& c)
 	const float ratio = militaryMgr->GetEnemyArmyRatio(enemyPerTeam, ours);
 	c.coverWeight = (ratio < 0.f) ? 1.f : utils::eval_curve(cfg.coverCurve, ratio);
 
-	// Grids by movement type, shared by the ally team; rebuilt after a terraform
-	const int heightVersion = circuit->GetGameAttribute()->GetTerrainData().GetHeightVersion();
+	// Grids by movement type, shared by the ally team; rebuilt when the type's areas are (a terraform changed where it
+	// can go: not on every crater). Newer only: allies take the new areas a few frames apart
 	const SAreaData* areaData = terrainMgr->GetAreaData();
 	auto& sharedGrids = allyTeam->GetStrategyGrids();
 	auto ensureGrid = [&](int mobileId) -> bool {
@@ -303,11 +300,12 @@ void CStrategy::Snapshot(SCycle& c)
 		if ((mobileId < 0) || (mobileId >= static_cast<int>(areaData->mobileType.size()))) {
 			return false;
 		}
+		const int version = areaData->mobileType[mobileId].areaVersion;
 		auto it = sharedGrids.find(mobileId);
-		if ((it == sharedGrids.end()) || (it->second->GetVersion() != heightVersion)) {
+		if ((it == sharedGrids.end()) || (it->second->GetVersion() < version)) {
 			const auto tg = std::chrono::steady_clock::now();
 			auto grid = std::make_shared<const CStrategyGrid>(areaData, mobileId, terrainMgr->GetSectorXSize(),
-					terrainMgr->GetSectorZSize(), terrainMgr->GetConvertStoP(), heightVersion);
+					terrainMgr->GetSectorZSize(), terrainMgr->GetConvertStoP(), version);
 			circuit->DLOG("STRATEGY grid for movement type %i: %i nodes, built in %.1f ms", mobileId,
 					grid->GetNodeCount(), MsSince(tg));
 			it = sharedGrids.insert_or_assign(mobileId, std::move(grid)).first;
@@ -361,6 +359,11 @@ void CStrategy::Snapshot(SCycle& c)
 		}
 		c.groups.push_back(g);
 	}
+	const bool isAnyMoved = std::any_of(c.groups.begin(), c.groups.end(),
+			[](const SCycle::SGroup& g) { return g.isMoved; });
+	if (!isAnyMoved && commits.empty()) {
+		return false;  // nothing to move: the rest of the snapshot isn't needed
+	}
 	// Movement classes: those of the groups it moves. Speed: their average; wall: the strongest group's of the class
 	for (int gi = 0; gi < static_cast<int>(c.groups.size()); ++gi) {
 		SCycle::SGroup& g = c.groups[gi];
@@ -394,8 +397,9 @@ void CStrategy::Snapshot(SCycle& c)
 	}
 
 	// Enemies: value (every unit and building we know, but aircraft) and the blobs' members (armed ground mobiles),
-	// where they were last seen, faded by quota.enemy_half_life out of sight. Enemies a higher-priority system answers
-	// (a raid raid defence tracks, set piece's target) are left out
+	// where they were last seen. Out of sight, mobiles fade by quota.enemy_half_life; buildings count in full, as the
+	// balance counts them. Enemies a higher-priority system answers (a raid raid defence tracks, set piece's target)
+	// are left out
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
 	std::vector<bool> isSpotBuilt(spots.size(), false);
@@ -420,7 +424,7 @@ void CStrategy::Snapshot(SCycle& c)
 		if (edef->IsAbleToFly() || raidDefence->IsTrackedMember(kv.first) || setPiece->IsMember(kv.first)) {
 			continue;
 		}
-		const float seen = CEnemyManager::GetSeenShare(e, frame, halfLife);
+		const float seen = edef->IsMobile() ? CEnemyManager::GetSeenShare(e, frame, halfLife) : 1.f;
 		c.enemyValue.push_back({e->GetPos(), e->GetCost() * seen, 1.f});
 		if (edef->IsMobile() && !e->IsBeingBuilt() && (edef->HasAntiLand() || edef->HasAntiWater())
 			&& (e->GetThreat() > 0.f) && ensureGrid(edef->GetMobileId()))
@@ -465,8 +469,8 @@ void CStrategy::Snapshot(SCycle& c)
 		}
 	}
 
-	// Allied armed mobiles that count where they stand (ours outside the controller; retreating, fleeing and outnumbered
-	// ones left out, as the balance does)
+	// Allied armed mobiles that count where they stand (ours outside the controller; retreating, fleeing and
+	// outnumbered ones left out, as the balance does)
 	CInfluenceMap* inflMap = circuit->GetInflMap();
 	for (const auto& kv : inflMap->GetMobileArmedPos()) {
 		if ((c.movedUnits.find(kv.first) != c.movedUnits.end()) || (allyMoved.find(kv.first) != allyMoved.end())) {
@@ -513,6 +517,7 @@ void CStrategy::Snapshot(SCycle& c)
 		}
 	}
 	c.snapshotMs = MsSince(t0);
+	return true;
 }
 
 void CStrategy::RunClusters(SCycle& c)
@@ -521,16 +526,35 @@ void CStrategy::RunClusters(SCycle& c)
 	const float horizon = c.cfg.horizon;
 	std::vector<CEnemyManager::SEnemyBlob> out;
 
-	// Value clusters: greedy seeds within BLOB_RADIUS, by metal; ours first
-	CEnemyManager::MakeBlobs(c.ourValue, std::numeric_limits<size_t>::max(), out);
-	for (const CEnemyManager::SEnemyBlob& b : out) {
-		c.clusters.push_back({b.pos, b.threat, true});
-	}
+	// Value clusters: greedy seeds within BLOB_RADIUS, by metal; ours first. Each stands at its member nearest its
+	// metal-weighted centre: the seed (the member with the most metal around it) can jump across a moving army from one
+	// cycle to the next, and its strike with it
+	auto addClusters = [&](std::vector<CEnemyManager::SBlobMember>& members, bool isOurs) {
+		CEnemyManager::MakeBlobs(members, std::numeric_limits<size_t>::max(), out);
+		std::vector<std::pair<float, float>> centre(out.size(), {0.f, 0.f});
+		for (const CEnemyManager::SBlobMember& m : members) {
+			const CEnemyManager::SEnemyBlob& b = out[m.blob];
+			const float w = (b.threat > 0.f) ? m.threat / b.threat : 1.f / b.count;
+			centre[m.blob].first += m.pos.x * w;
+			centre[m.blob].second += m.pos.z * w;
+		}
+		const size_t first = c.clusters.size();
+		for (const CEnemyManager::SEnemyBlob& b : out) {
+			c.clusters.push_back({b.pos, b.threat, isOurs});
+		}
+		std::vector<float> best(out.size(), std::numeric_limits<float>::max());
+		for (const CEnemyManager::SBlobMember& m : members) {
+			const AIFloat3 p(centre[m.blob].first, m.pos.y, centre[m.blob].second);
+			const float sqDist = m.pos.SqDistance2D(p);
+			if (sqDist < best[m.blob]) {
+				best[m.blob] = sqDist;
+				c.clusters[first + m.blob].pos = m.pos;
+			}
+		}
+	};
+	addClusters(c.ourValue, true);
 	c.ourClusterCount = c.clusters.size();
-	CEnemyManager::MakeBlobs(c.enemyValue, std::numeric_limits<size_t>::max(), out);
-	for (const CEnemyManager::SEnemyBlob& b : out) {
-		c.clusters.push_back({b.pos, b.threat, false});
-	}
+	addClusters(c.enemyValue, false);
 
 	// Enemy blobs, per movement type: speed and range are their members' threat-weighted averages
 	std::map<int, std::vector<CEnemyManager::SBlobMember>> byType;
@@ -665,41 +689,19 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 		}
 	}
 
-	// One job per class for its target maps and race map, one for its group maps
-	if (c->classes.empty()) {
-		Recruit(*c);
-		pending = nullptr;
-		return;
-	}
-	c->pendingJobs = c->classes.size() * 2;
+	// One job for every class's maps (the work queue runs its jobs one at a time, in order: more jobs gain nothing)
 	const int s = c->serial;
-	auto onDone = [this, c, s]() {
-		if ((s == serial) && (--c->pendingJobs == 0)) {
-			Recruit(*c);
-			pending = nullptr;
-		}
-	};
-	for (int ci = 0; ci < static_cast<int>(c->classes.size()); ++ci) {
-		circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>([c, ci]() { RunClass(*c, ci); }),
-				std::make_shared<CGameTask>(onDone));
-		circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>([c, ci]() { RunGroups(*c, ci); }),
-				std::make_shared<CGameTask>(onDone));
-	}
-}
-
-void CStrategy::RunGroups(SCycle& c, int classIdx)
-{
-	const auto t0 = std::chrono::steady_clock::now();
-	SCycle::SClass& k = c.classes[classIdx];
-	CStrategyGrid::SScratch scratch;
-	for (size_t i = 0; i < k.groupIdx.size(); ++i) {
-		const SCycle::SGroup& g = c.groups[k.groupIdx[i]];
-		CStrategyGrid::SPrice price;
-		price.threat = &k.nodeThreat.at(g.layer);
-		price.wall = g.wall;
-		k.grid->Run(k.grid->FindNode(g.pos), price, scratch, k.groupMaps[i]);
-	}
-	k.groupMs = MsSince(t0);
+	circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>([c]() {
+				for (int ci = 0; ci < static_cast<int>(c->classes.size()); ++ci) {
+					RunClass(*c, ci);
+				}
+			}),
+			std::make_shared<CGameTask>([this, c, s]() {
+				if (s == serial) {
+					Recruit(*c);
+					pending = nullptr;
+				}
+			}));
 }
 
 void CStrategy::RunClass(SCycle& c, int classIdx)
@@ -708,10 +710,21 @@ void CStrategy::RunClass(SCycle& c, int classIdx)
 	SCycle::SClass& k = c.classes[classIdx];
 	const CStrategyGrid& grid = *k.grid;
 	const std::vector<float>& threat = k.nodeThreat.at(k.layer);
+	CStrategyGrid::SScratch scratch;
+
+	// Group maps: each group's on its own layer, walls over its own allowance, out to GROUP_MAP_HORIZONS x the horizon
+	// at its speed
+	for (size_t i = 0; i < k.groupIdx.size(); ++i) {
+		const SCycle::SGroup& g = c.groups[k.groupIdx[i]];
+		CStrategyGrid::SPrice price;
+		price.threat = &k.nodeThreat.at(g.layer);
+		price.wall = g.wall;
+		price.maxLength = GROUP_MAP_HORIZONS * c.cfg.horizon * g.speed;
+		grid.Run(grid.FindNode(g.pos), price, scratch, k.groupMaps[i]);
+	}
 
 	// Target maps: from each value cluster, out to the horizon at the class's speed; nodes over the strongest group's
 	// allowance are walls (no group of the class could take them)
-	CStrategyGrid::SScratch scratch;
 	CStrategyGrid::SPrice price;
 	price.threat = &threat;
 	price.wall = k.wall;
@@ -919,7 +932,8 @@ void CStrategy::Recruit(SCycle& c)
 	};
 	/*
 	 * The hold test (arrival sweep): from the first recruit's arrival on, at every event, the enemy stays under
-	 * line x ours. outWorst: the highest enemy / ours it met
+	 * line x ours. outWorst: the highest enemy / ours it met; isStartFail: it failed at the first arrival (more
+	 * recruits arriving later can't help)
 	 */
 	struct SEvent {
 		float t;
@@ -927,8 +941,10 @@ void CStrategy::Recruit(SCycle& c)
 		float friendly;
 	};
 	std::vector<SEvent> events;
+	bool isStartFail = false;
 	auto holds = [&](SObjective& o, const std::vector<int>& recruits, float line, float& outWorst) {
 		prepare(o);
+		isStartFail = true;
 		events.clear();
 		for (const auto& e : o.enemyEvents) {
 			events.push_back({e.first, e.second, 0.f});
@@ -967,6 +983,7 @@ void CStrategy::Recruit(SCycle& c)
 		if (!isOk()) {
 			return false;
 		}
+		isStartFail = false;
 		while (i < events.size()) {
 			const float t = events[i].t;
 			while ((i < events.size()) && (events[i].t == t)) {
@@ -1144,7 +1161,8 @@ void CStrategy::Recruit(SCycle& c)
 
 	/*
 	 * Greedy recruitment: for every open objective, the free groups whose map reaches it and that pass the spot check
-	 * (the groups that hold it first, then the soonest), added until they hold it; commit the best gain, repeat
+	 * (the groups that hold it first, then the soonest), added until they hold it, but never one that would arrive
+	 * first and lose there before the next comes; commit the best gain, repeat
 	 */
 	std::vector<int> candidates;
 	std::vector<int> recruits;
@@ -1190,9 +1208,12 @@ void CStrategy::Recruit(SCycle& c)
 						isHolding = true;
 						break;
 					}
+					if (isStartFail) {
+						recruits.pop_back();  // it arrives first and can't hold alone: the next one may
+					}
 				}
 				if (!isHolding) {
-					continue;  // another round may hold it, once a weak early recruit has gone elsewhere
+					continue;  // the candidates together don't hold it
 				}
 				float tR;
 				const int slowest = slowestOf(o, recruits, tR);
@@ -1342,7 +1363,7 @@ void CStrategy::Recruit(SCycle& c)
 	const float recruitMs = MsSince(t0);
 	float classMs = 0.f;
 	for (const SCycle::SClass& k : c.classes) {
-		classMs += k.ms + k.groupMs;
+		classMs += k.ms;
 	}
 	stats.snapshotMs += c.snapshotMs + c.approachMs;
 	stats.clusterMs += c.clusterMs;
@@ -1351,21 +1372,24 @@ void CStrategy::Recruit(SCycle& c)
 	const float latencyMs = MsSince(c.startTime);
 	stats.latencyMs += latencyMs;
 	if (circuit->IsDebugLog() && (cycleCount % SUMMARY_CYCLES == 1)) {
-		int eligible = 0, free = 0, peaks = 0;
+		int eligible = 0, free = 0, peaks = 0, strikes = 0;
 		for (const SCycle::SGroup& g : c.groups) {
 			eligible += g.isEligible ? 1 : 0;
 			free += g.isFree ? 1 : 0;
+		}
+		for (const auto& kv : commits) {
+			strikes += kv.second.isStrike ? 1 : 0;
 		}
 		for (const SCycle::SClass& k : c.classes) {
 			peaks += k.peaks.size();
 		}
 		circuit->DLOG("STRATEGY%s cycle: %i groups (%i eligible, %i free), %i blobs, %i/%i clusters (ours/theirs),"
-				" %i peaks in %i classes, %i objectives, %i committed; cover weight %.2f; ms: snapshot %.1f,"
-				" approach %.1f, clusters+blob maps %.1f, classes %.1f, recruit %.1f; %.0f ms from snapshot to orders",
-				would, int(c.groups.size()), eligible, free, int(c.blobs.size()), c.ourClusterCount,
-				int(c.clusters.size()) - c.ourClusterCount, peaks, int(c.classes.size()), int(objectives.size()),
-				int(commits.size()), c.coverWeight, c.snapshotMs, c.approachMs, c.clusterMs, classMs, recruitMs,
-				latencyMs);
+				" %i peaks in %i classes, %i objectives, %i committed (%i on positions, %i on strikes);"
+				" cover weight %.2f; ms: snapshot %.1f, approach %.1f, clusters+blob maps %.1f, classes %.1f,"
+				" recruit %.1f; %.0f ms from snapshot to orders", would, int(c.groups.size()), eligible, free,
+				int(c.blobs.size()), c.ourClusterCount, int(c.clusters.size()) - c.ourClusterCount, peaks,
+				int(c.classes.size()), int(objectives.size()), int(commits.size()), int(commits.size()) - strikes,
+				strikes, c.coverWeight, c.snapshotMs, c.approachMs, c.clusterMs, classMs, recruitMs, latencyMs);
 	}
 
 	// Map labels (debug_log only): committed objectives and each class's top peaks

@@ -3031,7 +3031,7 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 	WalkToFront(urgentPositions, FRONT_ROUTE_ID, isReuse);
 }
 
-void CAttackTask::WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse)
+void CAttackTask::WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse, float slack)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
@@ -3047,12 +3047,13 @@ void CAttackTask::WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool is
 			leader, circuit->GetThreatMap(), frame,
 			startPos, pathRange, goals, nullptr, GetPathThreatCap(startPos, goals));
 	SetRouteThreat(query.get(), AttackRoute::FRONT);
-	RunRoute(query, [this, goal, routeId](const IPathQuery* query) {
-		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal, routeId);
+	RunRoute(query, [this, goal, routeId, slack](const IPathQuery* query) {
+		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal, routeId, slack);
 	});
 }
 
-void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal, ICoreUnit::Id routeId)
+void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal, ICoreUnit::Id routeId,
+		float slack)
 {
 	pPath = query->GetPathInfo();
 
@@ -3065,21 +3066,28 @@ void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& go
 	} else if (pPath->path.size() > 2) {
 		ActivePath();
 		KeepRoute(routeId, goal);
+		if (slack > 0.f) {  // a goal that moves: kept as a route to a group is (ApplyGroupRoute)
+			lastRoute.reuseFrames = GROUP_ROUTE_REUSE_FRAMES;
+			lastRoute.goalSlack = slack;
+		}
 	}
 }
 
 void CAttackTask::WalkToObjective(bool isReuse)
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
+	const float dist = leader->GetPos(frame).distance2D(objective);
 	// There: stand where we are, in line where we can, until an enemy comes within the cap or the controller moves us.
 	// Not HoldPosition: its quieter spot may lie past the arrival distance, and the next decision would walk back
-	if (leader->GetPos(frame).SqDistance2D(objective) < SQUARE(OBJECTIVE_ARRIVE_DIST)) {
+	if (dist < OBJECTIVE_ARRIVE_DIST) {
 		if (!StandInLine(frame)) {
 			GatherAt(objective);
 		}
 		return;
 	}
-	WalkToFront({objective}, OBJECTIVE_ROUTE_ID, isReuse);  // the front's route rules: capped, threat as a price
+	// The front's route rules (capped, threat as a price), kept while a strike's objective drifts with its cluster as a
+	// route to a moving group is
+	WalkToFront({objective}, OBJECTIVE_ROUTE_ID, isReuse, GROUP_ROUTE_SLACK * dist);
 }
 
 bool CAttackTask::HasObjective() const
@@ -3130,8 +3138,11 @@ float CAttackTask::GetStrategyWall(int frame) const
 
 bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
 {
-	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets
-	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, INFL_EPS)) {
+	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets,
+	// and as the current target does, the objective we hold (or one beside it) stays ours until the enemy outweighs us
+	// there by half a building, so it doesn't flicker on the border
+	const bool isHeld = HasObjective() && (pos.SqDistance2D(objective) < SQUARE(OBJECTIVE_ARRIVE_DIST));
+	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, isHeld ? -1.f : INFL_EPS)) {
 		return false;
 	}
 	// Our own route there came back empty lately (the route's threat cap can be stricter than the pick allowance)

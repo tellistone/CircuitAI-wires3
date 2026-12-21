@@ -1234,9 +1234,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   where groups cover our assets or catch the enemy's, then recruits just enough groups to each objective to win there:
   - **Value:** our side is everything no controller on our team moves (ours and allies'), plus the free mex spots on
     our held ground at a mex's cost; the enemy's is every unit and building. Each side is grouped within 800 elmos by
-    metal. Enemy blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out of
-    sight, every enemy unit and building fades by `enemy_half_life`. Enemies raid defence or set piece answer are left
-    out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as its own checks do).
+    metal; a cluster stands at its member nearest its metal-weighted centre, so a strike on a moving army doesn't jump
+    across it. Enemy blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out
+    of sight, enemy mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid
+    defence or set piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad
+    or plain, as its own checks do) and stops at 60 s of walking.
   - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of
     their threat a group from it beats there, x `cover_weight` on the army ratio, x up to 1 + `choke_bonus` on the
     traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy cluster.
@@ -1244,22 +1246,27 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
   - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance,
-    avoid zones, our ground only while the group's own targets are, not where its own route was just refused) until
-    they hold it; the best value / sum of (travel + 10 s) is committed, its clusters are taken.
+    avoid zones, our ground only while the group's own targets are, with the current target's margin for the objective
+    it holds, not where its own route was just refused) until they hold it, passing over a group that would arrive
+    first and lose there alone; the best value / sum of (travel + 10 s) is committed, its clusters are taken.
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line or the spot check
     fails. Fleeing groups are left where they are.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
-    contact always), walks to its objective with nothing to attack and stands there, and joins only a group holding
+    contact always), walks to its objective with nothing to attack and stands there (its route kept while a strike's
+    objective drifts under 10% of the way, as a route to a group is), and joins only a group holding
     the same one or the attack rally's host; groups with none (new production too) may join it and take its
     objective. Groups with none keep today's behaviour otherwise. Protect, set
     piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs share their
     commitments.
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
     balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved
-    or freed it (the cycle run again without it), a cycle summary with each stage's time, and a minute summary; peaks
+    or freed it (the cycle run again without it), a cycle summary with each stage's time and the groups on positions
+    and on strikes, and a minute summary; peaks
     and objectives are labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue,
     behind the controller's jobs among others. With `log_only` it logs what it would do and gives no objective, so
     groups behave as before.
+  - **Cost:** a movement type's grid is rebuilt only when a terraform changes where it can go (its areas), not on
+    every crater. Nothing past the group list is gathered while no group is free and nothing is committed.
   - **Overlay:** `choke_overlay grid` draws the controller's grid: red where two neighbouring cells have no link,
     orange crosses on the nodes of split cells.
 

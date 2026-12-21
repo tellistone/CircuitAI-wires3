@@ -31,12 +31,13 @@ class IFighterTask;
  *
  * Inputs (the main thread's snapshot): every ground attack group, our value (everything no controller on our team
  * moves, ours and allies', and the free mex spots on our held ground at a mex's cost), the enemy's value (every unit
- * and building) and the enemy's armed ground mobiles. Out of sight, enemies fade by quota.enemy_half_life. Jobs on the
- * work queue: first the clustering (CEnemyManager::MakeBlobs: our value, their value, their blobs per movement type)
- * and the blob maps; then two jobs per movement class of our groups: target maps (from each value cluster) and the race
- * map with its peaks, on the class's strongest group's threat layer; and each group's map on its own layer (the one
- * its own checks read: amphibious or surface, squad or plain). Recruitment runs on the main thread when the last job
- * returns.
+ * and building) and the enemy's armed ground mobiles. Out of sight, enemy mobiles fade by quota.enemy_half_life
+ * (buildings stay, as the balance counts them). Jobs on the work queue: first the clustering (CEnemyManager::MakeBlobs:
+ * our value, their value, their blobs per movement type; a value cluster stands at its member nearest its
+ * metal-weighted centre) and the blob maps; then one job for the maps of each movement class of our groups: each
+ * group's map on its own threat layer (the one its own checks read: amphibious or surface, squad or plain) out to twice
+ * the horizon, target maps (from each value cluster) and the race map with its peaks, on the class's strongest group's
+ * layer. Recruitment runs on the main thread when that job returns.
  *
  * One force model, CAttackBalance's: unit power, a weight by arrival max(0, 1 - t / horizon) with t an enemy's time to
  * come within range (GetMobileWeight, at the controller's horizon), allies and turrets at ALLY_SHARE, and the balance's
@@ -52,9 +53,9 @@ class IFighterTask;
  *   of their blobs' threat it beats there). Nodes over the class's strongest group's allowance are left out. Its local
  *   peaks are position objectives; every enemy cluster is a strike objective worth its metal.
  * - Recruitment (greedy maximum coverage): for every open objective, the nearest free groups that pass the spot check
- *   (our ground while the group's targets must be, pick allowance there, no avoid zone on the way) until they hold it;
- *   commit the one with the best value / sum of (travel + travel_add_sec), x switch_margin for the one a group already
- *   holds; its clusters are taken; repeat.
+ *   (our ground while the group's targets must be, pick allowance there, no avoid zone on the way) until they hold it,
+ *   passing over one that would arrive first and lose there alone; commit the one with the best value / sum of
+ *   (travel + travel_add_sec), x switch_margin for the one a group already holds; its clusters are taken; repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
  *   line fails (with debug_log, the cycle runs again without it, and DLOGs each group it kept that the greedy alone
  *   would have moved); a held position is scored where it stands; a strike within peak_radius of last cycle's is the
@@ -96,7 +97,7 @@ public:
 	float GetCap() const { return cfg.cap; }
 	int GetInterval() const { return cfg.intervalFrames; }
 
-	void Update();  // every interval: snapshot and the jobs; recruitment when the last job returns
+	void Update();  // every interval: snapshot and the jobs; recruitment when the last one returns
 	// CMilitaryManager (dequeued or dormant): no pointer outlives its task, and its objective is cleared
 	void OnTaskEnd(IFighterTask* task);
 	void Log();  // the STRATEGY minute log
@@ -105,13 +106,11 @@ public:
 	struct SCycle;  // one cycle's snapshot, maps and results (Strategy.cpp)
 
 private:
-	void Snapshot(SCycle& c);
+	bool Snapshot(SCycle& c);  // false: no group to move and no commitment (the rest is left out)
 	static void RunClusters(SCycle& c);  // work thread
-	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class jobs
-	static void RunClass(SCycle& c, int classIdx);  // work thread: target maps, race map, peaks
-	static void RunGroups(SCycle& c, int classIdx);  // work thread: group maps
-	void Recruit(SCycle& c);  // main thread, once the last class job is back
-	void Label(const SCycle& c);
+	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class job
+	static void RunClass(SCycle& c, int classIdx);  // work thread: group maps, target maps, race map, peaks
+	void Recruit(SCycle& c);  // main thread, once the class job is back
 
 	// A commitment, kept across cycles
 	struct SCommit {

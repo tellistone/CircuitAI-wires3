@@ -91,9 +91,9 @@ public:
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
-	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), no recent empty route
-	// to an objective there, the threat there within its pick allowance, and (while its balance is live) the way there
-	// crosses none of its avoid zones
+	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly; the objective it holds
+	// with the current target's margin), no recent empty route to an objective there, the threat there within its pick
+	// allowance, and (while its balance is live) the way there crosses none of its avoid zones
 	bool IsStrategySpotOk(const springai::AIFloat3& pos, int frame);
 
 	/*
@@ -574,9 +574,11 @@ protected:  // CClusterAttackTask builds on these
 	// Outnumbered (IsFlagged), never toward the enemy: merge only with a group nearer our base, else the front if it is
 	// nearer our base than the leader, else hold
 	void FallbackFrontPos(bool isReuse = false);
-	// A capped route to the nearest of goals (kept as routeId), threat as a price; hold where there is none
-	void WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse);
-	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal, ICoreUnit::Id routeId);
+	// A capped route to the nearest of goals (kept as routeId), threat as a price; hold where there is none. slack: the
+	// goal may drift this far while the route is kept (GROUP_ROUTE_REUSE_FRAMES); 0: one square, ROUTE_REUSE_FRAMES
+	void WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse, float slack = 0.f);
+	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal, ICoreUnit::Id routeId,
+			float slack);
 	// quota.strategy: to the objective (WalkToFront), standing there once within 512 elmos
 	void WalkToObjective(bool isReuse);
 	// unit's attack group may join ours: it holds no objective (it takes ours), or the same one
