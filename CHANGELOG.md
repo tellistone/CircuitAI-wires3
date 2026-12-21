@@ -1249,8 +1249,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line or the spot check
     fails. Fleeing groups are left where they are.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
-    contact always), walks to its objective with nothing to attack and stands there, and merges only with groups
-    holding the same one (the attack rally's host takes any). Groups with none keep today's behaviour. Protect, set
+    contact always), walks to its objective with nothing to attack and stands there, and joins only a group holding
+    the same one or the attack rally's host; groups with none (new production too) may join it and take its
+    objective. Groups with none keep today's behaviour otherwise. Protect, set
     piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs share their
     commitments.
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their

@@ -34,8 +34,8 @@ public:
 	virtual ~CAttackTask();
 
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override;
-	// CanAssignTo without the quota.attack_merge.distance limit: IsRallyCompatible, and (quota.strategy) the same
-	// objective or none, unless we are the rally host
+	// CanAssignTo without the quota.attack_merge.distance limit: IsRallyCompatible, and (quota.strategy)
+	// IsObjectiveCompatible unless we are the rally host
 	bool IsCompatible(CCircuitUnit* unit) const;
 	// Walk to this stronger group and merge into it instead of hunting targets alone (while a safe route exists)
 	void SetReinforce(CAttackTask* squad) { reinforce = squad; }
@@ -76,8 +76,8 @@ public:
 	/*
 	 * Strategic controller (quota.strategy, CStrategy). Its objective for this group: while it holds one, FindTarget
 	 * only looks within quota.strategy.cap of the leader (the current target to 1.25x, contact exempt), FallbackFrontPos
-	 * walks there instead of merging or heading for the front, and the group merges only with groups holding the same
-	 * one (the rally host takes any). Invalid: none, today's behaviour
+	 * walks there instead of merging or heading for the front, and the group joins only a group holding the same one
+	 * (or the rally host); groups with none may join it. Invalid: none, today's behaviour
 	 */
 	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
 	const springai::AIFloat3& GetObjective() const { return objective; }
@@ -579,7 +579,8 @@ protected:  // CClusterAttackTask builds on these
 	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal, ICoreUnit::Id routeId);
 	// quota.strategy: to the objective (WalkToFront), standing there once within 512 elmos
 	void WalkToObjective(bool isReuse);
-	bool IsSameObjective(CCircuitUnit* unit) const;  // unit's attack group holds our objective (or none, as we)
+	// unit's attack group may join ours: it holds no objective (it takes ours), or the same one
+	bool IsObjectiveCompatible(CCircuitUnit* unit) const;
 	// Threat cap for capped routes (target, front, reinforce): never above what the escape tolerates
 	float GetPathThreatCap(const springai::AIFloat3& startPos, const F3Vec& goals) const;
 	float GetPathThreatCap(const springai::AIFloat3& startPos, const F3Vec& goals, float strength) const;

@@ -62,10 +62,10 @@ class IFighterTask;
  *
  * A group holding an objective (CAttackTask::GetObjective; never in log_only) searches targets only within the cap (the
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
- * there, and merges only with groups holding the same one (the attack rally's host takes any). Every other group keeps
- * today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own balance flag take
- * precedence. Allied CircuitAIs share their commitments (CAllyTeam::GetStrategyBoards): their groups count at their
- * objective from their arrival, their clusters are taken.
+ * there, and joins only a group holding the same one or the attack rally's host (groups with none may join it). Every
+ * other group keeps today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own balance
+ * flag take precedence. Allied CircuitAIs share their commitments (CAllyTeam::GetStrategyBoards): their groups count at
+ * their objective from their arrival, their clusters are taken.
  */
 class CStrategy {
 public:

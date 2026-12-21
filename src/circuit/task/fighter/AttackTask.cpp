@@ -264,9 +264,10 @@ bool CAttackTask::CanAssignTo(CCircuitUnit* unit) const
 
 bool CAttackTask::IsCompatible(CCircuitUnit* unit) const
 {
-	// quota.strategy: merges and reinforcing only between groups holding the same objective (or none). The rally host
-	// takes any group: the rally comes before the controller, which drops a joiner's objective at its next cycle
-	return ((GetMilitaryMgr()->GetRallyHost() == this) || IsSameObjective(unit)) && IsRallyCompatible(unit);
+	// quota.strategy: a group holding an objective joins (merges, reinforces) only a group holding the same one. The
+	// rally host takes any group: the rally comes before the controller, which drops a joiner's objective at its next
+	// cycle
+	return ((GetMilitaryMgr()->GetRallyHost() == this) || IsObjectiveCompatible(unit)) && IsRallyCompatible(unit);
 }
 
 bool CAttackTask::IsRallyCompatible(CCircuitUnit* unit) const
@@ -3086,7 +3087,7 @@ bool CAttackTask::HasObjective() const
 	return utils::is_valid(objective);
 }
 
-bool CAttackTask::IsSameObjective(CCircuitUnit* unit) const
+bool CAttackTask::IsObjectiveCompatible(CCircuitUnit* unit) const
 {
 	const IUnitTask* task = unit->GetTask();
 	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER)
@@ -3094,8 +3095,10 @@ bool CAttackTask::IsSameObjective(CCircuitUnit* unit) const
 	{
 		return true;  // a single unit (or one from another kind of task) joins with no objective of its own
 	}
-	// Both none (-RgtVector) is the same; none is never within 1 elmo of a map position
-	return static_cast<const CAttackTask*>(task)->objective.SqDistance2D(objective) < 1.f;
+	// A group with none takes ours (new production reinforces a committed group); one with an objective joins only
+	// ours, as joining any other would drop its commitment
+	const AIFloat3& other = static_cast<const CAttackTask*>(task)->objective;
+	return !utils::is_valid(other) || (other.SqDistance2D(objective) < 1.f);
 }
 
 bool CAttackTask::IsStrategyTaken() const
