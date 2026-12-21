@@ -288,10 +288,10 @@ bool CStrategy::Snapshot(SCycle& c)
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CAllyTeam* allyTeam = circuit->GetAllyTeam();
 
-	// Cover weight: by the army ratio economy.ms_pull_army uses; 1 while no enemy army is known
+	// Cover weight: by the army ratio economy.ms_pull_army uses; an even one while no enemy army is known
 	float enemyPerTeam = 0.f, ours = 0.f;
 	const float ratio = militaryMgr->GetEnemyArmyRatio(enemyPerTeam, ours);
-	c.coverWeight = (ratio < 0.f) ? 1.f : utils::eval_curve(cfg.coverCurve, ratio);
+	c.coverWeight = utils::eval_curve(cfg.coverCurve, (ratio < 0.f) ? 1.f : ratio);
 
 	// Grids by movement type, shared by the ally team; rebuilt when the type's areas are (a terraform changed where it
 	// can go: not on every crater). Newer only: allies take the new areas a few frames apart
@@ -808,6 +808,7 @@ void CStrategy::Recruit(SCycle& c)
 		AIFloat3 pos;
 		bool isStrike;
 		int cluster;  // a strike's
+		bool isDefence = false;  // a position worth more for what it covers of ours than for what it reaches of theirs
 		bool isOpen = true;
 		bool isReady = false;  // the parts below are filled
 		float enemy0 = 0.f;  // enemy turrets covering it and aircraft over it
@@ -1006,7 +1007,7 @@ void CStrategy::Recruit(SCycle& c)
 	 * its arrival, outT, then on to the cluster), on the slowest recruit's class maps
 	 */
 	auto valueOf = [&](const SObjective& o, const std::vector<int>& recruits, float& outT,
-			std::vector<int>* outCovered) {
+			std::vector<std::pair<int, float>>* outCovered) {
 		int slowest = recruits.front();
 		outT = arrival(slowest, o);
 		for (int gi : recruits) {
@@ -1021,7 +1022,7 @@ void CStrategy::Recruit(SCycle& c)
 				return 0.f;
 			}
 			if (outCovered != nullptr) {
-				outCovered->push_back(o.cluster);
+				outCovered->push_back({o.cluster, c.clusters[o.cluster].metal});
 			}
 			return c.clusters[o.cluster].metal;
 		}
@@ -1046,7 +1047,7 @@ void CStrategy::Recruit(SCycle& c)
 			if (v > 0.f) {
 				value += v;
 				if (outCovered != nullptr) {
-					outCovered->push_back(xi);
+					outCovered->push_back({xi, v});
 				}
 			}
 		}
@@ -1059,14 +1060,18 @@ void CStrategy::Recruit(SCycle& c)
 		}
 		return sum;
 	};
-	std::vector<int> covered;
+	std::vector<std::pair<int, float>> covered;  // (cluster, what it adds)
 	auto take = [&](SObjective& o, const std::vector<int>& recruits, float worst) {
 		covered.clear();
 		float tR;
 		valueOf(o, recruits, tR, &covered);
-		for (int xi : covered) {
-			((o.isStrike || c.clusters[xi].isOurs) ? taken : reached)[xi] = true;
+		float ours = 0.f, theirs = 0.f;
+		for (const auto& xv : covered) {
+			const bool isOurs = c.clusters[xv.first].isOurs;
+			((o.isStrike || isOurs) ? taken : reached)[xv.first] = true;
+			(isOurs ? ours : theirs) += xv.second;
 		}
+		o.isDefence = !o.isStrike && (ours >= theirs);
 		o.isOpen = false;
 		o.worst = worst;
 		o.arrival = tR;
@@ -1285,6 +1290,7 @@ void CStrategy::Recruit(SCycle& c)
 		cm.strength = g.strength;
 		cm.ratio = isSame ? prev->second.ratio : o.worst;
 		cm.isFlagNoted = isSame && prev->second.isFlagNoted;
+		++(o.isDefence ? stats.defends : stats.attacks);
 		if (isSame) {
 			++stats.keeps;
 		} else {
@@ -1413,10 +1419,11 @@ void CStrategy::Log()
 	}
 	const float n = stats.cycles;
 	circuit->DLOG("STRATEGY%s minute: %i cycles (%i skipped busy), %i commits, %i switches, %i kept, %i drops,"
-			" %i flagged later, min commit bound %i; avg ms: snapshot %.1f, clusters+blob maps %.1f, classes %.1f,"
-			" recruit %.1f, snapshot to orders %.0f", IsLive() ? "" : " would", stats.cycles, stats.busySkips,
-			stats.commits, stats.switches, stats.keeps, stats.drops, stats.flags, stats.binds, stats.snapshotMs / n,
-			stats.clusterMs / n, stats.classMs / n, stats.recruitMs / n, stats.latencyMs / n);
+			" %i flagged later, min commit bound %i, group-cycles %i defending %i attacking; avg ms: snapshot %.1f,"
+			" clusters+blob maps %.1f, classes %.1f, recruit %.1f, snapshot to orders %.0f", IsLive() ? "" : " would",
+			stats.cycles, stats.busySkips, stats.commits, stats.switches, stats.keeps, stats.drops, stats.flags,
+			stats.binds, stats.defends, stats.attacks, stats.snapshotMs / n, stats.clusterMs / n, stats.classMs / n,
+			stats.recruitMs / n, stats.latencyMs / n);
 	stats = SStats();
 }
 

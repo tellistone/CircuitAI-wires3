@@ -84,7 +84,7 @@ public:
 		float delay = 5.f;  // seconds: the enemy's reaction delay, added to every blob's arrival
 		float peakRadius = 400.f;  // a peak is the highest node within this; an ally's objective this near is the same
 		float chokeBonus = 0.5f;
-		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.6f}, {1.f, 1.f}, {2.f, 1.6f}};
+		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.3f}, {1.f, 0.5f}, {2.f, 0.8f}};
 		float switchMargin = 1.25f;
 		int minCommitFrames = FRAMES_PER_SEC * 10;
 		float travelAdd = 10.f;  // seconds added to each recruit's travel in the gain
@@ -147,6 +147,8 @@ private:
 		int switches = 0;
 		int drops = 0;
 		int flags = 0;  // committed groups their balance flagged later
+		int defends = 0;  // group-cycles on positions mostly for our value (SObjective::isDefence)
+		int attacks = 0;  // group-cycles on strikes, and on positions mostly for the enemy's
 		int binds = 0;  // the minimum commitment kept a group the greedy would have moved
 		float clusterMs = 0.f;
 		float classMs = 0.f;

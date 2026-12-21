@@ -1240,9 +1240,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid defence or set
     piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as
     its own checks do) and stops at 60 s of walking.
-  - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of
-    their threat a group from it beats there, x `cover_weight` on the army ratio, x up to 1 + `choke_bonus` on the
-    traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy cluster.
+  - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of their
+    threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies: groups spend about twice
+    as long defending as attacking), x up to 1 + `choke_bonus` on the traffic field's approach, plus the enemy value it
+    reaches first), and a strike on every enemy cluster.
   - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
@@ -1266,12 +1267,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared cluster
     together).
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
-    balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved
-    or freed it (the cycle run again without it), a cycle summary with each stage's time and the groups on positions
-    and on strikes, and a minute summary; peaks
-    and objectives are labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue,
-    behind the controller's jobs among others. With `log_only` it logs what it would do and gives no objective, so
-    groups behave as before.
+    balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved or
+    freed it (the cycle run again without it), a cycle summary with each stage's time and the groups on positions and on
+    strikes, and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
+    ours) and attacking (a strike, or a position worth more for what it reaches of theirs); peaks and objectives are
+    labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue, behind the controller's
+    jobs among others. With `log_only` it logs what it would do and gives no objective, so groups behave as before.
   - **Cost:** a movement type's grid is rebuilt only when a terraform changes where it can go (its areas), not on
     every crater. Nothing past the group list is gathered while no group is free and nothing is committed. Target maps
     are built only from clusters that count (none from ours no enemy blob reaches).
