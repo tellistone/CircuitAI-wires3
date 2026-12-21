@@ -59,9 +59,8 @@ class IFighterTask;
  *   group already holds; the clusters it answers are taken (ours a position covers, a strike's own; an enemy cluster a
  *   position reaches counts for no other position, but may still be struck); repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
- *   line fails (with debug_log, the cycle runs again without it, and DLOGs each group it kept that the greedy alone
- *   would have moved); a peak within peak_radius of last cycle's position, or a strike within a cluster's radius of
- *   last cycle's, is the same one; a position with no such peak stays where it was.
+ *   line fails; a peak within peak_radius of last cycle's position, or a strike within a cluster's radius of last
+ *   cycle's, is the same one; a position with no such peak stays where it was.
  *
  * A group holding an objective (CAttackTask::SetObjective; never in log_only) searches targets only within the cap (the
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
@@ -150,7 +149,6 @@ private:
 		int flags = 0;  // committed groups their balance flagged later
 		int defends = 0;  // group-cycles on positions mostly for our value (SObjective::isDefence)
 		int attacks = 0;  // group-cycles on strikes, and on positions mostly for the enemy's
-		int binds = 0;  // the minimum commitment kept a group the greedy would have moved
 		float clusterMs = 0.f;
 		float classMs = 0.f;
 		float recruitMs = 0.f;

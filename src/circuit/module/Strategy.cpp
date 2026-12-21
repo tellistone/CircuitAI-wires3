@@ -821,23 +821,11 @@ void CStrategy::Recruit(SCycle& c)
 		float arrival = 0.f;  // the slowest recruit's
 		int recruits = 0;
 	};
-	/*
-	 * The plan keep and recruit fill: the objectives, the clusters taken and reached (see below), each group's
-	 * objective and why commitments drop. One struct, so the binds log can run both again on a copy of it
-	 */
-	struct SPlan {
-		std::vector<SObjective> objectives;
-		std::vector<bool> taken;
-		std::vector<bool> reached;
-		std::vector<int> assigned;
-		std::map<const IFighterTask*, const char*> dropReasons;
-	} plan{{}, std::vector<bool>(c.clusters.size(), false), std::vector<bool>(c.clusters.size(), false),
-			std::vector<int>(c.groups.size(), -1), {}};
-	std::vector<SObjective>& objectives = plan.objectives;
-	std::vector<bool>& taken = plan.taken;
-	std::vector<bool>& reached = plan.reached;
-	std::vector<int>& assigned = plan.assigned;
-	std::map<const IFighterTask*, const char*>& dropReasons = plan.dropReasons;
+	std::vector<SObjective> objectives;
+	std::vector<bool> taken(c.clusters.size(), false);  // and reached: see below
+	std::vector<bool> reached(c.clusters.size(), false);
+	std::vector<int> assigned(c.groups.size(), -1);  // each group's objective
+	std::map<const IFighterTask*, const char*> dropReasons;  // why commitments drop
 	auto addObjective = [&](const AIFloat3& pos, bool isStrike, int cluster) {
 		SObjective o;
 		o.pos = pos;
@@ -1090,62 +1078,51 @@ void CStrategy::Recruit(SCycle& c)
 	 * Kept: a group busy with a target capped FindTarget keeps stays on its objective; one committed under
 	 * min_commit_sec ago keeps it while it still holds at the keep line. An objective that keeps a group keeps every
 	 * free group that holds it too (committed together, they stay together) on the same test. Safety always breaks a
-	 * free group's commitment: the keep line, and its spot check there. isMinCommit false: no minimum commitment (the
-	 * binds log). outMinKept: the groups it kept
+	 * free group's commitment: the keep line, and its spot check there
 	 */
-	auto keep = [&](bool isMinCommit, std::vector<int>* outMinKept) {
-		std::map<int, std::vector<int>> keptAt;  // objective: its busy and min-committed groups, then its other holders
-		std::map<int, std::vector<int>> othersAt;  // objective: its free holders past the minimum commitment
-		for (auto& kv : commits) {
-			auto git = groupOf.find(kv.first);
-			if ((git == groupOf.end()) || (dropReasons.find(kv.first) != dropReasons.end())) {
-				continue;
-			}
-			const int gi = git->second;
-			const SCycle::SGroup& g = c.groups[gi];
-			if (!g.isEligible) {
-				dropReasons[kv.first] = g.task->IsOutnumbered() ? "flagged" : "taken";
-			} else if (g.isFree && !isSpotOk(gi, heldObj[gi])) {
-				dropReasons[kv.first] = "spot";
-			} else if (!g.isFree || (isMinCommit && (frame - kv.second.sinceFrame < c.cfg.minCommitFrames))) {
-				keptAt[heldObj[gi]].push_back(gi);
+	std::map<int, std::vector<int>> keptAt;  // objective: its busy and min-committed groups, then its other holders
+	std::map<int, std::vector<int>> othersAt;  // objective: its free holders past the minimum commitment
+	for (auto& kv : commits) {
+		auto git = groupOf.find(kv.first);
+		if ((git == groupOf.end()) || (dropReasons.find(kv.first) != dropReasons.end())) {
+			continue;
+		}
+		const int gi = git->second;
+		const SCycle::SGroup& g = c.groups[gi];
+		if (!g.isEligible) {
+			dropReasons[kv.first] = g.task->IsOutnumbered() ? "flagged" : "taken";
+		} else if (g.isFree && !isSpotOk(gi, heldObj[gi])) {
+			dropReasons[kv.first] = "spot";
+		} else if (!g.isFree || (frame - kv.second.sinceFrame < c.cfg.minCommitFrames)) {
+			keptAt[heldObj[gi]].push_back(gi);
+		} else {
+			othersAt[heldObj[gi]].push_back(gi);
+		}
+	}
+	for (auto& kv : keptAt) {
+		SObjective& o = objectives[kv.first];
+		std::vector<int>& holders = kv.second;
+		auto oit = othersAt.find(kv.first);
+		if (oit != othersAt.end()) {
+			holders.insert(holders.end(), oit->second.begin(), oit->second.end());
+		}
+		const bool isAnyFree = std::any_of(holders.begin(), holders.end(),
+				[&c](int gi) { return c.groups[gi].isFree; });
+		float worst = 0.f, failT;
+		const bool isHolding = !isAnyFree || holds(o, holders, keepLine, worst, failT);
+		std::vector<int> kept;  // the busy ones stay whatever the test says: their fight is the tactical layer's
+		for (int gi : holders) {
+			if (!c.groups[gi].isFree || isHolding) {
+				kept.push_back(gi);
 			} else {
-				othersAt[heldObj[gi]].push_back(gi);
+				dropReasons[c.groups[gi].task] = "keep line";
 			}
 		}
-		for (auto& kv : keptAt) {
-			SObjective& o = objectives[kv.first];
-			std::vector<int>& holders = kv.second;
-			auto oit = othersAt.find(kv.first);
-			if (oit != othersAt.end()) {
-				holders.insert(holders.end(), oit->second.begin(), oit->second.end());
-			}
-			const bool isAnyFree = std::any_of(holders.begin(), holders.end(),
-					[&c](int gi) { return c.groups[gi].isFree; });
-			float worst = 0.f, failT;
-			const bool isHolding = !isAnyFree || holds(o, holders, keepLine, worst, failT);
-			std::vector<int> kept;  // the busy ones stay whatever the test says: their fight is the tactical layer's
-			for (int gi : holders) {
-				if (!c.groups[gi].isFree || isHolding) {
-					kept.push_back(gi);
-				} else {
-					dropReasons[c.groups[gi].task] = "keep line";
-				}
-			}
-			if (kept.empty()) {
-				continue;
-			}
-			take(o, kept, worst);
-			if ((outMinKept != nullptr) && isHolding) {
-				for (int gi : kept) {
-					const SCycle::SGroup& g = c.groups[gi];
-					if (g.isFree && (frame - commits.at(g.task).sinceFrame < c.cfg.minCommitFrames)) {
-						outMinKept->push_back(gi);
-					}
-				}
-			}
+		if (kept.empty()) {
+			continue;
 		}
-	};
+		take(o, kept, worst);
+	}
 
 	/*
 	 * Greedy recruitment: for every open objective, the free groups whose map reaches it and that pass the spot check
@@ -1157,112 +1134,77 @@ void CStrategy::Recruit(SCycle& c)
 	std::vector<int> candidates;
 	std::vector<int> recruits;
 	std::vector<int> bestRecruits;
-	auto recruit = [&]() {
-		while (true) {
-			int best = -1;
-			float bestGain = 0.f;
-			float bestWorst = 0.f;
-			for (int oi = 0; oi < static_cast<int>(objectives.size()); ++oi) {
-				SObjective& o = objectives[oi];
-				if (!o.isOpen || (o.isStrike && taken[o.cluster])) {
-					continue;
-				}
-				candidates.clear();
-				for (int gi = 0; gi < static_cast<int>(c.groups.size()); ++gi) {
-					const SCycle::SGroup& g = c.groups[gi];
-					if ((g.task != nullptr) && g.isFree && (assigned[gi] < 0) && (arrival(gi, o) != NO_TIME)
-						&& isSpotOk(gi, oi))
-					{
-						candidates.push_back(gi);
-					}
-				}
-				if (candidates.empty()) {
-					o.isOpen = false;  // free groups only leave: none will reach it this cycle
-					continue;
-				}
-				std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
-					const bool isHeldA = (heldObj[a] == oi), isHeldB = (heldObj[b] == oi);
-					if (isHeldA != isHeldB) {
-						return isHeldA;
-					}
-					return arrival(a, o) < arrival(b, o);
-				});
-				// The keep line and the switch margin while a group holding it is among the recruits (sorted first)
-				auto isHeld = [&]() { return !recruits.empty() && (heldObj[recruits.front()] == oi); };
-				recruits.clear();
-				float worst = 0.f;
-				bool isHolding = false;
-				for (size_t ri = 0; (ri < candidates.size()) && !isHolding; ++ri) {
-					recruits.push_back(candidates[ri]);
-					float tNext = NO_TIME;  // the soonest candidate still to come
-					for (size_t rj = ri + 1; rj < candidates.size(); ++rj) {
-						tNext = std::min(tNext, arrival(candidates[rj], o));
-					}
-					float failT;
-					while (!recruits.empty()
-						&& !(isHolding = holds(o, recruits, isHeld() ? keepLine : goLine, worst, failT))
-						&& (failT < tNext))
-					{
-						recruits.erase(std::remove_if(recruits.begin(), recruits.end(),
-								[&](int gi) { return arrival(gi, o) <= failT; }), recruits.end());
-					}
-				}
-				if (!isHolding) {
-					o.isOpen = false;
-					continue;
-				}
-				float tR;
-				const float value = valueOf(o, recruits, tR, nullptr);
-				if (value <= 0.f) {
-					continue;
-				}
-				const float gain = value / std::max(travelOf(o, recruits), 1.f) * (isHeld() ? c.cfg.switchMargin : 1.f);
-				if (gain > bestGain) {
-					best = oi;
-					bestGain = gain;
-					bestWorst = worst;
-					bestRecruits = recruits;
-				}
-			}
-			if (best < 0) {
-				break;
-			}
-			objectives[best].gain = bestGain;
-			take(objectives[best], bestRecruits, bestWorst);
-		}
-	};
-
-	// The binds log needs the plan as the cycle starts: keep and the greedy run again on it without the minimum
-	// commitment
-	const bool isBindsLog = circuit->IsDebugLog() && (c.cfg.minCommitFrames > 0);
-	SPlan plan0;
-	if (isBindsLog) {
-		plan0 = plan;
-	}
-	std::vector<int> minKept;
-	keep(true, &minKept);
-	recruit();
-
-	// The minimum commitment binds where it kept a group the greedy alone would have moved or freed
-	if (isBindsLog && !minKept.empty()) {
-		std::swap(plan, plan0);  // plan0: the real run's
-		keep(false, nullptr);
-		recruit();
-		for (int gi : minKept) {
-			const int keptOi = plan0.assigned[gi];
-			const int freeOi = assigned[gi];  // without the minimum commitment
-			if (freeOi == keptOi) {
+	while (true) {
+		int best = -1;
+		float bestGain = 0.f;
+		float bestWorst = 0.f;
+		for (int oi = 0; oi < static_cast<int>(objectives.size()); ++oi) {
+			SObjective& o = objectives[oi];
+			if (!o.isOpen || (o.isStrike && taken[o.cluster])) {
 				continue;
 			}
-			++stats.binds;
-			const SObjective& o = plan0.objectives[keptOi];
-			const std::string alt = (freeOi < 0) ? std::string("leave it free")
-					: utils::float_to_string(objectives[freeOi].pos.x, "move it to (%.0f, ")
-						+ utils::float_to_string(objectives[freeOi].pos.z, "%.0f)");
-			circuit->DLOG("STRATEGY%s #%i min commit binds: kept on %s at (%.0f, %.0f), the greedy alone would %s",
-					would, c.groups[gi].leaderId, o.isStrike ? "strike" : "position", o.pos.x, o.pos.z, alt.c_str());
+			candidates.clear();
+			for (int gi = 0; gi < static_cast<int>(c.groups.size()); ++gi) {
+				const SCycle::SGroup& g = c.groups[gi];
+				if ((g.task != nullptr) && g.isFree && (assigned[gi] < 0) && (arrival(gi, o) != NO_TIME)
+					&& isSpotOk(gi, oi))
+				{
+					candidates.push_back(gi);
+				}
+			}
+			if (candidates.empty()) {
+				o.isOpen = false;  // free groups only leave: none will reach it this cycle
+				continue;
+			}
+			std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
+				const bool isHeldA = (heldObj[a] == oi), isHeldB = (heldObj[b] == oi);
+				if (isHeldA != isHeldB) {
+					return isHeldA;
+				}
+				return arrival(a, o) < arrival(b, o);
+			});
+			// The keep line and the switch margin while a group holding it is among the recruits (sorted first)
+			auto isHeld = [&]() { return !recruits.empty() && (heldObj[recruits.front()] == oi); };
+			recruits.clear();
+			float worst = 0.f;
+			bool isHolding = false;
+			for (size_t ri = 0; (ri < candidates.size()) && !isHolding; ++ri) {
+				recruits.push_back(candidates[ri]);
+				float tNext = NO_TIME;  // the soonest candidate still to come
+				for (size_t rj = ri + 1; rj < candidates.size(); ++rj) {
+					tNext = std::min(tNext, arrival(candidates[rj], o));
+				}
+				float failT;
+				while (!recruits.empty()
+					&& !(isHolding = holds(o, recruits, isHeld() ? keepLine : goLine, worst, failT))
+					&& (failT < tNext))
+				{
+					recruits.erase(std::remove_if(recruits.begin(), recruits.end(),
+							[&](int gi) { return arrival(gi, o) <= failT; }), recruits.end());
+				}
+			}
+			if (!isHolding) {
+				o.isOpen = false;
+				continue;
+			}
+			float tR;
+			const float value = valueOf(o, recruits, tR, nullptr);
+			if (value <= 0.f) {
+				continue;
+			}
+			const float gain = value / std::max(travelOf(o, recruits), 1.f) * (isHeld() ? c.cfg.switchMargin : 1.f);
+			if (gain > bestGain) {
+				best = oi;
+				bestGain = gain;
+				bestWorst = worst;
+				bestRecruits = recruits;
+			}
 		}
-		std::swap(plan, plan0);
+		if (best < 0) {
+			break;
+		}
+		objectives[best].gain = bestGain;
+		take(objectives[best], bestRecruits, bestWorst);
 	}
 
 	/*
@@ -1414,10 +1356,10 @@ void CStrategy::Log()
 	}
 	const float n = stats.cycles;
 	circuit->DLOG("STRATEGY%s minute: %i cycles (%i skipped busy), %i commits, %i switches, %i kept, %i drops,"
-			" %i flagged later, min commit bound %i, group-cycles %i defending %i attacking; avg ms: snapshot %.1f,"
+			" %i flagged later, group-cycles %i defending %i attacking; avg ms: snapshot %.1f,"
 			" clusters+blob maps %.1f, classes %.1f, recruit %.1f, snapshot to orders %.0f", IsLive() ? "" : " would",
 			stats.cycles, stats.busySkips, stats.commits, stats.switches, stats.keeps, stats.drops, stats.flags,
-			stats.binds, stats.defends, stats.attacks, stats.snapshotMs / n, stats.clusterMs / n, stats.classMs / n,
+			stats.defends, stats.attacks, stats.snapshotMs / n, stats.clusterMs / n, stats.classMs / n,
 			stats.recruitMs / n, stats.latencyMs / n);
 	stats = SStats();
 }

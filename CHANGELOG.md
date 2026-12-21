@@ -1267,9 +1267,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     it (each cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared
     cluster together).
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
-    balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved or
-    freed it (the cycle run again without it), a cycle summary with each stage's time and the groups on positions and on
-    strikes, and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
+    balance flagged after committing, a cycle summary with each stage's time and the groups on positions and on strikes,
+    and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
     ours) and attacking (a strike, or a position worth more for what it reaches of theirs); peaks and objectives are
     labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue, behind the controller's
     jobs among others. With `log_only` it logs what it would do and gives no objective, so groups behave as before.
