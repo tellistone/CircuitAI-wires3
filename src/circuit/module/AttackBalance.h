@@ -13,6 +13,7 @@
 
 #include "AIFloat3.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -86,6 +87,8 @@ public:
 	bool IsFail(const SForce& force, Line line) const;
 	// A mobile unit's weight at dist from F (the formula above)
 	float GetMobileWeight(float dist, float range, float speed) const;
+	// The weight by arrival at any horizon: max(0, 1 - t / horizon), t in seconds (GetMobileWeight's; CStrategy's)
+	static float GetFade(float t, float horizon) { return std::max(1.f - t / horizon, 0.f); }
 	// A unit's weapon ranges against land and water (0 where it can't hit that layer)
 	static void GetRanges(const CCircuitDef* cdef, float& outLand, float& outWater);
 	// A unit's own range against a spot, as the threat map draws it (header)

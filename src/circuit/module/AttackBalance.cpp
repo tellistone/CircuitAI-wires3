@@ -64,8 +64,7 @@ bool CAttackBalance::IsFail(const SForce& force, Line line) const
 
 float CAttackBalance::GetMobileWeight(float dist, float range, float speed) const
 {
-	const float t = std::max(dist - range, 0.f) / std::max(speed, 1.f);
-	return std::max(1.f - t / cfg.horizon, 0.f);
+	return GetFade(std::max(dist - range, 0.f) / std::max(speed, 1.f), cfg.horizon);
 }
 
 float CAttackBalance::GetRangeAt(float rangeLand, float rangeWater, bool isWater, bool isAmph)

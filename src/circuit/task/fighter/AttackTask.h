@@ -72,6 +72,27 @@ public:
 	bool IsOutnumbered() const { return isOutnumbered; }
 
 	/*
+	 * Strategic controller (quota.strategy, CStrategy). Its objective for this group: while it holds one, FindTarget
+	 * only looks within quota.strategy.cap of the leader (the current target to 1.25x, contact exempt), FallbackFrontPos
+	 * walks there instead of merging or heading for the front, and the group merges only with groups holding the same
+	 * one. Invalid: none, today's behaviour
+	 */
+	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
+	const springai::AIFloat3& GetObjective() const { return objective; }
+	bool HasObjective() const;
+	// Not the controller's: committed (protect, set piece), in the attack rally, units on loan to cluster attacks, a
+	// commander attack, or flagged as outnumbered by its own balance
+	bool IsStrategyTaken() const;
+	// Has a target FindTarget capped at cap would keep: engaged, in contact, or within 1.25 x cap of the leader
+	bool IsStrategyBusy(float cap, int frame);
+	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
+	// Its pick allowance at the leader: the threat its strategic map treats as a wall
+	float GetStrategyWall(int frame) const;
+	// The spot check: the threat at pos within its pick allowance there, and (while its balance is live) the way there
+	// crosses none of its avoid zones
+	bool IsStrategySpotOk(const springai::AIFloat3& pos, int frame);
+
+	/*
 	 * Commander attack (CMilitaryManager::EnqueueCommAttack, CBuilderManager::TryCommAttack): our commander, comm,
 	 * leads this group. It joins no other group and walks to none (reinforce, rally, idle_merge), commits to no
 	 * protect, and isn't judged by the attack balance, the threat floor or the own-ground rule; it neither escapes nor
@@ -550,6 +571,10 @@ protected:  // CClusterAttackTask builds on these
 	// nearer our base than the leader, else hold
 	void FallbackFrontPos(bool isReuse = false);
 	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal);
+	// quota.strategy: to the objective, held there once in reach
+	void WalkToObjective(bool isReuse);
+	void ApplyObjectivePath(const CQueryPathMulti* query, const springai::AIFloat3& goal);
+	bool IsSameObjective(CCircuitUnit* unit) const;  // unit's attack group holds our objective (or none, as we)
 	// Threat cap for capped routes (target, front, reinforce): never above what the escape tolerates
 	float GetPathThreatCap(const springai::AIFloat3& startPos, const F3Vec& goals) const;
 	float GetPathThreatCap(const springai::AIFloat3& startPos, const F3Vec& goals, float strength) const;
@@ -701,6 +726,8 @@ protected:  // CClusterAttackTask builds on these
 	float contactSpread;
 	int contactFrame;
 	SRoute lastRoute;  // dropped when a unit joins or leaves: a fresh route re-sends the path at the group's new speed
+
+	springai::AIFloat3 objective;  // quota.strategy (SetObjective); invalid: none
 
 	// Force balance (quota.attack_balance)
 	bool isOutnumbered;  // UpdateOutnumbered

@@ -1,0 +1,152 @@
+/*
+ * Strategy.h
+ *
+ *  Created on: Dec 21, 2026
+ *      Author: Claude
+ */
+
+#ifndef SRC_CIRCUIT_MODULE_STRATEGY_H_
+#define SRC_CIRCUIT_MODULE_STRATEGY_H_
+
+#include "util/Defines.h"
+
+#include "AIFloat3.h"
+
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace circuit {
+
+class CCircuitAI;
+class CAttackTask;
+class IFighterTask;
+
+/*
+ * Strategic controller (quota.strategy): where each ground attack group goes when no enemy is within quota.strategy.cap
+ * of it. Every interval_sec it races travel times on a coarse grid (CStrategyGrid) to find where our groups cover our
+ * assets or catch the enemy's, then recruits just enough groups to each objective to win there. The attack task takes
+ * over as soon as its own target search finds something within the cap.
+ *
+ * Inputs (the main thread's snapshot): every ground attack group, our value (everything no controller on our team
+ * moves, ours and allies', and the free mex spots on our held ground at a mex's cost), the enemy's value (every unit
+ * and building) and the enemy's armed ground mobiles. Out of sight, enemy mobiles fade by quota.enemy_half_life. Jobs
+ * on the work queue: first the clustering (CEnemyManager::MakeBlobs: our value, their value, their blobs per movement
+ * type) and the blob maps; then one job per movement class of our groups: target maps (from each value cluster), group
+ * maps and the race map with its peaks. Recruitment runs on the main thread when the last job returns.
+ *
+ * One force model, CAttackBalance's: unit power, a weight by arrival max(0, 1 - t / horizon) with t an enemy's time to
+ * come within range (GetMobileWeight, at the controller's horizon), allies and turrets at ALLY_SHARE, and the balance's
+ * lines: an objective is new at its pick line (attack_balance.ratio), and held at its keep line.
+ *
+ * - Hold test (arrival sweep): enemy turrets covering the spot and aircraft already over it count from the start, our
+ *   turrets and allied armed units already in range at ALLY_SHARE from the start, each enemy blob from its arrival +
+ *   the reaction delay at seen x fade(arrival) x strength, each recruit in full from its arrival. The objective holds
+ *   if the enemy stays under line x ours at every event from the first recruit's arrival on.
+ * - Race map (per movement class, at its groups' average speed): for each node, the value of our clusters it covers
+ *   (each by the share of the threat to it that a group from the node beats there, x the cover weight, x the choke
+ *   bonus from the traffic field's approach) plus the value of enemy clusters it reaches (faded by time, by the share
+ *   of their blobs' threat it beats there). Nodes over the class's strongest group's allowance are left out. Its local
+ *   peaks are position objectives; every enemy cluster is a strike objective worth its metal.
+ * - Recruitment (greedy maximum coverage): for every open objective, the nearest free groups that pass the spot check
+ *   (pick allowance there, no avoid zone on the way) until they hold it; commit the one with the best value / sum of
+ *   (travel + travel_add_sec), x switch_margin for the one a group already holds; its clusters are taken; repeat.
+ * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
+ *   line fails (DLOG when that binds); a held position is scored where it stands; a strike within peak_radius of last
+ *   cycle's is the same one.
+ *
+ * A group holding an objective (CAttackTask::GetObjective; never in log_only) searches targets only within the cap (the
+ * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos), and merges only
+ * with groups holding the same one. Every other group keeps today's behaviour. Protect, set piece, the attack rally,
+ * cluster loans and the group's own balance flag take precedence. Allied CircuitAIs share their commitments
+ * (CAllyTeam::GetStrategyBoards): their groups count at their objective from their arrival, their clusters are taken.
+ */
+class CStrategy {
+public:
+	struct SConfig {
+		bool isEnabled = false;  // the controller runs; off: every group keeps today's behaviour
+		bool isLogOnly = true;  // it decides and logs, and gives no objective
+		bool isAllyShare = true;  // live commitments are posted to allied CircuitAIs, and theirs count here
+		bool isLabel = true;  // peaks and objectives labelled on the map (debug_log only)
+		int intervalFrames = FRAMES_PER_SEC * 2;
+		float cap = 1000.f;  // FindTarget's range for a group holding an objective; 0: uncapped
+		float horizon = 30.f;  // seconds: weights fade to 0 here, target and blob maps stop here
+		float delay = 5.f;  // seconds: the enemy's reaction delay, added to every blob's arrival
+		float peakRadius = 400.f;  // a peak is the highest node within this; also a strike's identity
+		float chokeBonus = 0.5f;
+		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.6f}, {1.f, 1.f}, {2.f, 1.6f}};
+		float switchMargin = 1.25f;
+		int minCommitFrames = FRAMES_PER_SEC * 10;
+		float travelAdd = 10.f;  // seconds added to each recruit's travel in the gain
+		int maxPeaks = 24;  // per movement class, the highest
+	};
+
+	CStrategy(CCircuitAI* circuit, const SConfig& cfg);
+	~CStrategy();
+
+	bool IsEnabled() const { return cfg.isEnabled; }
+	bool IsLive() const { return cfg.isEnabled && !cfg.isLogOnly; }  // groups get objectives
+	// FindTarget's range for a group holding an objective (0: uncapped); groups with none are never capped
+	float GetCap() const { return cfg.cap; }
+	int GetInterval() const { return cfg.intervalFrames; }
+
+	void Update();  // every interval: snapshot and the jobs; recruitment when the last job returns
+	void OnTaskEnd(const IFighterTask* task);  // CMilitaryManager: no pointer outlives its task
+	void Log();  // the STRATEGY minute log
+	void ClearLabels();  // also on the AI's release
+
+	struct SCycle;  // one cycle's snapshot, maps and results (Strategy.cpp)
+
+private:
+	void Snapshot(SCycle& c);
+	static void RunClusters(SCycle& c);  // work thread
+	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class jobs
+	static void RunClass(SCycle& c, int classIdx);  // work thread
+	void Recruit(SCycle& c);  // main thread, once the last class job is back
+	void Label(const SCycle& c);
+
+	// A commitment, kept across cycles
+	struct SCommit {
+		springai::AIFloat3 pos;  // the objective
+		bool isStrike;
+		int sinceFrame;  // committed to this objective since
+		int arriveFrame;  // when it was due there
+		float strength;
+		float ratio;  // the worst enemy / ours of its hold test when committed
+		bool isFlagNoted = false;  // its balance flagged it since (logged once)
+	};
+
+	CCircuitAI* circuit;
+	SConfig cfg;
+	std::map<const IFighterTask*, SCommit> commits;  // only compared until checked against the group list
+	std::shared_ptr<SCycle> pending;  // the cycle in flight
+	int serial;
+	int cycleCount;
+	std::vector<springai::AIFloat3> labels;
+	// The traffic field's approach to a cell (CTrafficField::GetApproach), by (cell, walk band): (cell, weight / the
+	// field's heaviest cell), by cell. Kept until the choke map reblends (CChokeMap::GetVersion)
+	std::map<std::pair<int, int>, std::shared_ptr<const std::vector<std::pair<int, float>>>> approachCache;
+	int approachVersion = -1;
+	float trafficMax = 0.f;
+
+	struct SStats {
+		int cycles = 0;
+		int busySkips = 0;  // a cycle still in flight at the next interval
+		int commits = 0;
+		int keeps = 0;  // held through a cycle
+		int switches = 0;
+		int drops = 0;
+		int flags = 0;  // committed groups their balance flagged later
+		int binds = 0;  // the minimum commitment kept a group the greedy would have moved
+		float clusterMs = 0.f;
+		float classMs = 0.f;
+		float recruitMs = 0.f;
+		float snapshotMs = 0.f;
+		float latencyMs = 0.f;  // from the snapshot to the recruitment
+	} stats;
+};
+
+} // namespace circuit
+
+#endif // SRC_CIRCUIT_MODULE_STRATEGY_H_
