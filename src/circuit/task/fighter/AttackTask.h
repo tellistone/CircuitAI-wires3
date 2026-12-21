@@ -80,7 +80,6 @@ public:
 	 * (or the rally host); groups with none may join it. Invalid: none, today's behaviour
 	 */
 	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
-	const springai::AIFloat3& GetObjective() const { return objective; }
 	bool HasObjective() const;
 	// Not the controller's: committed (protect, set piece), in the attack rally, units on loan to cluster attacks, a
 	// commander attack, or flagged as outnumbered by its own balance

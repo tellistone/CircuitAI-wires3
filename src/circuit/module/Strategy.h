@@ -63,7 +63,7 @@ class IFighterTask;
  *   would have moved); a held position is scored where it stands; a strike within peak_radius of last cycle's is the
  *   same one.
  *
- * A group holding an objective (CAttackTask::GetObjective; never in log_only) searches targets only within the cap (the
+ * A group holding an objective (CAttackTask::SetObjective; never in log_only) searches targets only within the cap (the
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
  * there, and joins only a group holding the same one or the attack rally's host (groups with none may join it). Every
  * other group keeps today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own balance

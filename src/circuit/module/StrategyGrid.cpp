@@ -27,8 +27,7 @@ float CStrategyGrid::SSparse::Get(int node) const
 
 CStrategyGrid::CStrategyGrid(const SAreaData* areaData, int mobileId, int sectorXSize, int sectorZSize,
 		int squareSize, int version)
-		: mobileId(mobileId)
-		, version(version)
+		: version(version)
 		, sectorXSize(sectorXSize)
 		, sectorZSize(sectorZSize)
 		, squareSize(squareSize)

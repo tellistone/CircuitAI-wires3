@@ -76,7 +76,6 @@ public:
 	~CStrategyGrid();
 
 	int GetVersion() const { return version; }
-	int GetMobileId() const { return mobileId; }
 	int GetNodeCount() const { return static_cast<int>(nodes.size()); }
 	const SNode& GetNode(int node) const { return nodes[node]; }
 	const SEdge& GetEdge(int edge) const { return edges[edge]; }  // SNode::edgeBegin .. edgeEnd
@@ -97,7 +96,6 @@ public:
 private:
 	void Search(int source, const SPrice& price, SScratch& scratch) const;  // scratch.length, scratch.touched
 
-	int mobileId;
 	int version;
 	int sectorXSize;
 	int sectorZSize;
