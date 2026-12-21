@@ -34,11 +34,13 @@ public:
 	virtual ~CAttackTask();
 
 	virtual bool CanAssignTo(CCircuitUnit* unit) const override;
-	// CanAssignTo without the quota.attack_merge.distance limit: speed ratio, movement type, not a worse mover
+	// CanAssignTo without the quota.attack_merge.distance limit: IsRallyCompatible, and (quota.strategy) the same
+	// objective or none, unless we are the rally host
 	bool IsCompatible(CCircuitUnit* unit) const;
 	// Walk to this stronger group and merge into it instead of hunting targets alone (while a safe route exists)
 	void SetReinforce(CAttackTask* squad) { reinforce = squad; }
-	virtual bool IsRallyCompatible(CCircuitUnit* unit) const override { return IsCompatible(unit); }
+	// Speed ratio, movement type, not a worse mover
+	virtual bool IsRallyCompatible(CCircuitUnit* unit) const override;
 	// A guard slot may pull unit from this group (CFGuardTask::Pull): it is alone (isFromGroup, under guard.summon: or
 	// the group keeps quota.attack power without it), not fighting and not the rally host. With
 	// quota.attack_merge.base_gather false a new riot walks out alone, so this is how it gets pulled
@@ -83,14 +85,15 @@ public:
 	// Not the controller's: committed (protect, set piece), in the attack rally, units on loan to cluster attacks, a
 	// commander attack, or flagged as outnumbered by its own balance
 	bool IsStrategyTaken() const;
-	// Has a target FindTarget capped at cap would keep: engaged, in contact, or within 1.25 x cap of the leader (any
-	// target with cap 0, uncapped)
+	// Fleeing (an escape, shields low), or has a target FindTarget capped at cap would keep: engaged, in contact, or
+	// within 1.25 x cap of the leader (any target with cap 0, uncapped)
 	bool IsStrategyBusy(float cap, int frame);
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
-	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), the threat there within
-	// its pick allowance, and (while its balance is live) the way there crosses none of its avoid zones
+	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), no recent empty route
+	// to an objective there, the threat there within its pick allowance, and (while its balance is live) the way there
+	// crosses none of its avoid zones
 	bool IsStrategySpotOk(const springai::AIFloat3& pos, int frame);
 
 	/*
@@ -574,7 +577,7 @@ protected:  // CClusterAttackTask builds on these
 	// A capped route to the nearest of goals (kept as routeId), threat as a price; hold where there is none
 	void WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse);
 	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal, ICoreUnit::Id routeId);
-	// quota.strategy: to the objective (WalkToFront), standing there once within 256 elmos
+	// quota.strategy: to the objective (WalkToFront), standing there once within 512 elmos
 	void WalkToObjective(bool isReuse);
 	bool IsSameObjective(CCircuitUnit* unit) const;  // unit's attack group holds our objective (or none, as we)
 	// Threat cap for capped routes (target, front, reinforce): never above what the escape tolerates
@@ -730,6 +733,8 @@ protected:  // CClusterAttackTask builds on these
 	SRoute lastRoute;  // dropped when a unit joins or leaves: a fresh route re-sends the path at the group's new speed
 
 	springai::AIFloat3 objective;  // quota.strategy (SetObjective); invalid: none
+	springai::AIFloat3 objectiveRouteFail;  // the objective our last route to came back empty, until objectiveRouteFrame
+	int objectiveRouteFrame;
 
 	// Force balance (quota.attack_balance)
 	bool isOutnumbered;  // UpdateOutnumbered

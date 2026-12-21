@@ -113,7 +113,9 @@ static constexpr ICoreUnit::Id PROTECT_ROUTE_ID = -3;  // quota.protect: to the 
 static constexpr ICoreUnit::Id OBJECTIVE_ROUTE_ID = -4;  // quota.strategy: to the objective (WalkToObjective)
 // quota.strategy: the current target is kept out to this x the cap; within this of its objective a group holds there
 static constexpr float STRATEGY_KEEP_CAP = 1.25f;
-static constexpr float OBJECTIVE_ARRIVE_DIST = 256.f;
+static constexpr float OBJECTIVE_ARRIVE_DIST = DEFAULT_SLACK * 8;  // twice WalkToFront's goal radius
+// quota.strategy: an objective whose route came back empty fails the spot check this long (the controller drops it)
+static constexpr int OBJECTIVE_ROUTE_RETRY_FRAMES = FRAMES_PER_SEC * 10;
 // Routes to a group (ApplyGroupRoute) are kept this long, and while their goal (a moving group)
 // drifts less than this share of the route's length: a far group's route barely changes when its goal moves a little
 static constexpr int GROUP_ROUTE_REUSE_FRAMES = FRAMES_PER_SEC * 6;
@@ -215,6 +217,8 @@ CAttackTask::CAttackTask(ITaskManager* mgr, float minPower, float powerMod)
 		, contactFrame(-1)
 		, lastRoute({nullptr, -RgtVector, -1, 0, ROUTE_REUSE_FRAMES, AIFloat3(-RgtVector), -1, 0.f, -1})
 		, objective(-RgtVector)
+		, objectiveRouteFail(-RgtVector)
+		, objectiveRouteFrame(-1)
 		, isOutnumbered(false)
 		, ownForce(0.f)
 		, ownForceFrame(-1)
@@ -262,9 +266,11 @@ bool CAttackTask::IsCompatible(CCircuitUnit* unit) const
 {
 	// quota.strategy: merges and reinforcing only between groups holding the same objective (or none). The rally host
 	// takes any group: the rally comes before the controller, which drops a joiner's objective at its next cycle
-	if ((GetMilitaryMgr()->GetRallyHost() != this) && !IsSameObjective(unit)) {
-		return false;
-	}
+	return ((GetMilitaryMgr()->GetRallyHost() == this) || IsSameObjective(unit)) && IsRallyCompatible(unit);
+}
+
+bool CAttackTask::IsRallyCompatible(CCircuitUnit* unit) const
+{
 	// quota.attack_merge.speed_ratio between the leaders. Support units always attach to a group, whatever the speeds:
 	// no speed rule when either side has only support units (a unit leading a group joins with that whole group:
 	// GetSpeedMix). The group then walks at its slowest unit's pace; FindReinforceSquad prefers hosts they keep up with
@@ -3050,6 +3056,10 @@ void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& go
 	pPath = query->GetPathInfo();
 
 	if (pPath->path.empty()) {
+		if (routeId == OBJECTIVE_ROUTE_ID) {
+			objectiveRouteFail = goal;  // no safe way there: the spot check refuses it for a while
+			objectiveRouteFrame = manager->GetCircuit()->GetLastFrame() + OBJECTIVE_ROUTE_RETRY_FRAMES;
+		}
 		HoldPosition();
 	} else if (pPath->path.size() > 2) {
 		ActivePath();
@@ -3097,6 +3107,9 @@ bool CAttackTask::IsStrategyTaken() const
 
 bool CAttackTask::IsStrategyBusy(float cap, int frame)
 {
+	if (IsFleeing(frame)) {
+		return true;  // an escape or a shield recharge: it goes nowhere the controller sends it
+	}
 	if (target == nullptr) {
 		return false;
 	}
@@ -3116,6 +3129,10 @@ bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
 {
 	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets
 	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, INFL_EPS)) {
+		return false;
+	}
+	// Our own route there came back empty lately (the route's threat cap can be stricter than the pick allowance)
+	if ((frame < objectiveRouteFrame) && (pos.SqDistance2D(objectiveRouteFail) < SQUARE(OBJECTIVE_ARRIVE_DIST))) {
 		return false;
 	}
 	const float threat = GetTaskThreatAt(leader, pos);

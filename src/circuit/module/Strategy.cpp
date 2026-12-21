@@ -465,8 +465,8 @@ void CStrategy::Snapshot(SCycle& c)
 		}
 	}
 
-	// Allied armed mobiles that count where they stand (ours outside the controller, retreating ones left out, as
-	// the balance does)
+	// Allied armed mobiles that count where they stand (ours outside the controller; retreating, fleeing and outnumbered
+	// ones left out, as the balance does)
 	CInfluenceMap* inflMap = circuit->GetInflMap();
 	for (const auto& kv : inflMap->GetMobileArmedPos()) {
 		if ((c.movedUnits.find(kv.first) != c.movedUnits.end()) || (allyMoved.find(kv.first) != allyMoved.end())) {
@@ -478,6 +478,14 @@ void CStrategy::Snapshot(SCycle& c)
 			const IUnitTask* t = unit->GetTask();
 			if ((t != nullptr) && (t->GetType() == IUnitTask::Type::RETREAT)) {
 				continue;
+			}
+			if ((t != nullptr) && (t->GetType() == IUnitTask::Type::FIGHTER)
+				&& (static_cast<const IFighterTask*>(t)->GetFightType() == IFighterTask::FightType::ATTACK))
+			{
+				const CAttackTask* attack = static_cast<const CAttackTask*>(t);
+				if (attack->IsFleeing(frame) || attack->IsOutnumbered()) {
+					continue;
+				}
 			}
 			adef = unit->GetCircuitDef();
 		} else {
@@ -982,6 +990,7 @@ void CStrategy::Recruit(SCycle& c)
 			}
 		}
 	}
+	const std::vector<bool> allyTaken = taken;  // never posted back: two boards would keep each other's alive
 	/*
 	 * The value of an objective for a set of recruits whose slowest arrives at tR: a strike, its cluster's metal; a
 	 * position, the untaken clusters it covers or reaches, each by the share of its threat beaten there (the slowest
@@ -1062,11 +1071,22 @@ void CStrategy::Recruit(SCycle& c)
 		}
 	};
 
+	// The spot check (CAttackTask::IsStrategySpotOk), once per group and objective
+	std::map<std::pair<int, int>, bool> spotOk;  // (group, objective)
+	auto isSpotOk = [&](int gi, int oi) {
+		auto it = spotOk.find({gi, oi});
+		if (it == spotOk.end()) {
+			it = spotOk.insert({{gi, oi}, c.groups[gi].task->IsStrategySpotOk(objectives[oi].pos, frame)}).first;
+		}
+		return it->second;
+	};
+
 	/*
 	 * Kept: a group busy with a target capped FindTarget keeps stays on its objective; one committed under
 	 * min_commit_sec ago keeps it while it still holds at the keep line. An objective that keeps a group keeps every
 	 * free group that holds it too (committed together, they stay together) on the same test. Safety always breaks a
-	 * commitment. isMinCommit false: no minimum commitment (the binds log). outMinKept: the groups it kept
+	 * free group's commitment: the keep line, and its spot check there. isMinCommit false: no minimum commitment (the
+	 * binds log). outMinKept: the groups it kept
 	 */
 	auto keep = [&](bool isMinCommit, std::vector<int>* outMinKept) {
 		std::map<int, std::vector<int>> keptAt;  // objective: its busy and min-committed groups, then its other holders
@@ -1080,6 +1100,8 @@ void CStrategy::Recruit(SCycle& c)
 			const SCycle::SGroup& g = c.groups[gi];
 			if (!g.isEligible) {
 				dropReasons[kv.first] = g.task->IsOutnumbered() ? "flagged" : "taken";
+			} else if (g.isFree && !isSpotOk(gi, heldObj[gi])) {
+				dropReasons[kv.first] = "spot";
 			} else if (!g.isFree || (isMinCommit && (frame - kv.second.sinceFrame < c.cfg.minCommitFrames))) {
 				keptAt[heldObj[gi]].push_back(gi);
 			} else {
@@ -1124,14 +1146,6 @@ void CStrategy::Recruit(SCycle& c)
 	 * Greedy recruitment: for every open objective, the free groups whose map reaches it and that pass the spot check
 	 * (the groups that hold it first, then the soonest), added until they hold it; commit the best gain, repeat
 	 */
-	std::map<std::pair<int, int>, bool> spotOk;  // (group, objective)
-	auto isSpotOk = [&](int gi, int oi) {
-		auto it = spotOk.find({gi, oi});
-		if (it == spotOk.end()) {
-			it = spotOk.insert({{gi, oi}, c.groups[gi].task->IsStrategySpotOk(objectives[oi].pos, frame)}).first;
-		}
-		return it->second;
-	};
 	std::vector<int> candidates;
 	std::vector<int> recruits;
 	std::vector<int> bestRecruits;
@@ -1312,7 +1326,7 @@ void CStrategy::Recruit(SCycle& c)
 				board.commits.push_back({kv.second.pos, kv.second.arriveFrame, kv.second.strength});
 			}
 			for (size_t xi = 0; xi < c.clusters.size(); ++xi) {
-				if (taken[xi]) {
+				if (taken[xi] && !allyTaken[xi]) {
 					board.covered.push_back(c.clusters[xi].pos);
 				}
 			}
