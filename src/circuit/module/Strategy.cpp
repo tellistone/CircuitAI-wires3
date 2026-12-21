@@ -262,7 +262,11 @@ void CStrategy::Update()
 	auto c = std::make_shared<SCycle>();
 	c->serial = ++serial;
 	if (!Snapshot(*c)) {
-		return;  // nothing to move
+		// Nothing to move. Allies read no commitment of ours: the last board may hold one a task's end has erased since
+		if (cfg.isAllyShare) {
+			circuit->GetAllyTeam()->SetStrategyBoard(circuit->GetSkirmishAIId(), CAllyTeam::SStrategyBoard());
+		}
+		return;
 	}
 	pending = c;
 	const int s = c->serial;
