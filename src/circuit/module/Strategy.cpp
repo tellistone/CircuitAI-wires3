@@ -409,11 +409,14 @@ bool CStrategy::Snapshot(SCycle& c)
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	const CMetalData::Metals& spots = metalMgr->GetSpots();
 	std::vector<bool> isSpotBuilt(spots.size(), false);
-	auto markMex = [&](const AIFloat3& pos) {
-		const int index = metalMgr->FindNearestSpot(pos);
-		if ((index >= 0) && (spots[index].position.SqDistance2D(pos) < SQUARE(SQUARE_SIZE * 8))) {
-			isSpotBuilt[index] = true;
+	// A unit's worth: its metal cost, and a mex's spot income over raid defence's INCOME_SEC. Marks the spot built
+	auto worthOf = [&](const CCircuitDef* cdef, const AIFloat3& pos, float cost) {
+		const int index = cdef->IsMex() ? metalMgr->FindNearestSpot(pos) : -1;
+		if ((index < 0) || (spots[index].position.SqDistance2D(pos) >= SQUARE(SQUARE_SIZE * 8))) {
+			return cost;
 		}
+		isSpotBuilt[index] = true;
+		return cost + spots[index].income * CRaidDefence::INCOME_SEC;
 	};
 	const float halfLife = militaryMgr->GetEnemyHalfLife();
 	const CRaidDefence* raidDefence = militaryMgr->GetRaidDefence();
@@ -424,14 +427,12 @@ bool CStrategy::Snapshot(SCycle& c)
 		if ((edef == nullptr) || e->IsHidden()) {
 			continue;
 		}
-		if (edef->IsMex()) {
-			markMex(e->GetPos());
-		}
+		const float worth = worthOf(edef, e->GetPos(), e->GetCost());
 		if (edef->IsAbleToFly() || raidDefence->IsTrackedMember(kv.first) || setPiece->IsMember(kv.first)) {
 			continue;
 		}
 		const float seen = edef->IsMobile() ? CEnemyManager::GetSeenShare(e, frame, halfLife) : 1.f;
-		c.enemyValue.push_back({e->GetPos(), e->GetCost() * seen, 1.f});
+		c.enemyValue.push_back({e->GetPos(), worth * seen, 1.f});
 		if (edef->IsMobile() && !e->IsBeingBuilt() && (edef->HasAntiLand() || edef->HasAntiWater())
 			&& (e->GetThreat() > 0.f) && ensureGrid(edef->GetMobileId()))
 		{
@@ -451,13 +452,11 @@ bool CStrategy::Snapshot(SCycle& c)
 			continue;
 		}
 		const AIFloat3& pos = u->GetPos(frame);
-		if (cdef->IsMex()) {
-			markMex(pos);
-		}
+		const float worth = worthOf(cdef, pos, cdef->GetCostM());
 		if (cdef->IsAbleToFly() || (moved.find(kv.first) != moved.end())) {
 			continue;
 		}
-		c.ourValue.push_back({pos, cdef->GetCostM(), 1.f});
+		c.ourValue.push_back({pos, worth, 1.f});
 	}
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	const CCircuitDef* mexDef = circuit->GetEconomyManager()->GetMexDef();
@@ -623,13 +622,13 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 
 	// The choke bonus: each of our threatened clusters' approach from the traffic field, walked the horizon + delay at
 	// the class's speed. GetApproach shares scratch buffers between calls, so it runs here; cached by the cluster's
-	// cell and the walk, until the choke map reblends
+	// cell and the walk, until the traffic field reblends
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	const CTrafficField& traffic = chokeMap->GetTraffic();
 	const bool isTraffic = chokeMap->IsReady() && !traffic.IsEmpty() && (c->cfg.chokeBonus > 0.f);
 	if (isTraffic) {
-		if (chokeMap->GetVersion() != approachVersion) {
-			approachVersion = chokeMap->GetVersion();
+		if (chokeMap->GetBlendFrame() != approachFrame) {
+			approachFrame = chokeMap->GetBlendFrame();
 			approachCache.clear();
 			trafficMax = 0.f;
 			for (int i = 0; i < traffic.GetWidth() * traffic.GetHeight(); ++i) {
@@ -857,9 +856,9 @@ void CStrategy::Recruit(SCycle& c)
 	for (int xi = c.ourClusterCount; xi < static_cast<int>(c.clusters.size()); ++xi) {
 		addObjective(c.clusters[xi].pos, true, xi);
 	}
-	// Each group's objective from last cycle, if it is still one: a held position where it stands, a strike within
-	// peak_radius. The outcome log: a committed group its own balance flagged since (also in log_only; a live flag
-	// drops the commitment below)
+	// Each group's objective from last cycle, if it is still one: a held position where it stands, a strike within a
+	// cluster's radius (its centre jumps as units join or leave the cluster). The outcome log: a committed group its
+	// own balance flagged since (also in log_only; a live flag drops the commitment below)
 	std::vector<int> heldObj(c.groups.size(), -1);
 	for (auto& kv : commits) {
 		auto git = groupOf.find(kv.first);
@@ -877,7 +876,7 @@ void CStrategy::Recruit(SCycle& c)
 		}
 		int oi = -1;
 		if (cm.isStrike) {
-			float best = SQUARE(c.cfg.peakRadius);
+			float best = SQUARE(CEnemyManager::BLOB_RADIUS);
 			for (int i = 0; i < static_cast<int>(objectives.size()); ++i) {
 				const float sqDist = objectives[i].pos.SqDistance2D(cm.pos);
 				if (objectives[i].isStrike && (sqDist <= best)) {

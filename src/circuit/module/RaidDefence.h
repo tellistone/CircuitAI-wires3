@@ -177,6 +177,8 @@ class ISquadTask;
  */
 class CRaidDefence {
 public:
+	static constexpr float INCOME_SEC = 60.f;  // a mex counts its spot's income over this (CStrategy too)
+
 	static bool IsCalm(const ISquadTask* group, int frame);  // no target, not fleeing, not committed
 	struct SConfig {
 		bool isEnabled = false;
@@ -393,7 +395,6 @@ private:
 	static constexpr float BMAX_HALF_FRAMES = FRAMES_PER_SEC * 60.f;
 	static constexpr float POOR_KEEP = 0.8f;
 	static constexpr float TRACK_KEEP = 1.5f;  // a tracked raid stays tracked out to this x horizon_sec
-	static constexpr float INCOME_SEC = 60.f;
 	static constexpr float COST_SHARE = 0.5f;
 	static constexpr int ATTACKER_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr int COVER_FRAMES = FRAMES_PER_SEC;  // the turret list's interval

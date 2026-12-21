@@ -31,13 +31,13 @@ class IFighterTask;
  *
  * Inputs (the main thread's snapshot): every ground attack group, our value (everything no controller on our team
  * moves, ours and allies', and the free mex spots on our held ground at a mex's cost), the enemy's value (every unit
- * and building) and the enemy's armed ground mobiles. Out of sight, enemy mobiles fade by quota.enemy_half_life
- * (buildings stay, as the balance counts them). Jobs on the work queue: first the clustering (CEnemyManager::MakeBlobs:
- * our value, their value, their blobs per movement type; a value cluster stands at its member nearest its
- * metal-weighted centre) and the blob maps; then one job for the maps of each movement class of our groups: each
- * group's map on its own threat layer (the one its own checks read: amphibious or surface, squad or plain) out to twice
- * the horizon, target maps (from each value cluster) and the race map with its peaks, on the class's strongest group's
- * layer. Recruitment runs on the main thread when that job returns.
+ * and building), a mex of either side with a minute of its income, and the enemy's armed ground mobiles. Out of sight,
+ * enemy mobiles fade by quota.enemy_half_life (buildings stay, as the balance counts them). Jobs on the work queue:
+ * first the clustering (CEnemyManager::MakeBlobs: our value, their value, their blobs per movement type; a value
+ * cluster stands at its member nearest its metal-weighted centre) and the blob maps; then one job for the maps of each
+ * movement class of our groups: each group's map on its own threat layer (the one its own checks read: amphibious or
+ * surface, squad or plain) out to twice the horizon, target maps (from each value cluster) and the race map with its
+ * peaks, on the class's strongest group's layer. Recruitment runs on the main thread when that job returns.
  *
  * One force model, CAttackBalance's: unit power, a weight by arrival max(0, 1 - t / horizon) with t an enemy's time to
  * come within range (GetMobileWeight, at the controller's horizon), allies and turrets at ALLY_SHARE, and the balance's
@@ -60,8 +60,8 @@ class IFighterTask;
  *   position reaches counts for no other position, but may still be struck); repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
  *   line fails (with debug_log, the cycle runs again without it, and DLOGs each group it kept that the greedy alone
- *   would have moved); a held position is scored where it stands; a strike within peak_radius of last cycle's is the
- *   same one.
+ *   would have moved); a held position is scored where it stands; a strike within a cluster's radius of last cycle's
+ *   is the same one.
  *
  * A group holding an objective (CAttackTask::SetObjective; never in log_only) searches targets only within the cap (the
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
@@ -82,7 +82,7 @@ public:
 		float cap = 1000.f;  // FindTarget's range for a group holding an objective; 0: uncapped
 		float horizon = 30.f;  // seconds: weights fade to 0 here, target and blob maps stop here
 		float delay = 5.f;  // seconds: the enemy's reaction delay, added to every blob's arrival
-		float peakRadius = 400.f;  // a peak is the highest node within this; also a strike's identity
+		float peakRadius = 400.f;  // a peak is the highest node within this; an ally's objective this near is the same
 		float chokeBonus = 0.5f;
 		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.6f}, {1.f, 1.f}, {2.f, 1.6f}};
 		float switchMargin = 1.25f;
@@ -134,9 +134,9 @@ private:
 	int cycleCount;
 	std::vector<springai::AIFloat3> labels;
 	// The traffic field's approach to a cell (CTrafficField::GetApproach), by (cell, walk band): (cell, weight / the
-	// field's heaviest cell), by cell. Kept until the choke map reblends (CChokeMap::GetVersion)
+	// field's heaviest cell), by cell. Kept until the traffic field reblends (CChokeMap::GetBlendFrame)
 	std::map<std::pair<int, int>, std::shared_ptr<const std::vector<std::pair<int, float>>>> approachCache;
-	int approachVersion = -1;
+	int approachFrame = -1;
 	float trafficMax = 0.f;
 
 	struct SStats {

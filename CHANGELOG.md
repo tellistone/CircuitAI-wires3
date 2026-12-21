@@ -1233,12 +1233,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   times on a coarse grid (128-elmo nodes per movement type, cliffs and chokes kept, threat as a route price) to find
   where groups cover our assets or catch the enemy's, then recruits just enough groups to each objective to win there:
   - **Value:** our side is everything no controller on our team moves (ours and allies'), plus the free mex spots on
-    our held ground at a mex's cost; the enemy's is every unit and building. Each side is grouped within 800 elmos by
-    metal; a cluster stands at its member nearest its metal-weighted centre, so a strike on a moving army doesn't jump
-    across it. Enemy blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out
-    of sight, enemy mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid
-    defence or set piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad
-    or plain, as its own checks do) and stops at 60 s of walking.
+    our held ground at a mex's cost; the enemy's is every unit and building. A mex of either side also counts a
+    minute of its spot's income, as raid defence counts it. Each side is grouped within 800 elmos by metal; a cluster
+    stands at its member nearest its metal-weighted centre, so a strike on a moving army doesn't jump across it. Enemy
+    blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out of sight, enemy
+    mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid defence or set
+    piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as
+    its own checks do) and stops at 60 s of walking.
   - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of
     their threat a group from it beats there, x `cover_weight` on the army ratio, x up to 1 + `choke_bonus` on the
     traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy cluster.
@@ -1253,7 +1254,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     reaches counts for no other position, but may still be struck (the group there fights only within the cap). An
     objective none hold is closed for the cycle.
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line or the spot check
-    fails. Fleeing groups are left where they are.
+    fails. A strike within 800 elmos of last cycle's is the same one (a cluster's centre jumps as units join or leave).
+    Fleeing groups are left where they are.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
     contact always), walks to its objective with nothing to attack and stands there (its route kept while a strike's
     objective drifts under 10% of the way, as a route to a group is), and joins only a group holding
