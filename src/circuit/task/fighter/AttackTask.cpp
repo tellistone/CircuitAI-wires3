@@ -3103,8 +3103,8 @@ bool CAttackTask::IsStrategyBusy(float cap, int frame)
 	if ((State::ENGAGE == state) || IsInContact(target, true, frame)) {
 		return true;
 	}
-	return (cap > 0.f)
-		&& (leader->GetPos(frame).SqDistance2D(target->GetPos()) <= SQUARE(cap * STRATEGY_KEEP_CAP));
+	// Uncapped (cap 0): FindTarget keeps any target
+	return (cap <= 0.f) || (leader->GetPos(frame).SqDistance2D(target->GetPos()) <= SQUARE(cap * STRATEGY_KEEP_CAP));
 }
 
 float CAttackTask::GetStrategyWall(int frame) const

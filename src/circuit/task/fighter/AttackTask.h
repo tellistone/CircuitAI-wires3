@@ -83,7 +83,8 @@ public:
 	// Not the controller's: committed (protect, set piece), in the attack rally, units on loan to cluster attacks, a
 	// commander attack, or flagged as outnumbered by its own balance
 	bool IsStrategyTaken() const;
-	// Has a target FindTarget capped at cap would keep: engaged, in contact, or within 1.25 x cap of the leader
+	// Has a target FindTarget capped at cap would keep: engaged, in contact, or within 1.25 x cap of the leader (any
+	// target with cap 0, uncapped)
 	bool IsStrategyBusy(float cap, int frame);
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall

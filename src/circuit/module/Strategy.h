@@ -97,7 +97,8 @@ public:
 	int GetInterval() const { return cfg.intervalFrames; }
 
 	void Update();  // every interval: snapshot and the jobs; recruitment when the last job returns
-	void OnTaskEnd(const IFighterTask* task);  // CMilitaryManager: no pointer outlives its task
+	// CMilitaryManager (dequeued or dormant): no pointer outlives its task, and its objective is cleared
+	void OnTaskEnd(IFighterTask* task);
 	void Log();  // the STRATEGY minute log
 	void ClearLabels();  // also on the AI's release
 

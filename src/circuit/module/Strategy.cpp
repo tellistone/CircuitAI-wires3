@@ -232,9 +232,12 @@ CStrategy::~CStrategy()
 {
 }
 
-void CStrategy::OnTaskEnd(const IFighterTask* task)
+void CStrategy::OnTaskEnd(IFighterTask* task)
 {
 	commits.erase(task);
+	if (task->GetFightType() == IFighterTask::FightType::ATTACK) {
+		static_cast<CAttackTask*>(task)->SetObjective(-RgtVector);  // a dormant task wakes with none
+	}
 	if (pending != nullptr) {
 		for (SCycle::SGroup& g : pending->groups) {
 			if (g.task == task) {
@@ -1248,13 +1251,7 @@ void CStrategy::Recruit(SCycle& c)
 	std::map<const IFighterTask*, SCommit> next;
 	for (int gi = 0; gi < static_cast<int>(c.groups.size()); ++gi) {
 		const SCycle::SGroup& g = c.groups[gi];
-		if (g.task == nullptr) {
-			continue;
-		}
-		if (assigned[gi] < 0) {
-			if (isLive && g.task->HasObjective()) {
-				g.task->SetObjective(-RgtVector);
-			}
+		if ((g.task == nullptr) || (assigned[gi] < 0)) {
 			continue;
 		}
 		const SObjective& o = objectives[assigned[gi]];
@@ -1296,8 +1293,17 @@ void CStrategy::Recruit(SCycle& c)
 				(rit != dropReasons.end()) ? rit->second : "outbid");
 	}
 	commits = std::move(next);
+	// No objective without a commitment: also on groups this cycle left out (no leader, an aircraft leader)
+	if (isLive) {
+		for (IFighterTask* t : tasks) {
+			if (commits.find(t) == commits.end()) {
+				static_cast<CAttackTask*>(t)->SetObjective(-RgtVector);
+			}
+		}
+	}
 
-	// Allied CircuitAIs: our live commitments, the clusters they answer, and the units our controller moves
+	// Allied CircuitAIs: our live commitments, the clusters they answer, and the units of the committed groups (a free
+	// group with no objective goes on as today: theirs to count where it stands)
 	if (cfg.isAllyShare) {
 		CAllyTeam::SStrategyBoard board;
 		if (isLive) {
@@ -1310,7 +1316,11 @@ void CStrategy::Recruit(SCycle& c)
 					board.covered.push_back(c.clusters[xi].pos);
 				}
 			}
-			board.unitIds = c.movedUnits;
+			for (const auto& kv : commits) {
+				for (CCircuitUnit* unit : static_cast<const CAttackTask*>(kv.first)->GetAssignees()) {
+					board.unitIds.insert(unit->GetId());
+				}
+			}
 		}
 		circuit->GetAllyTeam()->SetStrategyBoard(circuit->GetSkirmishAIId(), std::move(board));
 	}

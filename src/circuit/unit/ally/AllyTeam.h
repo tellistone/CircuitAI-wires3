@@ -147,7 +147,7 @@ public:
 		int frame = -1;  // when it was posted
 		std::vector<SStrategyCommit> commits;
 		std::vector<springai::AIFloat3> covered;  // the value clusters its commitments cover, reach or strike
-		std::unordered_set<ICoreUnit::Id> unitIds;  // the units of the groups its controller moves
+		std::unordered_set<ICoreUnit::Id> unitIds;  // the units of its committed groups
 	};
 	void SetStrategyBoard(int aiId, SStrategyBoard&& board) { strategyBoards[aiId] = std::move(board); }
 	const std::map<int, SStrategyBoard>& GetStrategyBoards() const { return strategyBoards; }
