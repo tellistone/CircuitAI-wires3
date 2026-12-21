@@ -56,7 +56,8 @@ class IFighterTask;
  *   (our ground while the group's targets must be, pick allowance there, no avoid zone on the way) until they hold it,
  *   leaving out those that would lose there before any other could come to help (an objective none hold is closed for
  *   the cycle); commit the one with the best value / sum of (travel + travel_add_sec), x switch_margin for the one a
- *   group already holds; its clusters are taken; repeat.
+ *   group already holds; the clusters it answers are taken (ours a position covers, a strike's own; an enemy cluster a
+ *   position reaches counts for no other position, but may still be struck); repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
  *   line fails (with debug_log, the cycle runs again without it, and DLOGs each group it kept that the greedy alone
  *   would have moved); a held position is scored where it stands; a strike within peak_radius of last cycle's is the

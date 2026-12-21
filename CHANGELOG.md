@@ -1249,7 +1249,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     avoid zones, our ground only while the group's own targets are, the objective it holds with the current target's
     margins on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups
     that would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed,
-    its clusters are taken. An objective none hold is closed for the cycle.
+    the clusters it answers are taken: ours a position covers, and a strike's own. An enemy cluster a position only
+    reaches counts for no other position, but may still be struck (the group there fights only within the cap). An
+    objective none hold is closed for the cycle.
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line or the spot check
     fails. Fleeing groups are left where they are.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,

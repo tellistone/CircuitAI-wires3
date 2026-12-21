@@ -1006,8 +1006,11 @@ void CStrategy::Recruit(SCycle& c)
 		return true;
 	};
 
-	// Clusters already answered: by an allied CircuitAI, then by our kept groups, then by each commitment
+	// Clusters already answered: by an allied CircuitAI, then by our kept groups, then by each commitment. A position
+	// answers our clusters it covers; an enemy cluster only a strike answers (a group at a position fights only within
+	// the cap), so one a position reaches is only reached: no other position counts it, a strike still may
 	std::vector<bool> taken(c.clusters.size(), false);
+	std::vector<bool> reached(c.clusters.size(), false);
 	for (const AIFloat3& p : c.allyCovered) {
 		for (size_t xi = 0; xi < c.clusters.size(); ++xi) {
 			if (c.clusters[xi].pos.SqDistance2D(p) <= SQUARE(c.cfg.peakRadius)) {
@@ -1018,8 +1021,8 @@ void CStrategy::Recruit(SCycle& c)
 	const std::vector<bool> allyTaken = taken;  // never posted back: two boards would keep each other's alive
 	/*
 	 * The value of an objective for a set of recruits whose slowest arrives at tR: a strike, its cluster's metal; a
-	 * position, the untaken clusters it covers or reaches, each by the share of its threat beaten there (the slowest
-	 * recruit there by tR, then on to the cluster), on the slowest recruit's class maps
+	 * position, the clusters it covers or reaches that nothing took or reached, each by the share of its threat beaten
+	 * there (the slowest recruit there by tR, then on to the cluster), on the slowest recruit's class maps
 	 */
 	auto valueOf = [&](const SObjective& o, int slowest, float tR, std::vector<int>* outCovered) {
 		if (o.isStrike) {
@@ -1040,7 +1043,7 @@ void CStrategy::Recruit(SCycle& c)
 		const int cell = c.GetTrafficCell(o.pos);
 		float value = 0.f;
 		for (int xi = 0; xi < static_cast<int>(c.clusters.size()); ++xi) {
-			if (taken[xi] || !c.clusters[xi].IsCounted()) {
+			if (taken[xi] || reached[xi] || !c.clusters[xi].IsCounted()) {
 				continue;
 			}
 			const float length = k.targetMaps[xi].Get(node);
@@ -1085,7 +1088,7 @@ void CStrategy::Recruit(SCycle& c)
 		const int slowest = slowestOf(o, recruits, tR);
 		valueOf(o, slowest, tR, &covered);
 		for (int xi : covered) {
-			taken[xi] = true;
+			((o.isStrike || c.clusters[xi].isOurs) ? taken : reached)[xi] = true;
 		}
 		o.isOpen = false;
 		o.worst = worst;
@@ -1274,6 +1277,8 @@ void CStrategy::Recruit(SCycle& c)
 		std::swap(dropReasons, dropReasons0);
 		std::vector<int> assigned0(c.groups.size(), -1);
 		std::swap(assigned, assigned0);
+		std::vector<bool> reached0(c.clusters.size(), false);  // none before keep
+		std::swap(reached, reached0);
 		keep(false, nullptr);
 		recruit();
 		for (int gi : minKept) {
@@ -1294,6 +1299,7 @@ void CStrategy::Recruit(SCycle& c)
 		std::swap(taken, taken0);
 		std::swap(dropReasons, dropReasons0);
 		std::swap(assigned, assigned0);
+		std::swap(reached, reached0);
 	}
 
 	/*
