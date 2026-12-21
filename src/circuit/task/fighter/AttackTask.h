@@ -91,9 +91,9 @@ public:
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
-	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly; the objective it holds
-	// with the current target's margin), no recent empty route to an objective there, the threat there within its pick
-	// allowance, and (while its balance is live) the way there crosses none of its avoid zones
+	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), no recent empty route
+	// to an objective there, the threat there within its pick allowance, and (while its balance is live) the way there
+	// crosses none of its avoid zones. The objective it holds gets the current target's margins on ground and threat
 	bool IsStrategySpotOk(const springai::AIFloat3& pos, int frame);
 
 	/*

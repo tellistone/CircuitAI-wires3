@@ -134,9 +134,9 @@ public:
 	}
 
 	/*
-	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their groups at
-	 * their objective from their arrival, their clusters as answered, their units as no one's value), and the strategic
-	 * grids, one per movement type for the whole ally team
+	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their units
+	 * as no one's value; for allies with a higher AI id, their groups at their objective from their arrival and their
+	 * clusters as answered), and the strategic grids, one per movement type for the whole ally team
 	 */
 	struct SStrategyCommit {
 		springai::AIFloat3 pos;  // the objective

@@ -115,6 +115,7 @@ struct CStrategy::SCycle {
 		std::vector<std::pair<float, float>> steps;  // blobs that reach it: (arrival + delay, seen x fade x strength)
 		float kSum = 0.f;
 		float w = 0.f;  // max over blobs of seen x fade(arrival): how soon and how surely a blob can reach it
+		bool IsCounted() const { return !isOurs || (w > 0.f); }  // ours count only while a blob can reach them
 		// The share of the threat to it that a group arriving at t beats: blobs arriving (+ delay) after t
 		float Share(float t) const {
 			if (kSum <= 0.f) {
@@ -172,7 +173,7 @@ struct CStrategy::SCycle {
 		std::map<int, std::vector<float>> nodeThreat;  // by layer: enemy threat per node (main thread, before the jobs)
 		std::vector<int> groupIdx;  // its eligible groups
 		std::vector<std::vector<float>> groupMaps;  // parallel to groupIdx: dense lengths
-		std::vector<CStrategyGrid::SSparse> targetMaps;  // per cluster: from it, out to the horizon
+		std::vector<CStrategyGrid::SSparse> targetMaps;  // per cluster: from it, out to the horizon (if it counts)
 		std::vector<std::shared_ptr<const std::vector<std::pair<int, float>>>> approach;  // per cluster (ours)
 		std::vector<float> race;
 		std::vector<int> peaks;
@@ -314,17 +315,23 @@ bool CStrategy::Snapshot(SCycle& c)
 		return true;
 	};
 
-	// Allied CircuitAIs' commitments (posted within the last 3 intervals)
+	// Allied CircuitAIs' boards (posted within the last 3 intervals): the units every one moves; the commitments and
+	// clusters of those with a lower id. The lowest plans as if alone and each other plans around those before it: a
+	// cycle reads the boards of the cycle before, so two AIs reading each other would drop a shared cluster together,
+	// take it again together, and so on
 	std::unordered_set<ICoreUnit::Id> allyMoved;
 	if (cfg.isAllyShare) {
+		const int aiId = circuit->GetSkirmishAIId();
 		for (const auto& kv : allyTeam->GetStrategyBoards()) {
 			const CAllyTeam::SStrategyBoard& board = kv.second;
-			if ((kv.first == circuit->GetSkirmishAIId()) || (frame - board.frame > 3 * cfg.intervalFrames)) {
+			if ((kv.first == aiId) || (frame - board.frame > 3 * cfg.intervalFrames)) {
 				continue;
 			}
-			c.allyCommits.insert(c.allyCommits.end(), board.commits.begin(), board.commits.end());
-			c.allyCovered.insert(c.allyCovered.end(), board.covered.begin(), board.covered.end());
 			allyMoved.insert(board.unitIds.begin(), board.unitIds.end());
+			if (kv.first < aiId) {
+				c.allyCommits.insert(c.allyCommits.end(), board.commits.begin(), board.commits.end());
+				c.allyCovered.insert(c.allyCovered.end(), board.covered.begin(), board.covered.end());
+			}
 		}
 	}
 
@@ -645,7 +652,7 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 		const int band = int((c->cfg.horizon + c->cfg.delay) * k.speed / APPROACH_BAND) + 1;
 		for (int xi = 0; xi < c->ourClusterCount; ++xi) {
 			const SCycle::SCluster& x = c->clusters[xi];
-			if (x.w <= 0.f) {
+			if (!x.IsCounted()) {
 				continue;  // no blob reaches it: it adds nothing to the race
 			}
 			const int cell = traffic.IndexAt(x.pos.x, x.pos.z);
@@ -723,23 +730,21 @@ void CStrategy::RunClass(SCycle& c, int classIdx)
 		grid.Run(grid.FindNode(g.pos), price, scratch, k.groupMaps[i]);
 	}
 
-	// Target maps: from each value cluster, out to the horizon at the class's speed; nodes over the strongest group's
-	// allowance are walls (no group of the class could take them)
+	// Target maps: from each value cluster that counts (one of ours no blob reaches counts nowhere: no map), out to the
+	// horizon at the class's speed; nodes over the strongest group's allowance are walls (no group of the class could
+	// take them). Race map: each cluster's worth added to the nodes its map reached (a group there by then beats its
+	// share)
 	CStrategyGrid::SPrice price;
 	price.threat = &threat;
 	price.wall = k.wall;
 	price.maxLength = k.speed * c.cfg.horizon;
 	k.targetMaps.resize(c.clusters.size());
-	for (size_t xi = 0; xi < c.clusters.size(); ++xi) {
-		grid.Run(grid.FindNode(c.clusters[xi].pos), price, scratch, k.targetMaps[xi]);
-	}
-
-	// Race map: each cluster's worth added to the nodes its map reached (a group there by then beats its share)
 	k.race.assign(grid.GetNodeCount(), 0.f);
 	for (int xi = 0; xi < static_cast<int>(c.clusters.size()); ++xi) {
-		if (c.clusters[xi].isOurs && (c.clusters[xi].w <= 0.f)) {
-			continue;  // no blob reaches it
+		if (!c.clusters[xi].IsCounted()) {
+			continue;
 		}
+		grid.Run(grid.FindNode(c.clusters[xi].pos), price, scratch, k.targetMaps[xi]);
 		for (const std::pair<int, float>& nl : k.targetMaps[xi].nodes) {
 			if (threat[nl.first] > k.wall) {
 				continue;  // its own node may be over the allowance
@@ -932,8 +937,7 @@ void CStrategy::Recruit(SCycle& c)
 	};
 	/*
 	 * The hold test (arrival sweep): from the first recruit's arrival on, at every event, the enemy stays under
-	 * line x ours. outWorst: the highest enemy / ours it met; isStartFail: it failed at the first arrival (more
-	 * recruits arriving later can't help)
+	 * line x ours. outWorst: the highest enemy / ours it met; outFailT: when it failed (NO_TIME: no recruit gets there)
 	 */
 	struct SEvent {
 		float t;
@@ -941,10 +945,9 @@ void CStrategy::Recruit(SCycle& c)
 		float friendly;
 	};
 	std::vector<SEvent> events;
-	bool isStartFail = false;
-	auto holds = [&](SObjective& o, const std::vector<int>& recruits, float line, float& outWorst) {
+	auto holds = [&](SObjective& o, const std::vector<int>& recruits, float line, float& outWorst, float& outFailT) {
 		prepare(o);
-		isStartFail = true;
+		outFailT = NO_TIME;
 		events.clear();
 		for (const auto& e : o.enemyEvents) {
 			events.push_back({e.first, e.second, 0.f});
@@ -981,9 +984,9 @@ void CStrategy::Recruit(SCycle& c)
 			++i;
 		}
 		if (!isOk()) {
+			outFailT = tStart;
 			return false;
 		}
-		isStartFail = false;
 		while (i < events.size()) {
 			const float t = events[i].t;
 			while ((i < events.size()) && (events[i].t == t)) {
@@ -992,6 +995,7 @@ void CStrategy::Recruit(SCycle& c)
 				++i;
 			}
 			if (!isOk()) {
+				outFailT = t;
 				return false;
 			}
 		}
@@ -1032,7 +1036,7 @@ void CStrategy::Recruit(SCycle& c)
 		const int cell = c.GetTrafficCell(o.pos);
 		float value = 0.f;
 		for (int xi = 0; xi < static_cast<int>(c.clusters.size()); ++xi) {
-			if (taken[xi] || (c.clusters[xi].isOurs && (c.clusters[xi].w <= 0.f))) {
+			if (taken[xi] || !c.clusters[xi].IsCounted()) {
 				continue;
 			}
 			const float length = k.targetMaps[xi].Get(node);
@@ -1134,8 +1138,8 @@ void CStrategy::Recruit(SCycle& c)
 			}
 			const bool isAnyFree = std::any_of(holders.begin(), holders.end(),
 					[&c](int gi) { return c.groups[gi].isFree; });
-			float worst = 0.f;
-			const bool isHolding = !isAnyFree || holds(o, holders, keepLine, worst);
+			float worst = 0.f, failT;
+			const bool isHolding = !isAnyFree || holds(o, holders, keepLine, worst, failT);
 			std::vector<int> kept;  // the busy ones stay whatever the test says: their fight is the tactical layer's
 			for (int gi : holders) {
 				if (!c.groups[gi].isFree || isHolding) {
@@ -1161,8 +1165,10 @@ void CStrategy::Recruit(SCycle& c)
 
 	/*
 	 * Greedy recruitment: for every open objective, the free groups whose map reaches it and that pass the spot check
-	 * (the groups that hold it first, then the soonest), added until they hold it, but never one that would arrive
-	 * first and lose there before the next comes; commit the best gain, repeat
+	 * (the groups that hold it first, then the soonest), added until they hold it; commit the best gain, repeat. When
+	 * the recruits fall at some time and no other candidate gets there by then, those there by then lose whatever
+	 * comes later: they leave the recruits (a weak group nearby doesn't block a strong one behind it), and an
+	 * objective none hold is closed for the cycle (fewer candidates can't hold it either)
 	 */
 	std::vector<int> candidates;
 	std::vector<int> recruits;
@@ -1197,23 +1203,29 @@ void CStrategy::Recruit(SCycle& c)
 					}
 					return arrival(a, o) < arrival(b, o);
 				});
-				const bool isHeld = (heldObj[candidates.front()] == oi);
-				const float line = isHeld ? keepLine : goLine;
+				// The keep line and the switch margin while a group holding it is among the recruits (sorted first)
+				auto isHeld = [&]() { return !recruits.empty() && (heldObj[recruits.front()] == oi); };
 				recruits.clear();
 				float worst = 0.f;
 				bool isHolding = false;
-				for (int gi : candidates) {
-					recruits.push_back(gi);
-					if (holds(o, recruits, line, worst)) {
-						isHolding = true;
-						break;
+				for (size_t ri = 0; (ri < candidates.size()) && !isHolding; ++ri) {
+					recruits.push_back(candidates[ri]);
+					float tNext = NO_TIME;  // the soonest candidate still to come
+					for (size_t rj = ri + 1; rj < candidates.size(); ++rj) {
+						tNext = std::min(tNext, arrival(candidates[rj], o));
 					}
-					if (isStartFail) {
-						recruits.pop_back();  // it arrives first and can't hold alone: the next one may
+					float failT;
+					while (!recruits.empty()
+						&& !(isHolding = holds(o, recruits, isHeld() ? keepLine : goLine, worst, failT))
+						&& (failT < tNext))
+					{
+						recruits.erase(std::remove_if(recruits.begin(), recruits.end(),
+								[&](int gi) { return arrival(gi, o) <= failT; }), recruits.end());
 					}
 				}
 				if (!isHolding) {
-					continue;  // the candidates together don't hold it
+					o.isOpen = false;
+					continue;
 				}
 				float tR;
 				const int slowest = slowestOf(o, recruits, tR);
@@ -1221,7 +1233,7 @@ void CStrategy::Recruit(SCycle& c)
 				if (value <= 0.f) {
 					continue;
 				}
-				const float gain = value / std::max(travelOf(o, recruits), 1.f) * (isHeld ? c.cfg.switchMargin : 1.f);
+				const float gain = value / std::max(travelOf(o, recruits), 1.f) * (isHeld() ? c.cfg.switchMargin : 1.f);
 				if (gain > bestGain) {
 					best = oi;
 					bestGain = gain;

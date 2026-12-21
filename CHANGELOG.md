@@ -1246,9 +1246,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
   - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance,
-    avoid zones, our ground only while the group's own targets are, with the current target's margin for the objective
-    it holds, not where its own route was just refused) until they hold it, passing over a group that would arrive
-    first and lose there alone; the best value / sum of (travel + 10 s) is committed, its clusters are taken.
+    avoid zones, our ground only while the group's own targets are, the objective it holds with the current target's
+    margins on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups
+    that would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed,
+    its clusters are taken. An objective none hold is closed for the cycle.
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line or the spot check
     fails. Fleeing groups are left where they are.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
@@ -1257,7 +1258,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     the same one or the attack rally's host; groups with none (new production too) may join it and take its
     objective. Groups with none keep today's behaviour otherwise. Protect, set
     piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs share their
-    commitments.
+    commitments: the one with the lowest AI id plans as if alone, and each other plans around those before it (each
+    cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared cluster
+    together).
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
     balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved
     or freed it (the cycle run again without it), a cycle summary with each stage's time and the groups on positions
@@ -1266,7 +1269,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     behind the controller's jobs among others. With `log_only` it logs what it would do and gives no objective, so
     groups behave as before.
   - **Cost:** a movement type's grid is rebuilt only when a terraform changes where it can go (its areas), not on
-    every crater. Nothing past the group list is gathered while no group is free and nothing is committed.
+    every crater. Nothing past the group list is gathered while no group is free and nothing is committed. Target maps
+    are built only from clusters that count (none from ours no enemy blob reaches).
   - **Overlay:** `choke_overlay grid` draws the controller's grid: red where two neighbouring cells have no link,
     orange crosses on the nodes of split cells.
 

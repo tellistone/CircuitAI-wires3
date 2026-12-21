@@ -3138,10 +3138,11 @@ float CAttackTask::GetStrategyWall(int frame) const
 
 bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
 {
-	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets,
-	// and as the current target does, the objective we hold (or one beside it) stays ours until the enemy outweighs us
-	// there by half a building, so it doesn't flicker on the border
+	// The objective we hold (or one beside it) keeps the current target's margins, so it doesn't flicker on a border
+	// or at the edge of the allowance: our ground until the enemy outweighs us there by half a building, threat under
+	// the keep allowance (quota.attack_keep_threat)
 	const bool isHeld = HasObjective() && (pos.SqDistance2D(objective) < SQUARE(OBJECTIVE_ARRIVE_DIST));
+	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets
 	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, isHeld ? -1.f : INFL_EPS)) {
 		return false;
 	}
@@ -3149,8 +3150,8 @@ bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
 	if ((frame < objectiveRouteFrame) && (pos.SqDistance2D(objectiveRouteFail) < SQUARE(OBJECTIVE_ARRIVE_DIST))) {
 		return false;
 	}
-	const float threat = GetTaskThreatAt(leader, pos);
-	if ((threat > 0.f) && (threat >= GetAllowedThreatAt(pos, SStrength(GetPickStrength(frame)), pickSqDist, threat))) {
+	const float strength = GetPickStrength(frame);
+	if (IsDangerAt(leader, pos, SStrength(isHeld ? GetKeepStrength(pos, strength) : strength), pickSqDist)) {
 		return false;
 	}
 	return !IsBalanceLive() || !IsInAvoidZone(pos, frame);

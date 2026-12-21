@@ -54,8 +54,9 @@ class IFighterTask;
  *   peaks are position objectives; every enemy cluster is a strike objective worth its metal.
  * - Recruitment (greedy maximum coverage): for every open objective, the nearest free groups that pass the spot check
  *   (our ground while the group's targets must be, pick allowance there, no avoid zone on the way) until they hold it,
- *   passing over one that would arrive first and lose there alone; commit the one with the best value / sum of
- *   (travel + travel_add_sec), x switch_margin for the one a group already holds; its clusters are taken; repeat.
+ *   leaving out those that would lose there before any other could come to help (an objective none hold is closed for
+ *   the cycle); commit the one with the best value / sum of (travel + travel_add_sec), x switch_margin for the one a
+ *   group already holds; its clusters are taken; repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
  *   line fails (with debug_log, the cycle runs again without it, and DLOGs each group it kept that the greedy alone
  *   would have moved); a held position is scored where it stands; a strike within peak_radius of last cycle's is the
@@ -65,8 +66,9 @@ class IFighterTask;
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
  * there, and joins only a group holding the same one or the attack rally's host (groups with none may join it). Every
  * other group keeps today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own balance
- * flag take precedence. Allied CircuitAIs share their commitments (CAllyTeam::GetStrategyBoards): their groups count at
- * their objective from their arrival, their clusters are taken.
+ * flag take precedence. Allied CircuitAIs share their commitments (CAllyTeam::GetStrategyBoards): every ally's units
+ * are no one's value; an ally with a lower AI id leads, its groups counting at their objective from their arrival and
+ * its clusters taken (the lowest plans as if alone, so no two AIs keep reacting to each other).
  */
 class CStrategy {
 public:
