@@ -133,7 +133,6 @@ public:
 		}
 	}
 
-	// Escalation: a terraunit has been seen this game by any of our CircuitAIs (terraform stays on the map)
 	/*
 	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their groups at
 	 * their objective from their arrival, their clusters as answered, their units as no one's value), and the strategic
@@ -154,6 +153,7 @@ public:
 	const std::map<int, SStrategyBoard>& GetStrategyBoards() const { return strategyBoards; }
 	std::map<int, std::shared_ptr<const CStrategyGrid>>& GetStrategyGrids() { return strategyGrids; }
 
+	// Escalation: a terraunit has been seen this game by any of our CircuitAIs (terraform stays on the map)
 	bool IsTerraSeen() const { return isTerraSeen; }
 	void SetTerraSeen() { isTerraSeen = true; }
 

@@ -260,8 +260,9 @@ bool CAttackTask::CanAssignTo(CCircuitUnit* unit) const
 
 bool CAttackTask::IsCompatible(CCircuitUnit* unit) const
 {
-	// quota.strategy: merges, reinforcing and rallies only between groups holding the same objective (or none)
-	if (!IsSameObjective(unit)) {
+	// quota.strategy: merges and reinforcing only between groups holding the same objective (or none). The rally host
+	// takes any group: the rally comes before the controller, which drops a joiner's objective at its next cycle
+	if ((GetMilitaryMgr()->GetRallyHost() != this) && !IsSameObjective(unit)) {
 		return false;
 	}
 	// quota.attack_merge.speed_ratio between the leaders. Support units always attach to a group, whatever the speeds:
@@ -2410,8 +2411,7 @@ bool CAttackTask::FindTarget()
 	const bool isSetPiece = setPiece->Has(this);
 	// quota.strategy: holding an objective, only enemies within the cap of the leader (the current target out to
 	// STRATEGY_KEEP_CAP x), and any in contact. Beyond it the controller decides where the group goes
-	const CStrategy* strategy = militaryMgr->GetStrategy();
-	const float strategyCap = (HasObjective() && strategy->IsLive()) ? strategy->GetCap() : 0.f;
+	const float strategyCap = HasObjective() ? militaryMgr->GetStrategy()->GetCap() : 0.f;
 	isCommKeepFail = false;
 	candidates.clear();
 	for (auto& kv : circuit->GetEnemyInfos()) {
@@ -3021,71 +3021,54 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 			return;
 		}
 	}
-	const AIFloat3 goal = urgentPositions.front();  // urgentPositions is shared by all fighter tasks
-	if (isReuse && ReuseRoute(FRONT_ROUTE_ID, goal, frame)) {
-		return;
-	}
-	const float pathRange = DEFAULT_SLACK * 4;
-
-	CPathFinder* pathfinder = circuit->GetPathfinder();
-	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathMultiQuery(
-			leader, circuit->GetThreatMap(), frame,
-			startPos, pathRange, urgentPositions, nullptr, GetPathThreatCap(startPos, urgentPositions));
-	SetRouteThreat(query.get(), AttackRoute::FRONT);
-	RunRoute(query, [this, goal](const IPathQuery* query) {
-		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal);
-	});
+	WalkToFront(urgentPositions, FRONT_ROUTE_ID, isReuse);
 }
 
-void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal)
-{
-	pPath = query->GetPathInfo();
-
-	if (pPath->path.empty()) {
-		HoldPosition();
-	} else if (pPath->path.size() > 2) {
-		ActivePath();
-		KeepRoute(FRONT_ROUTE_ID, goal);
-	}
-}
-
-void CAttackTask::WalkToObjective(bool isReuse)
+void CAttackTask::WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
+	const AIFloat3 goal = goals.front();  // a copy: urgentPositions is shared by all fighter tasks
+	if (isReuse && ReuseRoute(routeId, goal, frame)) {
+		return;
+	}
 	const AIFloat3& startPos = leader->GetPos(frame);
-	const AIFloat3 goal = objective;
-	// There: hold at the quietest spot nearby, until an enemy comes within the cap or the controller moves us
-	if (startPos.SqDistance2D(goal) < SQUARE(OBJECTIVE_ARRIVE_DIST)) {
-		HoldPosition();
-		return;
-	}
-	if (isReuse && ReuseRoute(OBJECTIVE_ROUTE_ID, goal, frame)) {
-		return;
-	}
-	// The front's route rules: capped for the group's strength, threat as a price
-	const F3Vec goals = {goal};
 	const float pathRange = DEFAULT_SLACK * 4;
+
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathMultiQuery(
 			leader, circuit->GetThreatMap(), frame,
 			startPos, pathRange, goals, nullptr, GetPathThreatCap(startPos, goals));
 	SetRouteThreat(query.get(), AttackRoute::FRONT);
-	RunRoute(query, [this, goal](const IPathQuery* query) {
-		this->ApplyObjectivePath(static_cast<const CQueryPathMulti*>(query), goal);
+	RunRoute(query, [this, goal, routeId](const IPathQuery* query) {
+		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal, routeId);
 	});
 }
 
-void CAttackTask::ApplyObjectivePath(const CQueryPathMulti* query, const AIFloat3& goal)
+void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal, ICoreUnit::Id routeId)
 {
 	pPath = query->GetPathInfo();
 
 	if (pPath->path.empty()) {
-		HoldPosition();  // no safe way there: the controller drops it if it can't hold
+		HoldPosition();
 	} else if (pPath->path.size() > 2) {
 		ActivePath();
-		KeepRoute(OBJECTIVE_ROUTE_ID, goal);
+		KeepRoute(routeId, goal);
 	}
+}
+
+void CAttackTask::WalkToObjective(bool isReuse)
+{
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	// There: stand where we are, in line where we can, until an enemy comes within the cap or the controller moves us.
+	// Not HoldPosition: its quieter spot may lie past the arrival distance, and the next decision would walk back
+	if (leader->GetPos(frame).SqDistance2D(objective) < SQUARE(OBJECTIVE_ARRIVE_DIST)) {
+		if (!StandInLine(frame)) {
+			GatherAt(objective);
+		}
+		return;
+	}
+	WalkToFront({objective}, OBJECTIVE_ROUTE_ID, isReuse);  // the front's route rules: capped, threat as a price
 }
 
 bool CAttackTask::HasObjective() const
@@ -3101,11 +3084,8 @@ bool CAttackTask::IsSameObjective(CCircuitUnit* unit) const
 	{
 		return true;  // a single unit (or one from another kind of task) joins with no objective of its own
 	}
-	const CAttackTask* other = static_cast<const CAttackTask*>(task);
-	if (other->HasObjective() != HasObjective()) {
-		return false;
-	}
-	return !HasObjective() || (other->objective.SqDistance2D(objective) < 1.f);
+	// Both none (-RgtVector) is the same; none is never within 1 elmo of a map position
+	return static_cast<const CAttackTask*>(task)->objective.SqDistance2D(objective) < 1.f;
 }
 
 bool CAttackTask::IsStrategyTaken() const
@@ -3134,6 +3114,10 @@ float CAttackTask::GetStrategyWall(int frame) const
 
 bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
 {
+	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets
+	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, INFL_EPS)) {
+		return false;
+	}
 	const float threat = GetTaskThreatAt(leader, pos);
 	if ((threat > 0.f) && (threat >= GetAllowedThreatAt(pos, SStrength(GetPickStrength(frame)), pickSqDist, threat))) {
 		return false;

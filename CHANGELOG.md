@@ -1229,13 +1229,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Added
 
 - **A strategic controller picks where ground attack groups go when nothing is near them (`quota.strategy`, new;
-  shipped `"enable": true, "log_only": true`, missing = off; needs `attack_balance`).** Every 2 s it races travel
+  shipped `"enable": true, "log_only": false`, missing = off; needs `attack_balance`).** Every 2 s it races travel
   times on a coarse grid (128-elmo nodes per movement type, cliffs and chokes kept, threat as a route price) to find
   where groups cover our assets or catch the enemy's, then recruits just enough groups to each objective to win there:
   - **Value:** our side is everything no controller on our team moves (ours and allies'), plus the free mex spots on
     our held ground at a mex's cost; the enemy's is every unit and building. Each side is grouped within 800 elmos by
-    metal. Enemy blobs are their armed ground mobiles per movement type, with threat-weighted speed and range; out of
-    sight they fade by `enemy_half_life`. Enemies raid defence or set piece answer are left out.
+    metal. Enemy blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out of
+    sight, every enemy unit and building fades by `enemy_half_life`. Enemies raid defence or set piece answer are left
+    out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as its own checks do).
   - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of
     their threat a group from it beats there, x `cover_weight` on the army ratio, x up to 1 + `choke_bonus` on the
     traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy cluster.
@@ -1243,16 +1244,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
   - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance,
-    avoid zones) until they hold it; the best value / sum of (travel + 10 s) is committed, its clusters are taken.
+    avoid zones, our ground only while the group's own targets are) until they hold it; the best value / sum of (travel + 10 s) is committed, its clusters are taken.
     Held objectives use the keep line and gain x1.25; commitments last 10 s unless the keep line fails.
   - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
-    contact always), walks to its objective with nothing to attack, and merges only with groups holding the same one.
-    Groups with none keep today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own
-    balance flag come first. Allied CircuitAIs share their commitments.
+    contact always), walks to its objective with nothing to attack and stands there, and merges only with groups
+    holding the same one (the attack rally's host takes any). Groups with none keep today's behaviour. Protect, set
+    piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs share their
+    commitments.
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
-    balance flagged after committing, when the minimum commitment binds, a cycle summary with each stage's time, and
-    a minute summary; peaks and objectives are labelled on the map. With `log_only` it logs what it would do and gives
-    no objective, so groups behave as before.
+    balance flagged after committing, each group the minimum commitment kept where the greedy alone would have moved
+    or freed it (the cycle run again without it), a cycle summary with each stage's time, and a minute summary; peaks
+    and objectives are labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue,
+    behind the controller's jobs among others. With `log_only` it logs what it would do and gives no objective, so
+    groups behave as before.
+  - **Overlay:** `choke_overlay grid` draws the controller's grid: red where two neighbouring cells have no link,
+    orange crosses on the nodes of split cells.
 
 - **Raiders and scouts stop fleeing from enemies that can't reach them in time (`quota.flee_reach`, new; shipped
   `"mode": "on"`, missing = off).** The threat map draws a mobile enemy's threat a little past its range in every

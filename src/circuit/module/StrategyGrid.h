@@ -78,6 +78,11 @@ public:
 	int GetMobileId() const { return mobileId; }
 	int GetNodeCount() const { return static_cast<int>(nodes.size()); }
 	const SNode& GetNode(int node) const { return nodes[node]; }
+	const SEdge& GetEdge(int edge) const { return edges[edge]; }  // SNode::edgeBegin .. edgeEnd
+	int GetCellXSize() const { return cellXSize; }
+	int GetCellZSize() const { return cellZSize; }
+	int GetCellBegin(int cell) const { return cellBegin[cell]; }  // a cell's nodes: its begin .. the next cell's
+	float GetCellSize() const { return CELL * squareSize; }  // elmos
 	// The node of pos's path square, else the nearest within 2 cells; -1: none
 	int FindNode(const springai::AIFloat3& pos) const;
 	// A per-square layer's highest value over the node's squares

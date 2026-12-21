@@ -75,7 +75,7 @@ public:
 	 * Strategic controller (quota.strategy, CStrategy). Its objective for this group: while it holds one, FindTarget
 	 * only looks within quota.strategy.cap of the leader (the current target to 1.25x, contact exempt), FallbackFrontPos
 	 * walks there instead of merging or heading for the front, and the group merges only with groups holding the same
-	 * one. Invalid: none, today's behaviour
+	 * one (the rally host takes any). Invalid: none, today's behaviour
 	 */
 	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
 	const springai::AIFloat3& GetObjective() const { return objective; }
@@ -88,8 +88,8 @@ public:
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
-	// The spot check: the threat at pos within its pick allowance there, and (while its balance is live) the way there
-	// crosses none of its avoid zones
+	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), the threat there within
+	// its pick allowance, and (while its balance is live) the way there crosses none of its avoid zones
 	bool IsStrategySpotOk(const springai::AIFloat3& pos, int frame);
 
 	/*
@@ -570,10 +570,11 @@ protected:  // CClusterAttackTask builds on these
 	// Outnumbered (IsFlagged), never toward the enemy: merge only with a group nearer our base, else the front if it is
 	// nearer our base than the leader, else hold
 	void FallbackFrontPos(bool isReuse = false);
-	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal);
-	// quota.strategy: to the objective, held there once in reach
+	// A capped route to the nearest of goals (kept as routeId), threat as a price; hold where there is none
+	void WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse);
+	void ApplyFrontPos(const CQueryPathMulti* query, const springai::AIFloat3& goal, ICoreUnit::Id routeId);
+	// quota.strategy: to the objective (WalkToFront), standing there once within 256 elmos
 	void WalkToObjective(bool isReuse);
-	void ApplyObjectivePath(const CQueryPathMulti* query, const springai::AIFloat3& goal);
 	bool IsSameObjective(CCircuitUnit* unit) const;  // unit's attack group holds our objective (or none, as we)
 	// Threat cap for capped routes (target, front, reinforce): never above what the escape tolerates
 	float GetPathThreatCap(const springai::AIFloat3& startPos, const F3Vec& goals) const;

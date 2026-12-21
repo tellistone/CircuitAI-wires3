@@ -93,6 +93,9 @@ public:
 	// What an enemy adds to GetMobileCostNoCommFaded, as a share of its cost: 0 when it isn't counted, 1 in radar or
 	// LOS, fading by half every halfLife frames since last seen otherwise. CChokeMap weighs enemy types by it
 	float GetArmyCostWeight(const CEnemyUnit* e, int frame, float halfLife) const;
+	// The fading alone, for any enemy: 1 in radar or LOS, else by half every halfLife frames since last seen
+	// (halfLife <= 0: 1). GetArmyCostWeight's, and CStrategy's for every enemy unit and building
+	static float GetSeenShare(const CEnemyUnit* e, int frame, float halfLife);
 	// Log text for the same sum: its part from enemies in radar or LOS and from hidden ones (with their unfaded total),
 	// and the enemy types that carry most of it
 	std::string GetMobileCostReport(int frame, float halfLife) const;
