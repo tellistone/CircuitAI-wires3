@@ -1243,7 +1243,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of their
     threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies), x up to 1 +
     `choke_bonus` on the traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy
-    cluster, worth its metal x `strike_weight` (4: the gain is per second of walking, and a strike's walk is about 4x a
+    cluster, worth its metal x `strike_weight` (8: the gain is per second of walking, and a strike's walk is about 4x a
     position's).
   - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),

@@ -917,7 +917,7 @@ void CMilitaryManager::ReadConfig()
 					cfg.coverCurve = points;
 				}
 			}
-			cfg.strikeWeight = num("strike_weight", 4.f, 0.f, 20.f);
+			cfg.strikeWeight = num("strike_weight", 8.f, 0.f, 20.f);
 			cfg.switchMargin = num("switch_margin", 1.25f, 1.f, 5.f);
 			cfg.minCommitFrames = static_cast<int>(num("min_commit_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.travelAdd = num("travel_add_sec", 10.f, 0.f, 120.f);
