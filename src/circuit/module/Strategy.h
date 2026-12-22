@@ -51,7 +51,7 @@ class IFighterTask;
  *   (each by the share of the threat to it that a group from the node beats there, x the cover weight, x the choke
  *   bonus from the traffic field's approach) plus the value of enemy clusters it reaches (faded by time, by the share
  *   of their blobs' threat it beats there). Nodes over the class's strongest group's allowance are left out. Its local
- *   peaks are position objectives; every enemy cluster is a strike objective worth its metal.
+ *   peaks are position objectives; every enemy cluster is a strike objective worth its metal x strike_weight.
  * - Recruitment (greedy maximum coverage): for every open objective, the nearest free groups that pass the spot check
  *   (our ground while the group's targets must be, pick allowance there, no avoid zone on the way) until they hold it,
  *   leaving out those that would lose there before any other could come to help (an objective none hold is closed for
@@ -85,6 +85,7 @@ public:
 		float peakRadius = 400.f;  // a peak is the highest node within this; an ally's objective this near is the same
 		float chokeBonus = 0.5f;
 		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.3f}, {1.f, 0.5f}, {2.f, 0.8f}};
+		float strikeWeight = 4.f;  // on a strike's metal: its walk is long next to a position's, and the gain is per second
 		float switchMargin = 1.25f;
 		int minCommitFrames = FRAMES_PER_SEC * 10;
 		float travelAdd = 10.f;  // seconds added to each recruit's travel in the gain

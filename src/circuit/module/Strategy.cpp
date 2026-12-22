@@ -985,9 +985,9 @@ void CStrategy::Recruit(SCycle& c)
 	}
 	const std::vector<bool> allyTaken = taken;  // never posted back: two boards would keep each other's alive
 	/*
-	 * The value of an objective for recruits: a strike, its cluster's metal; a position, the clusters it covers or
-	 * reaches that nothing took or reached, each by the share of its threat beaten there (the slowest recruit there by
-	 * its arrival, outT, then on to the cluster), on the slowest recruit's class maps
+	 * The value of an objective for recruits: a strike, its cluster's metal x strike_weight; a position, the
+	 * clusters it covers or reaches that nothing took or reached, each by the share of its threat beaten there (the
+	 * slowest recruit there by its arrival, outT, then on to the cluster), on the slowest recruit's class maps
 	 */
 	auto valueOf = [&](const SObjective& o, const std::vector<int>& recruits, float& outT,
 			std::vector<std::pair<int, float>>* outCovered) {
@@ -1004,10 +1004,11 @@ void CStrategy::Recruit(SCycle& c)
 			if (taken[o.cluster]) {
 				return 0.f;
 			}
+			const float value = c.cfg.strikeWeight * c.clusters[o.cluster].metal;
 			if (outCovered != nullptr) {
-				outCovered->push_back({o.cluster, c.clusters[o.cluster].metal});
+				outCovered->push_back({o.cluster, value});
 			}
-			return c.clusters[o.cluster].metal;
+			return value;
 		}
 		const int ci = c.groups[slowest].classIdx;
 		const SCycle::SClass& k = c.classes[ci];

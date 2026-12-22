@@ -885,8 +885,8 @@ void CMilitaryManager::ReadConfig()
 	}
 	{
 		// quota.strategy: {enable, log_only, ally_share, label, interval_sec, cap, horizon_sec, delay_sec, peak_radius,
-		// choke_bonus, cover_weight, switch_margin, min_commit_sec, travel_add_sec, max_peaks} (CStrategy). Keys as
-		// quota.set_piece's. It judges with attack_balance's lines, so it stays off while the balance is off
+		// choke_bonus, cover_weight, strike_weight, switch_margin, min_commit_sec, travel_add_sec, max_peaks} (CStrategy).
+		// Keys as quota.set_piece's. It judges with attack_balance's lines, so it stays off while the balance is off
 		const Json::Value& q = quotas["strategy"];
 		if (!q.isNull() && !q.isObject()) {
 			circuit->LOG("CONFIG %s: quota.strategy must be an object, it is off", cfgName.c_str());
@@ -917,6 +917,7 @@ void CMilitaryManager::ReadConfig()
 					cfg.coverCurve = points;
 				}
 			}
+			cfg.strikeWeight = num("strike_weight", 4.f, 0.f, 20.f);
 			cfg.switchMargin = num("switch_margin", 1.25f, 1.f, 5.f);
 			cfg.minCommitFrames = static_cast<int>(num("min_commit_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.travelAdd = num("travel_add_sec", 10.f, 0.f, 120.f);

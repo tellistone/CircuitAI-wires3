@@ -1241,9 +1241,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as
     its own checks do) and stops at 60 s of walking.
   - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of their
-    threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies: groups spend about twice
-    as long defending as attacking), x up to 1 + `choke_bonus` on the traffic field's approach, plus the enemy value it
-    reaches first), and a strike on every enemy cluster.
+    threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies), x up to 1 +
+    `choke_bonus` on the traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy
+    cluster, worth its metal x `strike_weight` (4: the gain is per second of walking, and a strike's walk is about 4x a
+    position's).
   - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
