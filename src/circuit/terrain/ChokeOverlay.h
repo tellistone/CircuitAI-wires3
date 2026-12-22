@@ -23,6 +23,7 @@ namespace circuit {
 
 class CCircuitAI;
 class CChokeMap;
+class CStrategyGrid;
 
 /*
  * The choke_overlay chat command: draws what CChokeMap found with the AI interface's map figures, so it works in
@@ -31,7 +32,7 @@ class CChokeMap;
  */
 class CChokeOverlay {
 public:
-	enum class Layer: char {CHOKES, POCKETS, LINES, RANKS, TRAFFIC, SPOTS, RADAR, REGIONS, SIDES, TURRETS, COUNT};
+	enum class Layer: char {CHOKES, POCKETS, LINES, RANKS, TRAFFIC, SPOTS, RADAR, REGIONS, SIDES, TURRETS, GRID, COUNT};
 
 	CChokeOverlay(CChokeMap* chokeMap);
 	virtual ~CChokeOverlay();
@@ -70,6 +71,9 @@ private:
 	void DrawLanes();
 	void DrawTurrets();
 	void DrawSides();
+	void DrawGrid();
+	// quota.strategy's grid for the shown movement class (else the lowest movement type's); nullptr: none built yet
+	const CStrategyGrid* GetShownGrid() const;
 
 	/*
 	 * The sides layer (ChokeSides.cpp): who owns each region (by the units in it) and each choke (by the guns that
@@ -114,6 +118,7 @@ private:
 	std::string command;
 	std::map<Colour, int> groups;  // figure group ids
 	std::vector<springai::AIFloat3> labels;
+	const CStrategyGrid* drawnGrid;  // the grid layer's: redrawn when the controller builds it anew
 	bool isWidgetDrawn;  // the sides widget holds our data
 	bool isGridSent;  // since the last graph build
 	bool isWidgetHinted;  // said that the layer needs the widget

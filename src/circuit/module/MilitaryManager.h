@@ -50,6 +50,7 @@ class CProtect;
 class CRaidDefence;
 class CFleeReach;
 class CSetPiece;
+class CStrategy;
 class CClusterPlanner;
 class CFrontline;
 class CTurretPicker;
@@ -617,6 +618,9 @@ public:
 	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
 	// quota.set_piece: one planned attack by every group in reach on an enemy force on our ground (CSetPiece)
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
+	// quota.strategy: objectives for ground attack groups with nothing within its cap (CStrategy)
+	CStrategy* GetStrategy() const { return strategy.get(); }
+	float GetEnemyHalfLife() const { return enemyHalfLife; }  // quota.enemy_half_life, frames; 0 = no fading
 	// quota.cluster: units near enemies fight as one, whatever squads they belong to (CClusterPlanner)
 	CClusterPlanner* GetClusterPlanner() const { return clusterPlanner.get(); }
 	// quota.joint_spots: the units being re-spotted in an Attack pass get their firing spots by one joint assignment
@@ -797,6 +801,7 @@ private:
 	void UpdateAhStats();  // every second (NoteAh)
 	void LogAhStats();
 	void UpdateProtect();  // quota.protect, once a second
+	void UpdateStrategy();  // quota.strategy, every interval_sec
 	void UpdateRaidDefence();  // quota.raid_defence, once a second
 	void UpdateSetPiece();  // quota.set_piece, once a second
 	void UpdateAttackRally();  // quota.attack_merge.rally, once a second
@@ -1096,6 +1101,7 @@ private:
 	std::unique_ptr<CRaidDefence> raidDefence;  // quota.raid_defence
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
+	std::unique_ptr<CStrategy> strategy;  // quota.strategy
 	std::unique_ptr<CClusterPlanner> clusterPlanner;  // quota.cluster
 	std::set<IFighterTask*> dormantTasks;  // SetDormant: off fightTasks
 	bool isJointSpots = true;  // quota.joint_spots

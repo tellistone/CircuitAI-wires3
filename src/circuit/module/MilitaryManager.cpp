@@ -12,6 +12,7 @@
 #include "module/AttackBalance.h"
 #include "module/Protect.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
 #include "module/RaidDefence.h"
 #include "task/fighter/FleeReach.h"
 #include "module/BuilderManager.h"
@@ -881,6 +882,52 @@ void CMilitaryManager::ReadConfig()
 			cfg.cooldownFrames = static_cast<int>(num("cooldown_sec", 30.f, 0.f, 600.f) * FRAMES_PER_SEC);
 		}
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
+	}
+	{
+		// quota.strategy: {enable, log_only, ally_share, label, interval_sec, cap, horizon_sec, delay_sec, peak_radius,
+		// choke_bonus, cover_weight, strike_weight, switch_margin, min_commit_sec, travel_add_sec, max_peaks} (CStrategy).
+		// Keys as quota.set_piece's. It judges with attack_balance's lines, so it stays off while the balance is off
+		const Json::Value& q = quotas["strategy"];
+		if (!q.isNull() && !q.isObject()) {
+			circuit->LOG("CONFIG %s: quota.strategy must be an object, it is off", cfgName.c_str());
+		}
+		CStrategy::SConfig cfg;  // off
+		if (q.isObject()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "strategy", q, key, def, lo, hi);
+			};
+			auto flag = [&](const char* key, bool def) {
+				return ReadQuotaFlag(circuit, cfgName, "strategy", q, key, def);
+			};
+			cfg.isEnabled = flag("enable", false);
+			cfg.isLogOnly = flag("log_only", true);
+			cfg.isAllyShare = flag("ally_share", true);
+			cfg.isLabel = flag("label", true);
+			cfg.intervalFrames = static_cast<int>(num("interval_sec", 2.f, 1.f, 30.f) * FRAMES_PER_SEC);
+			cfg.cap = num("cap", 1000.f, 0.f, 10000.f);  // 0: uncapped
+			cfg.horizon = num("horizon_sec", 30.f, 5.f, 120.f);
+			cfg.delay = num("delay_sec", 5.f, 0.f, 60.f);
+			cfg.peakRadius = num("peak_radius", 400.f, 128.f, 2000.f);
+			cfg.chokeBonus = num("choke_bonus", 0.5f, 0.f, 5.f);
+			const Json::Value& curve = q["cover_weight"];
+			if (!curve.isNull()) {
+				std::vector<std::pair<float, float>> points;
+				ReadCurve(curve, "quota.strategy.cover_weight", "army ratio", points);
+				if (!points.empty()) {
+					cfg.coverCurve = points;
+				}
+			}
+			cfg.strikeWeight = num("strike_weight", 8.f, 0.f, 20.f);
+			cfg.switchMargin = num("switch_margin", 1.25f, 1.f, 5.f);
+			cfg.minCommitFrames = static_cast<int>(num("min_commit_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
+			cfg.travelAdd = num("travel_add_sec", 10.f, 0.f, 120.f);
+			cfg.maxPeaks = static_cast<int>(num("max_peaks", 24.f, 1.f, 200.f));
+			if (cfg.isEnabled && !attackBalance->IsOn()) {
+				circuit->LOG("CONFIG %s: quota.strategy needs quota.attack_balance (its lines), it is off", cfgName.c_str());
+				cfg.isEnabled = false;
+			}
+		}
+		strategy = std::make_unique<CStrategy>(circuit, cfg);
 	}
 	{
 		// quota.raid_defence (CRaidDefence): see behaviour.json. Missing (or not an object): off; keys as quota.protect's
@@ -2021,6 +2068,13 @@ void CMilitaryManager::Init()
 		if (attackBalance->IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAttackBalance::Log, attackBalance.get()), FRAMES_PER_SEC * 60, offset + 4);
 		}
+		// quota.strategy: off the busy frames, after the protect and set piece took their groups this second
+		if (strategy->IsEnabled()) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateStrategy, this),
+					strategy->GetInterval(), offset + 19);
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CStrategy::Log, strategy.get()), FRAMES_PER_SEC * 60, offset + 5);
+			scheduler->RunOnRelease(std::make_shared<CGameTask>(&CStrategy::ClearLabels, strategy.get()));
+		}
 
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::Watchdog, this),
 								FRAMES_PER_SEC * 60,
@@ -2284,6 +2338,7 @@ void CMilitaryManager::SetDormant(IFighterTask* task)
 	OnRallyTaskEnd(raidRally, task);
 	protect->OnTaskEnd(task);
 	setPiece->OnTaskEnd(task);
+	strategy->OnTaskEnd(task);
 }
 
 void CMilitaryManager::WakeDormant(IFighterTask* task)
@@ -2555,6 +2610,12 @@ void CMilitaryManager::UpdateProtect()
 	protect->Update();
 }
 
+void CMilitaryManager::UpdateStrategy()
+{
+	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
+	strategy->Update();
+}
+
 void CMilitaryManager::UpdateSetPiece()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
@@ -2783,6 +2844,7 @@ void CMilitaryManager::DequeueTask(IUnitTask* task, bool done)
 			OnRallyTaskEnd(raidRally, taskF);
 			protect->OnTaskEnd(taskF);  // its address may be reused by a new task before the next update
 			setPiece->OnTaskEnd(taskF);
+			strategy->OnTaskEnd(taskF);
 			if (taskF->GetFightType() == IFighterTask::FightType::GUARD) {
 				// A guard slot can abort itself (builder gone): drop its builder entry so nothing points at a dead task
 				for (auto it = guardTasks.begin(); it != guardTasks.end();) {

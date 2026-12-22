@@ -177,6 +177,7 @@ public:
 	std::string DescribeRelaxed() const;  // "" unless the graph relaxed or cut regions for min_count
 	const CRegionGraph& GetGraph() const { return graph; }
 	const CTrafficField& GetTraffic() const { return traffic; }
+	int GetBlendFrame() const { return blendFrame; }  // when the traffic field last changed
 	const SCellMask& GetReachMask() const { return reachMask; }  // cells any movement type in the game can cross
 	springai::AIFloat3 GetCellPos(int cell) const;  // centre of a graph cell, on the ground
 	int GetRegionAt(const springai::AIFloat3& pos) const;  // nearest passable cell's region within 2 cells

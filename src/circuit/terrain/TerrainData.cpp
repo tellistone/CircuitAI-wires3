@@ -898,7 +898,9 @@ void CTerrainData::UpdateAreas()
 	const float MAMinimalSectorPercent = 0.5;  // Minimal % of map for a valid MapArea
 	itmt = prevAreaData.mobileType.begin();
 	for (auto& mt : mobileType) {
-		if (shouldRebuild(*itmt)) {
+		const bool isRebuild = shouldRebuild(*itmt);
+		mt.areaVersion = itmt->areaVersion + (isRebuild ? 1 : 0);
+		if (isRebuild) {
 
 			std::deque<int> sectorSearch;
 			std::set<int> sectorsRemaining;

@@ -18,6 +18,7 @@
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -109,6 +110,12 @@ static constexpr float MERGE_BREAK_OFF_SHARE = 0.5f;
 static constexpr float REINFORCE_KEEP_SHARE = 0.8f;
 static constexpr ICoreUnit::Id REINFORCE_ROUTE_ID = -2;  // to the group we reinforce (or the rally host's fight edge)
 static constexpr ICoreUnit::Id PROTECT_ROUTE_ID = -3;  // quota.protect: to the commander's fight (WalkToProtect)
+static constexpr ICoreUnit::Id OBJECTIVE_ROUTE_ID = -4;  // quota.strategy: to the objective (WalkToObjective)
+// quota.strategy: the current target is kept out to this x the cap; within this of its objective a group holds there
+static constexpr float STRATEGY_KEEP_CAP = 1.25f;
+static constexpr float OBJECTIVE_ARRIVE_DIST = DEFAULT_SLACK * 8;  // twice WalkToFront's goal radius
+// quota.strategy: an objective whose route came back empty fails the spot check this long (the controller drops it)
+static constexpr int OBJECTIVE_ROUTE_RETRY_FRAMES = FRAMES_PER_SEC * 10;
 // Routes to a group (ApplyGroupRoute) are kept this long, and while their goal (a moving group)
 // drifts less than this share of the route's length: a far group's route barely changes when its goal moves a little
 static constexpr int GROUP_ROUTE_REUSE_FRAMES = FRAMES_PER_SEC * 6;
@@ -209,6 +216,9 @@ CAttackTask::CAttackTask(ITaskManager* mgr, float minPower, float powerMod)
 		, contactSpread(0.f)
 		, contactFrame(-1)
 		, lastRoute({nullptr, -RgtVector, -1, 0, ROUTE_REUSE_FRAMES, AIFloat3(-RgtVector), -1, 0.f, -1})
+		, objective(-RgtVector)
+		, objectiveRouteFail(-RgtVector)
+		, objectiveRouteFrame(-1)
 		, isOutnumbered(false)
 		, ownForce(0.f)
 		, ownForceFrame(-1)
@@ -253,6 +263,14 @@ bool CAttackTask::CanAssignTo(CCircuitUnit* unit) const
 }
 
 bool CAttackTask::IsCompatible(CCircuitUnit* unit) const
+{
+	// quota.strategy: a group holding an objective joins (merges, reinforces) only a group holding the same one. The
+	// rally host takes any group: the rally comes before the controller, which drops a joiner's objective at its next
+	// cycle
+	return ((GetMilitaryMgr()->GetRallyHost() == this) || IsObjectiveCompatible(unit)) && IsRallyCompatible(unit);
+}
+
+bool CAttackTask::IsRallyCompatible(CCircuitUnit* unit) const
 {
 	// quota.attack_merge.speed_ratio between the leaders. Support units always attach to a group, whatever the speeds:
 	// no speed rule when either side has only support units (a unit leading a group joins with that whole group:
@@ -480,6 +498,8 @@ void CAttackTask::Decide(int frame, bool isReuse)
 	const bool isHost = (rallyHost == this);
 	const bool isJoiner = !isComm && !isHost && !isProtect && militaryMgr->IsRallyJoiner(this);
 	const bool isFreeArmy = !isComm && !isHost && !isJoiner && !isProtect && IsArmy();  // an army outside the rally
+	// quota.strategy: holding an objective, the group walks there instead of to a group (the rally still comes first)
+	const bool isObjective = !isComm && !isProtect && HasObjective();
 	if (isHost || isProtect || isComm) {
 		reinforce = nullptr;
 	} else if (isJoiner) {
@@ -489,6 +509,8 @@ void CAttackTask::Decide(int frame, bool isReuse)
 		} else if (State::ENGAGE != state) {
 			reinforce = rallyHost;
 		}
+	} else if (isObjective) {
+		reinforce = nullptr;
 	} else if (isFreeArmy) {
 		// An army itself (grown by merges): it picks targets first; reinforce is the group it walks to (SeekMerge),
 		// kept through fights on the way until it goes for a target
@@ -559,7 +581,7 @@ void CAttackTask::Decide(int frame, bool isReuse)
 		return;
 	}
 	// The group we'd merge with is nearer: merge, then hunt together (outnumbered: only one nearer our base)
-	if (!isProtect && !isComm && SeekMerge(frame, isReuse, targetSqKey, IsFlagged())) {
+	if (!isProtect && !isComm && !isObjective && SeekMerge(frame, isReuse, targetSqKey, IsFlagged())) {
 		return;
 	}
 	if (isReuse && ReuseRoute(target->GetId(), position, frame)) {  // position: GetRangePos (FindTarget)
@@ -2394,6 +2416,9 @@ bool CAttackTask::FindTarget()
 	const bool isProtect = IsProtecting();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	const bool isSetPiece = setPiece->Has(this);
+	// quota.strategy: holding an objective, only enemies within the cap of the leader (the current target out to
+	// STRATEGY_KEEP_CAP x), and any in contact. Beyond it the controller decides where the group goes
+	const float strategyCap = HasObjective() ? militaryMgr->GetStrategy()->GetCap() : 0.f;
 	isCommKeepFail = false;
 	candidates.clear();
 	for (auto& kv : circuit->GetEnemyInfos()) {
@@ -2413,6 +2438,11 @@ bool CAttackTask::FindTarget()
 		const bool isContact = IsInContact(enemy, isPrev, frame, &contactSqDist);
 		if ((isProtect || isSetPiece) && !isZone && (!isContact || (isSetPiece && setPiece->IsHeldFire(this, enemy)))) {
 			continue;  // set piece, waiting: no shot at an enemy whose weapons don't reach us (it starts together)
+		}
+		if ((strategyCap > 0.f) && !isContact && !isZone
+			&& (pos.SqDistance2D(enemy->GetPos()) > SQUARE(isPrev ? strategyCap * STRATEGY_KEEP_CAP : strategyCap)))
+		{
+			continue;
 		}
 		// In contact: already fighting us. It needs no route, so a rejected route doesn't matter, and another group's
 		// claim doesn't take it: a claim stops us heading for an enemy, not shooting one we reach (the current target
@@ -2942,6 +2972,12 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 		EndComm(CommEnd::NO_ROUTE);
 		return;
 	}
+	// quota.strategy: nothing within the cap, so to the objective (outnumbered: the balance's fallbacks below; the
+	// controller drops a flagged group's objective at its next cycle)
+	if (HasObjective() && !IsFlagged()) {
+		WalkToObjective(isReuse);
+		return;
+	}
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
 	// quota.attack_balance: outnumbered where we stand, so never toward the enemy (the reason logged with the own spot)
@@ -2992,32 +3028,133 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 			return;
 		}
 	}
-	const AIFloat3 goal = urgentPositions.front();  // urgentPositions is shared by all fighter tasks
-	if (isReuse && ReuseRoute(FRONT_ROUTE_ID, goal, frame)) {
+	WalkToFront(urgentPositions, FRONT_ROUTE_ID, isReuse);
+}
+
+void CAttackTask::WalkToFront(const F3Vec& goals, ICoreUnit::Id routeId, bool isReuse, float slack)
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3 goal = goals.front();  // a copy: urgentPositions is shared by all fighter tasks
+	if (isReuse && ReuseRoute(routeId, goal, frame)) {
 		return;
 	}
+	const AIFloat3& startPos = leader->GetPos(frame);
 	const float pathRange = DEFAULT_SLACK * 4;
 
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathMultiQuery(
 			leader, circuit->GetThreatMap(), frame,
-			startPos, pathRange, urgentPositions, nullptr, GetPathThreatCap(startPos, urgentPositions));
+			startPos, pathRange, goals, nullptr, GetPathThreatCap(startPos, goals));
 	SetRouteThreat(query.get(), AttackRoute::FRONT);
-	RunRoute(query, [this, goal](const IPathQuery* query) {
-		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal);
+	RunRoute(query, [this, goal, routeId, slack](const IPathQuery* query) {
+		this->ApplyFrontPos(static_cast<const CQueryPathMulti*>(query), goal, routeId, slack);
 	});
 }
 
-void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal)
+void CAttackTask::ApplyFrontPos(const CQueryPathMulti* query, const AIFloat3& goal, ICoreUnit::Id routeId,
+		float slack)
 {
 	pPath = query->GetPathInfo();
 
 	if (pPath->path.empty()) {
+		if (routeId == OBJECTIVE_ROUTE_ID) {
+			objectiveRouteFail = goal;  // no safe way there: the spot check refuses it for a while
+			objectiveRouteFrame = manager->GetCircuit()->GetLastFrame() + OBJECTIVE_ROUTE_RETRY_FRAMES;
+		}
 		HoldPosition();
 	} else if (pPath->path.size() > 2) {
 		ActivePath();
-		KeepRoute(FRONT_ROUTE_ID, goal);
+		KeepRoute(routeId, goal);
+		if (slack > 0.f) {  // a goal that moves: kept as a route to a group is (ApplyGroupRoute)
+			lastRoute.reuseFrames = GROUP_ROUTE_REUSE_FRAMES;
+			lastRoute.goalSlack = slack;
+		}
 	}
+}
+
+void CAttackTask::WalkToObjective(bool isReuse)
+{
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	const float dist = leader->GetPos(frame).distance2D(objective);
+	// There: stand where we are, in line where we can, until an enemy comes within the cap or the controller moves us.
+	// Not HoldPosition: its quieter spot may lie past the arrival distance, and the next decision would walk back
+	if (dist < OBJECTIVE_ARRIVE_DIST) {
+		if (!StandInLine(frame)) {
+			GatherAt(objective);
+		}
+		return;
+	}
+	// The front's route rules (capped, threat as a price), kept while a strike's objective drifts with its cluster as a
+	// route to a moving group is
+	WalkToFront({objective}, OBJECTIVE_ROUTE_ID, isReuse, GROUP_ROUTE_SLACK * dist);
+}
+
+bool CAttackTask::HasObjective() const
+{
+	return utils::is_valid(objective);
+}
+
+bool CAttackTask::IsObjectiveCompatible(CCircuitUnit* unit) const
+{
+	const IUnitTask* task = unit->GetTask();
+	if ((task == nullptr) || (task->GetType() != IUnitTask::Type::FIGHTER)
+		|| (static_cast<const IFighterTask*>(task)->GetFightType() != FightType::ATTACK))
+	{
+		return true;  // a single unit (or one from another kind of task) joins with no objective of its own
+	}
+	// A group with none takes ours (new production reinforces a committed group); one with an objective joins only
+	// ours, as joining any other would drop its commitment
+	const AIFloat3& other = static_cast<const CAttackTask*>(task)->objective;
+	return !utils::is_valid(other) || (other.SqDistance2D(objective) < 1.f);
+}
+
+bool CAttackTask::IsStrategyTaken() const
+{
+	const CMilitaryManager* militaryMgr = GetMilitaryMgr();
+	return !isPastFloor || (comm != nullptr) || IsCommitted() || (loanCount > 0) || IsFlagged()
+		|| (militaryMgr->GetRallyHost() == this) || militaryMgr->IsRallyJoiner(this);
+}
+
+bool CAttackTask::IsStrategyBusy(float cap, int frame)
+{
+	if (IsFleeing(frame)) {
+		return true;  // an escape or a shield recharge: it goes nowhere the controller sends it
+	}
+	if (target == nullptr) {
+		return false;
+	}
+	if ((State::ENGAGE == state) || IsInContact(target, true, frame)) {
+		return true;
+	}
+	// Uncapped (cap 0): FindTarget keeps any target
+	return (cap <= 0.f) || (leader->GetPos(frame).SqDistance2D(target->GetPos()) <= SQUARE(cap * STRATEGY_KEEP_CAP));
+}
+
+float CAttackTask::GetStrategyWall(int frame) const
+{
+	return GetAllowedThreatAt(leader->GetPos(frame), SStrength(GetPickStrength(frame)), pickSqDist);
+}
+
+bool CAttackTask::IsStrategySpotOk(const AIFloat3& pos, int frame)
+{
+	// The objective we hold (or one beside it) keeps the current target's margins, so it doesn't flicker on a border
+	// or at the edge of the allowance: our ground until the enemy outweighs us there by half a building, threat under
+	// the keep allowance (quota.attack_keep_threat)
+	const bool isHeld = HasObjective() && (pos.SqDistance2D(objective) < SQUARE(OBJECTIVE_ARRIVE_DIST));
+	// Restricted to our ground (isOwnGroundOnly, from the last FindTarget: early on, under the floor): as for targets
+	if (isOwnGroundOnly && !manager->GetCircuit()->GetInflMap()->IsAllyTerritory(pos, isHeld ? -1.f : INFL_EPS)) {
+		return false;
+	}
+	// Our own route there came back empty lately (the route's threat cap can be stricter than the pick allowance)
+	if ((frame < objectiveRouteFrame) && (pos.SqDistance2D(objectiveRouteFail) < SQUARE(OBJECTIVE_ARRIVE_DIST))) {
+		return false;
+	}
+	const float strength = GetPickStrength(frame);
+	if (IsDangerAt(leader, pos, SStrength(isHeld ? GetKeepStrength(pos, strength) : strength), pickSqDist)) {
+		return false;
+	}
+	return !IsBalanceLive() || !IsInAvoidZone(pos, frame);
 }
 
 float CAttackTask::GetPathThreatCap(const AIFloat3& startPos, const F3Vec& goals) const

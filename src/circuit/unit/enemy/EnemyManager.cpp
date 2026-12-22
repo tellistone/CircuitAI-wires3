@@ -423,6 +423,11 @@ float CEnemyManager::GetArmyCostWeight(const CEnemyUnit* e, int frame, float hal
 	{
 		return 0.f;
 	}
+	return GetSeenShare(e, frame, halfLife);
+}
+
+float CEnemyManager::GetSeenShare(const CEnemyUnit* e, int frame, float halfLife)
+{
 	const int lastSeen = e->GetLastSeen();  // -1 while in radar or LOS
 	if ((halfLife > 0.f) && !e->IsInRadarOrLOS() && (lastSeen >= 0)) {
 		return std::exp2(-(frame - lastSeen) / halfLife);

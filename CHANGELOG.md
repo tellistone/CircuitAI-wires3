@@ -1228,6 +1228,57 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **A strategic controller picks where ground attack groups go when nothing is near them (`quota.strategy`, new;
+  shipped `"enable": true, "log_only": false`, missing = off; needs `attack_balance`).** Every 2 s it races travel
+  times on a coarse grid (128-elmo nodes per movement type, cliffs and chokes kept, threat as a route price) to find
+  where groups cover our assets or catch the enemy's, then recruits just enough groups to each objective to win there:
+  - **Value:** our side is everything no controller on our team moves (ours and allies'), plus the free mex spots on
+    our held ground at a mex's cost; the enemy's is every unit and building. A mex of either side also counts a
+    minute of its spot's income, as raid defence counts it. Each side is grouped within 800 elmos by metal; a cluster
+    stands at its member nearest its metal-weighted centre, so a strike on a moving army doesn't jump across it. Enemy
+    blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out of sight, enemy
+    mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid defence or set
+    piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as
+    its own checks do) and stops at 60 s of walking.
+  - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of their
+    threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies), x up to 1 +
+    `choke_bonus` on the traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy
+    cluster, worth its metal x `strike_weight` (8: the gain is per second of walking, and a strike's walk is about 4x a
+    position's).
+  - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
+    and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
+    each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
+  - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance, avoid
+    zones, our ground only while the group's own targets are, the objective it holds with the current target's margins
+    on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups that
+    would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed, the
+    clusters it answers are taken: ours a position covers, and a strike's own. An enemy cluster a position only reaches
+    counts for no other position, but may still be struck (the group there fights only within the cap). An objective
+    none hold is closed for the cycle. Held objectives use the keep line and gain x1.25; commitments last 10 s unless
+    the keep line or the spot check fails. A strike within 800 elmos of last cycle's is the same one (a cluster's centre
+    jumps as units join or leave), and so is a peak within `peak_radius` of a held position. Fleeing groups are left
+    where they are.
+  - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x, contact
+    always), walks to its objective with nothing to attack and stands there (its route kept while a strike's objective
+    drifts under 10% of the way, as a route to a group is), and joins only a group holding the same one or the attack
+    rally's host; groups with none (new production too) may join it and take its objective. Groups with none keep
+    today's behaviour otherwise, and those under the `quota.attack` floor never get one: they reinforce an army.
+    Protect, set piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs
+    share their commitments: the one with the lowest AI id plans as if alone, and each other plans around those before
+    it (each cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared
+    cluster together).
+  - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
+    balance flagged after committing, a cycle summary with each stage's time and the groups on positions and on strikes,
+    and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
+    ours) and attacking (a strike, or a position worth more for what it reaches of theirs); peaks and objectives are
+    labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue, behind the controller's
+    jobs among others. With `log_only` it logs what it would do and gives no objective, so groups behave as before.
+  - **Cost:** a movement type's grid is rebuilt only when a terraform changes where it can go (its areas), not on
+    every crater. Nothing past the group list is gathered while no group is free and nothing is committed. Target maps
+    are built only from clusters that count (none from ours no enemy blob reaches).
+  - **Overlay:** `choke_overlay grid` draws the controller's grid: red where two neighbouring cells have no link,
+    orange crosses on the nodes of split cells.
+
 - **Raiders and scouts stop fleeing from enemies that can't reach them in time (`quota.flee_reach`, new; shipped
   `"mode": "on"`, missing = off).** The threat map draws a mobile enemy's threat a little past its range in every
   direction, so raid, raid defence and scout groups fled from enemies that were walking away, slow, stuck behind a
@@ -1235,9 +1286,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   group's nearest unit is at least the group's reaction time (+ `grant_sec`, 0.2 s, for an enemy not already left
   out, so the answer doesn't flip each check):
   - **Time to fire:** the distance less its range (its height above us, a jumper's jump whether ready or not, and a
-    commander's fitted weapons included), 32 elmos (+64 on radar only), its speed over the last staleness of its position (0.2 s), and our own
-    closing speed over a check's gap plus our turn radius (both doubled for hovers), over its speed. Speeds read in
-    LOS: a slow never counts below 1 x, a commander's module speed counts.
+    commander's fitted weapons included), 32 elmos (+64 on radar only), its speed over the last staleness of its
+    position (0.2 s), and our own closing speed over a check's gap plus our turn radius (both doubled for hovers), over
+    its speed. Speeds read in LOS: a slow never counts below 1 x, a commander's module speed counts.
   - **Reaction time:** the gap between checks (`poll_frames`, 6, while the group holds a discount: the military
     manager polls raid, raid defence and scout groups holding one, and they flee at once when their danger turns on)
     and the time the group's slowest turner needs to turn round.
