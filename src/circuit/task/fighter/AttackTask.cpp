@@ -3112,7 +3112,7 @@ bool CAttackTask::IsObjectiveCompatible(CCircuitUnit* unit) const
 bool CAttackTask::IsStrategyTaken() const
 {
 	const CMilitaryManager* militaryMgr = GetMilitaryMgr();
-	return (comm != nullptr) || IsCommitted() || (loanCount > 0) || IsFlagged()
+	return !isPastFloor || (comm != nullptr) || IsCommitted() || (loanCount > 0) || IsFlagged()
 		|| (militaryMgr->GetRallyHost() == this) || militaryMgr->IsRallyJoiner(this);
 }
 

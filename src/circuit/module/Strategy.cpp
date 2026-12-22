@@ -845,9 +845,23 @@ void CStrategy::Recruit(SCycle& c)
 	for (int xi = c.ourClusterCount; xi < static_cast<int>(c.clusters.size()); ++xi) {
 		addObjective(c.clusters[xi].pos, true, xi);
 	}
-	// Each group's objective from last cycle, if it is still one: a held position where it stands, a strike within a
-	// cluster's radius (its centre jumps as units join or leave the cluster). The outcome log: a committed group its
-	// own balance flagged since (also in log_only; a live flag drops the commitment below)
+	// A group's walking time to an objective (its map: walls over its allowance)
+	auto arrival = [&](int gi, const SObjective& o) {
+		const SCycle::SGroup& g = c.groups[gi];
+		if (g.classIdx < 0) {
+			return NO_TIME;
+		}
+		const int node = o.nodeIn[g.classIdx];
+		if (node < 0) {
+			return NO_TIME;
+		}
+		const float length = c.classes[g.classIdx].groupMaps[g.mapIdx][node];
+		return (length == CStrategyGrid::NO_LENGTH) ? NO_TIME : length / g.speed;
+	};
+	// Each group's objective from last cycle: the nearest strike within a cluster's radius (its centre jumps as units
+	// join or leave the cluster), or the nearest peak within peak_radius it can reach, else its position where it was.
+	// The outcome log: a committed group its own balance flagged since (also in log_only; a live flag drops the
+	// commitment below)
 	std::vector<int> heldObj(c.groups.size(), -1);
 	for (auto& kv : commits) {
 		auto git = groupOf.find(kv.first);
@@ -864,25 +878,19 @@ void CStrategy::Recruit(SCycle& c)
 					cm.pos.z, cm.ratio);
 		}
 		int oi = -1;
-		if (cm.isStrike) {
-			float best = SQUARE(CEnemyManager::BLOB_RADIUS);
-			for (int i = 0; i < static_cast<int>(objectives.size()); ++i) {
-				const float sqDist = objectives[i].pos.SqDistance2D(cm.pos);
-				if (objectives[i].isStrike && (sqDist <= best)) {
-					best = sqDist;
-					oi = i;
-				}
+		float best = SQUARE(cm.isStrike ? CEnemyManager::BLOB_RADIUS : c.cfg.peakRadius);
+		for (int i = 0; i < static_cast<int>(objectives.size()); ++i) {
+			const SObjective& o = objectives[i];
+			const float sqDist = o.pos.SqDistance2D(cm.pos);
+			if ((o.isStrike == cm.isStrike) && (sqDist <= best)
+				&& (cm.isStrike || (arrival(git->second, o) != NO_TIME)))
+			{
+				best = sqDist;
+				oi = i;
 			}
-		} else {
-			for (int i = 0; i < static_cast<int>(objectives.size()); ++i) {
-				if (!objectives[i].isStrike && (objectives[i].pos.SqDistance2D(cm.pos) < 1.f)) {
-					oi = i;
-					break;
-				}
-			}
-			if (oi < 0) {
-				oi = addObjective(cm.pos, false, -1);
-			}
+		}
+		if ((oi < 0) && !cm.isStrike) {
+			oi = addObjective(cm.pos, false, -1);
 		}
 		heldObj[git->second] = oi;
 		if (oi < 0) {
@@ -912,19 +920,6 @@ void CStrategy::Recruit(SCycle& c)
 				o.friendEvents.push_back({std::max(ac.arriveFrame - frame, 0) / float(FRAMES_PER_SEC), ac.strength});
 			}
 		}
-	};
-	// A group's walking time to an objective (its map: walls over its allowance)
-	auto arrival = [&](int gi, const SObjective& o) {
-		const SCycle::SGroup& g = c.groups[gi];
-		if (g.classIdx < 0) {
-			return NO_TIME;
-		}
-		const int node = o.nodeIn[g.classIdx];
-		if (node < 0) {
-			return NO_TIME;
-		}
-		const float length = c.classes[g.classIdx].groupMaps[g.mapIdx][node];
-		return (length == CStrategyGrid::NO_LENGTH) ? NO_TIME : length / g.speed;
 	};
 	/*
 	 * The hold test (arrival sweep): from the first recruit's arrival on, at every event, the enemy stays under
