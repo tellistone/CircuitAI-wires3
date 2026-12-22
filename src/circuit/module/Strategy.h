@@ -59,17 +59,16 @@ class IFighterTask;
  *   group already holds; the clusters it answers are taken (ours a position covers, a strike's own; an enemy cluster a
  *   position reaches counts for no other position, but may still be struck); repeat.
  * - Staying put: a held objective keeps at the keep line; a commitment lasts at least min_commit_sec unless the keep
- *   line fails; a peak within peak_radius of last cycle's position, or a strike within a cluster's radius of last
- *   cycle's, is the same one; a position with no such peak stays where it was.
+ *   line fails; a held position is scored where it stands; a strike within a cluster's radius of last cycle's is the
+ *   same one.
  *
  * A group holding an objective (CAttackTask::SetObjective; never in log_only) searches targets only within the cap (the
  * current target to 1.25x, contact exempt), walks to its objective when it has none (FallbackFrontPos) and stands
  * there, and joins only a group holding the same one or the attack rally's host (groups with none may join it). Every
- * other group keeps today's behaviour: one under the quota.attack floor reinforces an army. Protect, set piece, the
- * attack rally, cluster loans and the group's own balance flag take precedence. Allied CircuitAIs share their
- * commitments (CAllyTeam::GetStrategyBoards): every ally's units are no one's value; an ally with a lower AI id leads,
- * its groups counting at their objective from their arrival and its clusters taken (the lowest plans as if alone, so no
- * two AIs keep reacting to each other).
+ * other group keeps today's behaviour. Protect, set piece, the attack rally, cluster loans and the group's own balance
+ * flag take precedence. Allied CircuitAIs share their commitments (CAllyTeam::GetStrategyBoards): every ally's units
+ * are no one's value; an ally with a lower AI id leads, its groups counting at their objective from their arrival and
+ * its clusters taken (the lowest plans as if alone, so no two AIs keep reacting to each other).
  */
 class CStrategy {
 public:

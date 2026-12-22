@@ -1247,25 +1247,23 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
     and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
     each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
-  - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance, avoid
-    zones, our ground only while the group's own targets are, the objective it holds with the current target's margins
-    on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups that
-    would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed, the
-    clusters it answers are taken: ours a position covers, and a strike's own. An enemy cluster a position only reaches
-    counts for no other position, but may still be struck (the group there fights only within the cap). An objective
-    none hold is closed for the cycle. Held objectives use the keep line and gain x1.25; commitments last 10 s unless
-    the keep line or the spot check fails. A strike within 800 elmos of last cycle's is the same one (a cluster's centre
-    jumps as units join or leave), and so is a peak within `peak_radius` of a held position. Fleeing groups are left
-    where they are.
-  - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x, contact
-    always), walks to its objective with nothing to attack and stands there (its route kept while a strike's objective
-    drifts under 10% of the way, as a route to a group is), and joins only a group holding the same one or the attack
-    rally's host; groups with none (new production too) may join it and take its objective. Groups with none keep
-    today's behaviour otherwise, and those under the `quota.attack` floor never get one: they reinforce an army.
-    Protect, set piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs
-    share their commitments: the one with the lowest AI id plans as if alone, and each other plans around those before
-    it (each cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared
-    cluster together).
+  - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance,
+    avoid zones, our ground only while the group's own targets are, the objective it holds with the current target's
+    margins on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups
+    that would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed,
+    the clusters it answers are taken: ours a position covers, and a strike's own. An enemy cluster a position only
+    reaches counts for no other position, but may still be struck (the group there fights only within the cap). An
+    objective none hold is closed for the cycle. Held objectives use the keep line and gain x1.25; commitments last
+    10 s unless the keep line or the spot check fails. A strike within 800 elmos of last cycle's is the same one (a
+    cluster's centre jumps as units join or leave). Fleeing groups are left where they are.
+  - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x,
+    contact always), walks to its objective with nothing to attack and stands there (its route kept while a strike's
+    objective drifts under 10% of the way, as a route to a group is), and joins only a group holding the same one or
+    the attack rally's host; groups with none (new production too) may join it and take its objective. Groups with none
+    keep today's behaviour otherwise. Protect, set piece, the attack rally, cluster loans and the group's own balance
+    flag come first. Allied CircuitAIs share their commitments: the one with the lowest AI id plans as if alone, and
+    each other plans around those before it (each cycle reads the boards of the cycle before, so two AIs reading each
+    other would drop and retake a shared cluster together).
   - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
     balance flagged after committing, a cycle summary with each stage's time and the groups on positions and on strikes,
     and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
