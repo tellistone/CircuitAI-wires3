@@ -442,6 +442,19 @@ float CMilitaryManager::ReadDensityMult(CCircuitAI* circuit, const Json::Value& 
 	return mult;
 }
 
+float CMilitaryManager::ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def)
+{
+	if (value.isNumeric()) {
+		return value.asFloat();
+	}
+	std::vector<std::pair<float, float>> curve;
+	ReadCurve(circuit, value, key, "density", curve);
+	const float density = GetMapDensity(circuit);
+	const float num = utils::eval_curve(curve, density, def);
+	circuit->DLOG("DENSITY: %s = %.3f (map player density %.2f)", key.c_str(), num, density);
+	return num;
+}
+
 float CMilitaryManager::ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec)
 {
 	if (value.isNumeric()) {
@@ -991,7 +1004,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.maxFrames = frames("max_sec", cfg.maxFrames, 0.f, 7200.f);
 			cfg.margin = num("margin", cfg.margin, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", cfg.maxShare, 0.f, 1.f);
-			cfg.minShare = num("min_share", cfg.minShare, 0.f, 1.f);
+			cfg.minShare = utils::clamp(ReadDensityNum(circuit, q["min_share"], "raid_defence.min_share", cfg.minShare), 0.f, 1.f);
 			cfg.riotCut = num("riot_cut", cfg.riotCut, 0.f, 1.f);
 			cfg.riotCalmFrames = frames("riot_release_sec", cfg.riotCalmFrames, 0.f, 600.f);
 			cfg.riotCalmRaiders = num("riot_release_raiders", cfg.riotCalmRaiders, 0.f, 50.f);

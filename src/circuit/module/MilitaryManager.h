@@ -83,8 +83,11 @@ public:
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
 	static float GetMapDensity(CCircuitAI* circuit);
 	// [[density, mult], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = 1, logged when set.
-	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve, economy.buildpower
+	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
 	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
+	// A number, or [[density, number], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = def.
+	// economy.buildpower, raid_defence.min_share
+	static float ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def);
 	void Release();
 
 	virtual int UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder) override;

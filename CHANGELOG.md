@@ -13,6 +13,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
   and previous configs keep 1.25.
 
+- **More raiders stand picket on maps with a lot of ground per player (behaviour.json `raid_defence.min_share`, shipped
+  [[24, 0.2], [96, 0.5]], was 0.2).** It can be a [[map player density, share], ...] curve, as `buildpower`; a plain number
+  still works. Above `max_share` the pickets win: the reserve never goes below them. Logged as
+  `DENSITY: raid_defence.min_share`.
+
 - **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
   It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and
   whether it holds its jump for an escape.
