@@ -13,10 +13,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
   and previous configs keep 1.25.
 
-- **More raiders stand picket on maps with a lot of ground per player (behaviour.json `raid_defence.min_share`, shipped
-  [[24, 0.2], [96, 0.5]], was 0.2).** It can be a [[map player density, share], ...] curve, as `buildpower`; a plain number
-  still works. Above `max_share` the pickets win: the reserve never goes below them. Logged as
-  `DENSITY: raid_defence.min_share`.
+- **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
+  [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
+  below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
+  of 40 against ZKGBAI, 7 of 31 at 0.2.
 
 - **More constructors in the opening (economy.json `buildpower_spots.per_builder` 2, was 7).** A factory makes one next
   while safe open mex spots outnumber 2x our builders. With `enemy_sec` 15 on Comet Catcher Redux 1v1 against ZKGBAI: 15.7
