@@ -18,6 +18,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   still works. Above `max_share` the pickets win: the reserve never goes below them. Logged as
   `DENSITY: raid_defence.min_share`.
 
+- **More constructors in the opening (economy.json `buildpower_spots.per_builder` 2, was 7).** A factory makes one next
+  while safe open mex spots outnumber 2x our builders. With `enemy_sec` 15 on Comet Catcher Redux 1v1 against ZKGBAI: 15.7
+  mexes claimed by minute 5 (13.4 before) and 13% more total value, no change in wins (7 of 31 against 14 of 57).
+
 - **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
   It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and
   whether it holds its jump for an escape.
