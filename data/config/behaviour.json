@@ -572,7 +572,7 @@
 	// opening_share: max_share while the opening lasts (economy.json opening). escorted_ally_threat: a builder's
 	// flee_ally_threat while its guard is with it. Builder flee also ignores enemies under min_threat. A cluster's
 	// preventive towers are booked with its first mex job
-	"summon": {"min_threat": 1.0, "enemy_sec": 30, "enemy_radius": 800, "from_groups": true, "opening_share": 1.0,
+	"summon": {"min_threat": 1.0, "enemy_sec": 15, "enemy_radius": 800, "from_groups": true, "opening_share": 1.0,
 		"escorted_ally_threat": 0}
 },
  

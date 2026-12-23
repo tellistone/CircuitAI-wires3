@@ -13,6 +13,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
   and previous configs keep 1.25.
 
+- **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
+  It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and
+  whether it holds its jump for an escape.
+
 - **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
   (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
   new, shipped missing = x1).** Porc mode is off from the start when the map player density (as `density_curve` in
