@@ -786,7 +786,10 @@ void CFactoryManager::ReadConfig()
 		factoryDefs[cdef->GetId()] = facDef;
 	}
 
-	bpRatio = root["economy"].get("buildpower", 1.f).asFloat();
+	// A number, or [[map player density, ratio], ...]
+	const Json::Value& bpCfg = root["economy"]["buildpower"];
+	bpRatio = bpCfg.isArray() ? CMilitaryManager::ReadDensityMult(circuit, bpCfg, "economy.buildpower")
+			: root["economy"].get("buildpower", 1.f).asFloat();
 	auto readBuilderRatio = [&root](const char* name) {
 		const Json::Value& cfg = root["economy"][name];
 		SBuilderRatio br;

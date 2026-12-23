@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
+  [[6, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
+  curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain
+  number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
+  and previous configs keep 1.25.
+
 - **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
   (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
   new, shipped missing = x1).** Porc mode is off from the start when the map player density (as `density_curve` in
