@@ -26,8 +26,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
   `DENSITY: porcupine.budget.since`.
 
-- **A third of the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
-  shipped [[70, 1.0], [96, 0.34]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
+- **Half the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
+  shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
   about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
 
 - **One more factory for the same income (economy.json `factory_income` 50, was 40).** The minimum is now 1 + floor(metal income /
