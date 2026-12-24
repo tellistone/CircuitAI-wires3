@@ -30,6 +30,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
   about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
 
+- **More builders on a fusion or singularity while energy is short (economy.json `builder_jobs.big_energy` 4, new, missing
+  = 1 = off).** Such a job ranks as HIGH and as if it stood that many times nearer, so builders between jobs go there
+  first. Our first fusion took about 58 s on Comet Catcher Redux 1v1, and no other energy is planned meanwhile.
+
 - **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
   [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins

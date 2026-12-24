@@ -232,7 +232,9 @@
 	// big_assist: a static costing this much metal or more is never started twice at once, builders help the one under
 	// way (0 = off); an ally's frame of it counts within big_assist_ally elmos of our base (0 = never; at any range for a
 	// type with the behaviour.json attribute "big_assist_any"), and our builders help it at HIGH priority
-	"big_assist": 1000, "big_assist_ally": 1500},
+	// big_energy: while energy is short, a generator of that cost (a fusion, a singularity) ranks as HIGH and this many
+	// times nearer than it is, so builders between jobs go to finish it. Missing or 1 = off
+	"big_assist": 1000, "big_assist_ally": 1500, "big_energy": 4},
 
         // Mex board, in the opening (false = off): builders are matched to spots by arrival (job left + walk, scored as
         // mex_front, within its nearest clusters), one spot each; a walker keeps its spot until it fails its own test

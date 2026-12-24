@@ -560,7 +560,8 @@ private:
 	// Not on the energy latch alone: then metal is as short, and a mex still helps. In the opening (economy.
 	// builder_jobs.opening) a HIGH mex weighs mex_weight, and reclaim of less than reclaim_metal ranks as NORMAL
 	// nearPos: builder_jobs.near_mex is on for a builder there (IsNearMexOn): a mex job within nearMexRange ranks
-	// nearMexRank. isOpeningComm (IsOpeningComm): an energy job ranks as if opening.comm_energy times farther
+	// nearMexRank. isOpeningComm (IsOpeningComm): an energy job ranks as if opening.comm_energy times farther.
+	// builder_jobs.big_energy: a big (IsBigDef) energy job while energy is short ranks as HIGH and that many times nearer
 	SJobRank GetJobRank(const IBuilderTask* task, bool isEnergyStalling, const springai::AIFloat3* nearPos = nullptr,
 			bool isOpeningComm = false) const;
 	bool IsMexEnergyLow() const;  // the isEnergyStalling for GetJobRank: opening.energy_ratio in the opening
@@ -838,6 +839,7 @@ private:
 	float jobCommitSec;
 	float bigAssistCost;  // builder_jobs.big_assist, 0 = off
 	float bigAllyRange;  // builder_jobs.big_assist_ally: an ally's frame counts this near our base, 0 = never
+	float bigEnergyWeight;  // builder_jobs.big_energy: x HIGH's weight for a big energy job while energy is short, 1 = off
 	CMexBoard* mexBoard = nullptr;  // owner
 	bool isPrioRepairSafe;  // apply builder threat check to NOW repair of mobile units
 	bool isPrioRepairSafeStatic;  // same for static units
