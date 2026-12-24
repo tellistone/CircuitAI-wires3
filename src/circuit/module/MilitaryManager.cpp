@@ -661,7 +661,7 @@ void CMilitaryManager::ReadConfig()
 		isRaiderSpot = readSpot("raider_spot", raiderSpot);
 	}
 	const Json::Value& qraid = quotas["raid"];
-	raid.min = qraid.get((unsigned)0, 3.f).asFloat();
+	raid.min = ReadDensityNum(circuit, qraid.get((unsigned)0, 3.f), "quota.raid[0]", 3.f);
 	raid.avg = qraid.get((unsigned)1, 5.f).asFloat();
 	minAttackers = quotas.get("attack", 8.f).asFloat();
 	const Json::Value& qfleeShare = quotas.get("raid_flee_share", 0.5f);

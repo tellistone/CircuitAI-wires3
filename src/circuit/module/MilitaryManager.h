@@ -86,7 +86,7 @@ public:
 	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
 	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
 	// A number, or [[density, number], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = def.
-	// economy.buildpower, raid_defence.min_share
+	// economy.buildpower, quota.raid[0], raid_defence.min_share
 	static float ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def);
 	void Release();
 

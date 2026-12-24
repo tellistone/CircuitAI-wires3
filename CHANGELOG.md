@@ -15,6 +15,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
   (density 32 to 72), so they keep 1.3.
 
+- **Smaller first raid groups on maps with a lot of ground per player (behaviour.json `quota.raid`, first number shipped
+  [[50, 5.0], [96, 2.5]], was 5.0).** The power raiders gather at base before they leave, while we have no raid group, can
+  be a [[map player density, power], ...] curve, as `buildpower`; a plain number still works. Raiders are also counted for
+  `raider_per_mex` by the mexes a group of this power can reach. Logged as `DENSITY: quota.raid[0]`.
+
 - **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
   [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins

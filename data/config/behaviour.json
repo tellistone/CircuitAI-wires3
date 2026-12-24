@@ -27,7 +27,11 @@
 	// [<map side in map units, e.g. 8 for 8x8; non-square maps use sqrt(w*h)>, <multiplier>], flat beyond the ends
 	"scout_map_size": [[8, 1.0], [20, 8.0]],
  
-	"raid": [5.0, 12.0],  // [<min>, <avg>] power of raider squad
+	// [<min>, <avg>] power of a raid group (Glaive 1.9, Dagger 2.6, Kodachi 3.9, Pyro 5). <min>: raiders gather at base to
+	// this / thr_mod.defence while we have no raid group (with one out, they leave at once), and the group whose reach sets
+	// raider_per_mex; a number, or [[<map player density>, <power>], ...] (density as density_curve in response.json), linear between points
+	// and flat beyond the ends. <avg>: a group takes no more raiders above this
+	"raid": [[[50, 5.0], [96, 2.5]], 12.0],
 	"attack": 20.0,  // min power of attack group
 	"raid_thr_role": {"skirmish": 0.15, "assault": 0.25},
 	"raid_attack_factor": true,
