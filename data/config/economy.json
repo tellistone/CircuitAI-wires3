@@ -97,7 +97,7 @@
 	// Constructors: mobile build power wanted per metal income (the lower of metal and energy income). A number, or
 	// [[<map player density>, <ratio>], ...] (density as density_curve in response.json: 16x16 1v1 = 128, 8x8 5v5 = 6.4),
 	// linear between points and flat beyond the ends
-	"buildpower": [[6, 1.3], [96, 1.6]],
+	"buildpower": [[72, 1.3], [96, 1.6]],
 
         "buildpower_reclaim": {"ratio": 0.4, "since": 400},
         "buildpower_army": {"ratio": 0.225, "since": 400},

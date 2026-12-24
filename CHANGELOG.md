@@ -8,11 +8,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Changed
 
 - **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
-  [[6, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
+  [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
   curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain
   number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
   and previous configs keep 1.25. At 1.6 on Comet Catcher Redux 1v1 against ZKGBAI: 28 mexes at minute 15 (20 at 1.3), a
-  third more total value, 14 wins of 40 (7 of 31).
+  third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
+  (density 32 to 72), so they keep 1.3.
 
 - **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
   [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
