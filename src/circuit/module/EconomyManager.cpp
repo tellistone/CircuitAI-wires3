@@ -574,7 +574,8 @@ void CEconomyManager::Init()
 				: 0.f;
 	}
 	std::sort(mspInfos.begin(), mspInfos.end());
-	pullMtoS = mspInfos.front().pull;
+	mspMax = std::max(econ.get("ms_pull_max", std::numeric_limits<float>::max()).asFloat(), 0.f);
+	pullMtoS = std::min(mspInfos.front().pull, mspMax);
 
 	// ms_pull multipliers (ms_pull_income, ms_pull_army): [[<x>, <mult >= 0>], ...], linear between points and
 	// clamped at the ends; a missing key takes the defaults below, [] turns that multiplier off
@@ -2890,7 +2891,7 @@ void CEconomyManager::UpdateEconomy()
 		mspMexMult = utils::eval_curve(mspMexCurve, mspMexX);
 	}
 	const float basePull = pullMtoS;
-	pullMtoS *= mspIncomeMult * mspArmyMult * mspMexMult * mspMapMult;
+	pullMtoS = std::min(basePull * mspIncomeMult * mspArmyMult * mspMexMult * mspMapMult, mspMax);
 	mspArmyRatio = armyRatio;
 	if (ecoFrame >= mspLogFrame) {
 		mspLogFrame = ecoFrame + FRAMES_PER_SEC * 30;

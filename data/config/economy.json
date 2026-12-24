@@ -153,6 +153,8 @@
 	// Mobile constructor to static constructor metal pull ratio
 	// [[<value>, <start_mex_percent>], [<value>, <end_mex_percent>]]
 	"ms_pull": [[0.9, 0.33], [0.7, 0.6]],
+	// Most ms_pull can be, after the multipliers below. Missing = no cap
+	"ms_pull_max": 0.99,
 
 
 	// Multipliers on ms_pull (lower ms_pull = more metal to factories): [[<x>, <multiplier>], ...], linear between
@@ -172,7 +174,7 @@
 
         "ms_pull_army": {
 	"since": 300,
-	"curve": [[0.5, 1.5], [1.50, 0.9]]
+	"curve": [[0.5, 1.0], [1.50, 0.9]]
 },
 
 
