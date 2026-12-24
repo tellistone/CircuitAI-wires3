@@ -261,9 +261,9 @@
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
 	"switch": [520, 780],
-	// Minimum factory count: at least 1 + floor(<own metal income without reclaim> / factory_income), so at 40 the second
-	// comes at 40, the third at 80, whatever the number of allies; 0 = off
-	"factory_income": 40,
+	// Minimum factory count: at least 1 + floor(<own metal income without reclaim> / factory_income), so at 50 the second
+	// comes at 50, the third at 100, whatever the number of allies; 0 = off
+	"factory_income": 50,
 
 	"terra": "terraunit",
 	"airpad": "staticrearm",
