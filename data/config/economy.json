@@ -19,7 +19,7 @@
 			"energysingu": [6],
 			"energyfusion": [3, 6],
 			"energygeo": [3, 6],  // also capped by free vents; skipped (doesn't block cheaper energy) when none is free
-			"energysolar": [20, 40],
+			"energysolar": [30, 40],
 			"energywind": [20]
 		},
 		"water": {
