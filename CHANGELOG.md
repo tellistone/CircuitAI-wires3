@@ -26,6 +26,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
   `DENSITY: porcupine.budget.since`.
 
+- **Half the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
+  shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
+  about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
+
 - **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
   [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins

@@ -20,7 +20,7 @@
 	"prevent_mex": [[0.33, 1.0], [0.66, 2.0]],  // x = ally-team finished mexes / all metal spots
 	// x = map player density, as response.json density_curve (map area in 512-elmo squares / 2 / allied team size:
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4); stacks with prevent_map. Missing or [] = x1
-	// "prevent_density": [[6, 1.00], [128, 1.00]],
+	"prevent_density": [[70, 1.00], [96, 0.50]],
 	"prevent_air": "turretmissile",  // first tower after a sighting of a flying enemy; "" = off
         "geo": true,
 
