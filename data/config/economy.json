@@ -91,7 +91,7 @@
 	// Scales metal income as the AI perceives it: ecoFactor = (allies alive - 1) x eps_step + 1, so eps_step 0 = own
 	// income, 1 = x allied team size. A number, or [[<seconds>, <eps_step>], ...] over game time, linear between points
 	// and clamped at the ends (more points for an S-curve). Everything that reads income x ecoFactor follows it, except
-	// constructor counts (buildpower ratio, and a constructor's factory tier weight) and build_sec, on raw income
+	// constructor counts (buildpower ratio, and a constructor's factory tier weight), factory_income and build_sec, on raw income
 	"eps_step": [[0, 0.34], [1200, 1.0]],
 
 	// Constructors: mobile build power wanted per metal income (the lower of metal and energy income). A number, or
@@ -261,8 +261,8 @@
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
 	"switch": [520, 780],
-	// Minimum factory count: at least 1 + floor(<metal income without reclaim> x ecoFactor / factory_income), so at 40 the
-	// second comes at 40, the third at 80; 0 = off
+	// Minimum factory count: at least 1 + floor(<own metal income without reclaim> / factory_income), so at 40 the second
+	// comes at 40, the third at 80, whatever the number of allies; 0 = off
 	"factory_income": 40,
 
 	"terra": "terraunit",

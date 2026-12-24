@@ -32,6 +32,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **One more factory for the same income (economy.json `factory_income`).** The minimum is now 1 + floor(metal income /
   40), was floor(metal income / 40): the second factory comes at 40 metal income (80 before), the third at 80 (120).
+  It reads our own income, no longer times ecoFactor, so allies don't bring factories forward.
 
 - **A shortage of energy no longer brings the first fusion forward.** Short of energy, the AI counted full metal income
   not only for how many energy jobs it may queue but also for whether a generator is quick to build, so it ordered a

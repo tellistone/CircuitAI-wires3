@@ -2043,7 +2043,7 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() * ecoFactor >= factoryMgr->GetFactoryCount() * factoryIncome);
+			&& (GetEcoMetalIncome() >= factoryMgr->GetFactoryCount() * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
@@ -2103,8 +2103,8 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// factory_income: one line per floor try, the factory queued or why none was
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
-			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
-					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
+			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m (one more per %.0f)", result,
+					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), factoryIncome);
 		}
 	};
 
