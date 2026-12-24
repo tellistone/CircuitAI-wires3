@@ -26,8 +26,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
   `DENSITY: porcupine.budget.since`.
 
-- **Half the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
-  shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
+- **A third of the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
+  shipped [[70, 1.0], [96, 0.34]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
   about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
 
 - **One more factory for the same income (economy.json `factory_income` 50, was 40).** The minimum is now 1 + floor(metal income /
@@ -56,8 +56,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
   of 40 against ZKGBAI, 7 of 31 at 0.2.
 
-- **More constructors in the opening (economy.json `buildpower_spots.per_builder` 2, was 7).** A factory makes one next
-  while safe open mex spots outnumber 2x our builders. With `enemy_sec` 15 on Comet Catcher Redux 1v1 against ZKGBAI: 15.7
+- **More constructors in the opening (economy.json `buildpower_spots.per_builder` 3, was 7).** A factory makes one next
+  while safe open mex spots outnumber 3x our builders. At 2, with `enemy_sec` 15, on Comet Catcher Redux 1v1 against ZKGBAI: 15.7
   mexes claimed by minute 5 (13.4 before) and 13% more total value, no change in wins (7 of 31 against 14 of 57).
 
 - **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
