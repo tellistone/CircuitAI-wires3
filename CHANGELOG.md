@@ -30,6 +30,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
   about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
 
+- **One more factory for the same income (economy.json `factory_income`).** The minimum is now 1 + floor(metal income /
+  40), was floor(metal income / 40): the second factory comes at 40 metal income (80 before), the third at 80 (120).
+
 - **A shortage of energy no longer brings the first fusion forward.** Short of energy, the AI counted full metal income
   not only for how many energy jobs it may queue but also for whether a generator is quick to build, so it ordered a
   fusion from 40 metal income (63 at minute 5 when energy was fine), and no solar or wind until it was done. The build

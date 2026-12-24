@@ -2039,11 +2039,11 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	const int nanoSize = builderMgr->GetTasks(IBuilderTask::BuildType::NANO).size();
 	const float factoryPower = factoryMgr->GetFactoryPower() + nanoSize * assistDef->GetBuildSpeed();
 	// A new factory is due when the switch timer runs out, or (factory_income) while none is queued and we have fewer
-	// than floor(metal income without reclaim / factory_income). Due is tried at most every 30 s, so nanos are built
+	// than 1 + floor(metal income without reclaim / factory_income). Due is tried at most every 30 s, so nanos are built
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() * ecoFactor >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
+			&& (GetEcoMetalIncome() * ecoFactor >= factoryMgr->GetFactoryCount() * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;

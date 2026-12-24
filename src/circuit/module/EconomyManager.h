@@ -350,7 +350,7 @@ private:
 	void UpdateEcoFactor();
 	int switchTime;
 	int lastFacFrame;
-	float factoryIncome;  // factory_income: at least floor(metal income without reclaim / this) factories, 0 = off
+	float factoryIncome;  // factory_income: at least 1 + floor(metal income without reclaim / this) factories, 0 = off
 	int factoryTryFrame;  // the next frame a due factory (switch timer or factory_income) may be tried
 
 	struct SEnergyFactorInfo {

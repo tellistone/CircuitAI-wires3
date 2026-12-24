@@ -261,7 +261,8 @@
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
 	"switch": [520, 780],
-	// Minimum factory count: at least floor(<metal income without reclaim> x ecoFactor / factory_income); 0 = off
+	// Minimum factory count: at least 1 + floor(<metal income without reclaim> x ecoFactor / factory_income), so at 40 the
+	// second comes at 40, the third at 80; 0 = off
 	"factory_income": 40,
 
 	"terra": "terraunit",
