@@ -41,7 +41,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **Winds no longer block solars.** On land a wind may only stand near our base (`energy.base_only`), but it's tried before
   a solar, so a constructor farther out, or with no gap in the grid close by, was given no energy job at all, even in a
-  shortage. A wind with no site is now passed over for a solar.
+  shortage. A wind with no site is now passed over for a solar. And a constructor with no place for a solar where
+  it stands (e.g. under threat) no longer gets a fusion that is still slow to build, while solars or winds have room.
 
 - **At least 30 solars allowed on land maps (economy.json `energy.land.energysolar` [30, 40], was [20, 40]).** The limit is
   picked at random in that range each game.

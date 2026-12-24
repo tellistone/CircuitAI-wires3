@@ -1573,10 +1573,13 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	CCircuitDef* bestDef = nullptr;
 	CCircuitDef* hopeDef = nullptr;
 	bool isLastHope = isEnergyStalling;
+	bool isCheapRoom = false;  // a solar or wind is under its limit, wherever this builder stands
 	for (const auto& engy : energyDefs.GetInfos()) {  // sorted by high-tech first
 		// Geothermal is handled above; skipping it here means its limit or a missing vent never blocks other energy
 		// Rear energy is built behind the base, so the builder's own spot doesn't matter: it needs a free rear spot
 		const bool isRear = IsRearDef(engy.cdef);
+		isCheapRoom |= !isRear && !IsGeoDef(engy.cdef) && engy.cdef->IsAvailable(frame)
+				&& (engy.cdef->GetCount() < engy.data.limit);
 		if (!engy.cdef->IsAvailable(frame) || IsGeoDef(engy.cdef)
 			|| (!isRear && !terrainMgr->CanBeBuiltAtSafe(engy.cdef, position))
 			|| (!isEnergyStalling && IsEnergyOverflow() && (overflow.hold.find(engy.cdef) != overflow.hold.end())))
@@ -1616,6 +1619,10 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	}
 
 	if (bestDef == nullptr) {
+		return nullptr;
+	}
+	// A builder with no place for a solar here (e.g. under threat) leaves energy to others, not a slow fusion too early
+	if (IsRearDef(bestDef) && isCheapRoom && !isQuickToBuild(bestDef)) {
 		return nullptr;
 	}
 	if (IsRearDef(bestDef)) {
