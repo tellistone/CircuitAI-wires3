@@ -1542,11 +1542,10 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// with the shortage and caps energy at 1-2 jobs. ZK's high build priority gives energy jobs the scarce energy
 	// first, so in a shortage budget by metal income instead: enough jobs to soak up the energy and spare metal.
 	// Not while metal stalls too: that metal is short as well, and energy jobs would take it from mex jobs.
+	// Only the number of jobs: isQuickToBuild keeps the scaled income, or a shortage would bring the slow fusion forward
 	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * ecoFactor;
-	if (isEnergyStalling && !IsMetalStall()) {
-		metalIncome = std::max(metalIncome, GetAvgMetalIncome());
-	}
-	const float buildPower = std::min(builderMgr->GetBuildPower(), metalIncome);
+	const float jobIncome = (isEnergyStalling && !IsMetalStall()) ? std::max(metalIncome, GetAvgMetalIncome()) : metalIncome;
+	const float buildPower = std::min(builderMgr->GetBuildPower(), jobIncome);
 	const int taskSize = builderMgr->GetTasks(IBuilderTask::BuildType::ENERGY).size();
 	const float maxBuildTime = MAX_BUILD_SEC * (isEnergyStalling ? 0.25f : 1.f);
 	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
@@ -1584,6 +1583,9 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 		{
 			continue;  // energy.overflow.hold: more of it would be wasted too, finish the grid first
 		}
+		if (IsBaseOnlyAt(engy.cdef, position) && !HasFillSite(engy.cdef, position, unit)) {
+			continue;  // nowhere for a wind: skip to a solar instead of stopping all energy
+		}
 
 		if (engy.cdef->GetCount() < engy.data.limit) {
 			// No rear spot now: skip to cheaper energy instead of stopping all energy (or building it at the front)
@@ -1615,6 +1617,11 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 
 	if (bestDef == nullptr) {
 		return nullptr;
+	}
+	if (IsRearDef(bestDef)) {
+		circuit->DLOG("ENERGY_PICK %s: short %i, quick %i, energy jobs %i, metal income %.0f, energy income %.0f, scaled income %.1f",
+				bestDef->GetDef()->GetName(), isEnergyStalling, isQuickToBuild(bestDef), taskSize, GetAvgMetalIncome(),
+				energyIncome, metalIncome);
 	}
 
 	// economy.energy.fill: beside a mex on no grid with energy, else into a gap of the grid plan, else on the grid
@@ -2263,11 +2270,10 @@ IBuilderTask* CEconomyManager::UpdateStorageTasks()
 IBuilderTask* CEconomyManager::EnqueueFillEnergy(CCircuitDef* cdef, const AIFloat3& pos, CCircuitUnit* unit,
 		IUnitTask::Priority priority)
 {
-	if (!IsFillDef(cdef) || (energyGrid == nullptr) || (fillDist <= 0.f)) {
+	const float maxDist = GetFillDist(cdef);
+	if (maxDist <= 0.f) {
 		return nullptr;
 	}
-	// Short of energy: only a third as far, as the walk would outlast the build (the nearest metal spot instead)
-	const float maxDist = IsEnergyShort() ? fillDist / 3.f : fillDist;
 	energyGrid->SetAuthority(circuit);
 	CEnergyGrid::SLinkSite site;
 	AIFloat3 buildPos;
@@ -2282,6 +2288,29 @@ IBuilderTask* CEconomyManager::EnqueueFillEnergy(CCircuitDef* cdef, const AIFloa
 	task->SetBuildPos(buildPos);
 	static_cast<CBEnergyTask*>(task)->SetLinkSite(site, gap);
 	return task;
+}
+
+float CEconomyManager::GetFillDist(CCircuitDef* cdef)
+{
+	if (!IsFillDef(cdef) || (energyGrid == nullptr)) {
+		return 0.f;
+	}
+	// Short of energy: only a third as far, as the walk would outlast the build (the nearest metal spot instead)
+	return IsEnergyShort() ? fillDist / 3.f : fillDist;
+}
+
+bool CEconomyManager::HasFillSite(CCircuitDef* cdef, const AIFloat3& pos, CCircuitUnit* unit)
+{
+	const float maxDist = GetFillDist(cdef);
+	if (maxDist <= 0.f) {
+		return false;
+	}
+	energyGrid->SetAuthority(circuit);
+	CEnergyGrid::SLinkSite site;
+	AIFloat3 buildPos;
+	int step;
+	energyGrid->FindFillSite(cdef, pos, maxDist, GetFillPredicate(cdef, unit), site, buildPos, step);
+	return utils::is_valid(buildPos);
 }
 
 CEnergyGrid::Predicate CEconomyManager::GetFillPredicate(CCircuitDef* cdef, CCircuitUnit* unit)

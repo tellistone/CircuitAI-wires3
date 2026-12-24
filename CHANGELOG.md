@@ -30,6 +30,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
   about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
 
+- **A shortage of energy no longer brings the first fusion forward.** Short of energy, the AI counted full metal income
+  not only for how many energy jobs it may queue but also for whether a generator is quick to build, so it ordered a
+  fusion from 40 metal income (63 at minute 5 when energy was fine), and no solar or wind until it was done. The build
+  time test now keeps the time-scaled income: a shortage needs twice the income a fusion needs otherwise.
+
+- **Winds no longer block solars.** On land a wind may only stand near our base (`energy.base_only`), but it's tried before
+  a solar, so a constructor farther out, or with no gap in the grid close by, was given no energy job at all, even in a
+  shortage. A wind with no site is now passed over for a solar.
+
 - **At least 30 solars allowed on land maps (economy.json `energy.land.energysolar` [30, 40], was [20, 40]).** The limit is
   picked at random in that range each game.
 

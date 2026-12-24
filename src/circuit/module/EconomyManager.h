@@ -226,6 +226,9 @@ public:
 	// Reachable by unit (nullptr: by some builder). nullptr = not a fill def, or none of these
 	IBuilderTask* EnqueueFillEnergy(CCircuitDef* cdef, const springai::AIFloat3& pos, CCircuitUnit* unit,
 			IUnitTask::Priority priority);
+	// Whether EnqueueFillEnergy would find a site
+	bool HasFillSite(CCircuitDef* cdef, const springai::AIFloat3& pos, CCircuitUnit* unit);
+	float GetFillDist(CCircuitDef* cdef);  // how far a fill site may be; 0 = not a fill def, or fill is off
 	// A fill site for cdef: off allied buildings, safe, allowed (IsAllowedAt) and in reach of unit (nullptr: of some
 	// builder in its area)
 	std::function<bool (const springai::AIFloat3& p)> GetFillPredicate(CCircuitDef* cdef, CCircuitUnit* unit);
