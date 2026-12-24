@@ -77,7 +77,7 @@ public:
 			std::vector<std::pair<float, float>>& curve);
 	// Seconds for this map: a number, or [[<map size>, <seconds>], ...] (linear between points, flat beyond the ends),
 	// map size = sqrt(width x height) in 512-elmo map units (8x8 = 8); missing = defSec. economy.mex_escort,
-	// economy.opening.time, porcupine.budget.since
+	// economy.opening.time
 	static float ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec);
 	// Map player density = map area / 2 / allied team size, sides in map units (512 elmos, the 16x16 players quote):
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
@@ -86,7 +86,7 @@ public:
 	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
 	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
 	// A number, or [[density, number], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = def.
-	// economy.buildpower, quota.raid[0], raid_defence.min_share
+	// economy.buildpower, porcupine.budget.since, quota.raid[0], raid_defence.min_share
 	static float ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def);
 	void Release();
 

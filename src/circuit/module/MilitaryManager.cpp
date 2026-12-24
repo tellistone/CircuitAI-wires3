@@ -1825,8 +1825,8 @@ void CMilitaryManager::ReadConfig()
 	tb.mexLoss = std::max(budget.get("mex_loss", tb.mexLoss).asFloat(), 0.f);
 	tb.balance = std::max(budget.get("start", tb.balance).asFloat(), 0.f);
 	tb.waitFrames = int(std::max(budget.get("wait_sec", tb.waitFrames / FRAMES_PER_SEC).asFloat(), 0.f) * FRAMES_PER_SEC);
-	tb.sinceFrame = int(ReadMapSeconds(circuit, budget["since"], "porcupine.budget.since", tb.sinceFrame / FRAMES_PER_SEC)
-			* FRAMES_PER_SEC);
+	tb.sinceFrame = int(std::max(ReadDensityNum(circuit, budget["since"], "porcupine.budget.since",
+			tb.sinceFrame / FRAMES_PER_SEC), 0.f) * FRAMES_PER_SEC);
 	// Missing or [] = x1
 	std::vector<std::pair<float, float>> budgetMap;
 	ReadCurve(budget["map"], "porcupine.budget.map", "map area per player", budgetMap);

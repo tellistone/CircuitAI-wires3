@@ -20,6 +20,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   be a [[map player density, power], ...] curve, as `buildpower`; a plain number still works. Raiders are also counted for
   `raider_per_mex` by the mexes a group of this power can reach. Logged as `DENSITY: quota.raid[0]`.
 
+- **Planned turrets wait on maps with a lot of ground per player, and the turrets-to-army brake starts sooner
+  (build_chain.json `porcupine.budget`).** `since` is now a number or a [[map player density, seconds], ...] curve, as
+  `buildpower` (a curve was over map size before), shipped [[70, 0], [96, 300]], was 0. The turret account fills meanwhile
+  and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
+  `DENSITY: porcupine.budget.since`.
+
 - **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
   [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
