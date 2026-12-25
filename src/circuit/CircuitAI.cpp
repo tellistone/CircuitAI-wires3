@@ -660,6 +660,22 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 	if (!isDebugLog) {
 		LOG("debug_log: off (feature log lines, public chat lines and map labels silenced)");
 	}
+	const Json::Value& inStep = setupManager->GetConfig()["in_step"];
+	if (inStep.get("enable", false).asBool()) {
+		const int workFrames = std::max(inStep.get("work_frames", 1).asInt(), 1);
+		const int pathFrames = std::max(inStep.get("path_frames", 1).asInt(), 1);
+		scheduler->SetInStep(workFrames, pathFrames);
+		LOG("in_step: on (work results after %i frames, paths after %i; frames wait for them)", workFrames, pathFrames);
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>([this]() {
+			const CScheduler::SInStepStats stats = scheduler->TakeInStepStats();
+			if (stats.timeouts > 0) {
+				LOG("in_step: %i frames in the last 60 s gave up waiting for background work after %i s", stats.timeouts,
+						CScheduler::IN_STEP_LIMIT_SEC);
+			}
+			DLOG("IN_STEP %i | frame %i | last 60 s: %i frames waited, %.0f ms in all, %.1f ms at most", this->skirmishAIId,
+					lastFrame, stats.waits, stats.sumMs, stats.maxMs);
+		}), FRAMES_PER_SEC * 60);
+	}
 	if (!setupManager->PickCommander()) {
 		Release(RELEASE_COMMANDER);
 		return ERROR_INIT;
@@ -805,6 +821,8 @@ int CCircuitAI::Update(int frame)
 		NotifyGameEnd();
 		return 0;
 	}
+
+	scheduler->SetFrame(frame);  // in_step: work started below (the ally team's map updates) is due from this frame
 
 	if (!garbage.empty()) {
 		CCircuitUnit* unit = *garbage.begin();
