@@ -660,7 +660,7 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 	if (!isDebugLog) {
 		LOG("debug_log: off (feature log lines, public chat lines and map labels silenced)");
 	}
-	const Json::Value& inStep = setupManager->GetConfig()["in_step"];  // test only
+	const Json::Value& inStep = setupManager->GetConfig()["in_step"];
 	if (inStep.get("enable", false).asBool()) {
 		const int workFrames = std::max(inStep.get("work_frames", 1).asInt(), 1);
 		const int pathFrames = std::max(inStep.get("path_frames", 1).asInt(), 1);
@@ -669,7 +669,8 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>([this]() {
 			const CScheduler::SInStepStats stats = scheduler->TakeInStepStats();
 			if (stats.timeouts > 0) {
-				LOG("in_step: %i frames in the last 60 s gave up waiting for background work after 10 s", stats.timeouts);
+				LOG("in_step: %i frames in the last 60 s gave up waiting for background work after %i s", stats.timeouts,
+						CScheduler::IN_STEP_LIMIT_SEC);
 			}
 			DLOG("IN_STEP %i | frame %i | last 60 s: %i frames waited, %.0f ms in all, %.1f ms at most", this->skirmishAIId,
 					lastFrame, stats.waits, stats.sumMs, stats.maxMs);

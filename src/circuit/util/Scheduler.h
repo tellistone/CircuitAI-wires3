@@ -129,7 +129,7 @@ public:
 	int GetMaxPathThreads() const { return maxPathThreads; }
 
 	/*
-	 * Test only (behaviour.json "in_step"): background work started at frame F is applied at frame F + workFrames,
+	 * behaviour.json "in_step" (on in the shipped config): background work started at frame F is applied at frame F + workFrames,
 	 * a path asked for at F is delivered at F + pathFrames, and a frame waits for any not done by then. The game
 	 * slows down instead of the AI acting on old data, and the AI's timing is the same at any game speed.
 	 */
@@ -144,8 +144,9 @@ public:
 		int waits = 0;  // frames that had to wait
 		float sumMs = 0.f;
 		float maxMs = 0.f;
-		int timeouts = 0;  // waits given up after IN_STEP_LIMIT
+		int timeouts = 0;  // waits given up after IN_STEP_LIMIT_SEC
 	};
+	static constexpr int IN_STEP_LIMIT_SEC = 10;  // a frame stops waiting for background work after this
 	// Since the last call
 	SInStepStats TakeInStepStats();
 
@@ -168,9 +169,10 @@ private:
 	unsigned int dueSerial = 0;  // the order jobs were asked for
 	std::map<int, int> dueCount;  // in step: jobs not done yet, by due frame (under barrier's mutex)
 	SInStepStats inStepStats;
-	struct SDue {
-		int frame;  // -1 while not in step: apply when done
-		unsigned int serial;
+	struct SDue {  // carried by a job and its result
+		SDue(int frame = -1, unsigned int serial = 0) : frame(frame), serial(serial) {}
+		int frame;  // in step: the frame its result is applied at; -1: apply when done
+		unsigned int serial;  // the order it was asked for
 	};
 	SDue NextDue(int frames);
 	void DoneDue(int due);  // any thread
@@ -205,12 +207,11 @@ private:
 
 	struct WorkTask: public BaseContainer {
 		WorkTask(const std::weak_ptr<CScheduler>& scheduler, const std::shared_ptr<CGameTask>& task,
-				 const std::shared_ptr<CGameTask>& onComplete, int due = -1, unsigned int serial = 0)
-			: BaseContainer(task), onComplete(onComplete), scheduler(scheduler), due(due), serial(serial) {}
+				 const std::shared_ptr<CGameTask>& onComplete, SDue due = SDue())
+			: BaseContainer(task), onComplete(onComplete), scheduler(scheduler), due(due) {}
 		std::shared_ptr<CGameTask> onComplete;
 		std::weak_ptr<CScheduler> scheduler;
-		int due;  // in step: the frame its result is applied at; -1: at once
-		unsigned int serial;
+		SDue due;
 	};
 	static CMultiQueue<WorkTask> workTasks;
 
@@ -218,24 +219,21 @@ private:
 		FinishTask(const std::shared_ptr<CGameTask>& task)
 			: BaseContainer(task) {}
 		FinishTask(const WorkTask& workTask)
-			: BaseContainer(workTask.onComplete), due(workTask.due), serial(workTask.serial) {}
-		int due = -1;
-		unsigned int serial = 0;
+			: BaseContainer(workTask.onComplete), due(workTask.due) {}
+		SDue due;
 	};
 	std::vector<FinishTask> heldFinish;  // in step: done, not due yet
 	CMultiQueue<FinishTask> finishTasks;  // onComplete
 
 	struct PathTask {
 		PathTask(const std::weak_ptr<CScheduler>& scheduler, const std::shared_ptr<IPathQuery>& query,
-				PathFunc&& task, PathedFunc&& onComplete, int due = -1, unsigned int serial = 0)
-			: scheduler(scheduler), query(query), task(std::move(task)), onComplete(std::move(onComplete))
-			, due(due), serial(serial) {}
+				PathFunc&& task, PathedFunc&& onComplete, SDue due = SDue())
+			: scheduler(scheduler), query(query), task(std::move(task)), onComplete(std::move(onComplete)), due(due) {}
 		std::weak_ptr<CScheduler> scheduler;
 		std::weak_ptr<IPathQuery> query;
 		PathFunc task;
 		PathedFunc onComplete;
-		int due;
-		unsigned int serial;
+		SDue due;
 	};
 	static CMultiQueue<PathTask> pathTasks;
 
@@ -243,11 +241,10 @@ private:
 		PathedTask(PathedFunc&& func)
 			: onComplete(std::move(func)) {}
 		PathedTask(const PathTask& pathTask)
-			: query(pathTask.query), onComplete(std::move(pathTask.onComplete)), due(pathTask.due), serial(pathTask.serial) {}
+			: query(pathTask.query), onComplete(std::move(pathTask.onComplete)), due(pathTask.due) {}
 		std::weak_ptr<IPathQuery> query;
 		PathedFunc onComplete;
-		int due = -1;
-		unsigned int serial = 0;
+		SDue due;
 	};
 	std::vector<PathedTask> heldPathed;  // in step: done, not due yet
 	CMultiQueue<PathedTask> pathedTasks;  // onComplete

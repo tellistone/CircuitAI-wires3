@@ -14,7 +14,6 @@
 namespace circuit {
 
 #define MAX_JOB_THREADS		4
-#define IN_STEP_LIMIT		std::chrono::seconds(10)  // a frame stops waiting for background work after this
 
 CMultiQueue<CScheduler::WorkTask> CScheduler::workTasks;
 CMultiQueue<CScheduler::PathTask> CScheduler::pathTasks;
@@ -190,14 +189,14 @@ void CScheduler::RunParallelTask(const std::shared_ptr<CGameTask>& task, const s
 {
 	StartThreads();
 	const SDue due = NextDue(inStep.workFrames);
-	workTasks.Push({self, task, onComplete, due.frame, due.serial});
+	workTasks.Push({self, task, onComplete, due});
 }
 
 void CScheduler::RunPathTask(const std::shared_ptr<IPathQuery>& query, PathFunc&& task, PathedFunc&& onComplete)
 {
 	StartThreads();
 	const SDue due = NextDue(inStep.pathFrames);
-	pathTasks.Push({self, query, std::move(task), std::move(onComplete), due.frame, due.serial});
+	pathTasks.Push({self, query, std::move(task), std::move(onComplete), due});
 }
 
 void CScheduler::SetInStep(int workFrames, int pathFrames)
@@ -245,7 +244,7 @@ void CScheduler::WaitDue(int frame)
 		return;
 	}
 	const auto t0 = std::chrono::steady_clock::now();
-	if (!barrier.WaitFor(isDone, IN_STEP_LIMIT)) {
+	if (!barrier.WaitFor(isDone, std::chrono::seconds(IN_STEP_LIMIT_SEC))) {
 		// A job that never reports back must not hang the game: give up on everything due by now
 		barrier.NotifyOne([this, frame]() {
 			dueCount.erase(dueCount.begin(), dueCount.upper_bound(frame));
@@ -261,10 +260,10 @@ void CScheduler::WaitDue(int frame)
 template<typename T>
 std::vector<T> CScheduler::TakeDue(std::vector<T>& held, int frame)
 {
-	auto it = std::stable_partition(held.begin(), held.end(), [frame](const T& item) { return item.due > frame; });
+	auto it = std::stable_partition(held.begin(), held.end(), [frame](const T& item) { return item.due.frame > frame; });
 	std::vector<T> due(std::make_move_iterator(it), std::make_move_iterator(held.end()));
 	held.erase(it, held.end());
-	std::sort(due.begin(), due.end(), [](const T& a, const T& b) { return a.serial < b.serial; });
+	std::sort(due.begin(), due.end(), [](const T& a, const T& b) { return a.due.serial < b.due.serial; });
 	return due;
 }
 
@@ -313,7 +312,7 @@ void CScheduler::WorkerThread()
 				}
 
 			}
-			scheduler->DoneDue(container.due);  // after its result is queued
+			scheduler->DoneDue(container.due.frame);  // after its result is queued
 			scheduler->barrier.NotifyOne([scheduler]() { scheduler->isWorkProcess = false; });
 		}
 	}
@@ -330,7 +329,7 @@ void CScheduler::PatherThread(int num)
 		}
 		std::shared_ptr<IPathQuery> query = container.query.lock();
 		if (query == nullptr) {
-			scheduler->DoneDue(container.due);  // dropped: nothing to wait for
+			scheduler->DoneDue(container.due.frame);  // dropped: nothing to wait for
 			continue;
 		}
 
@@ -343,7 +342,7 @@ void CScheduler::PatherThread(int num)
 			}
 
 		}
-		scheduler->DoneDue(container.due);
+		scheduler->DoneDue(container.due.frame);
 		scheduler->barrier.NotifyOne([scheduler]() { scheduler->numPathProcess--; });
 	}
 }

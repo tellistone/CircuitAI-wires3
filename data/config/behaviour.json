@@ -5,7 +5,7 @@
  
 {
 "debug_log": false,
-"in_step": {"enable": false, "work_frames": 1, "path_frames": 1},  // test only: the AI's background work (threat, influence and enemy maps, strategy, chokes, terrain) is applied work_frames after the frame it starts on and paths are delivered path_frames after they are asked for, and a frame waits for any not done by then, so the game slows down instead of the AI acting on old data, and the AI's timing is the same at any game speed (off: results come back whenever their thread finishes). With debug_log, an IN_STEP line each minute says how long frames waited
+"in_step": {"enable": true, "work_frames": 1, "path_frames": 1},  // the AI's background work (threat, influence and enemy maps, strategy, chokes, terrain) is applied work_frames after the frame it starts on and paths are delivered path_frames after they are asked for, and a frame waits for any not done by then, so the game slows down instead of the AI acting on old data, and the AI's timing is the same at any game speed (off, or the key missing: results come back whenever their thread finishes). With debug_log, an IN_STEP line each minute says how long frames waited
 "quota": {
 	"scout": 2,  // max scout units out of raiders
 	"scout_per_mex": 1.0,
