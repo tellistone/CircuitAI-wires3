@@ -499,6 +499,7 @@ public:
 	unsigned int GetMinRaiders(const CCircuitDef* cdef) const { return raiderQuota.Get(cdef->GetMobileId()); }
 	bool IsRaiderQuotaOn() const { return raiderQuota.IsOn(); }
 	bool IsRaider(const CCircuitDef* cdef) const;
+	bool IsScout(const CCircuitDef* cdef) const;  // main role scout: not a raider that scouts too (attribute "scout")
 	unsigned int GetRaiderCount() const;  // raider units in the army not scouting (factory tasks are counted by the caller)
 	// Base towers (build_chain.json "base") once due, and the hub towers HoldHubTower holds: an account turret waits
 	// until the turret account (porcupine.budget) covers it, asking it to save, for budget.wait_sec at most, then

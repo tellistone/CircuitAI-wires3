@@ -921,7 +921,9 @@ bool CClusterPlanner::IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId)
 
 bool CClusterPlanner::IsAwayFromHome(const SMate& m, int frame) const
 {
-	if (cfg.isScoutHome && m.unit->GetCircuitDef()->IsRoleScout() && !CRaidTask::IsHomeGround(circuit, m.pos)) {
+	if (cfg.isScoutHome && circuit->GetMilitaryManager()->IsScout(m.unit->GetCircuitDef())
+		&& !CRaidTask::IsHomeGround(circuit, m.pos))
+	{
 		return true;
 	}
 	const IFighterTask* squad = m.task;

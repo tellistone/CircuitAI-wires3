@@ -4111,6 +4111,11 @@ bool CMilitaryManager::IsRaider(const CCircuitDef* cdef) const
 	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(RAIDER);
 }
 
+bool CMilitaryManager::IsScout(const CCircuitDef* cdef) const
+{
+	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(SCOUT);
+}
+
 bool CMilitaryManager::IsScouting(const CCircuitUnit* unit) const
 {
 	// On a scout task, or on a raid stint (CScoutTask: no safe route to its spot), which comes back to scouting
@@ -4154,8 +4159,7 @@ unsigned int CMilitaryManager::GetRaiderCount() const
 bool CMilitaryManager::IsQuotaScout(const CCircuitDef* cdef) const
 {
 	// Same main role -> fight type mapping as DefaultMakeTask: scout and mine roles scout on their own
-	const CCircuitDef::RoleT role = circuit->GetBindedRole(cdef->GetMainRole());
-	return cdef->IsRoleScout() && (role != ROLE_TYPE(SCOUT)) && (role != ROLE_TYPE(MINE));
+	return cdef->IsRoleScout() && !IsScout(cdef) && (circuit->GetBindedRole(cdef->GetMainRole()) != ROLE_TYPE(MINE));
 }
 
 bool CMilitaryManager::IsScoutSlotFree(const CCircuitDef* cdef) const
