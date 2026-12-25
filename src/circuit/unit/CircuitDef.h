@@ -132,6 +132,8 @@ public:
 	 *            for melee units too. Not on aircraft; "kite" on the same type wins
 	 * NO_RAID_DEF: never part of raid defence (quota.raid_defence): not a picket, converge or recruit, not anchored as
 	 *            a riot (a solo hunter still hunts)
+	 * NO_CHASE:  lets an enemy raider or scout that moves away out of its weapon range go at once, however slowly
+	 *            (ISquadTask::IsRunningAway): raid, raid defence and cluster fights
 	 * BIG_ANY:   economy.builder_jobs.big_assist: an ally's frame of this type counts and gets our builders at any range
 	 *            (big_assist_ally 0 too), not only within big_assist_ally of our base. The type must cost big_assist or more
 	 */
@@ -140,7 +142,7 @@ public:
 		STOCK, SIEGE, RET_HOLD, RET_FIGHT,
 		JUMP, DG_COST, DG_STILL, ANTI_STAT,
 		REARM, NO_DGUN, PRIO_REPAIR, GUARDED, RAID_TARGET, NO_FORM, CLOAK_ROUTE, PLANT, KITE, PROTECT, SOLO_HUNT,
-		LIGHT_PLANT, ALWAYS_MELEE, NO_RAID_DEF, BIG_ANY, _SIZE_};
+		LIGHT_PLANT, ALWAYS_MELEE, NO_RAID_DEF, BIG_ANY, NO_CHASE, _SIZE_};
 	enum AttrMask: RoleM {
 		MELEE = 0x00000001, BOOST   = 0x00000002, NO_JUMP  = 0x00000004, NO_STRAFE = 0x00000008,
 		STOCK = 0x00000010, SIEGE   = 0x00000020, RET_HOLD = 0x00000040, RET_FIGHT = 0x00000080,
@@ -148,7 +150,8 @@ public:
 		REARM = 0x00001000, NO_DGUN = 0x00002000, PRIO_REPAIR = 0x00004000, GUARDED = 0x00008000,
 		RAID_TARGET = 0x00010000, NO_FORM = 0x00020000, CLOAK_ROUTE = 0x00040000,
 		PLANT = 0x00080000, KITE = 0x00100000, PROTECT = 0x00200000, SOLO_HUNT = 0x00400000,
-		LIGHT_PLANT = 0x00800000, ALWAYS_MELEE = 0x01000000, NO_RAID_DEF = 0x02000000, BIG_ANY = 0x04000000};
+		LIGHT_PLANT = 0x00800000, ALWAYS_MELEE = 0x01000000, NO_RAID_DEF = 0x02000000, BIG_ANY = 0x04000000,
+		NO_CHASE = 0x08000000};
 	using AttrT = std::underlying_type<AttrType>::type;
 	using AttrM = std::underlying_type<AttrMask>::type;
 
@@ -246,6 +249,7 @@ public:
 	bool IsAttrSoloHunt()   const { return attr & AttrMask::SOLO_HUNT; }
 	bool IsAttrAlwaysMelee() const { return attr & AttrMask::ALWAYS_MELEE; }
 	bool IsAttrNoRaidDef()  const { return attr & AttrMask::NO_RAID_DEF; }
+	bool IsAttrNoChase()    const { return attr & AttrMask::NO_CHASE; }
 	bool IsAttrBigAny()     const { return attr & AttrMask::BIG_ANY; }
 	bool IsAttrAny(AttrM value) const { return (attr & value) != 0; }
 

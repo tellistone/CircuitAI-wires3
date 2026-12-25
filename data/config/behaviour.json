@@ -1317,7 +1317,7 @@
 	"vehraid": {
 		// threat 4.13 at full health (raw, before pwr_mod/thr_mod)
 		"role": ["raider"],
-		"attribute": ["melee", "ret_fight"],
+		"attribute": ["melee", "ret_fight", "no_chase"],
 		"retreat": 0.1,
 		"pwr_mod": 1.0,
 		"thr_mod": 0.8,

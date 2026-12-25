@@ -699,7 +699,7 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 		// The near-base doubling (sqCheckSpeed) is not for a runner that outranges us
-		if (IsRunningAway(enemy, pos, sqCheckSpeed, sqOutrangeSpeed, highestRange)) {
+		if (IsRunningAway(enemy, pos, sqCheckSpeed, sqOutrangeSpeed, highestRange, cdef->IsAttrNoChase())) {
 			continue;
 		}
 
