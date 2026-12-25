@@ -7,12 +7,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
-- **`ms_pull` no longer rises because our army looks bigger (economy.json `ms_pull_army` curve from [0.5, 1.0], was
-  [0.5, 1.5]), and never goes above the new `ms_pull_max` (shipped 0.99, missing = no cap).** Only known enemies count in
-  that ratio, so we look ahead while behind: on Comet Catcher Redux 1v1 at minute 5 we knew of 1,070 metal of an army of
-  2,010, against our 1,490, and `ms_pull` went from 0.90 to 1.20, which gives constructors more of a short metal supply
-  and factories less. The turret account reads min(ms_pull, 1), so it fills slower too.
-
 - **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
   [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
   curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain

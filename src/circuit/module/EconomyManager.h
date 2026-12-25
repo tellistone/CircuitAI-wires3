@@ -417,7 +417,6 @@ private:
 	};
 	std::vector<SPullMtoS> mspInfos;
 	float pullMtoS;  // mobile to static metal pull ratio
-	float mspMax;  // ms_pull_max: most pullMtoS can be, after its multipliers
 	// ms_pull multipliers: ms_pull_income [[<metal income>, <mult>], ...] from the start, ms_pull_army
 	// {"since": <seconds>, "curve": [[<enemy/ours army metal>, <mult>], ...]} from that game time; empty curve = 1
 	std::vector<std::pair<float, float>> mspIncomeCurve;
