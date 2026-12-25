@@ -170,8 +170,8 @@ AIFloat3 CRaidDefendTask::GetFleeHaven() const
 {
 	// The nearest fire sack nearer than the raid's haven with no more threat there (not past the raid), and not one it
 	// stands in (Flee: no escape there); else the raid's haven
-	const AIFloat3 haven = CRaidTask::GetFleeHaven();
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	const AIFloat3 haven = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
 	const float havenThreat = GetTaskThreatAt(leader, haven);
 	static F3Vec sacks;  // NOTE: micro-opt
 	sacks.clear();

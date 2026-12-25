@@ -11,6 +11,7 @@
 	"scout_share": 0.2,
 	"scout_max": 12,  // cap on "scout" + bonus ("scout" itself is never cut); 0 = no cap
 	"scout_to_raid": false,  // an armed ground scout (dedicated or a raider on scout duty) that sees an undefended enemy building in its own LOS joins the raiders for good (default false)
+	"flee_to_mex": true,  // a fleeing scout or raid group runs to the nearest known enemy mex at least 500 elmos away with no threat on it that no enemy in sight can cover first; with none, to a friendly group, turret or haven as before. Raid defence groups keep their own refuges (default false)
 	"scout_spot": {
 		"enemy_zone": 1.0,
 		"enemy": 3.0,       // weight for closeness to the enemy (default 1.0)

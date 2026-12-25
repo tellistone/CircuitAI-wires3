@@ -719,6 +719,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
 	}
 	isScoutToRaid = qscoutRaid.isBool() && qscoutRaid.asBool();
+	const Json::Value& qfleeMex = quotas.get("flee_to_mex", false);
+	if (!qfleeMex.isBool()) {
+		circuit->LOG("CONFIG %s: quota.flee_to_mex must be true or false, it is off", cfgName.c_str());
+	}
+	isFleeToMex = qfleeMex.isBool() && qfleeMex.asBool();
 	auto readRaiderRule = [&](const char* key) {
 		const Json::Value& value = quotas.get(key, false);
 		if (!value.isBool()) {
@@ -4509,6 +4514,40 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 		if (!cdef->IsMobile() && cdef->IsAttacker() && cdef->HasAntiLand() && !u->GetUnit()->IsBeingBuilt()) {
 			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
 			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
+		}
+	}
+	return best;
+}
+
+AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed) const
+{
+	AIFloat3 best = -RgtVector;
+	if (!isFleeToMex) {
+		return best;
+	}
+	constexpr float OTHER_DIST = 500.f;  // nearer is the mex we flee from
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const CFleeChasers chasers(circuit, pos, speed);
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* enemy = kv.second;
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		if ((edef == nullptr) || !edef->IsMex()) {
+			continue;
+		}
+		const AIFloat3& ePos = enemy->GetPos();
+		const float sqDist = pos.SqDistance2D(ePos);
+		if ((sqDist < SQUARE(OTHER_DIST)) || (sqDist >= minSqDist) || (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN)
+			|| (chasers.GetLead(ePos) <= 0.f))
+		{
+			continue;
+		}
+		const AIFloat3 p = terrainMgr->GetMovePosition(unit->GetArea(), ePos);
+		if (utils::is_valid(p) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			minSqDist = sqDist;
+			best = p;
 		}
 	}
 	return best;

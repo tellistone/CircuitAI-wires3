@@ -895,7 +895,7 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	lastFleeFrame = frame;
 	CCircuitAI* circuit = manager->GetCircuit();
 
-	// Run towards a refuge: the nearest of our groups and turrets stronger than the threat here, if nearer than the
+	// Run to an undefended enemy mex (GetFleeMex), else towards a refuge: the nearest of our groups and turrets stronger than the threat here, if nearer than the
 	// closest haven, else that haven, else our base. Spots on the map (an edge spot is a corner to be caught in), well
 	// clear of the threat (under half the safe level), a real run away (FLEE_MIN_RUN), that no enemy in sight can have in
 	// range before we get there (so never past the enemy, toward a refuge behind it) and no farther from the refuge than
@@ -915,30 +915,10 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	const bool isRingExcl = (fleeReach != nullptr) && fleeReach->IsOn() && fleeReach->GetConfig().isScoutRing
 			&& (fleeState != nullptr) && fleeState->IsHolding();
 	const float speed = std::max(unit->GetCircuitDef()->GetSpeed(), 1.f);
-	struct SChaser { AIFloat3 pos; float range; float pace; };  // pace: its speed over ours
-	static std::vector<SChaser> chasers;  // NOTE: micro-opt
-	chasers.clear();
-	for (const auto& kv : circuit->GetEnemyInfos()) {
-		const CEnemyInfo* enemy = kv.second;
-		const CCircuitDef* edef = enemy->GetCircuitDef();
-		if ((edef != nullptr) && edef->IsMobile() && !enemy->IsHidden() && enemy->IsInRadarOrLOS()
-			&& (edef->GetGroundRange() > 0.f) && (pos.SqDistance2D(enemy->GetPos()) < SQUARE(1500.f)))
-		{
-			chasers.push_back({enemy->GetPos(), edef->GetGroundRange(), edef->GetSpeed() / speed});
-		}
-	}
-	// How far short of p the nearest weapon range is when we get there, with every chaser heading for it
-	auto getLead = [&](const AIFloat3& p) {
-		const float run = pos.distance2D(p);
-		float lead = std::numeric_limits<float>::max();
-		for (const SChaser& c : chasers) {
-			lead = std::min(lead, p.distance2D(c.pos) - c.range - run * c.pace);
-		}
-		return lead;
-	};
+	const CFleeChasers chasers(circuit, pos, speed);
 	// Keep to the run while its end is still good: a new one each time makes the scout weave
 	if (utils::is_valid(fleePos) && unit->GetTravelAct()->IsActive() && (pos.SqDistance2D(fleePos) >= SQUARE(FLEE_MIN_RUN * 0.5f))
-		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (getLead(fleePos) > 0.f))
+		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (chasers.GetLead(fleePos) > 0.f))
 	{
 		unit->GetTravelAct()->ResetUpdateTimer();  // its next steps now, as in ActivatePath
 		unit->Update(circuit);
@@ -955,7 +935,7 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 			ratio = (threat > 0.f) ? ratio * std::max(0.f, threat - excl) / threat : ratio;
 		}
 		if ((ratio < 0.5f) && (pos.SqDistance2D(p) >= SQUARE(FLEE_MIN_RUN))) {
-			const float lead = getLead(p);
+			const float lead = chasers.GetLead(p);
 			if (lead > bestLead) {
 				bestLead = lead;
 				leadSpot = p;
@@ -967,6 +947,10 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 			leastRatio = ratio;
 			leastSpot = p;
 		}
+	}
+	const AIFloat3 mexPos = circuit->GetMilitaryManager()->GetFleeMex(unit, speed);
+	if (utils::is_valid(mexPos)) {
+		clearSpots.assign(1, mexPos);  // quota.flee_to_mex: the best run is the next raid
 	}
 	if (clearSpots.empty()) {
 		clearSpots.swap(awaySpots);

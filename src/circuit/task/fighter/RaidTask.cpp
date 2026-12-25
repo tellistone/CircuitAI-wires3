@@ -1492,6 +1492,10 @@ void CRaidTask::UpdateTurretFire(const AIFloat3& pos, const CEnemyInfo* prevTarg
 AIFloat3 CRaidTask::GetFleeHaven() const
 {
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	const AIFloat3 mexPos = GetMilitaryMgr()->GetFleeMex(leader, lowestSpeed);
+	if (utils::is_valid(mexPos)) {
+		return mexPos;  // the best run is the next raid
+	}
 	return GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
 }
 

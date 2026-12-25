@@ -22,6 +22,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   of its run it scouts on at once (up to 2 s of waiting before), and with nowhere safe to scout it circles between safe
   spots nearby instead of stopping.
 
+- **Scouts and raid groups flee to the next raid (behaviour.json `quota.flee_to_mex`, new, shipped true, default false).**
+  The first choice of a flee is the nearest known enemy mex at least 500 elmos away with no threat on it, that no enemy
+  in sight can cover before we get there. With none, they run to a friendly group, turret or haven as before. Raid
+  defence groups keep their own refuges.
+
 - **Fast units get enough waypoints.** A move order holds 3 s of travel (4 waypoints for a Dart, 3 for a Glaive), at least 2
   as before: orders go out every 1 to 2 s, so a fast unit could run out.
 

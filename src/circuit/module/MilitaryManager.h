@@ -316,6 +316,10 @@ public:
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
 	// nearer than the closest haven (FactoryManager); else that haven, else our base
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
+	// quota.flee_to_mex: where a fleeing scout or raid group (its slowest unit's speed) runs before any refuge: the nearest
+	// known enemy mex, not the one it is at, with no threat on it, that it can move to and that no enemy in sight can
+	// cover first (CFleeChasers). None: -RgtVector
+	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, float speed) const;
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);
 	// Defence points of every metal cluster we hold (queued or finished, not on enemy ground) the unit can reach
 	void FillFriendlyClusterPos(CCircuitUnit* unit, F3Vec& outPositions);
@@ -1074,6 +1078,7 @@ private:
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
 	bool isScoutToRaid = false;  // quota.scout_to_raid
+	bool isFleeToMex = false;  // quota.flee_to_mex
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
 	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off
