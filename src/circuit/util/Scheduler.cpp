@@ -14,6 +14,7 @@
 namespace circuit {
 
 #define MAX_JOB_THREADS		4
+#define IN_STEP_LIMIT		std::chrono::seconds(10)  // a frame stops waiting for background work after this
 
 CMultiQueue<CScheduler::WorkTask> CScheduler::workTasks;
 CMultiQueue<CScheduler::PathTask> CScheduler::pathTasks;
@@ -188,15 +189,15 @@ void CScheduler::ProcessTasks(int frame)
 void CScheduler::RunParallelTask(const std::shared_ptr<CGameTask>& task, const std::shared_ptr<CGameTask>& onComplete)
 {
 	StartThreads();
-	const int due = NextDue(inStep.workFrames);
-	workTasks.Push({self, task, onComplete, due, dueSerial});
+	const SDue due = NextDue(inStep.workFrames);
+	workTasks.Push({self, task, onComplete, due.frame, due.serial});
 }
 
 void CScheduler::RunPathTask(const std::shared_ptr<IPathQuery>& query, PathFunc&& task, PathedFunc&& onComplete)
 {
 	StartThreads();
-	const int due = NextDue(inStep.pathFrames);
-	pathTasks.Push({self, query, std::move(task), std::move(onComplete), due, dueSerial});
+	const SDue due = NextDue(inStep.pathFrames);
+	pathTasks.Push({self, query, std::move(task), std::move(onComplete), due.frame, due.serial});
 }
 
 void CScheduler::SetInStep(int workFrames, int pathFrames)
@@ -213,15 +214,15 @@ CScheduler::SInStepStats CScheduler::TakeInStepStats()
 	return stats;
 }
 
-int CScheduler::NextDue(int frames)
+CScheduler::SDue CScheduler::NextDue(int frames)
 {
-	++dueSerial;
+	const unsigned int serial = ++dueSerial;
 	if (!inStep.isOn) {
-		return -1;
+		return {-1, serial};
 	}
-	const int due = std::max(lastFrame, 0) + frames;
-	barrier.NotifyOne([this, due]() { ++dueCount[due]; });
-	return due;
+	const int due = std::max({curFrame, lastFrame, 0}) + frames;
+	barrier.NotifyOne([this, due]() { ++dueCount[due]; });  // before its Push: a worker may finish it at once
+	return {due, serial};
 }
 
 void CScheduler::DoneDue(int due)
@@ -240,17 +241,31 @@ void CScheduler::DoneDue(int due)
 void CScheduler::WaitDue(int frame)
 {
 	auto isDone = [this, frame]() { return dueCount.empty() || (dueCount.begin()->first > frame); };
-	bool isReady;
-	barrier.NotifyOne([&isReady, &isDone]() { isReady = isDone(); });  // read under the lock
-	if (isReady) {
+	if (barrier.Test(isDone)) {
 		return;
 	}
 	const auto t0 = std::chrono::steady_clock::now();
-	barrier.Wait(isDone);
+	if (!barrier.WaitFor(isDone, IN_STEP_LIMIT)) {
+		// A job that never reports back must not hang the game: give up on everything due by now
+		barrier.NotifyOne([this, frame]() {
+			dueCount.erase(dueCount.begin(), dueCount.upper_bound(frame));
+		});
+		++inStepStats.timeouts;
+	}
 	const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 	++inStepStats.waits;
 	inStepStats.sumMs += ms;
 	inStepStats.maxMs = std::max(inStepStats.maxMs, ms);
+}
+
+template<typename T>
+std::vector<T> CScheduler::TakeDue(std::vector<T>& held, int frame)
+{
+	auto it = std::stable_partition(held.begin(), held.end(), [frame](const T& item) { return item.due > frame; });
+	std::vector<T> due(std::make_move_iterator(it), std::make_move_iterator(held.end()));
+	held.erase(it, held.end());
+	std::sort(due.begin(), due.end(), [](const T& a, const T& b) { return a.serial < b.serial; });
+	return due;
 }
 
 void CScheduler::ProcessInStep(int frame)
@@ -260,24 +275,11 @@ void CScheduler::ProcessInStep(int frame)
 	finishTasks.PopAndProcessAll([this](FinishTask& item) { heldFinish.push_back(item); });
 	pathedTasks.PopAndProcessAll([this](PathedTask& item) { heldPathed.push_back(item); });
 
-	// Due ones in the order they were asked for, whichever thread finished first
-	auto isLate = [frame](const auto& item) { return item.due > frame; };
-	auto byOrder = [](const auto& a, const auto& b) { return a.serial < b.serial; };
-
-	auto itF = std::stable_partition(heldFinish.begin(), heldFinish.end(), isLate);
-	std::vector<FinishTask> finish(std::make_move_iterator(itF), std::make_move_iterator(heldFinish.end()));
-	heldFinish.erase(itF, heldFinish.end());
-	std::sort(finish.begin(), finish.end(), byOrder);
-
-	auto itP = std::stable_partition(heldPathed.begin(), heldPathed.end(), isLate);
-	std::vector<PathedTask> pathed(std::make_move_iterator(itP), std::make_move_iterator(heldPathed.end()));
-	heldPathed.erase(itP, heldPathed.end());
-	std::sort(pathed.begin(), pathed.end(), byOrder);
-
-	for (FinishTask& item : finish) {
+	// Local copies: a callback may start new work, or release this scheduler
+	for (FinishTask& item : TakeDue(heldFinish, frame)) {
 		item.task->Run();
 	}
-	for (PathedTask& item : pathed) {
+	for (PathedTask& item : TakeDue(heldPathed, frame)) {
 		std::shared_ptr<IPathQuery> query = item.query.lock();
 		if (query != nullptr) {
 			item.onComplete(query);

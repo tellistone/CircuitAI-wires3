@@ -39,6 +39,17 @@ public:
 		std::unique_lock<spring::mutex> mlock(_mutex);
 		_cond.wait(mlock, __p);
 	}
+	template<typename _Predicate>
+	bool Test(_Predicate __p) {
+		std::lock_guard<spring::mutex> mlock(_mutex);
+		return __p();
+	}
+	// false: timed out with the predicate still false
+	template<typename _Predicate, typename _Duration>
+	bool WaitFor(_Predicate __p, const _Duration& __d) {
+		std::unique_lock<spring::mutex> mlock(_mutex);
+		return _cond.wait_for(mlock, __d, __p);
+	}
 
 private:
 	spring::mutex _mutex;
@@ -124,10 +135,16 @@ public:
 	 */
 	void SetInStep(int workFrames, int pathFrames);
 	bool IsInStep() const { return inStep.isOn; }
+	/*
+	 * The frame being played, at the start of its Update (before anything there starts background work): due frames
+	 * count from it. lastFrame only moves in ProcessTasks, after the ally team has started its map updates
+	 */
+	void SetFrame(int frame) { curFrame = frame; }
 	struct SInStepStats {
 		int waits = 0;  // frames that had to wait
 		float sumMs = 0.f;
 		float maxMs = 0.f;
+		int timeouts = 0;  // waits given up after IN_STEP_LIMIT
 	};
 	// Since the last call
 	SInStepStats TakeInStepStats();
@@ -147,13 +164,20 @@ private:
 		int workFrames = 1;
 		int pathFrames = 1;
 	} inStep;
-	unsigned int dueSerial = 0;  // order of results that are due on the same frame
+	int curFrame = -1;
+	unsigned int dueSerial = 0;  // the order jobs were asked for
 	std::map<int, int> dueCount;  // in step: jobs not done yet, by due frame (under barrier's mutex)
 	SInStepStats inStepStats;
-	int NextDue(int frames);  // -1 while not in step
+	struct SDue {
+		int frame;  // -1 while not in step: apply when done
+		unsigned int serial;
+	};
+	SDue NextDue(int frames);
 	void DoneDue(int due);  // any thread
 	void WaitDue(int frame);
 	void ProcessInStep(int frame);
+	// Moves the items due by frame out of held, in the order they were asked for
+	template<typename T> static std::vector<T> TakeDue(std::vector<T>& held, int frame);
 
 	struct BaseContainer {
 		BaseContainer(const std::shared_ptr<CGameTask>& task) : task(task) {}

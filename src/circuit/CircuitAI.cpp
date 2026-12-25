@@ -662,11 +662,15 @@ int CCircuitAI::Init(int skirmishAIId, const struct SSkirmishAICallback* sAICall
 	}
 	const Json::Value& inStep = setupManager->GetConfig()["in_step"];  // test only
 	if (inStep.get("enable", false).asBool()) {
-		scheduler->SetInStep(inStep.get("work_frames", 1).asInt(), inStep.get("path_frames", 1).asInt());
-		LOG("in_step: on (work results after %i frames, paths after %i; frames wait for them)",
-				std::max(inStep.get("work_frames", 1).asInt(), 1), std::max(inStep.get("path_frames", 1).asInt(), 1));
+		const int workFrames = std::max(inStep.get("work_frames", 1).asInt(), 1);
+		const int pathFrames = std::max(inStep.get("path_frames", 1).asInt(), 1);
+		scheduler->SetInStep(workFrames, pathFrames);
+		LOG("in_step: on (work results after %i frames, paths after %i; frames wait for them)", workFrames, pathFrames);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>([this]() {
 			const CScheduler::SInStepStats stats = scheduler->TakeInStepStats();
+			if (stats.timeouts > 0) {
+				LOG("in_step: %i frames in the last 60 s gave up waiting for background work after 10 s", stats.timeouts);
+			}
 			DLOG("IN_STEP %i | frame %i | last 60 s: %i frames waited, %.0f ms in all, %.1f ms at most", this->skirmishAIId,
 					lastFrame, stats.waits, stats.sumMs, stats.maxMs);
 		}), FRAMES_PER_SEC * 60);
@@ -816,6 +820,8 @@ int CCircuitAI::Update(int frame)
 		NotifyGameEnd();
 		return 0;
 	}
+
+	scheduler->SetFrame(frame);  // in_step: work started below (the ally team's map updates) is due from this frame
 
 	if (!garbage.empty()) {
 		CCircuitUnit* unit = *garbage.begin();
