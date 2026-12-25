@@ -54,7 +54,7 @@ CFactoryManager::CFactoryManager(CCircuitAI* circuit)
 		, factoryPower(.0f)
 		, assistDef(nullptr)
 		, bpRatio(1.f)
-		, bpSpotsPer(0)
+		, bpSpotsPer(0.f)
 		, bpSpotsMax(0)
 		, reWeight(.5f)
 {
@@ -797,7 +797,8 @@ void CFactoryManager::ReadConfig()
 	bpArmy = readBuilderRatio("buildpower_army");
 	bpReclaim = readBuilderRatio("buildpower_reclaim");
 	const Json::Value& spotsCfg = root["economy"]["buildpower_spots"];
-	bpSpotsPer = std::max(spotsCfg.get("per_builder", 4).asInt(), 0);
+	bpSpotsPer = std::max(CMilitaryManager::ReadDensityNum(circuit, spotsCfg["per_builder"],
+			"economy.buildpower_spots.per_builder", 4.f), 0.f);
 	bpSpotsMax = std::max(spotsCfg.get("max", 4).asInt(), 0);
 	reWeight = root["response"].get("_weight_", .5f).asFloat();
 }
@@ -1207,7 +1208,7 @@ CRecruitTask* CFactoryManager::UpdateSpotsBuilder(CCircuitUnit* unit)
 {
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	auto it = factoryDefs.find(unit->GetCircuitDef()->GetId());
-	if ((bpSpotsPer == 0) || !economyMgr->IsOpening() || (it == factoryDefs.end())) {
+	if ((bpSpotsPer <= 0.f) || !economyMgr->IsOpening() || (it == factoryDefs.end())) {
 		return nullptr;
 	}
 	CCircuitDef* buildDef = it->second.GetRoleDef(ROLE_TYPE(BUILDER));

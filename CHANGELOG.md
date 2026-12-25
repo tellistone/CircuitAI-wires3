@@ -56,9 +56,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
   of 40 against ZKGBAI, 7 of 31 at 0.2.
 
-- **More constructors in the opening (economy.json `buildpower_spots.per_builder` 3, was 7).** A factory makes one next
-  while safe open mex spots outnumber 3x our builders. At 2, with `enemy_sec` 15, on Comet Catcher Redux 1v1 against ZKGBAI: 15.7
-  mexes claimed by minute 5 (13.4 before) and 13% more total value, no change in wins (7 of 31 against 14 of 57).
+- **More constructors in the opening on maps with a lot of ground per player (economy.json
+  `buildpower_spots.per_builder`, shipped [[64, 7], [96, 3]], was 7).** A factory makes one next while safe open mex spots
+  outnumber that many times our builders; now a number or a [[map player density, spots], ...] curve, as `buildpower`.
+  Logged as `DENSITY: economy.buildpower_spots.per_builder`. At 2 or 3 on the usual 1v1 maps (density 32 to 72) we had 60
+  to 110 metal less army at minute 2, and ZKGBAI made 300 to 400 more metal by minute 6. At 2, with `enemy_sec` 15, on
+  Comet Catcher Redux 1v1 against ZKGBAI: 15.7 mexes claimed by minute 5 (13.4 before) and 13% more total value, no
+  change in wins (7 of 31 against 14 of 57).
 
 - **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
   It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and

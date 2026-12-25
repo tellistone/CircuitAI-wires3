@@ -251,8 +251,9 @@
 
 	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
 	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor
-	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder 0 = off
-	"buildpower_spots": {"per_builder": 3, "max": 30},
+	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder: a
+	// number, or [[<map player density>, <spots>], ...] as buildpower; 0 = off
+	"buildpower_spots": {"per_builder": [[64, 7], [96, 3]], "max": 30},
 
 	// Construction order delay in seconds, -1 to disable
 	// [[<start_delay>, <start_time>], [<end_delay>, <end_time>]]

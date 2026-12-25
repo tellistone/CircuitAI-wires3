@@ -254,7 +254,7 @@ private:
 	};
 	SBuilderRatio bpArmy;  // to the mobile army's metal value
 	SBuilderRatio bpReclaim;  // to the reclaim a factory's constructor can safely reach
-	unsigned int bpSpotsPer;  // economy.buildpower_spots.per_builder, 0 = off
+	float bpSpotsPer;  // economy.buildpower_spots.per_builder at our map player density, 0 = off
 	unsigned int bpSpotsMax;
 	float reWeight;
 	// BUILDERS log: constructors queued since the last line, by BuilderWhy; the last reclaim the rule saw
