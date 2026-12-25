@@ -97,6 +97,7 @@ public:
 		float releaseSec = 1.f;  // no member near an enemy, or no target while fighting, this long: release
 		bool isDraw = true;  // the debug view (with debug_log)
 		bool isOneSquad = false;  // one_squad: a contact within one squad forms a cluster too (else it fights as itself)
+		bool isScoutHome = false;  // scouts_home: a scout joins only on home ground (CRaidTask::IsHomeGround)
 		float maxRadius = 800.f;  // max_radius: its units within this of its contact (members: KEEP_RADIUS x)
 		float nearRange = 600.f;  // near_range: our weapon range counts toward being near an enemy up to this
 		FleeCheck fleeCheck = FleeCheck::RAID;  // flee_check: "ratio", "raid" or "either"
@@ -180,7 +181,7 @@ private:
 		bool isAA;  // armed, anti-air only: counts against their aircraft (GetOursAt), joins where they threaten
 		bool isStuck;  // a member walking a path and getting nowhere (IsStuck): back to its squad, out for a while
 		bool isSetPiece;  // its squad is committed to the set piece, not yet released: the target is the set piece's
-		bool isAway;  // beyond its squad's home leash (IsAwayFromHome): no cluster takes it, a member goes back
+		bool isAway;  // away from its home (IsAwayFromHome): no cluster takes it, a member goes back
 		int comp;  // its candidate this pass, -1: none
 	};
 	// Ours that only count (turrets; allies: commander attacks, set pieces released onto their targets)
@@ -371,6 +372,7 @@ private:
 	// its order's goal (a post, the main body's or a detachment's goal), an anchored riot within (1 + riot_leash) x its
 	// range of its spot (it hunts within riot_leash x its range of it), a guard within GUARD_LEASH of its builder. A
 	// member KEEP_RADIUS x that. Beyond: true (its squad's own orders bring it back)
+	// Also true for a scout off home ground (scouts_home)
 	bool IsAwayFromHome(const SMate& m, int frame) const;
 	struct SMoveCheck {
 		springai::AIFloat3 pos;
