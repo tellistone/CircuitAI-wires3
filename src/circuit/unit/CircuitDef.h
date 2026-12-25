@@ -132,8 +132,8 @@ public:
 	 *            for melee units too. Not on aircraft; "kite" on the same type wins
 	 * NO_RAID_DEF: never part of raid defence (quota.raid_defence): not a picket, converge or recruit, not anchored as
 	 *            a riot (a solo hunter still hunts)
-	 * NO_CHASE:  lets an enemy raider or scout that moves away out of its weapon range go at once, however slowly
-	 *            (ISquadTask::IsRunningAway): raid, raid defence and cluster fights
+	 * NO_CHASE:  drops an enemy raider or scout beyond its weapon range that moves away at a third of our speed or more
+	 *            (others: 0.8; ISquadTask::IsRunningAway), in raid, raid defence and cluster fights
 	 * BIG_ANY:   economy.builder_jobs.big_assist: an ally's frame of this type counts and gets our builders at any range
 	 *            (big_assist_ally 0 too), not only within big_assist_ally of our base. The type must cost big_assist or more
 	 */

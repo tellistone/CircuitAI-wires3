@@ -895,11 +895,12 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	lastFleeFrame = frame;
 	CCircuitAI* circuit = manager->GetCircuit();
 
-	// Run to an undefended enemy mex (GetFleeMex), else towards a refuge: the nearest of our groups and turrets stronger than the threat here, if nearer than the
-	// closest haven, else that haven, else our base. Spots on the map (an edge spot is a corner to be caught in), well
-	// clear of the threat (under half the safe level), a real run away (CFleeChasers::MIN_RUN), that no enemy in sight can have in
-	// range before we get there (so never past the enemy, toward a refuge behind it) and no farther from the refuge than
-	// we are; else any such spot; else the clear one with the most lead; else the least dangerous spot around
+	// Run to an undefended enemy mex (GetFleeMex), else towards a refuge: the nearest of our groups and turrets stronger
+	// than the threat here, if nearer than the closest haven, else that haven, else our base. Spots on the map (an edge
+	// spot is a corner to be caught in), well clear of the threat (under half the safe level), a real run away (MIN_RUN),
+	// that no enemy in sight gets us on the way to (GetLead: never past the enemy, toward a refuge behind it) and no
+	// farther from the refuge than we are; else any such spot; else the clear one with the most lead; else the least
+	// dangerous spot around
 	const float pursuit = circuit->GetThreatMap()->GetThreatAt(unit, pos);
 	const AIFloat3 refuge = circuit->GetMilitaryManager()->GetFleeRefuge(unit, pursuit, this);
 	const float sqRefugeDist = pos.SqDistance2D(refuge);
@@ -917,7 +918,8 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	const float speed = std::max(unit->GetCircuitDef()->GetSpeed(), 1.f);
 	const CFleeChasers chasers(circuit, pos, speed);
 	// Keep to the run while its end is still good: a new one each time makes the scout weave
-	if (utils::is_valid(fleePos) && unit->GetTravelAct()->IsActive() && (pos.SqDistance2D(fleePos) >= SQUARE(CFleeChasers::MIN_RUN * 0.5f))
+	if (utils::is_valid(fleePos) && unit->GetTravelAct()->IsActive()
+		&& (pos.SqDistance2D(fleePos) >= SQUARE(CFleeChasers::MIN_RUN * 0.5f))
 		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (chasers.GetLead(fleePos) > 0.f))
 	{
 		unit->GetTravelAct()->ResetUpdateTimer();  // its next steps now, as in ActivatePath
@@ -995,7 +997,9 @@ void CScoutTask::HoldScout(CCircuitUnit* unit, int frames)
 	static F3Vec spots;  // NOTE: micro-opt
 	spots.clear();
 	for (const AIFloat3& p : GetRingSpots(unit, pos, /*isOnMap*/ true)) {
-		if ((pos.SqDistance2D(p) <= SQUARE(CFleeChasers::MIN_RUN * 1.1f)) && !IsInDanger(unit, p) && !IsInDanger(unit, (pos + p) * 0.5f)) {
+		if ((pos.SqDistance2D(p) <= SQUARE(CFleeChasers::MIN_RUN * 1.1f)) && !IsInDanger(unit, p)
+			&& !IsInDanger(unit, (pos + p) * 0.5f))
+		{
 			spots.push_back(p);
 		}
 	}

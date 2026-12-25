@@ -1492,11 +1492,12 @@ void CRaidTask::UpdateTurretFire(const AIFloat3& pos, const CEnemyInfo* prevTarg
 AIFloat3 CRaidTask::GetFleeHaven() const
 {
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
-	const AIFloat3 mexPos = GetMilitaryMgr()->GetFleeMex(leader, lowestSpeed);
-	if (utils::is_valid(mexPos)) {
-		return mexPos;  // the best run is the next raid
+	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	if (pos.SqDistance2D(refuge) < SQUARE(FLEE_HOME_DIST)) {
+		return refuge;  // beside it already: stand there (Flee)
 	}
-	return GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	const AIFloat3 mexPos = GetMilitaryMgr()->GetFleeMex(leader, lowestSpeed);
+	return utils::is_valid(mexPos) ? mexPos : refuge;  // the best run is the next raid
 }
 
 bool CRaidTask::Flee(int frame)
