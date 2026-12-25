@@ -115,7 +115,8 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 
 bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const
 {
-	return CRaidTask::IsPreferredTarget(enemy, edef, isTurretMode)
+	// Not a building with the raid_target attribute (a mex): it draws raids, and would draw a defender off the raid
+	return ((isTurretMode || edef->IsMobile()) && CRaidTask::IsPreferredTarget(enemy, edef, isTurretMode))
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 
