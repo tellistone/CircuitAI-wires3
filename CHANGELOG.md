@@ -15,6 +15,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
   (density 32 to 72), so they keep 1.3.
 
+- **Raid groups go for mexes first (behaviour.json `staticmex` has the `raid_target` attribute).** The nearest
+  constructor, commander, wind, radar or, now, mex in sight wins over the most dangerous enemy there. A mex has no weapon,
+  so it came last. On Comet Catcher Redux 1v1 our raiders and scouts killed 6.5 mexes by minute 10 and ZKGBAI's 13.4.
+
 - **Smaller first raid groups on maps with a lot of ground per player (behaviour.json `quota.raid`, first number shipped
   [[50, 5.0], [96, 2.5]], was 5.0).** The power raiders gather at base before they leave, while we have no raid group, can
   be a [[map player density, power], ...] curve, as `buildpower`; a plain number still works. Raiders are also counted for

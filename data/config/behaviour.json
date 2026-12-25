@@ -2327,6 +2327,7 @@
 	"staticmex": {
 		// threat 0 (unarmed: no influence, never counts toward safe)
 		"role": ["mine"],
+		"attribute": ["raid_target"],
 		"aa_value": 2.0  // aa_turret: income and a favourite bomber target; cheap, so at 1.0 a mex field would barely count
 	},
 	"energywind": {
