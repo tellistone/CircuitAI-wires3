@@ -40,7 +40,9 @@ class CFleeChasers {
 public:
 	CFleeChasers(CCircuitAI* circuit, const springai::AIFloat3& pos, float speed);
 
-	// How far short of p the nearest weapon range is when we get there (elmos; below 0: they get there first)
+	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
+	// How far short of us the nearest weapon range is on a run to p, MIN_RUN into it (so never past a chaser on the way
+	// to a far p) and at its end, whichever is less (elmos; below 0: they get us)
 	float GetLead(const springai::AIFloat3& p) const;
 
 private:

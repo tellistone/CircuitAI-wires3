@@ -4525,7 +4525,6 @@ AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed) const
 	if (!isFleeToMex) {
 		return best;
 	}
-	constexpr float OTHER_DIST = 500.f;  // nearer is the mex we flee from
 	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
@@ -4539,7 +4538,7 @@ AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed) const
 		}
 		const AIFloat3& ePos = enemy->GetPos();
 		const float sqDist = pos.SqDistance2D(ePos);
-		if ((sqDist < SQUARE(OTHER_DIST)) || (sqDist >= minSqDist) || (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN)
+		if ((sqDist < SQUARE(CFleeChasers::MIN_RUN)) || (sqDist >= minSqDist) || (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN)
 			|| (chasers.GetLead(ePos) <= 0.f))
 		{
 			continue;

@@ -106,7 +106,6 @@ private:
 	int lastStallCheck = -1;  // last check for an empty order queue
 	ICoreUnit::Id lastAttackId = -1;  // enemy id -> frame until which it is skipped
 
-	static constexpr float FLEE_MIN_RUN = 500.f;  // elmos: a flee runs at least this far, so it never stops short
 	static constexpr int FLEE_CLEAR_FRAMES = FRAMES_PER_SEC * 2;  // out of danger this long ends the flee
 	static constexpr float FRONT_ARRIVE_DIST = 200.f;  // last-resort front spot: not one we already stand at
 	static constexpr int EXPLORE_HOLD_FRAMES = FRAMES_PER_SEC * 3;  // boxed in: this long at most before looking again
