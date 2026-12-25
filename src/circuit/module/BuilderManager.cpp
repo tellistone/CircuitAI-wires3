@@ -422,6 +422,7 @@ void CBuilderManager::ReadConfig()
 	isJobChain = jobs.get("chain", true).asBool();
 	bigAssistCost = std::max(jobs.get("big_assist", 1000.f).asFloat(), 0.f);
 	bigAllyRange = std::max(jobs.get("big_assist_ally", 1500.f).asFloat(), 0.f);
+	bigEnergyWeight = std::max(jobs.get("big_energy", 1.f).asFloat(), 1.f);  // 1 = off
 	stallReleaseFrames = std::max(jobs.get("stall_release_sec", 2.f).asFloat(), 0.f) * FRAMES_PER_SEC;
 	stallMexStore = utils::clamp(jobs.get("stall_mex_store", 0.f).asFloat(), 0.f, 1.f);  // 0 = off
 	// mex_rebuild: {"safe_sec": 3, "pull_sec": 20}; missing = those; pull_sec 0 = off
@@ -1542,6 +1543,13 @@ IUnitTask* CBuilderManager::DefaultMakeTask(CCircuitUnit* unit)
 CBuilderManager::SJobRank CBuilderManager::GetJobRank(const IBuilderTask* task, bool isEnergyStalling,
 		const AIFloat3* nearPos, bool isOpeningComm) const
 {
+	if ((bigEnergyWeight > 1.f) && (task->GetBuildType() == IBuilderTask::BuildType::ENERGY)
+		&& (task->GetPriority() != IBuilderTask::Priority::NOW) && !isOpeningComm
+		&& (task->GetBuildDef() != nullptr) && IsBigDef(task->GetBuildDef())
+		&& circuit->GetEconomyManager()->IsEnergyShort())
+	{
+		return {jobRanks[2].invWeight / bigEnergyWeight, jobRanks[2].travelSec};  // builder_jobs.big_energy
+	}
 	switch (task->GetPriority()) {
 		case IBuilderTask::Priority::LOW:    return jobRanks[0];
 		case IBuilderTask::Priority::NORMAL: return jobRanks[1];

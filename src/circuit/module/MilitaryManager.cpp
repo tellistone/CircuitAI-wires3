@@ -442,6 +442,19 @@ float CMilitaryManager::ReadDensityMult(CCircuitAI* circuit, const Json::Value& 
 	return mult;
 }
 
+float CMilitaryManager::ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def)
+{
+	if (value.isNumeric()) {
+		return value.asFloat();
+	}
+	std::vector<std::pair<float, float>> curve;
+	ReadCurve(circuit, value, key, "density", curve);
+	const float density = GetMapDensity(circuit);
+	const float num = utils::eval_curve(curve, density, def);
+	circuit->DLOG("DENSITY: %s = %.3f (map player density %.2f)", key.c_str(), num, density);
+	return num;
+}
+
 float CMilitaryManager::ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec)
 {
 	if (value.isNumeric()) {
@@ -648,7 +661,7 @@ void CMilitaryManager::ReadConfig()
 		isRaiderSpot = readSpot("raider_spot", raiderSpot);
 	}
 	const Json::Value& qraid = quotas["raid"];
-	raid.min = qraid.get((unsigned)0, 3.f).asFloat();
+	raid.min = ReadDensityNum(circuit, qraid.get((unsigned)0, 3.f), "quota.raid[0]", 3.f);
 	raid.avg = qraid.get((unsigned)1, 5.f).asFloat();
 	minAttackers = quotas.get("attack", 8.f).asFloat();
 	const Json::Value& qfleeShare = quotas.get("raid_flee_share", 0.5f);
@@ -706,6 +719,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
 	}
 	isScoutToRaid = qscoutRaid.isBool() && qscoutRaid.asBool();
+	const Json::Value& qfleeMex = quotas.get("flee_to_mex", false);
+	if (!qfleeMex.isBool()) {
+		circuit->LOG("CONFIG %s: quota.flee_to_mex must be true or false, it is off", cfgName.c_str());
+	}
+	isFleeToMex = qfleeMex.isBool() && qfleeMex.asBool();
 	auto readRaiderRule = [&](const char* key) {
 		const Json::Value& value = quotas.get(key, false);
 		if (!value.isBool()) {
@@ -991,7 +1009,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.maxFrames = frames("max_sec", cfg.maxFrames, 0.f, 7200.f);
 			cfg.margin = num("margin", cfg.margin, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", cfg.maxShare, 0.f, 1.f);
-			cfg.minShare = num("min_share", cfg.minShare, 0.f, 1.f);
+			cfg.minShare = utils::clamp(ReadDensityNum(circuit, q["min_share"], "raid_defence.min_share", cfg.minShare), 0.f, 1.f);
 			cfg.riotCut = num("riot_cut", cfg.riotCut, 0.f, 1.f);
 			cfg.riotCalmFrames = frames("riot_release_sec", cfg.riotCalmFrames, 0.f, 600.f);
 			cfg.riotCalmRaiders = num("riot_release_raiders", cfg.riotCalmRaiders, 0.f, 50.f);
@@ -1812,8 +1830,8 @@ void CMilitaryManager::ReadConfig()
 	tb.mexLoss = std::max(budget.get("mex_loss", tb.mexLoss).asFloat(), 0.f);
 	tb.balance = std::max(budget.get("start", tb.balance).asFloat(), 0.f);
 	tb.waitFrames = int(std::max(budget.get("wait_sec", tb.waitFrames / FRAMES_PER_SEC).asFloat(), 0.f) * FRAMES_PER_SEC);
-	tb.sinceFrame = int(ReadMapSeconds(circuit, budget["since"], "porcupine.budget.since", tb.sinceFrame / FRAMES_PER_SEC)
-			* FRAMES_PER_SEC);
+	tb.sinceFrame = int(std::max(ReadDensityNum(circuit, budget["since"], "porcupine.budget.since",
+			tb.sinceFrame / FRAMES_PER_SEC), 0.f) * FRAMES_PER_SEC);
 	// Missing or [] = x1
 	std::vector<std::pair<float, float>> budgetMap;
 	ReadCurve(budget["map"], "porcupine.budget.map", "map area per player", budgetMap);
@@ -4496,6 +4514,43 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 		if (!cdef->IsMobile() && cdef->IsAttacker() && cdef->HasAntiLand() && !u->GetUnit()->IsBeingBuilt()) {
 			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
 			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
+		}
+	}
+	return best;
+}
+
+AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed, const AIFloat3& run) const
+{
+	AIFloat3 best = -RgtVector;
+	if (!isFleeToMex) {
+		return best;
+	}
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const CFleeChasers chasers(circuit, pos, speed);
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* enemy = kv.second;
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		if ((edef == nullptr) || !edef->IsMex() || enemy->IsHidden()) {
+			continue;
+		}
+		const AIFloat3& ePos = enemy->GetPos();
+		const float sqDist = pos.SqDistance2D(ePos);
+		const bool isRun = utils::is_valid(run) && (ePos.SqDistance2D(run) < SQUARE(SQUARE_SIZE * 16));
+		if ((sqDist < SQUARE(CFleeChasers::MIN_RUN * (isRun ? 0.5f : 1.f))) || (!isRun && (sqDist >= minSqDist))
+			|| (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN) || (chasers.GetLead(ePos) <= 0.f))
+		{
+			continue;
+		}
+		const AIFloat3 p = terrainMgr->GetMovePosition(unit->GetArea(), ePos);
+		if (utils::is_valid(p) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			if (isRun) {
+				return p;
+			}
+			minSqDist = sqDist;
+			best = p;
 		}
 	}
 	return best;

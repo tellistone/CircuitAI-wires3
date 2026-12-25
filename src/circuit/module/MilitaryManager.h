@@ -77,7 +77,7 @@ public:
 			std::vector<std::pair<float, float>>& curve);
 	// Seconds for this map: a number, or [[<map size>, <seconds>], ...] (linear between points, flat beyond the ends),
 	// map size = sqrt(width x height) in 512-elmo map units (8x8 = 8); missing = defSec. economy.mex_escort,
-	// economy.opening.time, porcupine.budget.since
+	// economy.opening.time
 	static float ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec);
 	// Map player density = map area / 2 / allied team size, sides in map units (512 elmos, the 16x16 players quote):
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
@@ -85,6 +85,9 @@ public:
 	// [[density, mult], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = 1, logged when set.
 	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
 	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
+	// A number, or [[density, number], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = def.
+	// economy.buildpower, economy.buildpower_spots.per_builder, porcupine.budget.since, quota.raid[0], raid_defence.min_share
+	static float ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def);
 	void Release();
 
 	virtual int UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder) override;
@@ -313,6 +316,12 @@ public:
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
 	// nearer than the closest haven (FactoryManager); else that haven, else our base
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
+	// quota.flee_to_mex: where a fleeing scout or raid group (its slowest unit's speed) runs before any refuge: the nearest
+	// known enemy mex, not the one it is at, with no threat on it, that it can move to and that no enemy in sight can
+	// cover first (CFleeChasers). run: where the current run ends; that mex is kept down to half MIN_RUN, so a run never
+	// turns between two mexes. None: -RgtVector
+	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, float speed,
+			const springai::AIFloat3& run = -RgtVector) const;
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);
 	// Defence points of every metal cluster we hold (queued or finished, not on enemy ground) the unit can reach
 	void FillFriendlyClusterPos(CCircuitUnit* unit, F3Vec& outPositions);
@@ -1071,6 +1080,7 @@ private:
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
 	bool isScoutToRaid = false;  // quota.scout_to_raid
+	bool isFleeToMex = false;  // quota.flee_to_mex
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
 	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off

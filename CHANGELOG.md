@@ -7,6 +7,88 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
+  [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
+  curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain
+  number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
+  and previous configs keep 1.25. At 1.6 on Comet Catcher Redux 1v1 against ZKGBAI: 28 mexes at minute 15 (20 at 1.3), a
+  third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
+  (density 32 to 72), so they keep 1.3.
+
+- **A fleeing scout makes a real run away, and a scout never stands still unless it fires.** It runs to a clear spot at
+  least 500 elmos off (250 before) that no armed ground enemy in sight can have in range before the scout gets there,
+  on the side of its refuge when there is such a spot, and keeps to that run while its end stays good. It used to hop to
+  the nearest clear spot, pick another every second, and could run past its chaser toward a refuge behind it. At the end
+  of its run it scouts on at once (up to 2 s of waiting before), and with nowhere safe to scout it circles between safe
+  spots nearby instead of stopping.
+
+- **Scouts and raid groups flee to the next raid (behaviour.json `quota.flee_to_mex`, new, shipped true, default false).**
+  The first choice of a flee is the nearest known enemy mex at least 500 elmos away with no threat on it, that no enemy
+  in sight can cover before we get there. A raid group keeps to that mex while it stays good. With none, they run to a
+  friendly group, turret or haven as before; a raid group already beside its refuge stays there. Raid defence groups
+  keep their own refuges.
+
+- **Fast units get enough waypoints.** A move order holds 3 s of travel (4 waypoints for a Dart, 3 for a Glaive), at least 2
+  as before: orders go out every 1 to 2 s, so a fast unit could run out.
+
+- **Raid groups go for mexes first (behaviour.json `staticmex` has the `raid_target` attribute).** The nearest
+  constructor, commander, wind, radar or, now, mex in sight wins over the most dangerous enemy there. A mex has no weapon,
+  so it came last. Raid defence groups don't: they prefer mobile targets and whoever attacked us, not buildings. On Comet
+  Catcher Redux 1v1 our raiders and scouts killed 6.5 mexes by minute 10 and ZKGBAI's 13.4.
+
+- **Smaller first raid groups on maps with a lot of ground per player (behaviour.json `quota.raid`, first number shipped
+  [[50, 5.0], [96, 2.5]], was 5.0).** The power raiders gather at base before they leave, while we have no raid group, can
+  be a [[map player density, power], ...] curve, as `buildpower`; a plain number still works. Raiders are also counted for
+  `raider_per_mex` by the mexes a group of this power can reach. Logged as `DENSITY: quota.raid[0]`.
+
+- **Planned turrets wait on maps with a lot of ground per player, and the turrets-to-army brake starts sooner
+  (build_chain.json `porcupine.budget`).** `since` is now a number or a [[map player density, seconds], ...] curve, as
+  `buildpower` (a curve was over map size before), shipped [[70, 0], [96, 480]], was 0. The turret account fills meanwhile
+  and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
+  `DENSITY: porcupine.budget.since`.
+
+- **Half the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
+  shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
+  about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
+
+- **One more factory for the same income (economy.json `factory_income` 50, was 40).** The minimum is now 1 + floor(metal income /
+  50), was floor(metal income / 40): the second factory comes at 50 metal income (80 before), the third at 100 (120).
+  It reads our own income, no longer times ecoFactor, so allies don't bring factories forward.
+
+- **A shortage of energy no longer brings the first fusion forward.** Short of energy, the AI counted full metal income
+  not only for how many energy jobs it may queue but also for whether a generator is quick to build, so it ordered a
+  fusion from 40 metal income (63 at minute 5 when energy was fine), and no solar or wind until it was done. The build
+  time test now keeps the time-scaled income: a shortage needs twice the income a fusion needs otherwise.
+
+- **Winds no longer block solars.** On land a wind may only stand near our base (`energy.base_only`), but it's tried before
+  a solar, so a constructor farther out, or with no gap in the grid close by, was given no energy job at all, even in a
+  shortage. A wind with no site is now passed over for a solar. And a constructor with no place for a solar where
+  it stands (e.g. under threat) no longer gets a fusion that is still slow to build, while solars have room.
+
+- **At least 30 solars allowed on land maps (economy.json `energy.land.energysolar` [30, 40], was [20, 40]).** The limit is
+  picked at random in that range each game.
+
+- **More builders on a fusion or singularity while energy is short (economy.json `builder_jobs.big_energy` 4, new, missing
+  = 1 = off).** Such a job ranks as HIGH and as if it stood that many times nearer, so builders between jobs go there
+  first. Our first fusion took about 58 s on Comet Catcher Redux 1v1, and no other energy is planned meanwhile.
+
+- **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
+  [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
+  below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
+  of 40 against ZKGBAI, 7 of 31 at 0.2.
+
+- **More constructors in the opening on maps with a lot of ground per player (economy.json
+  `buildpower_spots.per_builder`, shipped [[64, 7], [96, 3]], was 7).** A factory makes one next while safe open mex spots
+  outnumber that many times our builders; now a number or a [[map player density, spots], ...] curve, as `buildpower`.
+  Logged as `DENSITY: economy.buildpower_spots.per_builder`. At 2 or 3 on the usual 1v1 maps (density 32 to 72) we had 60
+  to 110 metal less army at minute 2, and ZKGBAI made 300 to 400 more metal by minute 6. At 2, with `enemy_sec` 15, on
+  Comet Catcher Redux 1v1 against ZKGBAI: 15.7 mexes claimed by minute 5 (13.4 before) and 13% more total value, no
+  change in wins (7 of 31 against 14 of 57).
+
+- **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
+  It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and
+  whether it holds its jump for an escape.
+
 - **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
   (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
   new, shipped missing = x1).** Porc mode is off from the start when the map player density (as `density_curve` in

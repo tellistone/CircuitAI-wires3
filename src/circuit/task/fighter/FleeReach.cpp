@@ -59,6 +59,32 @@ CFleeReach::~CFleeReach()
 {
 }
 
+CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed)
+		: pos(pos)
+{
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* enemy = kv.second;
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		if ((edef != nullptr) && edef->IsMobile() && !enemy->IsHidden() && enemy->IsInRadarOrLOS()
+			&& (edef->GetGroundRange() > 0.f) && (pos.SqDistance2D(enemy->GetPos()) < SQUARE(SIGHT)))
+		{
+			chasers.push_back({enemy->GetPos(), edef->GetGroundRange(), edef->GetSpeed() / std::max(speed, 1.f)});
+		}
+	}
+}
+
+float CFleeChasers::GetLead(const AIFloat3& p) const
+{
+	const float run = pos.distance2D(p);
+	const float early = std::min(run, MIN_RUN);
+	const AIFloat3 mid = (run > MIN_RUN) ? AIFloat3(pos + (p - pos) * (MIN_RUN / run)) : p;
+	float lead = std::numeric_limits<float>::max();
+	for (const SChaser& c : chasers) {
+		lead = std::min({lead, p.distance2D(c.pos) - c.range - run * c.pace, mid.distance2D(c.pos) - c.range - early * c.pace});
+	}
+	return lead;
+}
+
 bool CFleeReach::IsActive(IFighterTask::FightType type) const
 {
 	if (cfg.mode == Mode::OFF) {

@@ -53,6 +53,7 @@ protected:
 	float speed;
 	int pathIterator;
 	int increment;
+	int queueSteps;  // waypoints per order: 3 s of travel (orders go out every 1-2 s), at least 2
 	int minSqDist;
 	bool isForce;
 	int lastFrame;

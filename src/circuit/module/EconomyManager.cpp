@@ -1542,11 +1542,10 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	// with the shortage and caps energy at 1-2 jobs. ZK's high build priority gives energy jobs the scarce energy
 	// first, so in a shortage budget by metal income instead: enough jobs to soak up the energy and spare metal.
 	// Not while metal stalls too: that metal is short as well, and energy jobs would take it from mex jobs.
+	// Only the number of jobs: isQuickToBuild keeps the scaled income, or a shortage would bring the slow fusion forward
 	metalIncome = std::min(metalIncome, energyIncome) * energyFactor * ecoFactor;
-	if (isEnergyStalling && !IsMetalStall()) {
-		metalIncome = std::max(metalIncome, GetAvgMetalIncome());
-	}
-	const float buildPower = std::min(builderMgr->GetBuildPower(), metalIncome);
+	const float jobIncome = (isEnergyStalling && !IsMetalStall()) ? std::max(metalIncome, GetAvgMetalIncome()) : metalIncome;
+	const float buildPower = std::min(builderMgr->GetBuildPower(), jobIncome);
 	const int taskSize = builderMgr->GetTasks(IBuilderTask::BuildType::ENERGY).size();
 	const float maxBuildTime = MAX_BUILD_SEC * (isEnergyStalling ? 0.25f : 1.f);
 	const IBuilderTask::Priority priority = isEnergyStalling ? IBuilderTask::Priority::HIGH : IBuilderTask::Priority::NORMAL;
@@ -1574,15 +1573,21 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 	CCircuitDef* bestDef = nullptr;
 	CCircuitDef* hopeDef = nullptr;
 	bool isLastHope = isEnergyStalling;
+	bool isCheapRoom = false;  // a solar is under its limit, wherever this builder stands (a wind may have no site left)
 	for (const auto& engy : energyDefs.GetInfos()) {  // sorted by high-tech first
 		// Geothermal is handled above; skipping it here means its limit or a missing vent never blocks other energy
 		// Rear energy is built behind the base, so the builder's own spot doesn't matter: it needs a free rear spot
 		const bool isRear = IsRearDef(engy.cdef);
+		isCheapRoom |= !isRear && !IsGeoDef(engy.cdef) && engy.cdef->IsAvailable(frame) && !IsBaseOnlyAt(engy.cdef, position)
+				&& (engy.cdef->GetCount() < engy.data.limit);
 		if (!engy.cdef->IsAvailable(frame) || IsGeoDef(engy.cdef)
 			|| (!isRear && !terrainMgr->CanBeBuiltAtSafe(engy.cdef, position))
 			|| (!isEnergyStalling && IsEnergyOverflow() && (overflow.hold.find(engy.cdef) != overflow.hold.end())))
 		{
 			continue;  // energy.overflow.hold: more of it would be wasted too, finish the grid first
+		}
+		if (IsBaseOnlyAt(engy.cdef, position) && !HasFillSite(engy.cdef, position, unit)) {
+			continue;  // nowhere for a wind: skip to a solar instead of stopping all energy
 		}
 
 		if (engy.cdef->GetCount() < engy.data.limit) {
@@ -1615,6 +1620,15 @@ IBuilderTask* CEconomyManager::UpdateEnergyTasks(const AIFloat3& position, CCirc
 
 	if (bestDef == nullptr) {
 		return nullptr;
+	}
+	// A builder with no place for a solar here (e.g. under threat) leaves energy to others, not a slow fusion too early
+	if (IsRearDef(bestDef) && isCheapRoom && !isQuickToBuild(bestDef)) {
+		return nullptr;
+	}
+	if (IsRearDef(bestDef)) {
+		circuit->DLOG("ENERGY_PICK %s: short %i, quick %i, energy jobs %i, metal income %.0f, energy income %.0f, scaled income %.1f",
+				bestDef->GetDef()->GetName(), isEnergyStalling, isQuickToBuild(bestDef), taskSize, GetAvgMetalIncome(),
+				energyIncome, metalIncome);
 	}
 
 	// economy.energy.fill: beside a mex on no grid with energy, else into a gap of the grid plan, else on the grid
@@ -2032,11 +2046,11 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	const int nanoSize = builderMgr->GetTasks(IBuilderTask::BuildType::NANO).size();
 	const float factoryPower = factoryMgr->GetFactoryPower() + nanoSize * assistDef->GetBuildSpeed();
 	// A new factory is due when the switch timer runs out, or (factory_income) while none is queued and we have fewer
-	// than floor(metal income without reclaim / factory_income). Due is tried at most every 30 s, so nanos are built
+	// than 1 + floor(metal income without reclaim / factory_income). Due is tried at most every 30 s, so nanos are built
 	// between tries that find no place for one
 	const bool isTry = (frame >= factoryTryFrame);
 	const bool isBelowMin = isTry && (factoryIncome > 0.f) && factoryTasks.empty()
-			&& (GetEcoMetalIncome() * ecoFactor >= (factoryMgr->GetFactoryCount() + 1) * factoryIncome);
+			&& (GetEcoMetalIncome() >= factoryMgr->GetFactoryCount() * factoryIncome);
 	const bool isSwitchTime = isTry && ((lastFacFrame + switchTime <= frame) || isBelowMin);
 	if (isSwitchTime) {
 		factoryTryFrame = frame + FRAMES_PER_SEC * 30;
@@ -2096,8 +2110,8 @@ IBuilderTask* CEconomyManager::UpdateFactoryTasks(const AIFloat3& position, CCir
 	// factory_income: one line per floor try, the factory queued or why none was
 	auto floorLog = [this, factoryMgr, isBelowMin](const char* result) {
 		if (isBelowMin) {
-			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m x eco %.2f (one per %.0f)", result,
-					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), ecoFactor, factoryIncome);
+			circuit->DLOG("FACTORY_INCOME %s: %i factories at %.1f m (one more per %.0f)", result,
+					factoryMgr->GetFactoryCount(), GetEcoMetalIncome(), factoryIncome);
 		}
 	};
 
@@ -2263,11 +2277,10 @@ IBuilderTask* CEconomyManager::UpdateStorageTasks()
 IBuilderTask* CEconomyManager::EnqueueFillEnergy(CCircuitDef* cdef, const AIFloat3& pos, CCircuitUnit* unit,
 		IUnitTask::Priority priority)
 {
-	if (!IsFillDef(cdef) || (energyGrid == nullptr) || (fillDist <= 0.f)) {
+	const float maxDist = GetFillDist(cdef);
+	if (maxDist <= 0.f) {
 		return nullptr;
 	}
-	// Short of energy: only a third as far, as the walk would outlast the build (the nearest metal spot instead)
-	const float maxDist = IsEnergyShort() ? fillDist / 3.f : fillDist;
 	energyGrid->SetAuthority(circuit);
 	CEnergyGrid::SLinkSite site;
 	AIFloat3 buildPos;
@@ -2282,6 +2295,29 @@ IBuilderTask* CEconomyManager::EnqueueFillEnergy(CCircuitDef* cdef, const AIFloa
 	task->SetBuildPos(buildPos);
 	static_cast<CBEnergyTask*>(task)->SetLinkSite(site, gap);
 	return task;
+}
+
+float CEconomyManager::GetFillDist(CCircuitDef* cdef)
+{
+	if (!IsFillDef(cdef) || (energyGrid == nullptr)) {
+		return 0.f;
+	}
+	// Short of energy: only a third as far, as the walk would outlast the build (the nearest metal spot instead)
+	return IsEnergyShort() ? fillDist / 3.f : fillDist;
+}
+
+bool CEconomyManager::HasFillSite(CCircuitDef* cdef, const AIFloat3& pos, CCircuitUnit* unit)
+{
+	const float maxDist = GetFillDist(cdef);
+	if (maxDist <= 0.f) {
+		return false;
+	}
+	energyGrid->SetAuthority(circuit);
+	CEnergyGrid::SLinkSite site;
+	AIFloat3 buildPos;
+	int step;
+	energyGrid->FindFillSite(cdef, pos, maxDist, GetFillPredicate(cdef, unit), site, buildPos, step);
+	return utils::is_valid(buildPos);
 }
 
 CEnergyGrid::Predicate CEconomyManager::GetFillPredicate(CCircuitDef* cdef, CCircuitUnit* unit)
