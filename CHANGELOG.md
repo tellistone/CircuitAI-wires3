@@ -22,7 +22,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **Planned turrets wait on maps with a lot of ground per player, and the turrets-to-army brake starts sooner
   (build_chain.json `porcupine.budget`).** `since` is now a number or a [[map player density, seconds], ...] curve, as
-  `buildpower` (a curve was over map size before), shipped [[70, 0], [96, 300]], was 0. The turret account fills meanwhile
+  `buildpower` (a curve was over map size before), shipped [[70, 0], [96, 480]], was 0. The turret account fills meanwhile
   and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
   `DENSITY: porcupine.budget.since`.
 
