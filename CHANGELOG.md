@@ -15,6 +15,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
   (density 32 to 72), so they keep 1.3.
 
+- **A fleeing scout makes a real run away, and a scout never stands still unless it fires.** It runs to a clear spot at
+  least 500 elmos off (250 before) that no armed ground enemy in sight can have in range before the scout gets there,
+  on the side of its refuge when there is such a spot, and keeps to that run while its end stays good. It used to hop to
+  the nearest clear spot, pick another every second, and could run past its chaser toward a refuge behind it. At the end
+  of its run it scouts on at once (up to 2 s of waiting before), and with nowhere safe to scout it circles between safe
+  spots nearby instead of stopping.
+
+- **Fast units get enough waypoints.** A move order holds 3 s of travel (4 waypoints for a Dart, 3 for a Glaive), at least 2
+  as before: orders go out every 1 to 2 s, so a fast unit could run out.
+
 - **Raid groups go for mexes first (behaviour.json `staticmex` has the `raid_target` attribute).** The nearest
   constructor, commander, wind, radar or, now, mex in sight wins over the most dangerous enemy there. A mex has no weapon,
   so it came last. On Comet Catcher Redux 1v1 our raiders and scouts killed 6.5 mexes by minute 10 and ZKGBAI's 13.4.

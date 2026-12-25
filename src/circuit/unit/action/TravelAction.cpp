@@ -46,6 +46,7 @@ ITravelAction::ITravelAction(CCircuitUnit* owner, Type type, int squareSize, flo
 	}
 	increment = incMod * DEFAULT_SLACK / squareSize + 1;
 	minSqDist = squareSize * increment;  // / 2;
+	queueSteps = std::max(2, static_cast<int>(std::ceil(cdef->GetSpeed() * 3.f / minSqDist)));
 	minSqDist *= minSqDist;
 }
 
