@@ -1157,6 +1157,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.releaseSec = num("release_sec", cfg.releaseSec, 0.f, 10.f);
 			cfg.isDraw = flag("draw", cfg.isDraw);
 			cfg.isOneSquad = flag("one_squad", cfg.isOneSquad);
+			cfg.isScoutHome = flag("scouts_home", cfg.isScoutHome);
 			cfg.maxRadius = num("max_radius", cfg.maxRadius, 200.f, 5000.f);
 			cfg.nearRange = num("near_range", cfg.nearRange, 100.f, 3000.f);
 			// A word from a list; anything else: the default, with a CONFIG line
@@ -1186,9 +1187,10 @@ void CMilitaryManager::ReadConfig()
 			cfg.fallBack = static_cast<FallBack>(word("fall_back", {"group", "release", "raid"},
 					static_cast<int>(cfg.fallBack)));
 			circuit->DLOG("CLUSTER config: enable %i, join %.1f s, keep %.1f s, engage %.2f, keep %.2f, horizon %.0f s,"
-					" release %.1f s, draw %i, one_squad %i, max_radius %.0f, near_range %.0f, flee_check %s, fall_back %s",
+					" release %.1f s, draw %i, one_squad %i, scouts_home %i, max_radius %.0f, near_range %.0f, flee_check %s, fall_back %s",
 					cfg.isEnabled, cfg.joinSec, cfg.keepSec, cfg.engage, cfg.keep, cfg.horizonSec, cfg.releaseSec,
-					cfg.isDraw, cfg.isOneSquad, cfg.maxRadius, cfg.nearRange, CClusterPlanner::FleeCheckName(cfg.fleeCheck),
+					cfg.isDraw, cfg.isOneSquad, cfg.isScoutHome, cfg.maxRadius, cfg.nearRange,
+					CClusterPlanner::FleeCheckName(cfg.fleeCheck),
 					CClusterPlanner::FallBackName(cfg.fallBack));
 		}
 		clusterPlanner = std::make_unique<CClusterPlanner>(circuit, cfg);

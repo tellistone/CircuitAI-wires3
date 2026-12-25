@@ -921,6 +921,9 @@ bool CClusterPlanner::IsIgnored(const SIgnore* ign, ICoreUnit::Id enemyId)
 
 bool CClusterPlanner::IsAwayFromHome(const SMate& m, int frame) const
 {
+	if (cfg.isScoutHome && m.unit->GetCircuitDef()->IsRoleScout() && !CRaidTask::IsHomeGround(circuit, m.pos)) {
+		return true;
+	}
 	const IFighterTask* squad = m.task;
 	if (m.cluster != nullptr) {
 		auto it = loans.find(m.unit);
