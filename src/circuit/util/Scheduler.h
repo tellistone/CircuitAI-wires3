@@ -17,6 +17,8 @@
 #include <functional>
 #include <memory>
 #include <list>
+#include <map>
+#include <vector>
 
 namespace circuit {
 
@@ -115,6 +117,21 @@ public:
 
 	int GetMaxPathThreads() const { return maxPathThreads; }
 
+	/*
+	 * Test only (behaviour.json "in_step"): background work started at frame F is applied at frame F + workFrames,
+	 * a path asked for at F is delivered at F + pathFrames, and a frame waits for any not done by then. The game
+	 * slows down instead of the AI acting on old data, and the AI's timing is the same at any game speed.
+	 */
+	void SetInStep(int workFrames, int pathFrames);
+	bool IsInStep() const { return inStep.isOn; }
+	struct SInStepStats {
+		int waits = 0;  // frames that had to wait
+		float sumMs = 0.f;
+		float maxMs = 0.f;
+	};
+	// Since the last call
+	SInStepStats TakeInStepStats();
+
 private:
 	std::weak_ptr<CScheduler> self;
 	int lastFrame;
@@ -124,6 +141,19 @@ private:
 	int numPathProcess;  // parallel PathFunc
 	Barrier barrier;
 	std::atomic<bool> isRunning;  // parallel
+
+	struct SInStep {
+		bool isOn = false;
+		int workFrames = 1;
+		int pathFrames = 1;
+	} inStep;
+	unsigned int dueSerial = 0;  // order of results that are due on the same frame
+	std::map<int, int> dueCount;  // in step: jobs not done yet, by due frame (under barrier's mutex)
+	SInStepStats inStepStats;
+	int NextDue(int frames);  // -1 while not in step
+	void DoneDue(int due);  // any thread
+	void WaitDue(int frame);
+	void ProcessInStep(int frame);
 
 	struct BaseContainer {
 		BaseContainer(const std::shared_ptr<CGameTask>& task) : task(task) {}
@@ -151,10 +181,12 @@ private:
 
 	struct WorkTask: public BaseContainer {
 		WorkTask(const std::weak_ptr<CScheduler>& scheduler, const std::shared_ptr<CGameTask>& task,
-				 const std::shared_ptr<CGameTask>& onComplete)
-			: BaseContainer(task), onComplete(onComplete), scheduler(scheduler) {}
+				 const std::shared_ptr<CGameTask>& onComplete, int due = -1, unsigned int serial = 0)
+			: BaseContainer(task), onComplete(onComplete), scheduler(scheduler), due(due), serial(serial) {}
 		std::shared_ptr<CGameTask> onComplete;
 		std::weak_ptr<CScheduler> scheduler;
+		int due;  // in step: the frame its result is applied at; -1: at once
+		unsigned int serial;
 	};
 	static CMultiQueue<WorkTask> workTasks;
 
@@ -162,18 +194,24 @@ private:
 		FinishTask(const std::shared_ptr<CGameTask>& task)
 			: BaseContainer(task) {}
 		FinishTask(const WorkTask& workTask)
-			: BaseContainer(workTask.onComplete) {}
+			: BaseContainer(workTask.onComplete), due(workTask.due), serial(workTask.serial) {}
+		int due = -1;
+		unsigned int serial = 0;
 	};
+	std::vector<FinishTask> heldFinish;  // in step: done, not due yet
 	CMultiQueue<FinishTask> finishTasks;  // onComplete
 
 	struct PathTask {
 		PathTask(const std::weak_ptr<CScheduler>& scheduler, const std::shared_ptr<IPathQuery>& query,
-				PathFunc&& task, PathedFunc&& onComplete)
-			: scheduler(scheduler), query(query), task(std::move(task)), onComplete(std::move(onComplete)) {}
+				PathFunc&& task, PathedFunc&& onComplete, int due = -1, unsigned int serial = 0)
+			: scheduler(scheduler), query(query), task(std::move(task)), onComplete(std::move(onComplete))
+			, due(due), serial(serial) {}
 		std::weak_ptr<CScheduler> scheduler;
 		std::weak_ptr<IPathQuery> query;
 		PathFunc task;
 		PathedFunc onComplete;
+		int due;
+		unsigned int serial;
 	};
 	static CMultiQueue<PathTask> pathTasks;
 
@@ -181,10 +219,13 @@ private:
 		PathedTask(PathedFunc&& func)
 			: onComplete(std::move(func)) {}
 		PathedTask(const PathTask& pathTask)
-			: query(pathTask.query), onComplete(std::move(pathTask.onComplete)) {}
+			: query(pathTask.query), onComplete(std::move(pathTask.onComplete)), due(pathTask.due), serial(pathTask.serial) {}
 		std::weak_ptr<IPathQuery> query;
 		PathedFunc onComplete;
+		int due = -1;
+		unsigned int serial = 0;
 	};
+	std::vector<PathedTask> heldPathed;  // in step: done, not due yet
 	CMultiQueue<PathedTask> pathedTasks;  // onComplete
 
 	std::vector<std::shared_ptr<CGameTask>> initTasks;

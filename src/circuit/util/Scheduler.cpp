@@ -8,6 +8,9 @@
 #include "util/Scheduler.h"
 #include "util/Utils.h"
 
+#include <algorithm>
+#include <chrono>
+
 namespace circuit {
 
 #define MAX_JOB_THREADS		4
@@ -97,6 +100,9 @@ void CScheduler::Release()
 
 	finishTasks.Clear();
 	pathedTasks.Clear();
+	heldFinish.clear();
+	heldPathed.clear();
+	dueCount.clear();  // its queued jobs were dropped above
 }
 
 void CScheduler::StartThreads()
@@ -151,16 +157,20 @@ void CScheduler::ProcessTasks(int frame)
 	}
 
 	// Process onComplete from parallel tasks
-	CMultiQueue<FinishTask>::ProcessFunction process = [](FinishTask& item) {
-		item.task->Run();
-	};
-	if (!finishTasks.PopAndProcess(process)) {  // one heavy
-		pathedTasks.PopAndProcessAll([](PathedTask& item) {  // many lite
-			std::shared_ptr<IPathQuery> query = item.query.lock();
-			if (query != nullptr) {
-				item.onComplete(query);
-			}
-		});
+	if (inStep.isOn) {
+		ProcessInStep(frame);
+	} else {
+		CMultiQueue<FinishTask>::ProcessFunction process = [](FinishTask& item) {
+			item.task->Run();
+		};
+		if (!finishTasks.PopAndProcess(process)) {  // one heavy
+			pathedTasks.PopAndProcessAll([](PathedTask& item) {  // many lite
+				std::shared_ptr<IPathQuery> query = item.query.lock();
+				if (query != nullptr) {
+					item.onComplete(query);
+				}
+			});
+		}
 	}
 
 	// Update task queues
@@ -178,13 +188,101 @@ void CScheduler::ProcessTasks(int frame)
 void CScheduler::RunParallelTask(const std::shared_ptr<CGameTask>& task, const std::shared_ptr<CGameTask>& onComplete)
 {
 	StartThreads();
-	workTasks.Push({self, task, onComplete});
+	const int due = NextDue(inStep.workFrames);
+	workTasks.Push({self, task, onComplete, due, dueSerial});
 }
 
 void CScheduler::RunPathTask(const std::shared_ptr<IPathQuery>& query, PathFunc&& task, PathedFunc&& onComplete)
 {
 	StartThreads();
-	pathTasks.Push({self, query, std::move(task), std::move(onComplete)});
+	const int due = NextDue(inStep.pathFrames);
+	pathTasks.Push({self, query, std::move(task), std::move(onComplete), due, dueSerial});
+}
+
+void CScheduler::SetInStep(int workFrames, int pathFrames)
+{
+	inStep.isOn = true;
+	inStep.workFrames = std::max(workFrames, 1);  // its result can't be applied before the next frame's ProcessTasks
+	inStep.pathFrames = std::max(pathFrames, 1);
+}
+
+CScheduler::SInStepStats CScheduler::TakeInStepStats()
+{
+	SInStepStats stats = inStepStats;
+	inStepStats = SInStepStats();
+	return stats;
+}
+
+int CScheduler::NextDue(int frames)
+{
+	++dueSerial;
+	if (!inStep.isOn) {
+		return -1;
+	}
+	const int due = std::max(lastFrame, 0) + frames;
+	barrier.NotifyOne([this, due]() { ++dueCount[due]; });
+	return due;
+}
+
+void CScheduler::DoneDue(int due)
+{
+	if (due < 0) {
+		return;
+	}
+	barrier.NotifyOne([this, due]() {
+		auto it = dueCount.find(due);
+		if ((it != dueCount.end()) && (--it->second <= 0)) {
+			dueCount.erase(it);
+		}
+	});
+}
+
+void CScheduler::WaitDue(int frame)
+{
+	auto isDone = [this, frame]() { return dueCount.empty() || (dueCount.begin()->first > frame); };
+	bool isReady;
+	barrier.NotifyOne([&isReady, &isDone]() { isReady = isDone(); });  // read under the lock
+	if (isReady) {
+		return;
+	}
+	const auto t0 = std::chrono::steady_clock::now();
+	barrier.Wait(isDone);
+	const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	++inStepStats.waits;
+	inStepStats.sumMs += ms;
+	inStepStats.maxMs = std::max(inStepStats.maxMs, ms);
+}
+
+void CScheduler::ProcessInStep(int frame)
+{
+	WaitDue(frame);  // every job due by this frame has its result queued now
+
+	finishTasks.PopAndProcessAll([this](FinishTask& item) { heldFinish.push_back(item); });
+	pathedTasks.PopAndProcessAll([this](PathedTask& item) { heldPathed.push_back(item); });
+
+	// Due ones in the order they were asked for, whichever thread finished first
+	auto isLate = [frame](const auto& item) { return item.due > frame; };
+	auto byOrder = [](const auto& a, const auto& b) { return a.serial < b.serial; };
+
+	auto itF = std::stable_partition(heldFinish.begin(), heldFinish.end(), isLate);
+	std::vector<FinishTask> finish(std::make_move_iterator(itF), std::make_move_iterator(heldFinish.end()));
+	heldFinish.erase(itF, heldFinish.end());
+	std::sort(finish.begin(), finish.end(), byOrder);
+
+	auto itP = std::stable_partition(heldPathed.begin(), heldPathed.end(), isLate);
+	std::vector<PathedTask> pathed(std::make_move_iterator(itP), std::make_move_iterator(heldPathed.end()));
+	heldPathed.erase(itP, heldPathed.end());
+	std::sort(pathed.begin(), pathed.end(), byOrder);
+
+	for (FinishTask& item : finish) {
+		item.task->Run();
+	}
+	for (PathedTask& item : pathed) {
+		std::shared_ptr<IPathQuery> query = item.query.lock();
+		if (query != nullptr) {
+			item.onComplete(query);
+		}
+	}
 }
 
 void CScheduler::RemoveTask(const std::shared_ptr<CGameTask>& task)
@@ -213,6 +311,7 @@ void CScheduler::WorkerThread()
 				}
 
 			}
+			scheduler->DoneDue(container.due);  // after its result is queued
 			scheduler->barrier.NotifyOne([scheduler]() { scheduler->isWorkProcess = false; });
 		}
 	}
@@ -223,12 +322,13 @@ void CScheduler::PatherThread(int num)
 	while (workerRunning.load()) {
 		PathTask container = pathTasks.Pop();
 
-		std::shared_ptr<IPathQuery> query = container.query.lock();
-		if (query == nullptr) {
-			continue;
-		}
 		std::shared_ptr<CScheduler> scheduler = container.scheduler.lock();
 		if (scheduler == nullptr) {
+			continue;
+		}
+		std::shared_ptr<IPathQuery> query = container.query.lock();
+		if (query == nullptr) {
+			scheduler->DoneDue(container.due);  // dropped: nothing to wait for
 			continue;
 		}
 
@@ -241,6 +341,7 @@ void CScheduler::PatherThread(int num)
 			}
 
 		}
+		scheduler->DoneDue(container.due);
 		scheduler->barrier.NotifyOne([scheduler]() { scheduler->numPathProcess--; });
 	}
 }
