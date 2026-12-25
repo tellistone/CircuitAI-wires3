@@ -34,7 +34,7 @@ class CFootprintGrid;
 struct STerrainMapMobileType;
 
 /*
- * The armed ground enemies in sight around a runner at pos, each heading for wherever it runs
+ * The mobile enemies in sight around a runner at pos that can fire at ground units, each heading for wherever it runs
  */
 class CFleeChasers {
 public:

@@ -4519,7 +4519,7 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	return best;
 }
 
-AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed) const
+AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed, const AIFloat3& run) const
 {
 	AIFloat3 best = -RgtVector;
 	if (!isFleeToMex) {
@@ -4533,18 +4533,22 @@ AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed) const
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		if ((edef == nullptr) || !edef->IsMex()) {
+		if ((edef == nullptr) || !edef->IsMex() || enemy->IsHidden()) {
 			continue;
 		}
 		const AIFloat3& ePos = enemy->GetPos();
 		const float sqDist = pos.SqDistance2D(ePos);
-		if ((sqDist < SQUARE(CFleeChasers::MIN_RUN)) || (sqDist >= minSqDist) || (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN)
-			|| (chasers.GetLead(ePos) <= 0.f))
+		const bool isRun = utils::is_valid(run) && (ePos.SqDistance2D(run) < SQUARE(SQUARE_SIZE * 16));
+		if ((sqDist < SQUARE(CFleeChasers::MIN_RUN * (isRun ? 0.5f : 1.f))) || (!isRun && (sqDist >= minSqDist))
+			|| (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN) || (chasers.GetLead(ePos) <= 0.f))
 		{
 			continue;
 		}
 		const AIFloat3 p = terrainMgr->GetMovePosition(unit->GetArea(), ePos);
 		if (utils::is_valid(p) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			if (isRun) {
+				return p;
+			}
 			minSqDist = sqDist;
 			best = p;
 		}
