@@ -532,20 +532,23 @@ bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 	if (!militaryMgr->HasScoutStints()) {
 		return false;
 	}
-	static std::vector<std::pair<CCircuitUnit*, bool>> leaving;  // its stint is over: no danger; NOTE: micro-opt
+	static std::vector<std::pair<CCircuitUnit*, bool>> leaving;  // in danger; NOTE: micro-opt
 	leaving.clear();
 	// A set piece's group keeps its scouts until it lets the group go (it waits at its point with no target)
 	const bool isIdle = !IsInSetPiece() && (target == nullptr) && (frame >= fleeFrame);
 	for (CCircuitUnit* unit : units) {
 		const int endFrame = militaryMgr->GetScoutStintEnd(unit);
-		const bool isOver = isIdle && (frame >= endFrame);
-		if ((endFrame >= 0) && (isInDanger || isOver || IsStintWarned(unit, frame))) {
-			leaving.push_back({unit, !isInDanger && isOver});
+		if (endFrame < 0) {
+			continue;
+		}
+		const bool isWarned = isInDanger || IsStintWarned(unit, frame);
+		if (isWarned || (isIdle && (frame >= endFrame))) {
+			leaving.push_back({unit, isWarned});
 		}
 	}
-	for (const auto& [unit, isOver] : leaving) {
+	for (const auto& [unit, isWarned] : leaving) {
 		CScoutTask* task = static_cast<CScoutTask*>(militaryMgr->EnqueueTask(FightType::SCOUT));
-		if (!isOver) {
+		if (isWarned) {
 			task->DelayRaidStint();  // its flee runs first: no stint straight back into the danger
 		}
 		manager->AssignTask(unit, task);  // RemoveAssignee ends the stint; the last unit leaving aborts us

@@ -37,7 +37,8 @@ struct STerrainMapMobileType;
 
 /*
  * The enemies around a runner at pos that can fire at ground units: the mobile ones in sight, each heading for wherever
- * it runs, and the turrets we know of. headStart (seconds): the chasers move this long before we do (our turn round);
+ * it runs, and the turrets we know of. Aircraft can't be outrun, so they count only against a far goal (GetLead): the
+ * threat map has them where they are. headStart (seconds): the chasers move this long before we do (our turn round);
  * with one, those lost from sight and radar in the last MEMORY_SEC count too, as far on as they can be by now
  */
 class CFleeChasers {
@@ -49,6 +50,9 @@ public:
 	// too in a turret's range, or nearer to a turret that has us in range already
 	// maxSpeed (elmos per second): faster chasers count at this
 	float GetLeadAt(const springai::AIFloat3& p, float sec, float maxSpeed = std::numeric_limits<float>::max()) const;
+	// Being there then costs: 1 for each enemy that gets us, and 1 more for each RUN_LEAD it is ahead. Added up, so that
+	// one we can't get away from (artillery) doesn't hide the others
+	float GetFireAt(const springai::AIFloat3& p, float sec, float maxSpeed) const;
 	// The least on the straight run to p: MIN_RUN into it (so never past a chaser on the way to a far p) and at its end,
 	// and where it comes nearest to a turret
 	float GetLead(const springai::AIFloat3& p) const;
@@ -59,12 +63,13 @@ public:
 		float range;
 		float speed;  // elmos per second
 	};
-	const std::vector<SChaser>& GetMobile() const { return chasers; }
+	const std::vector<SChaser>& GetMobile() const { return chasers; }  // on the ground
 
 private:
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
 	static constexpr float MEMORY_SEC = 3.f;
 	std::vector<SChaser> chasers;
+	std::vector<SChaser> aircraft;
 	std::vector<SChaser> turrets;
 	springai::AIFloat3 pos;
 	float speed;
@@ -175,17 +180,16 @@ public:
 	float GetReach(CEnemyInfo* enemy, float y) const;
 
 	// scout_warn_sec: can a mobile enemy of at least minThreat (x its raid_thr_mod: more than the scout can take, as
-	// everywhere scouts judge threat) fire at it that soon
-	// (CanFireSoon)? Further out than the threat map draws it when they close on each other. A scout that flies or is a
-	// mobile bomb: never
+	// everywhere scouts judge threat) fire at it that soon (CanFireSoon)? Further out than the threat map draws it when
+	// they close on each other. No enemy aircraft; a scout that flies or is a mobile bomb: never
 	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft
 	float GetLateThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// The scout's run from its chasers: the way itself is searched, so every step of it is judged by where they can be by
 	// the time it is there, slow climbs counted (GetLeadAt), and by the danger there now. It ends at least MIN_RUN away
-	// (when there is such a way), with the most lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the run it is on (kept unless another is clearly
-	// better), or invalid. False: no way out
+	// (when there is such a way), with the most lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the
+	// run it is on (kept unless another is clearly better), or invalid. False: no way out
 	bool FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& aim,
 			const springai::AIFloat3& oldEnd, const std::function<bool (const springai::AIFloat3&)>& isDanger, F3Vec& outWay);
 	// Every now and then: drops what is no longer used

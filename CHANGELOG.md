@@ -13,7 +13,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   the Glaive's threat range gives. A run that goes into a known turret's range, or nearer to one that has us in range
   already, is ruled out (for scouts: a last resort), and a scout plans its run again twice a second (once before).
   Scouts have their own rule instead of the discount (`tasks` has no "scout" now, and `scout_ring` is gone): a scout
-  flees from the mobile enemies too strong for it (threat x `raid_thr_mod`, as it picks its targets) that can fire at it
+  flees from the mobile ground enemies too strong for it (threat x `raid_thr_mod`, as it picks its targets) that can fire at it
   within `scout_warn_sec` (new, shipped and default 1.5), coming at full speed after the turn they must make first, round
   terrain and structures, while the scout moves on as it does.
   Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies can be

@@ -86,7 +86,8 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 		} else if (enemy->IsRecentlySeen(frame, memory)) {
 			const float unseenSec = enemy->IsInRadarOrLOS() ? 0.f
 					: static_cast<float>(frame - enemy->GetData()->GetLastSeen()) / FRAMES_PER_SEC;
-			chasers.push_back({enemy, enemy->GetPos(), reach + edef->GetSpeed() * unseenSec, edef->GetSpeed()});
+			(edef->IsAbleToFly() ? aircraft : chasers).push_back(
+					{enemy, enemy->GetPos(), reach + edef->GetSpeed() * unseenSec, edef->GetSpeed()});
 		}
 	}
 }
@@ -103,6 +104,19 @@ float CFleeChasers::GetLeadAt(const AIFloat3& p, float sec, float maxSpeed) cons
 	return lead;
 }
 
+float CFleeChasers::GetFireAt(const AIFloat3& p, float sec, float maxSpeed) const
+{
+	float fire = 0.f;
+	auto add = [&fire](float lead) { fire += (lead <= 0.f) ? 1.f - lead / CFleeReach::RUN_LEAD : 0.f; };
+	for (const SChaser& c : chasers) {
+		add(p.distance2D(c.pos) - c.range - (sec + headStart) * std::min(c.speed, maxSpeed));
+	}
+	for (const SChaser& t : turrets) {
+		add(p.distance2D(t.pos) - std::min(t.range, pos.distance2D(t.pos) - 1.f));
+	}
+	return fire;
+}
+
 float CFleeChasers::GetLead(const AIFloat3& p) const
 {
 	const float run = pos.distance2D(p);
@@ -110,6 +124,9 @@ float CFleeChasers::GetLead(const AIFloat3& p) const
 	float lead = GetLeadAt(p, run / speed);
 	if (run > MIN_RUN) {
 		lead = std::min(lead, GetLeadAt(pos + way * (MIN_RUN / run), MIN_RUN / speed));
+	}
+	for (const SChaser& a : aircraft) {
+		lead = std::min(lead, p.distance2D(a.pos) - a.range - (run / speed + headStart) * a.speed);
 	}
 	for (const SChaser& t : turrets) {
 		// The nearest the way comes to it
@@ -137,11 +154,8 @@ bool CFleeReach::CanFireSoon(const CFleeChasers::SChaser& c, CCircuitUnit* unit,
 	if ((gap > 0.f) && (gap >= speed * sec)) {
 		return false;
 	}
-	if ((gap <= 0.f) || c.enemy->GetCircuitDef()->IsAbleToFly()) {
-		return true;
-	}
-	return (gap / speed + GetTurnCredit(c.enemy, cache, pos, speed, gap, frame) < sec)
-		&& (GetTerrainSec(c.enemy, unit, radius, speed, frame) < sec);  // -1: nothing in its way
+	return (gap <= 0.f) || ((gap / speed + GetTurnCredit(c.enemy, cache, pos, speed, gap, frame) < sec)
+			&& (GetTerrainSec(c.enemy, unit, radius, speed, frame) < sec));  // -1: nothing in its way
 }
 
 bool CFleeReach::IsScoutDanger(CCircuitUnit* unit, const AIFloat3& pos, float minThreat)
@@ -376,13 +390,13 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 		const std::function<bool (const AIFloat3&)>& isDanger, F3Vec& outWay)
 {
 	// Dijkstra over the threat map's squares around us, each edge walked on the footprint grid. A square where they get us
-	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length more, twice that where they are
-	// RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be.
+	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length more for each of them, twice that
+	// for one RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be.
 	// A faster enemy counts as keeping pace: nobody outruns it, and it must not hide the ones we can
 	struct SNode {
 		float cost = std::numeric_limits<float>::max();
 		float len = 0.f;  // elmos walked, climbing counted as the way that takes as long on level ground
-		float caught = 0.f;  // of them, where they get us, more the further they are ahead
+		float caught = 0.f;  // of them, where they get us, for each of them and more the further it is ahead
 		int from = -1;
 		bool isClosed = false;
 	};
@@ -424,7 +438,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			{
 				return -1.f;
 			}
-			leg += step * (1.f + ((slopeMod > 0.f) ? slopeMod * grid->GetClimb(nx - dx, nz - dz, nx, nz) : 0.f));
+			leg += step * (1.f + ((slopeMod > 0.f) ? slopeMod * grid->GetClimb(nx - dx, nz - dz, nx, nz, mt) : 0.f));
 		}
 		return leg;
 	};
@@ -452,7 +466,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			const AIFloat3 p = getPos(i);
 			const bool isRun = n.len >= CFleeChasers::MIN_RUN;
 			const bool isOld = utils::is_valid(oldEnd) && (p.SqDistance2D(oldEnd) < SQUARE(SIZE * 1.5f));
-			const float score = std::min(chasers.GetLeadAt(p, n.len / speed, speed), RUN_LEAD) - n.caught
+			const float score = utils::clamp(chasers.GetLeadAt(p, n.len / speed, speed), 0.f, RUN_LEAD) - n.caught
 					- p.distance2D(aim) * RUN_AIM_SHARE + (isOld ? SIZE : 0.f);
 			if ((best < 0) || (isRun && !isBestRun) || ((isRun == isBestRun) && (score > bestScore))) {
 				best = i;
@@ -474,8 +488,8 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 				continue;
 			}
 			const AIFloat3 p = getPos(to);
-			const float lead = chasers.GetLeadAt(p, (n.len + leg) / speed, speed);
-			const float caught = ((lead <= 0.f) || isDanger(p)) ? leg * (1.f + std::max(0.f, -lead) / RUN_LEAD) : 0.f;
+			const float fire = chasers.GetFireAt(p, (n.len + leg) / speed, speed);
+			const float caught = leg * ((fire > 0.f) ? fire : isDanger(p) ? 1.f : 0.f);
 			const float cost = n.cost + leg + caught * RUN_CAUGHT_COST;
 			if (cost < nodes[to].cost) {
 				nodes[to].cost = cost;
