@@ -890,7 +890,7 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame
 	return fleeReach->IsOn() ? isDanger : true;
 }
 
-void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
+void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame, bool isCapped)
 {
 	lastFleeFrame = frame;
 	CCircuitAI* circuit = manager->GetCircuit();
@@ -917,13 +917,13 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 			&& (fleeState != nullptr) && fleeState->IsHolding();
 	const float speed = std::max(unit->GetCircuitDef()->GetSpeed(), 1.f);
 	const CFleeChasers chasers(circuit, pos, speed);
-	// Keep to the run while its end is still good: a new one each time makes the scout weave
-	if (utils::is_valid(fleePos) && unit->GetTravelAct()->IsActive()
+	// Keep to the run while its end is still good (a new one each time makes the scout weave), on a fresh route: a turret
+	// may have come into view on the old one
+	if (isCapped && utils::is_valid(fleePos) && unit->GetTravelAct()->IsActive()
 		&& (pos.SqDistance2D(fleePos) >= SQUARE(CFleeChasers::MIN_RUN * 0.5f))
 		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (chasers.GetLead(fleePos) > 0.f))
 	{
-		unit->GetTravelAct()->ResetUpdateTimer();  // its next steps now, as in ActivatePath
-		unit->Update(circuit);
+		RunFleeQuery(unit, pos, {fleePos}, isCapped);
 		return;
 	}
 	AIFloat3 leadSpot = -RgtVector;
@@ -950,7 +950,7 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 			leastSpot = p;
 		}
 	}
-	const AIFloat3 mexPos = circuit->GetMilitaryManager()->GetFleeMex(unit, speed);
+	const AIFloat3 mexPos = isCapped ? circuit->GetMilitaryManager()->GetFleeMex(unit, speed) : AIFloat3(-RgtVector);
 	if (utils::is_valid(mexPos)) {
 		clearSpots.assign(1, mexPos);  // quota.flee_to_mex: the best run is the next raid
 	}
@@ -967,22 +967,36 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 		clearSpots.push_back(leastSpot);
 	}
 
-	// Least-threat route (no cap: we stand in danger, every route starts in it) to whichever spot is cheapest to reach.
-	// No route (unreachable): nothing to do, the next re-plan tries again
+	RunFleeQuery(unit, pos, clearSpots, isCapped);
+}
+
+void CScoutTask::RunFleeQuery(CCircuitUnit* unit, const AIFloat3& pos, const F3Vec& spots, bool isCapped)
+{
+	// Least-threat route to whichever spot is cheapest to reach. We stand in danger, so isCapped is no more danger than
+	// here (or than a scout takes): never through a turret's range to get away from a raider. No such route: the spots
+	// around, through whatever is least. No route at all (unreachable): the next re-plan tries again
+	CCircuitAI* circuit = manager->GetCircuit();
+	CThreatMap* threatMap = circuit->GetThreatMap();
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathMultiQuery(
-			unit, circuit->GetThreatMap(), frame,
-			pos, pathfinder->GetSquareSize(), clearSpots);
+			unit, threatMap, circuit->GetLastFrame(),
+			pos, pathfinder->GetSquareSize(), spots, nullptr,
+			isCapped ? std::max(threatMap->GetThreatAt(unit, pos), GetPathThreatCap(unit)) : std::numeric_limits<float>::max());
 	pathQueries[unit] = query;
 	query->HoldTask(this);
 
-	pathfinder->RunQuery(query, [this](const IPathQuery* query) {
-		if (this->IsQueryAlive(query)) {
-			const std::shared_ptr<PathInfo>& pPath = static_cast<const CQueryPathMulti*>(query)->GetPathInfo();
-			if (!pPath->posPath.empty()) {
-				this->ActivatePath(query->GetUnit(), pPath, -1, false);
-				fleePos = pPath->posPath.back();
-			}
+	pathfinder->RunQuery(query, [this, isCapped](const IPathQuery* query) {
+		if (!this->IsQueryAlive(query)) {
+			return;
+		}
+		CCircuitUnit* unit = query->GetUnit();
+		const std::shared_ptr<PathInfo>& pPath = static_cast<const CQueryPathMulti*>(query)->GetPathInfo();
+		if (!pPath->posPath.empty()) {
+			this->ActivatePath(unit, pPath, -1, false);
+			fleePos = pPath->posPath.back();
+		} else if (isCapped) {
+			const int frame = this->manager->GetCircuit()->GetLastFrame();
+			this->Flee(unit, unit->GetPos(frame), frame, false);
 		}
 	});
 }

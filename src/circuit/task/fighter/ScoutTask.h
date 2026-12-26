@@ -93,7 +93,9 @@ private:
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
 	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
 	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
-	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	// isCapped: along a route no more dangerous than here; false: the second try, to the spots around through any danger
+	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame, bool isCapped = true);
+	void RunFleeQuery(CCircuitUnit* unit, const springai::AIFloat3& pos, const F3Vec& spots, bool isCapped);
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
 
