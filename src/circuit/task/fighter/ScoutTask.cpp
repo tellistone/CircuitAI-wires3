@@ -838,21 +838,66 @@ bool CScoutTask::PollFlee(int frame)
 	if ((fleeReach == nullptr) || units.empty()) {
 		return false;
 	}
+	CCircuitUnit* unit = *units.begin();
+	if (unit->IsForceUpdate(frame)) {  // OnSuddenThreat: it stands waiting for this
+		lastTouched = -THREAT_UPDATE_RATE;
+		return true;
+	}
 	SFleeState& fs = UseFleeState();
 	if (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)) {
 		return false;
 	}
 	fs.pollFrame = frame;
 	fleeReach->AddPoll();
-	CCircuitUnit* unit = *units.begin();
 	if ((unit->Blocker() != nullptr) || IsCloakRoute(unit)) {
 		return false;  // as Execute and CheckFlee
 	}
 	const AIFloat3& pos = unit->GetPos(frame);
 	if (IsFleeDanger(unit, pos, frame)) {
 		CheckFlee(unit, pos, frame);  // the same check again (cached this frame): starts the flee, or keeps it on course
+		return false;  // no Update needed
 	}
-	return false;  // no Update needed
+	return !IsFleeing(frame) && isPathCapped && unit->GetTravelAct()->IsActive() && IsPathUnsafe(unit);  // NeedRepath
+}
+
+void CScoutTask::OnSuddenThreat(const CCircuitDef* edef, const AIFloat3& pos, int frame)
+{
+	CCircuitUnit* unit = units.empty() ? nullptr : *units.begin();
+	if ((unit == nullptr) || (unit->Blocker() != nullptr) || IsCloakRoute(unit)) {
+		return;
+	}
+	if (IsFleeing(frame)) {
+		lastFleeFrame = -FRAMES_PER_SEC;  // pursued: never stop, plan the run again at the next poll
+		return;
+	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	const auto rangeType = unit->GetCircuitDef()->IsAbleToFly() ? CCircuitDef::RangeType::AIR : CCircuitDef::RangeType::LAND;
+	const float range = edef->GetMaxRange(rangeType);
+	auto isReached = [&pos, sqReach = SQUARE(range + DEFAULT_SLACK)](const AIFloat3& p) {
+		return utils::is_valid(p) && (p.SqDistance2D(pos) < sqReach);
+	};
+	ITravelAction* travelAct = unit->GetTravelAct();
+	const std::shared_ptr<PathInfo>& pPath = travelAct->GetPath();
+	const bool isGoal = isReached(position);
+	const bool isPath = travelAct->IsActive() && (pPath != nullptr)
+			&& std::any_of(pPath->posPath.begin(), pPath->posPath.end(), isReached);
+	if ((range <= 0.f) || (!isGoal && !isPath)) {
+		return;
+	}
+	if (isGoal) {
+		circuit->GetMilitaryManager()->BlockScoutSpot(position, FRAMES_PER_SEC * 10);
+		position = -RgtVector;
+		SetTarget(nullptr);
+	}
+	pathQueries.erase(unit);  // a path in flight doesn't know of it either
+	travelAct->StateWait();
+	TRY_UNIT(circuit, unit,
+		unit->GetUnit()->Stop();
+	)
+	holdUntil = frame + THREAT_UPDATE_RATE;  // once it is on the threat map
+	unit->ForceUpdate(holdUntil);
+	circuit->DLOG("SCOUT %s %i stops: %s seen in its way", unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(),
+			edef->GetDef()->GetName());
 }
 
 bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos, int frame)

@@ -41,7 +41,7 @@ public:
 	// The group led by unit (or the unit alone) and ours together keep all speeds within quota.attack_merge.speed_ratio
 	bool IsSpeedSpreadOk(CCircuitUnit* unit) const;
 	virtual bool IsFleeing(int frame) const override { return frame < fleeFrame; }  // running from an escape
-	// quota.flee_reach: the poll's check of a group holding a discount (IFighterTask::PollFlee)
+	// quota.flee_reach: the poll's check of the group (IFighterTask::PollFlee)
 	virtual bool PollFlee(int frame) override;
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our units fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {

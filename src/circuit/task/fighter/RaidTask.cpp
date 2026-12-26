@@ -1601,14 +1601,12 @@ bool CRaidTask::IsFleeDanger(int frame, float fleeShare)
 
 bool CRaidTask::PollFlee(int frame)
 {
-	if ((fleeState == nullptr) || (leader == nullptr) || units.empty() || (frame < fleeFrame)) {
+	CFleeReach* fleeReach = GetActiveFleeReach();
+	if ((fleeReach == nullptr) || (leader == nullptr) || units.empty() || (frame < fleeFrame)) {
 		return false;
 	}
-	SFleeState& fs = *fleeState;
-	CFleeReach* fleeReach = GetActiveFleeReach();
-	if ((fleeReach == nullptr) || (!fs.IsHolding() && !fs.isForce)
-		|| (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)))
-	{
+	SFleeState& fs = UseFleeState();
+	if (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)) {
 		return false;
 	}
 	fs.pollFrame = frame;

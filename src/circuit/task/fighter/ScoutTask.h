@@ -34,8 +34,12 @@ public:
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
 	// quota.flee_reach: a scout checks its danger every poll_frames, and flees at once: its own checks come only with
-	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives
+	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives.
+	// True (Update runs) when its path ahead turned dangerous, or a turret it stopped for is on the threat map
 	virtual bool PollFlee(int frame) override;
+	// A turret seen for the first time (CMilitaryManager::ReactSuddenThreat) at pos: a scout on its way into its range
+	// stops, until the turret is on the threat map and it can plan round it; a fleeing one plans its run again
+	void OnSuddenThreat(const CCircuitDef* edef, const springai::AIFloat3& pos, int frame);
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our scout fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {
 		int& held = heldTargets[id];

@@ -5575,6 +5575,11 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 			static_cast<ISquadTask*>(task)->OnSuddenThreat(edef, enemy->GetPos(), frame);
 		}
 	}
+	if (!enemy->IsBeingBuilt()) {
+		for (IFighterTask* task : GetTasks(IFighterTask::FightType::SCOUT)) {
+			static_cast<CScoutTask*>(task)->OnSuddenThreat(edef, enemy->GetPos(), frame);
+		}
+	}
 }
 
 void CMilitaryManager::NoteEnemyKilled(const CEnemyInfo* enemy, int attackerId)
@@ -5997,11 +6002,7 @@ void CMilitaryManager::UpdateFleeReach()
 	static std::vector<IFighterTask*> polled;  // NOTE: micro-opt; Update may change the task sets
 	polled.clear();
 	auto poll = [this](IFighterTask* task) {
-		const SFleeState* fleeState = task->GetFleeState();
-		if (((task->GetFightType() == IFighterTask::FightType::SCOUT)
-				|| ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)))
-			&& !clusterPlanner->IsPaused(task))  // quota.cluster: walking in to a cluster, the planner orders it
-		{
+		if (!clusterPlanner->IsPaused(task)) {  // quota.cluster: walking in to a cluster, the planner orders it
 			polled.push_back(task);
 		}
 	};

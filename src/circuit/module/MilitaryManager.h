@@ -785,7 +785,8 @@ public:
 	// quota.attack_balance outcome log counts it for the fight the unit is in
 	void NoteEnemyKilled(const CEnemyInfo* enemy, int attackerId);
 	// A turret seen for the first time (CCircuitAI::EnemyEnterLOS): attack and raid groups within its reach + their path
-	// look-ahead re-plan at the next threat-map update and get the flee grace for a while (ISquadTask::OnSuddenThreat)
+	// look-ahead re-plan at the next threat-map update and get the flee grace for a while (ISquadTask::OnSuddenThreat);
+	// scouts on their way into its range stop until then (CScoutTask::OnSuddenThreat)
 	void ReactSuddenThreat(CEnemyInfo* enemy);
 
 private:
@@ -797,8 +798,8 @@ private:
 	void Watchdog();
 	void UpdateIdle();
 	void UpdateFight();
-	// quota.flee_reach: every frame; scouts, and raid and raid defence groups holding a discount, check their danger
-	// every poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
+	// quota.flee_reach: every frame, scouts, raid and raid defence groups check their danger every poll_frames; when it
+	// turns on, they flee at once (IFighterTask::PollFlee)
 	void UpdateFleeReach();
 	void UpdateClusters();  // quota.cluster, every frame (CClusterPlanner::Update)
 	void UpdateCaptureHide();
