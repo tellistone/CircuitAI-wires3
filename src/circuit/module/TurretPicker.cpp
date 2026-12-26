@@ -479,10 +479,6 @@ std::vector<CCircuitDef*> CTurretPicker::GetDefs(const STurretOrder& order, cons
 	return defs;
 }
 
-/*
- * Everything a spot within radius of centre could count, and the buildings both influence rules read. Targets are
- * halved here for each tower (ours and allies', queued too) already covering them, skipTower's left out
- */
 float CTurretPicker::CapChoke(float metal) const
 {
 	return (config.chokeCap > 0.f) ? std::min(metal, config.chokeCap) : metal;
@@ -505,13 +501,15 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 	 * choke defence waits. Once a frame
 	 */
 	const int frame = circuit->GetLastFrame();
-	if (frame == chokeWorthFrame) {
+	CChokeMap* chokeMap = circuit->GetChokeMap();
+	// A graph rebuild (or a line update) within the frame bumps the version: the choke indices may have changed
+	if ((frame == chokeWorthFrame) && (chokeMap->GetVersion() == chokeWorthVersion)) {
 		return chokeWorths;
 	}
 	chokeWorthFrame = frame;
+	chokeWorthVersion = chokeMap->GetVersion();
 	std::map<int, SChokeWorth>& worth = chokeWorths;  // choke -> C before the cap
 	worth.clear();
-	CChokeMap* chokeMap = circuit->GetChokeMap();
 	if (!chokeMap->IsReady()) {
 		return chokeWorths;
 	}
@@ -620,6 +618,10 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 	return chokeWorths;
 }
 
+/*
+ * Everything a spot within radius of centre could count, and the buildings both influence rules read. Targets are
+ * halved here for each tower (ours and allies', queued too) already covering them, skipTower's left out
+ */
 CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radius, float maxRange,
 		const AIFloat3& skipTower, bool isTraffic) const
 {

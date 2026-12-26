@@ -310,6 +310,7 @@ private:
 	SLast last;
 	mutable std::map<int, SChokeWorth> chokeWorths;  // GetChokeWorths, this frame's
 	mutable int chokeWorthFrame = -1;
+	mutable int chokeWorthVersion = -1;
 };
 
 } // namespace circuit
