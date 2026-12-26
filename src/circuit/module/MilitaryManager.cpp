@@ -5564,7 +5564,7 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 	CCircuitDef* edef = enemy->GetCircuitDef();
 	// Turrets only: they are sudden once (first seen). A mobile enemy is sudden again at each return to LOS out of
 	// radar, which at the edge of LOS can be several times a second
-	if ((edef == nullptr) || edef->IsMobile() || !enemy->IsAttacker()) {
+	if ((edef == nullptr) || edef->IsMobile() || !enemy->IsAttacker() || enemy->IsHidden()) {  // hidden: ignored (a mine)
 		return;
 	}
 	const int frame = circuit->GetLastFrame();
@@ -5575,10 +5575,8 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 			static_cast<ISquadTask*>(task)->OnSuddenThreat(edef, enemy->GetPos(), frame);
 		}
 	}
-	if (!enemy->IsBeingBuilt()) {
-		for (IFighterTask* task : GetTasks(IFighterTask::FightType::SCOUT)) {
-			static_cast<CScoutTask*>(task)->OnSuddenThreat(edef, enemy->GetPos(), frame);
-		}
+	for (IFighterTask* task : GetTasks(IFighterTask::FightType::SCOUT)) {
+		static_cast<CScoutTask*>(task)->OnSuddenThreat(enemy, frame);
 	}
 }
 

@@ -37,9 +37,9 @@ public:
 	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives.
 	// True (Update runs) when its path ahead turned dangerous, or a turret it stopped for is on the threat map
 	virtual bool PollFlee(int frame) override;
-	// A turret seen for the first time (CMilitaryManager::ReactSuddenThreat) at pos: a scout on its way into its range
-	// stops, until the turret is on the threat map and it can plan round it; a fleeing one plans its run again
-	void OnSuddenThreat(const CCircuitDef* edef, const springai::AIFloat3& pos, int frame);
+	// A turret seen for the first time (CMilitaryManager::ReactSuddenThreat): a scout on its way into its range stops,
+	// until the turret is on the threat map and it can plan round it; one fleeing, or in its range already, runs at once
+	void OnSuddenThreat(const CEnemyInfo* turret, int frame);
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our scout fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {
 		int& held = heldTargets[id];
@@ -98,6 +98,7 @@ private:
 	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
 	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	void DropGoal(CCircuitUnit* unit);  // danger there or on the way: gives up its spot (blocked for a while) or target
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
 
