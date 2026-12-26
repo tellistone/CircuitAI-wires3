@@ -484,11 +484,15 @@ float IFighterTask::GetOwnThreatAt(CCircuitUnit* unit, const AIFloat3& pos) cons
 	if ((edef == nullptr) || edef->IsAbleToFly()) {
 		return 0.f;
 	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	if (circuit->GetMilitaryManager()->GetRaidDefence()->IsRiotFreeEnemy(unit, target->GetId())) {
+		return 0.f;  // already taken off (GetRiotFreeThreatAt)
+	}
 	const float reach = GetEnemyReach(unit, target);
 	if ((reach <= 0.f) || (pos.SqDistance2D(target->GetFightPos()) <= SQUARE(reach + GetReachMargin(target)))) {
 		return 0.f;  // in its reach, or that isn't known
 	}
-	return manager->GetCircuit()->GetThreatMap()->GetDrawnThreatAt(unit, target->GetId(), pos);
+	return circuit->GetThreatMap()->GetDrawnThreatAt(unit, target->GetId(), pos);
 }
 
 void IFighterTask::NoteFireBand(int frame)

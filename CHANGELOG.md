@@ -7,6 +7,25 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
+  shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
+  target, our units keep outside its range plus a second of its speed, and are moved out again within half a second when
+  it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
+  a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
+  With `own_threat`, a spot out of the target's reach no longer counts the target's own threat, which the threat map
+  draws past its real range. The `FIRE_BAND` line each minute (debug_log) says how long units were in the target's range.
+
+- **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
+  `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the
+  enemy gets to before them, they don't retreat to such ground while there is another place, and with nothing to attack
+  they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each minute (debug_log).
+
+- **Attack groups prefer targets they can fight before the enemy's help arrives (behaviour.json `quota.attack_window`,
+  new, shipped true, missing = false).** For each target, the time between our arrival and the moment the enemy threat
+  that can get there matches ours, along both sides' real routes. A target with too little time for the fight ranks as up
+  to twice as far away; none ranks nearer than it did. Needs `quota.arrival_map`. Logged as `WINDOW` each minute
+  (debug_log), with metal lost and killed by the time the fight had.
+
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
   with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't
