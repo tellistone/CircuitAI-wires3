@@ -255,8 +255,8 @@ template<typename F>
 void CSetPiece::ForEachJoiner(int frame, F&& fn) const
 {
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	for (IFighterTask::FightType type : {IFighterTask::FightType::ATTACK, IFighterTask::FightType::RAID,
-		IFighterTask::FightType::AH, IFighterTask::FightType::DEFEND})
+	for (IFighterTask::FightType type : {IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP,
+		IFighterTask::FightType::RAID, IFighterTask::FightType::AH, IFighterTask::FightType::DEFEND})
 	{
 		for (IFighterTask* t : militaryMgr->GetTasks(type)) {
 			ISquadTask* task = static_cast<ISquadTask*>(t);

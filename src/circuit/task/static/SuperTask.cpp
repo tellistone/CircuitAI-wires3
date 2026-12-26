@@ -86,8 +86,9 @@ void CSuperTask::Update()
 	const float sqAoe = SQUARE(cdef->GetAoe() * 1.25f);
 	float cost = 0.f;
 	int groupIdx = -1;
-	const std::array<const std::set<IFighterTask*>*, 3> avoidTasks = {  // NOTE: ISquadTask only
+	const std::array<const std::set<IFighterTask*>*, 4> avoidTasks = {  // NOTE: ISquadTask only
 		&militaryMgr->GetTasks(IFighterTask::FightType::ATTACK),
+		&militaryMgr->GetTasks(IFighterTask::FightType::GUNSHIP),
 		&militaryMgr->GetTasks(IFighterTask::FightType::AH),
 		&militaryMgr->GetTasks(IFighterTask::FightType::AA),
 	};

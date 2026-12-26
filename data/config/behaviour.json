@@ -313,7 +313,7 @@
 		"scout":  [1.00, 1.00],
 		"attack": [0.85, 0.85],
 		"defence": [0.85, 0.85],  // [<min>, <max>] group size calculation of defence task (not distance based)
-		// [<fraction of map diagonal from base>, <multiplier>] points; tasks: scout, raid, defend, attack, aa, ah, bomber
+		// [<fraction of map diagonal from base>, <multiplier>] points; tasks: scout, raid, defend, attack, gunship (missing: the attack curve), aa, ah, bomber
 		"distance": {
 			"raid":   [[0.25, 1.00], [0.9, 1.25]],
 			"raid_defend": [[0.25, 1.00], [0.9, 1.25]],  // quota.raid_defence's groups (missing: the raid curve); set to your raid curve

@@ -21,7 +21,7 @@ namespace circuit {
 
 class CCircuitAI;
 class CCircuitUnit;
-class CAttackTask;
+class ISquadTask;
 
 /*
  * Allied cover (quota.attack_ally_cover): allies over a spot multiply an attack group's strength there by
@@ -49,8 +49,8 @@ public:
 	// Who judges: its own disc is never cover, nor its partner's in a joint check (both groups' strength, which has
 	// the partner in it already); self nullptr: not an attack group (anti-heavy). Cover is weighed against base (> 0)
 	struct SJudge {
-		const CAttackTask* self;
-		const CAttackTask* partner;  // nullptr: not a joint check
+		const ISquadTask* self;
+		const ISquadTask* partner;  // nullptr: not a joint check
 		float base;
 		bool isNoGroups = false;  // no group's disc counts (quota.set_piece: the strength present has them already)
 	};
@@ -103,7 +103,7 @@ private:
 	struct SDisc {
 		// Only compared, never dereferenced. The commander's: its commander attack while it is in one
 		// (CMilitaryManager::EnqueueCommAttack), so that group doesn't count it twice; else nullptr
-		const CAttackTask* task;
+		const ISquadTask* task;
 		springai::AIFloat3 pos;  // the group's leader, the commander
 		float sqRange;
 		float power;

@@ -58,12 +58,14 @@ const std::vector<CAllyCover::SDisc>& CAllyCover::GetDiscs()
 		return discs;
 	}
 	// Our attack groups where they stand, whatever their goal; a fleeing one gives none (CAttackTask::GetCoverDisc)
-	for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ATTACK)) {
-		CAttackTask* task = static_cast<CAttackTask*>(t);
-		AIFloat3 pos;
-		float range, power;
-		if (task->GetCoverDisc(frame, pos, range, power)) {
-			discs.push_back({task, pos, SQUARE(range), power, false});
+	for (IFighterTask::FightType type : IFighterTask::ARMY_TYPES) {
+		for (IFighterTask* t : circuit->GetMilitaryManager()->GetTasks(type)) {
+			ISquadTask* task = static_cast<ISquadTask*>(t);
+			AIFloat3 pos;
+			float range, power;
+			if (task->GetCoverDisc(frame, pos, range, power)) {
+				discs.push_back({task, pos, SQUARE(range), power, false});
+			}
 		}
 	}
 	// Our commander (a builder, in no attack task), while it isn't retreating (its flee and hide use retreat tasks)
