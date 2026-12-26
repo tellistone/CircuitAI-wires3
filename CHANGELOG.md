@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The enemy line caller goes before the short choke caller (behaviour.json `turret.enemy_line_first`, new; shipped
+  true, default false).** A constructor in reach of a short choke of our line never got to the enemy line, and with both
+  reaches at 2000 one nearly always was. Now an open enemy line choke comes first: one no ground defence holds, and
+  without an order there in the last 60 s. Held ones come after the short chokes, and a constructor that gets nothing at
+  the enemy line, or waits there for the budget, may still help or order at a short choke.
+
 - **The enemy line caller and the creep pick chokes by `turret.choke_shield` too.** The enemy line caller (and the
   short choke caller at a choke also on the enemy line) took the nearest choke in reach; it now takes the one that
   shields the most of our line, else the nearest, and its `enemy_line_budget` is divided by (1 + shield /

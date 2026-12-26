@@ -82,7 +82,7 @@ static constexpr int BUILDER_CORNER_TIMEOUT = FRAMES_PER_SEC * 30;  // an unstar
 static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered builder's next defence costs at most this x the first that can hit
 static constexpr int BUILDER_IDLE_WAIT = FRAMES_PER_SEC * 3;  // other builders idle in a flee zone with no safe job look again after this
 static constexpr int TURRET_ASK_FRAMES = FRAMES_PER_SEC * 10;  // an after-flee turret request lasts this long
-static constexpr int SHIELD_PAUSE_FRAMES = FRAMES_PER_SEC * 60;  // turret.choke_shield: a choke weighs none this long after an order there
+static constexpr int LINE_PAUSE_FRAMES = FRAMES_PER_SEC * 60;  // an enemy line choke weighs no shield and doesn't go first this long after an order there
 static constexpr float SIEGE_OFFSET = 48.f;  // quota.raid_defence: the factory's turret this far past its footprint
 static constexpr int SIEGE_STAND_FRAMES = FRAMES_PER_SEC * 10;  // ... a called commander's stand job, renewed while called
 // Commander attack (commander.json attack, TryCommAttack)
@@ -3901,11 +3901,11 @@ void CBuilderManager::UpdateTurrets()
 	// defended_radius of its middle, or with it in range and a clear line. Nor for a while after an order there: for
 	// all if it was placed (its builder may die on the way, its turret stand back from the gap), for the builder that
 	// asked if it found nothing. So builders aren't all drawn to it past open ones nearer them
-	for (auto it = shieldPauses.begin(); it != shieldPauses.end();) {
-		it = (it->second <= frame) ? shieldPauses.erase(it) : std::next(it);
+	for (auto it = linePauses.begin(); it != linePauses.end();) {
+		it = (it->second <= frame) ? linePauses.erase(it) : std::next(it);
 	}
 	auto isPaused = [&](int c, ICoreUnit::Id unitId) {
-		return shieldPauses.find({graph.GetChokes()[c].id, unitId}) != shieldPauses.end();
+		return linePauses.find({graph.GetChokes()[c].id, unitId}) != linePauses.end();
 	};
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
 	std::optional<std::vector<CSpotScorer::STower>> towers;
@@ -3923,24 +3923,28 @@ void CBuilderManager::UpdateTurrets()
 				&& (t.isHighArc || spotScorer->IsClearLine(t.pos, t.emit, gapPos));
 		});
 	};
-	std::map<int, float> shieldAt;  // choke -> its weight this second
-	auto shieldOf = [&](int c, const CCircuitUnit* unit) {
-		auto it = shieldAt.find(c);
-		if (it == shieldAt.end()) {
-			float share = picker->GetShieldShare(c);
-			if ((share > 0.f) && isHeld(chokeMap->GetCellPos(graph.GetChokes()[c].centre))) {
-				share = 0.f;
-			}
-			it = shieldAt.emplace(c, share).first;
+	std::map<int, bool> heldAt;  // choke -> held this second
+	auto isOpen = [&](int c, const CCircuitUnit* unit) {
+		if (isPaused(c, -1) || isPaused(c, unit->GetId())) {
+			return false;
 		}
-		return ((it->second > 0.f) && !isPaused(c, -1) && !isPaused(c, unit->GetId())) ? it->second : 0.f;
+		auto it = heldAt.find(c);
+		if (it == heldAt.end()) {
+			it = heldAt.emplace(c, isHeld(chokeMap->GetCellPos(graph.GetChokes()[c].centre))).first;
+		}
+		return !it->second;
 	};
-	auto nearChoke = [&](const std::vector<int>& list, const CCircuitUnit* unit, const AIFloat3& pos, float reach) {
+	auto shieldOf = [&](int c, const CCircuitUnit* unit) {
+		const float share = picker->GetShieldShare(c);
+		return ((share > 0.f) && isOpen(c, unit)) ? share : 0.f;
+	};
+	auto nearChoke = [&](const std::vector<int>& list, const CCircuitUnit* unit, const AIFloat3& pos, float reach,
+			bool isOpenOnly) {
 		int best = -1;
 		float bestShield = 0.f, bestDist = reach;
 		for (int c : list) {
 			const float dist = graph.GetLineDist(graph.GetChokes()[c], pos.x, pos.z);
-			if (dist > reach) {
+			if ((dist > reach) || (isOpenOnly && !isOpen(c, unit))) {
 				continue;
 			}
 			const float shield = shieldOf(c, unit);
@@ -3952,11 +3956,20 @@ void CBuilderManager::UpdateTurrets()
 		}
 		return best;
 	};
-	const struct {
-		const std::vector<int>& chokes;
+	// turret.enemy_line_first: the enemy line's open chokes (not held, no order there lately) before the short ones, so a
+	// pass we hold, or can't build at, doesn't keep builders from our own line. The rest of the enemy line comes last
+	struct SLineCaller {
+		const std::vector<int>* chokes;
 		float reach;
 		const char* caller;
-	} lines[] = {{shortChokes, cfg.shortChokeReach, "short choke"}, {lineChokes, cfg.enemyLineReach, "enemy line"}};
+		bool isOpenOnly;
+	};
+	std::vector<SLineCaller> lines;
+	if (cfg.isEnemyLineFirst) {
+		lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", true});
+	}
+	lines.push_back({&shortChokes, cfg.shortChokeReach, "short choke", false});
+	lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", false});
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
 	// An enemy line choke's budget: lineBudget / (1 + its shield share of turret.choke_cap, at most 1), so a pass that
 	// shields a cap's worth of our line asks the account for half as much, and is charged half. Not one held already
@@ -4005,20 +4018,26 @@ void CBuilderManager::UpdateTurrets()
 			continue;
 		}
 		auto tryLines = [&]() {
-			for (const auto& l : lines) {
-				const int c = nearChoke(l.chokes, unit, pos, l.reach);
+			bool isInReach = false;
+			for (const SLineCaller& l : lines) {
+				const int c = nearChoke(*l.chokes, unit, pos, l.reach, l.isOpenOnly);
 				if (c >= 0) {
+					isInReach = true;
 					const bool wasOrdered = isOrdered;
 					bool isRefused = false;
-					TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false, l.caller, isOrdered,
-							isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c], &isRefused);  // on the enemy line: no A
-					if ((isRefused || (isOrdered && !wasOrdered)) && (shieldOf(c, unit) > 0.f)) {
-						shieldPauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + SHIELD_PAUSE_FRAMES;
+					const bool isDone = TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false,
+							l.caller, isOrdered, isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c],
+							&isRefused);  // on the enemy line: no A
+					if ((isRefused || (isOrdered && !wasOrdered)) && isOnEnemyLine[c]) {
+						linePauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + LINE_PAUSE_FRAMES;
 					}
-					return true;
+					if (!l.isOpenOnly || (isDone && !isRefused)) {
+						return true;
+					}
+					// Nothing there, or not yet (the budget): it may still help or order at a short choke
 				}
 			}
-			return false;
+			return isInReach;
 		};
 		if (tryLines()) {
 			continue;

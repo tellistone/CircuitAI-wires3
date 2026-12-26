@@ -466,8 +466,9 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
-	// (choke id, unit id; -1: any) -> frame the choke weighs its turret.choke_shield again, after an order there
-	std::map<std::pair<int, int>, int> shieldPauses;
+	// (choke id, unit id; -1: any) -> frame an enemy line choke weighs its turret.choke_shield, and goes first with
+	// turret.enemy_line_first, again after an order there
+	std::map<std::pair<int, int>, int> linePauses;
 public:
 
 	/*

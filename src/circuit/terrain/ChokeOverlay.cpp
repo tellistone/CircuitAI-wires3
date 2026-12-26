@@ -342,7 +342,8 @@ bool CChokeOverlay::SetTurretValue(const std::string& key, const std::string& va
 	};
 	const std::map<std::string, bool*> flags = {
 		{"after_flee", &c.isAfterFlee}, {"near_enemy", &c.isNearEnemy}, {"short_choke", &c.isShortChoke},
-		{"enemy_line", &c.isEnemyLine}, {"artillery", &c.isArtillery}, {"creep", &c.isCreep},
+		{"enemy_line", &c.isEnemyLine}, {"enemy_line_first", &c.isEnemyLineFirst},
+		{"artillery", &c.isArtillery}, {"creep", &c.isCreep},
 	};
 	std::istringstream in(value);
 	auto floatIt = floats.find(key);

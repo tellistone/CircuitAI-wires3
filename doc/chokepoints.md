@@ -158,6 +158,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.enemy_reach` | `700` | Distance to a known enemy building that starts the near-enemy caller. |
 | `turret.short_choke_reach` | `600` | Distance from a short choke's line that starts the short-choke caller. |
 | `turret.enemy_line_reach` | `800` | Distance from an enemy line choke's line that starts the enemy-line caller. |
+| `turret.enemy_line_first` | `false` | The enemy-line caller goes before the short-choke caller at its open chokes: none that a ground defence holds (ours or an ally's; finished, being built or queued; within `turret.defended_radius`, or with the gap in range and a clear line), nor for 60 s one after an order there (for every constructor if a turret was placed, for the one that asked if it found nothing). Its other chokes come after the short ones. Shipped `true`. |
 | `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. With `turret.choke_shield` it is divided by (1 + the choke's shield / `turret.choke_cap`, at most 1; 1000 with no cap): a pass that shields a cap's worth of our line asks for and is charged half. |
 | `turret.artillery_reach` | `600` | Distance to our attacking artillery that starts the artillery caller. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
@@ -470,7 +471,9 @@ once our share of the map's mexes unlocks it, at NORMAL priority:
    (our towers that hit ground don't cover all of its gap, or are short of 1.2 × the enemy army outside it: C's
    reading, every 10 s), centred on the choke's gap.
 4. A mobile ground constructor within `turret.enemy_line_reach` of the line of a choke of the enemy line, centred
-   on the choke's gap.
+   on the choke's gap. With `turret.enemy_line_first`, its open chokes (none that a ground defence holds, nor one an
+   order was placed at in the last 60 s, or found nothing at for this constructor) come before 3, and the rest after.
+   A constructor that gets nothing there, or not yet for the budget, may still help or order at a short choke.
 
    3 and 4 take only defensible chokes (`choke.defensible`: a gap towers can close), settled for 20 s since a
    rebuild and with no enemy artillery seen in range of them in the last 5 minutes, the chokes C counts; the nearest
