@@ -18,6 +18,7 @@
 #include "UnitDef.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace circuit {
 
@@ -74,6 +75,27 @@ bool CFootprintGrid::IsTerrainPassable(int x, int z, const STerrainMapMobileType
 	}
 	return (mt->maxSlope >= slope) && (mt->minElevation <= minE) && (mt->maxElevation >= maxE)
 			&& (!isWaterHarmful || (minE >= 0.f));
+}
+
+float CFootprintGrid::GetClimb(int x, int z, int nx, int nz, const STerrainMapMobileType* mt) const
+{
+	const size_t from = (z * 2 + 1) * (width * 2) + x * 2 + 1;  // the height square past the cell's middle
+	const size_t to = (nz * 2 + 1) * (width * 2) + nx * 2 + 1;
+	const size_t cell = nz * width + nx;
+	if ((heightMap == nullptr) || (slopeMap == nullptr) || (std::max(from, to) >= heightMap->size())
+		|| (cell >= slopeMap->size()))
+	{
+		return 0.f;
+	}
+	const float up = (*heightMap)[to] - (*heightMap)[from];
+	if ((up <= 0.f) || (((*heightMap)[to] < 0.f) && (mt->canHover || mt->canFloat))) {
+		return 0.f;  // down or level; on the water, not its bed
+	}
+	const float rise = up / (CELL * std::sqrt((float)(SQUARE(nx - x) + SQUARE(nz - z))));
+	const float slope = (*slopeMap)[cell];  // 1 - the normal's y
+	const float normal = 1.f - slope;
+	const float steepest = std::sqrt(std::max(0.f, 1.f - normal * normal)) / std::max(normal, 0.01f);
+	return (steepest > 0.f) ? slope * std::min(rise / steepest, 1.f) : 0.f;
 }
 
 const std::vector<short>& CFootprintGrid::GetYardMap(CCircuitDef* cdef, int facing)

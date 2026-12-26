@@ -30,6 +30,29 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
   without them.
 
+- **Scouts and raid groups flee sooner, and never past a known turret.** Every scout, raid and raid defence group now
+  checks its danger every `quota.flee_reach` `poll_frames` (6), as only groups holding a flee_reach discount did: with
+  some 30 fight tasks their own updates come a second apart, in which a Dart closing on a Glaive covers all the warning
+  the Glaive's threat range gives. A run that goes into a known turret's range, or nearer to one that has us in range
+  already, is ruled out (for scouts: a last resort), and a scout plans its run again twice a second (once before).
+  Scouts have their own rule instead of the discount (`tasks` has no "scout" now, and `scout_ring` is gone): a scout
+  flees from the mobile ground enemies too strong for it (threat x `raid_thr_mod`, as it picks its targets) that can fire at it
+  within `scout_warn_sec` (new, shipped and default 1.5), coming at full speed after the turn they must make first, round
+  terrain and structures, while the scout moves on as it does.
+  Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies (but
+  those whose weapon does no damage) can be by the time it gets there:
+  the way itself is checked, not a straight line to a spot. It ends at least 800 elmos away, where it has the most lead,
+  rather toward an undefended enemy mex (the same one as long as it is good) or a refuge, and starts at once. The lead counts a
+  second for the scout's turn, slow climbs, known turrets, and enemies lost from sight in the last 3 seconds. A scout on a
+  raid stint gets the same warning, whatever its raid group can take, and goes back to scouting. The escapes'
+  lead now counts a commander's fitted weapons, a jumper's jump and an enemy standing higher, as the discount does.
+  A scout that sees a turret for the first time in its way stops until the turret is on the threat map (a quarter of a
+  second) and plans round it; one that is fleeing plans its run again without stopping.
+
+- **Scouts keep out of cluster attacks off our ground (behaviour.json `quota.cluster` `scouts_home`, new, shipped
+  true, missing = false).** A scout joins a cluster only in the base, a region of ours, or a contested one with our
+  buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't affected.
+
 - **Aircraft get their own attack task, the gunship task (new).** Every aircraft that used to join an attack group (Harpy,
   Nimbus, and Revenant or Krow while no heavy is hunted) now joins a gunship group: a copy of the attack task, to be tuned
   on its own. It plays as before: gunship groups merge with and reinforce each other, still join set pieces and still
@@ -38,11 +61,6 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   gunship's nose off a moving target. Now, once in weapon range and safe where it is, a gunship gets one direct attack
   order and keeps it until the target changes or gets 1.25x its range away, or it stands in danger, stalls or is ordered
   to move. Krows (melee) keep their close spots.
-
-- **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
-  false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
-  with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't
-  affected. Shipped off: in games against ZKGBAI it did not help: scouts kept out of clusters died alone instead.
 
 - **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
   [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
@@ -1132,6 +1150,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
     backs off from a heavy that closes in. Before, it shot from wherever it stood. With no such spot it still does.
 
 ### Fixed
+
+- **Enemy buildings first seen just started count.** Zero-K keeps a constructor's fresh nanoframe neutral until some
+  metal is in it, and an enemy that was neutral at our first sight of it was ignored for the rest of the game: a turret
+  (Lotus) a scout saw being started was no threat to anything, even in sight and firing, and such a mex or factory was
+  never a target. The mark is now read again while the enemy is in sight or radar, and dropped with the neutrality.
+
+- **A scout back from a cluster attack scouts again.** One lent to a cluster while on a raid stint went back to its raid
+  group with the stint forgotten: it raided for good, often alone, without a scout's flee, and no longer counted as a
+  scout.
 
 - **A squad with no units left can't read its missing leader in a raid group's update, escape or merge check.** A
   raid group whose units are all on loan to a cluster waits dormant, with no leader. The fight update skips dormant

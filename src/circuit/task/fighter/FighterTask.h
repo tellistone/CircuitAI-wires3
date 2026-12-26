@@ -90,8 +90,8 @@ public:
 	bool IsDormant() const { return units.empty() && (loanCount > 0); }
 	// quota.flee_reach: the group's discount (nullptr: none kept, the feature is off for its type)
 	SFleeState* GetFleeState() const { return fleeState.get(); }
-	// The poll (CMilitaryManager::UpdateFleeReach), for a group holding a discount every poll_frames: true when its
-	// danger check now says danger and didn't before (Update runs at once). Default: never
+	// The poll (CMilitaryManager::UpdateFleeReach) every poll_frames, the task's own updates come up to a second apart:
+	// true when its danger check now says danger and didn't before (Update runs at once). Default: never
 	virtual bool PollFlee(int frame) { return false; }
 	// Running from danger: an escape, a squad flee, an artillery flee. Default: never
 	virtual bool IsEscaping(int frame) const { return false; }

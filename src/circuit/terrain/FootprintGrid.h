@@ -68,6 +68,10 @@ public:
 		return !IsSolid(x, z) && ((mt == nullptr) || (IsTerrainPassable(x, z, mt) && !IsNearTerraform(x, z)));
 	}
 
+	// The engine's slope of cell (nx, nz) as far as the step there from its neighbour (x, z) climbs it: 0 down or level
+	// (a step is slope x MoveData's slope mod longer in time: CMoveMath::GroundSpeedMod), or afloat
+	float GetClimb(int x, int z, int nx, int nz, const STerrainMapMobileType* mt) const;
+
 private:
 	void Stamp(CCircuitDef* cdef, const springai::AIFloat3& pos, int facing);
 	void MarkTerra(const springai::AIFloat3& pos);

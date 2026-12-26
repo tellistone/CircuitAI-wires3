@@ -41,7 +41,7 @@ public:
 	// The group led by unit (or the unit alone) and ours together keep all speeds within quota.attack_merge.speed_ratio
 	bool IsSpeedSpreadOk(CCircuitUnit* unit) const;
 	virtual bool IsFleeing(int frame) const override { return frame < fleeFrame; }  // running from an escape
-	// quota.flee_reach: the poll's check of a group holding a discount (IFighterTask::PollFlee)
+	// quota.flee_reach: the poll's check of the group (IFighterTask::PollFlee)
 	virtual bool PollFlee(int frame) override;
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our units fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {
@@ -249,6 +249,9 @@ protected:
 	// they are in now: back to a new scout task at danger (the scout's own flee, never the escape home), or once the
 	// stint is over and we fight nothing (not while in a set piece). True: the last unit left, this task aborted
 	bool UpdateScoutStints(int frame, bool isInDanger);
+	// A scout on a stint keeps a scout's early warning (CFleeReach::IsScoutDanger) of enemies too strong for it alone:
+	// its group may take them on, but not with scouts
+	bool IsStintWarned(CCircuitUnit* unit, int frame) const;
 	void AttackDirect(int frame);  // direct Attack, no firing spots (moving targets)
 	void SendPendingFight(int frame);  // short roam path: the Fight order sent from Update() (not from the path callback)
 	int engageFrame;  // the last decision that took a target
