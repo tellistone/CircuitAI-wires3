@@ -235,6 +235,7 @@ private:
 	struct SSearch {
 		float sec;
 		int frame;
+		float radius;
 	};
 	struct SBlocker {
 		springai::AIFloat3 pos;

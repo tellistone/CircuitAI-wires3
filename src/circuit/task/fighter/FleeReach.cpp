@@ -385,7 +385,8 @@ float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float 
 	auto it = searches.find(key);
 	if ((it != searches.end()) && (frame < it->second.frame + (int)(SEARCH_VALID_SEC * FRAMES_PER_SEC))) {
 		const SSearch& s = it->second;
-		return (s.sec < 0.f) ? -1.f : std::max(0.f, s.sec - (float)(frame - s.frame) / FRAMES_PER_SEC);
+		return (s.sec < 0.f) ? -1.f : std::max(0.f, s.sec - (float)(frame - s.frame) / FRAMES_PER_SEC
+				- std::max(0.f, radius - s.radius) / speed);  // asked for a longer reach: there that much sooner
 	}
 	if (frame != searchFrame) {
 		searchFrame = frame;
@@ -434,7 +435,7 @@ float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float 
 			searchMaxMs = std::max(searchMaxMs, ms);
 		}
 	}
-	searches[key] = SSearch{sec, frame};
+	searches[key] = SSearch{sec, frame, radius};
 	return sec;
 }
 
