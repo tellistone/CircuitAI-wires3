@@ -116,7 +116,7 @@ public:
 	 * own death events miss most losses. A fight that ran its time is counted at the next Log
 	 */
 	// window: its arrival window at engage (quota.attack_window), seconds; < 0: not known
-	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window);  // its id
+	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window = -1.f);  // its id
 	bool IsFightOpen(int fightId) const;
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)

@@ -1129,20 +1129,22 @@ bool CArtilleryTask::GetArmySpot(CCircuitUnit* unit, AIFloat3& outPos)
 	const IFighterTask* group = nullptr;
 	AIFloat3 groupPos;
 	float bestScore = 0.f;
-	for (IFighterTask* task : militaryMgr->GetTasks(FightType::ATTACK)) {
-		AIFloat3 leaderPos;
-		float range, power;
-		if (!static_cast<CAttackTask*>(task)->GetCoverDisc(frame, leaderPos, range, power)
-			|| (leaderPos.SqDistance2D(basePos) < sqBaseRange))
-		{
-			continue;  // fleeing, or still at our base
-		}
-		const float walkSec = pos.distance2D(leaderPos) / speed;
-		const float score = power / (1.f + walkSec / ARMY_WALK_SEC) * ((task == armyGroup) ? ARMY_KEEP : 1.f);
-		if (score > bestScore) {
-			bestScore = score;
-			group = task;
-			groupPos = leaderPos;
+	for (IFighterTask::FightType type : IFighterTask::ARMY_TYPES) {
+		for (IFighterTask* task : militaryMgr->GetTasks(type)) {
+			AIFloat3 leaderPos;
+			float range, power;
+			if (!static_cast<ISquadTask*>(task)->GetCoverDisc(frame, leaderPos, range, power)
+				|| (leaderPos.SqDistance2D(basePos) < sqBaseRange))
+			{
+				continue;  // fleeing, or still at our base
+			}
+			const float walkSec = pos.distance2D(leaderPos) / speed;
+			const float score = power / (1.f + walkSec / ARMY_WALK_SEC) * ((task == armyGroup) ? ARMY_KEEP : 1.f);
+			if (score > bestScore) {
+				bestScore = score;
+				group = task;
+				groupPos = leaderPos;
+			}
 		}
 	}
 	armyGroup = group;
