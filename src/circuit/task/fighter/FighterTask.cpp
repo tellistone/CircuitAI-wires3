@@ -532,7 +532,7 @@ void IFighterTask::NoteFireBand(int frame)
 				militaryMgr->GetFireBandCfg().outranged);
 		const bool isInside = (sqDist < SQUARE(reach));
 		SFireBandStats::STime& t = stats.cases[static_cast<int>(band.kind)];
-		t.near += delta;
+		t.nearFrames += delta;
 		if (sqDist > SQUARE(range)) {
 			continue;  // just out of ours
 		}
