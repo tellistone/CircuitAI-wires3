@@ -953,21 +953,23 @@ void CAntiHeavyTask::FillParkSpots(std::vector<SParkSpot>& outSpots)
 	// squads can wait behind one group. The front: towers count only when no group offers a spot
 	const float followDist = militaryMgr->GetArtilleryCfg().followDist;
 	const float slotGap = 1.1f * GetClaimRadius();
-	for (IFighterTask* task : militaryMgr->GetTasks(FightType::ATTACK)) {
-		AIFloat3 groupPos;
-		float range, power;
-		if (!static_cast<CAttackTask*>(task)->GetCoverDisc(frame, groupPos, range, power)) {
-			continue;
-		}
-		const AIFloat3 back = backFrom(groupPos, followDist);
-		AIFloat3 side(basePos.z - groupPos.z, 0.f, groupPos.x - basePos.x);  // across the line to our base
-		const float len = side.Length2D();
-		side = (len > 1.f) ? side / len : RgtVector;
-		for (int slot = 0; slot < PARK_SLOTS; ++slot) {
-			const int k = (slot % 2 == 1) ? (slot + 1) / 2 : -(slot / 2);  // 0, 1, -1, 2, -2
-			AIFloat3 p = back + side * (k * slotGap);
-			CTerrainManager::CorrectPosition(p);
-			AddParkSpot(p, task, slot, outSpots);
+	for (IFighterTask::FightType type : IFighterTask::ARMY_TYPES) {
+		for (IFighterTask* task : militaryMgr->GetTasks(type)) {
+			AIFloat3 groupPos;
+			float range, power;
+			if (!static_cast<ISquadTask*>(task)->GetCoverDisc(frame, groupPos, range, power)) {
+				continue;
+			}
+			const AIFloat3 back = backFrom(groupPos, followDist);
+			AIFloat3 side(basePos.z - groupPos.z, 0.f, groupPos.x - basePos.x);  // across the line to our base
+			const float len = side.Length2D();
+			side = (len > 1.f) ? side / len : RgtVector;
+			for (int slot = 0; slot < PARK_SLOTS; ++slot) {
+				const int k = (slot % 2 == 1) ? (slot + 1) / 2 : -(slot / 2);  // 0, 1, -1, 2, -2
+				AIFloat3 p = back + side * (k * slotGap);
+				CTerrainManager::CorrectPosition(p);
+				AddParkSpot(p, task, slot, outSpots);
+			}
 		}
 	}
 
@@ -1095,9 +1097,11 @@ void CAntiHeavyTask::UpdatePark()
 		}
 	}
 	CMilitaryManager* militaryMgr = manager->GetCircuit()->GetMilitaryManager();
-	const std::set<IFighterTask*>& groups = militaryMgr->GetTasks(FightType::ATTACK);
 	const bool isGroupAlive = (park.group != nullptr)
-			&& std::any_of(groups.begin(), groups.end(), [this](const IFighterTask* g) { return g == park.group; });
+			&& std::any_of(ARMY_TYPES.begin(), ARMY_TYPES.end(), [this, militaryMgr](FightType type) {
+				const std::set<IFighterTask*>& groups = militaryMgr->GetTasks(type);
+				return std::any_of(groups.begin(), groups.end(), [this](const IFighterTask* g) { return g == park.group; });
+			});
 	const int frame = manager->GetCircuit()->GetLastFrame();
 	const float score = (current != nullptr) ? current->score : park.score;
 	if (utils::is_valid(park.pos)

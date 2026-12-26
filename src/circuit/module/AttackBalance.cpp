@@ -179,6 +179,10 @@ void CAttackBalance::Update()
 					if (attack->IsFleeing(frame) || attack->IsOutnumbered()) {
 						continue;
 					}
+				} else if ((task->GetFightType() == IFighterTask::FightType::GUNSHIP)
+					&& static_cast<const ISquadTask*>(task)->IsFleeing(frame))
+				{
+					continue;
 				}
 			}
 		} else {

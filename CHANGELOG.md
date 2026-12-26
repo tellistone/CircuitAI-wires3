@@ -35,6 +35,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
   counts the anchors (turrets, mexes) and the lanes whose step uses neither key (plain).
 
+- **Aircraft get their own attack task, the gunship task (new).** Every aircraft that used to join an attack group (Harpy,
+  Nimbus, and Revenant or Krow while no heavy is hunted) now joins a gunship group: a copy of the attack task, to be tuned
+  on its own. It plays as before: gunship groups merge with and reinforce each other, still join set pieces and still
+  lend cover. behaviour.json `quota.thr_mod.distance` takes a `gunship` curve (missing: the attack curve).
+- **Gunship groups stop changing firing position every 2 s.** Each new position was a move order first, which turned the
+  gunship's nose off a moving target. Now, once in weapon range and safe where it is, a gunship gets one direct attack
+  order and keeps it until the target changes or gets 1.25x its range away, or it stands in danger, stalls or is ordered
+  to move. Krows (melee) keep their close spots.
+
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
   with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't

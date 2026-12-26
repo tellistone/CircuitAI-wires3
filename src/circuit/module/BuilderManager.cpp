@@ -3016,57 +3016,58 @@ void CBuilderManager::UpdateEscort()
 
 	const int frame = circuit->GetLastFrame();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const std::set<IFighterTask*>& tasks = circuit->GetMilitaryManager()->GetTasks(IFighterTask::FightType::ATTACK);
-	for (IFighterTask* candy : tasks) {
-		ISquadTask* squad = static_cast<ISquadTask*>(candy);
-		CCircuitUnit* leader = squad->GetLeader();
-		if ((leader == nullptr) || (squad->GetAttackPower() < escort.minPower) || (escorted.find(squad) != escorted.end())) {
-			continue;
-		}
-
-		// Nearest builder that is not busy with urgent or escort work, within range of any group member
-		const AIFloat3& pos = leader->GetPos(frame);
-		const std::set<CCircuitUnit*>& members = squad->GetAssignees();
-		CCircuitUnit* bestWorker = nullptr;
-		float minSqDist = SQUARE(escort.range);
-		for (CCircuitUnit* worker : workers) {
-			IUnitTask* curTask = worker->GetTask();
-			if ((!escort.isComm && worker->GetCircuitDef()->IsRoleComm())
-				|| !worker->GetCircuitDef()->IsAbleToRepair()
-				|| ((curTask->GetType() != IUnitTask::Type::BUILDER) && (curTask->GetType() != IUnitTask::Type::IDLE)))
-			{
+	for (IFighterTask::FightType type : IFighterTask::ARMY_TYPES) {
+		for (IFighterTask* candy : circuit->GetMilitaryManager()->GetTasks(type)) {
+			ISquadTask* squad = static_cast<ISquadTask*>(candy);
+			CCircuitUnit* leader = squad->GetLeader();
+			if ((leader == nullptr) || (squad->GetAttackPower() < escort.minPower) || (escorted.find(squad) != escorted.end())) {
 				continue;
 			}
-			if (curTask->GetType() == IUnitTask::Type::BUILDER) {
-				IBuilderTask* taskB = static_cast<IBuilderTask*>(curTask);
-				if ((curTask->GetPriority() == IBuilderTask::Priority::NOW)
-					|| (static_cast<int>(curTask->GetPriority()) > escort.maxPriority)
-					|| (taskB->GetBuildType() == IBuilderTask::BuildType::REPAIR)
-					|| (taskB->GetBuildType() == IBuilderTask::BuildType::GUARD)
-					|| IsAtBigWork(worker))
+
+			// Nearest builder that is not busy with urgent or escort work, within range of any group member
+			const AIFloat3& pos = leader->GetPos(frame);
+			const std::set<CCircuitUnit*>& members = squad->GetAssignees();
+			CCircuitUnit* bestWorker = nullptr;
+			float minSqDist = SQUARE(escort.range);
+			for (CCircuitUnit* worker : workers) {
+				IUnitTask* curTask = worker->GetTask();
+				if ((!escort.isComm && worker->GetCircuitDef()->IsRoleComm())
+					|| !worker->GetCircuitDef()->IsAbleToRepair()
+					|| ((curTask->GetType() != IUnitTask::Type::BUILDER) && (curTask->GetType() != IUnitTask::Type::IDLE)))
 				{
 					continue;
 				}
+				if (curTask->GetType() == IUnitTask::Type::BUILDER) {
+					IBuilderTask* taskB = static_cast<IBuilderTask*>(curTask);
+					if ((curTask->GetPriority() == IBuilderTask::Priority::NOW)
+						|| (static_cast<int>(curTask->GetPriority()) > escort.maxPriority)
+						|| (taskB->GetBuildType() == IBuilderTask::BuildType::REPAIR)
+						|| (taskB->GetBuildType() == IBuilderTask::BuildType::GUARD)
+						|| IsAtBigWork(worker))
+					{
+						continue;
+					}
+				}
+				const AIFloat3& workerPos = worker->GetPos(frame);
+				float sqDist = pos.SqDistance2D(workerPos);
+				for (CCircuitUnit* member : members) {
+					sqDist = std::min(sqDist, member->GetPos(frame).SqDistance2D(workerPos));
+				}
+				if ((sqDist < minSqDist) && terrainMgr->CanReachAt(worker, pos, worker->GetCircuitDef()->GetBuildDistance())) {
+					minSqDist = sqDist;
+					bestWorker = worker;
+				}
 			}
-			const AIFloat3& workerPos = worker->GetPos(frame);
-			float sqDist = pos.SqDistance2D(workerPos);
-			for (CCircuitUnit* member : members) {
-				sqDist = std::min(sqDist, member->GetPos(frame).SqDistance2D(workerPos));
+			if (bestWorker == nullptr) {
+				continue;
 			}
-			if ((sqDist < minSqDist) && terrainMgr->CanReachAt(worker, pos, worker->GetCircuitDef()->GetBuildDistance())) {
-				minSqDist = sqDist;
-				bestWorker = worker;
-			}
-		}
-		if (bestWorker == nullptr) {
-			continue;
-		}
 
-		CBEscortTask* task = new CBEscortTask(this, squad);
-		buildUpdates.push_back(task);
-		escortTasks.insert(task);
-		AssignTask(bestWorker, task);
-		return;  // one per update
+			CBEscortTask* task = new CBEscortTask(this, squad);
+			buildUpdates.push_back(task);
+			escortTasks.insert(task);
+			AssignTask(bestWorker, task);
+			return;  // one per update
+		}
 	}
 }
 
