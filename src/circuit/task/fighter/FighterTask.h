@@ -13,6 +13,7 @@
 #include "util/Defines.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <memory>
@@ -33,9 +34,15 @@ class IFighterTask: public IUnitTask {
 public:
 	// RAID_DEFEND: raiders defending our ground (CRaidDefendTask, quota.raid_defence)
 	// CLUSTER: a temporary fight of units lent by their squads (CClusterAttackTask, quota.cluster)
+	// GUNSHIP: an attack group of aircraft (CGunshipTask, a copy of CAttackTask to tune on its own)
 	enum class FightType: char {RALLY = 0, GUARD, DEFEND, SCOUT, RAID, ATTACK, BOMB, MELEE, ARTY, AA, AH, SUPPORT, SUPER,
-		RAID_DEFEND, CLUSTER, _SIZE_};
+		RAID_DEFEND, CLUSTER, GUNSHIP, _SIZE_};
 	using FT = std::underlying_type<FightType>::type;
+	// The army's groups: attack groups and, for fliers, gunship groups. All of them ISquadTask
+	static constexpr std::array<FightType, 2> ARMY_TYPES = {FightType::ATTACK, FightType::GUNSHIP};
+	static constexpr bool IsArmyType(FightType type) {
+		return (type == FightType::ATTACK) || (type == FightType::GUNSHIP);
+	}
 
 protected:
 	IFighterTask(ITaskManager* mgr, FightType type, float powerMod, int timeout = ASSIGN_TIMEOUT);
@@ -405,6 +412,13 @@ protected:
 	// (quota.raid_defence.riot_melee)
 	bool IsMeleeUnit(CCircuitUnit* unit) const;
 	int attackRepeat = FRAMES_PER_SEC * 3;  // re-send attack orders this often (frames)
+	// Attack, for each unit on the group's target: true = it needs no firing spot now, it keeps (or was just given) a
+	// direct attack from where it is. Default: never (CGunshipTask)
+	virtual bool KeepAttackRun(const std::vector<SFireClaim>& claims, size_t self, int frame, int timeout) { return false; }
+	// Our strength around p for claims[self] (FindFireSpot): its own and that of the claims within SUPPORT_RADIUS of p,
+	// with the group size bonus, at most safeThreat
+	float GetSupportAt(const std::vector<SFireClaim>& claims, size_t self, const springai::AIFloat3& p,
+			float safeThreat) const;
 	bool isFireSpotChase = true;  // at a firing spot: true = Attack order (engine may chase), false = fight from the spot
 	// HOLD with the target in weapon range: true = an attack on it from the unit's spot (it shoots that target first,
 	// even on hold fire, and stays there after), false = fight at the spot (whatever comes into range)

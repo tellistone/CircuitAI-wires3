@@ -73,6 +73,8 @@ public:
 	bool IsProtecting() const;
 	// Running along an escape path: a committed group counts 0 meanwhile. Default: never
 	virtual bool IsFleeing(int frame) const { return false; }
+	// The cover the group lends others (quota.attack_ally_cover, CAllyCover) around its leader. Default: none
+	virtual bool GetCoverDisc(int frame, springai::AIFloat3& outPos, float& outRange, float& outPower) { return false; }
 	virtual bool IsEscaping(int frame) const override { return IsFleeing(frame) || IsFleeRunning(); }
 	/*
 	 * Set piece attack (quota.set_piece, CSetPiece)

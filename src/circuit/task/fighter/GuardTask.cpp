@@ -15,6 +15,7 @@
 #include "module/SetPiece.h"
 #include "task/builder/BuilderTask.h"
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/GunshipTask.h"
 #include "terrain/TerrainManager.h"
 #include "unit/CircuitUnit.h"
 #include "unit/enemy/EnemyManager.h"
@@ -380,6 +381,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 				|| (ft == FightType::CLUSTER)  // quota.cluster: in a fight, on loan from its squad
 				|| (raidDefence->IsRaidOn() && ((ft == FightType::RAID_DEFEND) || (raidDefence->FindAnchor(unit) != nullptr)))
 				|| ((ft == FightType::ATTACK) && !static_cast<CAttackTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
+				|| ((ft == FightType::GUNSHIP) && !static_cast<CGunshipTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
 				|| (isSummon && (ft == FightType::RAID) && (fightTask->GetAssignees().size() > 1)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()
 						&& (fightTask->GetAttackPower() - unit->GetCircuitDef()->GetPower() >= militaryMgr->GetRaidMinPower())))
@@ -518,7 +520,7 @@ float CFGuardTask::GetExcludedInflAt(CCircuitUnit* vip, const AIFloat3& pos) con
 		// An unarmed support unit walking to a group (CSupportTask) is alone in its task: the attack and defend
 		// squads it walks to are its squadmates. Armed ones (and unarmed ones that arrived) are members of a squad
 		if (static_cast<IFighterTask*>(task)->GetFightType() == FightType::SUPPORT) {
-			for (FightType ft : {FightType::ATTACK, FightType::DEFEND}) {
+			for (FightType ft : {FightType::ATTACK, FightType::GUNSHIP, FightType::DEFEND}) {
 				for (IFighterTask* t : militaryMgr->GetTasks(ft)) {
 					for (CCircuitUnit* unit : t->GetAssignees()) {
 						exclude(unit);

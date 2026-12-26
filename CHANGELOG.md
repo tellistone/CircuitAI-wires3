@@ -30,6 +30,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   true, missing = false).** A scout joins a cluster only in the base, a region of ours, or a contested one with our
   buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't affected.
 
+- **Aircraft get their own attack task, the gunship task (new).** Every aircraft that used to join an attack group (Harpy,
+  Nimbus, and Revenant or Krow while no heavy is hunted) now joins a gunship group: a copy of the attack task, to be tuned
+  on its own. It plays as before: gunship groups merge with and reinforce each other, still join set pieces and still
+  lend cover. behaviour.json `quota.thr_mod.distance` takes a `gunship` curve (missing: the attack curve).
+- **Gunship groups stop changing firing position every 2 s.** Each new position was a move order first, which turned the
+  gunship's nose off a moving target. Now, once in weapon range and safe where it is, a gunship gets one direct attack
+  order and keeps it until the target changes or gets 1.25x its range away, or it stands in danger, stalls or is ordered
+  to move. Krows (melee) keep their close spots.
+
 - **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
   [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
   curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain

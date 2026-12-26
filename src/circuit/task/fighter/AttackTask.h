@@ -68,7 +68,7 @@ public:
 	// The cover this group lends our other attack groups (quota.attack_ally_cover, CAllyCover): the strength it picks
 	// with (GetPickStrength: lower for a few seconds after an escape) around its leader, out to its fire range past its
 	// units' spread. false: none (fleeing)
-	bool GetCoverDisc(int frame, springai::AIFloat3& outPos, float& outRange, float& outPower);
+	virtual bool GetCoverDisc(int frame, springai::AIFloat3& outPos, float& outRange, float& outPower) override;
 	// quota.attack_balance: outnumbered where it stands (UpdateOutnumbered), so left out of other groups' ally sums
 	// (CAttackBalance). Also in log-only mode, so the skip counts mean the same in both builds
 	bool IsOutnumbered() const { return isOutnumbered; }

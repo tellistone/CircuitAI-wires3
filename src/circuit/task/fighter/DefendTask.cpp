@@ -133,10 +133,16 @@ void CDefendTask::Update()
 			protect->Transfer(this, task);  // before the units leave: the last one leaving ends this task
 		} else if (IsGathered()) {
 			task = militaryMgr->EnqueueTask(promote);  // big enough: leave as a new group
-		} else if (!militaryMgr->GetTasks(check).empty()) {
+		} else if (!militaryMgr->GetTasks(check).empty()
+			|| (IsArmyType(promote) && std::any_of(ARMY_TYPES.begin(), ARMY_TYPES.end(), [militaryMgr](FightType type) {
+				return !militaryMgr->GetTasks(type).empty();  // the army is out, on the ground or in the air
+			})))
+		{
 			// Attack-bound groups reinforce the nearest army they can join; with none, leave as a small group
 			if (promote == FightType::ATTACK) {
 				task = militaryMgr->EnqueueReinforce(leader, attackPower);
+			} else if (promote == FightType::GUNSHIP) {
+				task = militaryMgr->EnqueueGunshipReinforce(leader, attackPower);
 			}
 			if (task == nullptr) {
 				task = militaryMgr->EnqueueTask(promote);

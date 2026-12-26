@@ -149,8 +149,10 @@ ISquadTask* CSupportTask::FindHost(CCircuitUnit* unit, int frame) const
 	// Attack groups it keeps up with, else gathering groups it keeps up with. Else any attack group, else any gathering
 	// group of its kind of mover: it always attaches, a slow shield (Funnelweb) slows that group down rather than idle at
 	// base all game
-	const std::pair<FightType, bool> passes[] = {{FightType::ATTACK, true}, {FightType::DEFEND, true},
-			{FightType::ATTACK, false}, {FightType::DEFEND, false}};
+	// A flying one finds gunship groups, the others attack groups (IsMoveCompatible)
+	const FightType armyType = unit->GetCircuitDef()->IsAbleToFly() ? FightType::GUNSHIP : FightType::ATTACK;
+	const std::pair<FightType, bool> passes[] = {{armyType, true}, {FightType::DEFEND, true},
+			{armyType, false}, {FightType::DEFEND, false}};
 	for (const auto& pass : passes) {
 		ISquadTask* best = nullptr;
 		float bestScore = 0.f;
