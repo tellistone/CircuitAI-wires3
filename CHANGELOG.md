@@ -7,6 +7,44 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The enemy line caller goes before the short choke caller (behaviour.json `turret.enemy_line_first`, new; shipped
+  true, default false).** A constructor in reach of a short choke of our line never got to the enemy line, and with both
+  reaches at 2000 one nearly always was. Now an open enemy line choke comes first: one no ground defence holds, and
+  without an order there in the last 60 s. Held ones come after the short chokes, and a constructor that gets nothing at
+  the enemy line, or waits there for the budget, may still help or order at a short choke. The jobs stay NORMAL, so a
+  constructor with a better job nearer may leave one the moment it gets it; that job is dropped at once and the next
+  constructor asked, where it used to hold the choke and the budget until it timed out. A commander in hide mode doesn't
+  go to the enemy line first.
+  Shipped `turret.enemy_line_reach` 2000 to 1000: of the turrets ordered from further away, few were built.
+
+- **The enemy line caller and the creep pick chokes by `turret.choke_shield` too.** The enemy line caller (and the
+  short choke caller at a choke also on the enemy line) took the nearest choke in reach; it now takes the one that
+  shields the most of our line, else the nearest, and its `enemy_line_budget` is divided by (1 + shield /
+  `choke_cap`). The creep's target exit counts as nearer the enemy by its shield (a cap's worth: half as far), and its
+  lanes rank by the frontline rank x (1 + their target's shield / `choke_cap`). The shield is worked out once a frame
+  (`CTurretPicker::GetChokeWorths`, again after a graph rebuild) and shared with the picker's C. Its weight is the
+  shield over `choke_cap` (1000 with no cap), at most 1. The enemy line caller weighs no shield, and cuts no budget, at
+  a choke a ground defence holds (finished, being built or queued: within `defended_radius`, or with the gap in range and
+  a clear line), nor for 60 s after an order there: for every constructor if a turret was placed, for the one that asked
+  if it found nothing. A creep lane that can't step toward the shielded exit steps toward the nearest one, and one that
+  can't step from a mex steps from a turret. The step without either key keeps its own waits, failures and rests, so a
+  shielded or mex step that is refused, dropped or too dear never stops it; turrets lost in the outer region rest both. Off with `choke_shield` 0.
+
+- **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
+  `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat
+  `choke_enemy`. An enemy line choke now also adds `choke_shield` x the C of the current line chokes behind it (those
+  onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by the traffic
+  across each (a pass under artillery keeps its part, so it isn't moved onto the others). The shield has its own
+  `choke_cap`, so a choke already at the cap still ranks by what it shields; our economy in it isn't counted again in A.
+  `choke_overlay set choke_shield` changes it live; DLOG `TURRET choke_shield` lines list the shields once a minute.
+
+- **The creep can step out from a mex as well as a turret (behaviour.json `turret.creep_mex`, new; shipped true,
+  default false).** A creep step started from our finished ground turret nearest the lane's target. With
+  `creep_mex` our finished mexes are anchors too: the nearest of either (in the lane's two regions first) is the
+  anchor, and a mex steps `creep_step` x the longest land range of the `turret.light` defs available. With porc and
+  preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
+  counts the anchors (turrets, mexes) and the lanes whose step uses neither key (plain).
+
 - **Aircraft get their own attack task, the gunship task (new).** Every aircraft that used to join an attack group (Harpy,
   Nimbus, and Revenant or Krow while no heavy is hunted) now joins a gunship group: a copy of the attack task, to be tuned
   on its own. It plays as before: gunship groups merge with and reinforce each other, still join set pieces and still
