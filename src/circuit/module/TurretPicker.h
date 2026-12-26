@@ -16,6 +16,7 @@
 
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -178,6 +179,17 @@ public:
 	// in turret.not_defence
 	bool IsDefence(const CCircuitDef* cdef) const;
 	bool IsGroundGun(const CCircuitDef* cdef) const;  // IsDefence and hits ground: what the creep steps and fears
+	// C of a choke of our current line or the enemy line, before the cap: turret.choke, + choke_econ x our economy split
+	// by traffic (econ: that part), + choke_enemy on the enemy line; shield: turret.choke_shield's part of an enemy line
+	// choke (the C of the current line chokes behind it, its traffic share). Live chokes only; worked out once a frame
+	struct SChokeWorth {
+		float metal = 0.f;
+		float econ = 0.f;
+		float shield = 0.f;
+	};
+	const std::map<int, SChokeWorth>& GetChokeWorths() const;
+	float GetChokeShield(int choke) const;  // its shield, capped by turret.choke_cap; 0 off the enemy line
+	float CapChoke(float metal) const;  // turret.choke_cap
 	// The creep's threat rule at pos for builder (as its orders and their arrival use it): the creep waits on it
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;
 	// A known enemy building: not a fake, a Claw mine or a missile. isFresh: and in radar or sight in the last 3
@@ -296,6 +308,8 @@ private:
 	SConfig config;
 	float inflRadius;  // defence.infl_rad in elmos
 	SLast last;
+	mutable std::map<int, SChokeWorth> chokeWorths;  // GetChokeWorths, this frame's
+	mutable int chokeWorthFrame = -1;
 };
 
 } // namespace circuit

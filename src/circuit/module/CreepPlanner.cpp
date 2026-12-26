@@ -41,8 +41,8 @@ static constexpr float KEEP_TARGET = 1.2f;  // a lane keeps its target until ano
 
 CCreepPlanner::CCreepPlanner(CCircuitAI* circuit)
 		: circuit(circuit)
-		, skips{}
 		, mexAnchors(0)
+		, skips{}
 		, lineSize(0)
 		, logFrame(0)
 {
@@ -249,7 +249,9 @@ void CCreepPlanner::MakeLanes()
 		skips[NO_ANCHOR] = lineSize;  // the creep starts from a first turret another caller builds (or a mex)
 		return;
 	}
-	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
+	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
+	const CTurretPicker::SConfig& cfg = picker->GetConfig();
+	const float shieldRef = (cfg.chokeCap > 0.f) ? cfg.chokeCap : 1000.f;
 	const CRegionGraph& graph = chokeMap->GetGraph();
 	const std::vector<CRegionGraph::SChoke>& chokes = graph.GetChokes();
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
@@ -276,7 +278,8 @@ void CCreepPlanner::MakeLanes()
 			continue;
 		}
 		const int outer = graph.OtherSide(chokes[c], inner);
-		const AIFloat3 target = ChooseTarget(c, outer, memo);
+		int targetChoke;
+		const AIFloat3 target = ChooseTarget(c, outer, memo, targetChoke);
 		if (builderMgr->FindTurretDefence(target, cfg.creepRadius, isGround, defencePos) == DF::FINISHED) {
 			++skips[CLAIMED];
 			continue;
@@ -329,13 +332,16 @@ void CCreepPlanner::MakeLanes()
 				++skips[HELPED];
 			} break;
 			case DF::NONE: {
-				lanes.push_back({f.chokeId, end, radius, isAtLine});
+				// Ranked by the frontline's rank x (1 + the target's shield / turret.choke_cap)
+				const float shield = (targetChoke >= 0) ? picker->GetChokeShield(targetChoke) : 0.f;
+				lanes.push_back({f.chokeId, end, radius, isAtLine, f.rank * (1.f + shield / shieldRef)});
 			} break;
 		}
 	}
+	std::stable_sort(lanes.begin(), lanes.end(), [](const SLane& a, const SLane& b) { return a.rank > b.rank; });
 }
 
-AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo) const
+AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, int& outTarget) const
 {
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	const CRegionGraph& graph = chokeMap->GetGraph();
@@ -348,17 +354,23 @@ AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo) const
 	});
 	AIFloat3 target = chokeMap->GetCellPos(region.centre);
 	int targetId = -1;
+	outTarget = -1;
+	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
+	const float shieldRef = (picker->GetConfig().chokeCap > 0.f) ? picker->GetConfig().chokeCap : 1000.f;
 	float bestSqDist = std::numeric_limits<float>::max();
 	for (int k : region.chokes) {
 		if (!isBeyond || (k == choke) || chokeMap->IsArtilleryNear(k, frame)) {
 			continue;
 		}
 		const AIFloat3 p = chokeMap->GetCellPos(chokes[k].centre);
-		const float d = EnemySqDist(p, outer) / ((chokes[k].id == memo.targetId) ? SQUARE(KEEP_TARGET) : 1.f);
+		// turret.choke_shield: an exit that shields a cap's worth of our line counts as half as far
+		const float d = EnemySqDist(p, outer) / ((chokes[k].id == memo.targetId) ? SQUARE(KEEP_TARGET) : 1.f)
+				/ SQUARE(1.f + picker->GetChokeShield(k) / shieldRef);
 		if (d < bestSqDist) {
 			bestSqDist = d;
 			target = p;
 			targetId = chokes[k].id;
+			outTarget = k;
 		}
 	}
 	memo.targetId = targetId;

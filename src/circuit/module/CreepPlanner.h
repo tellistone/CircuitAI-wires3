@@ -22,9 +22,10 @@ class IBuilderTask;
 /*
  * turret.creep: walks our turrets out along the choke analysis, lane by lane, up to just outside the enemy's static
  * range, as jobs for our builders. Once a second (doc/chokepoints.md, "The creep"):
- * - Lanes: the live chokes of our current line, as CFrontline ranks them (income behind x traffic). The target: the
- *   outer region's choke (no enemy artillery on it) nearest the enemy's held ground beyond it, kept until another is
- *   20% nearer, or its centre if it has none (or is the enemy's last ground); enemy-held ground too: the step stops at
+ * - Lanes: the live chokes of our current line, as CFrontline ranks them (income behind x traffic), x (1 + their
+ *   target's turret.choke_shield / turret.choke_cap). The target: the outer region's choke (no enemy artillery on it)
+ *   nearest the enemy's held ground beyond it, one that shields a choke_cap of our line as if half as far, kept until
+ *   another is 20% nearer, or its centre if it has none (or is the enemy's last ground); enemy-held ground too: the step stops at
  *   their turrets' range.
  * - A step: from our finished turret that hits ground nearest the target (turret.creep_mex: or our finished mex
  *   nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else anywhere),
@@ -66,6 +67,7 @@ private:
 		springai::AIFloat3 end;  // the step's end, or the job to help
 		float radius;  // the picker's about end
 		bool isAtLine;  // on the target or pulled back by enemy range: the unlocked tiers too, waited for
+		float rank;  // the frontline's x (1 + its target's turret.choke_shield / turret.choke_cap)
 	};
 	struct SMemo {  // a lane's, kept over seconds
 		int fails = 0;
@@ -92,8 +94,9 @@ private:
 	// travel cap at its speed, as MakeBuilderTask takes jobs; else the commander (not while hide mode holds it), so
 	// a constructor's search isn't held to the commander's flee zones. nullptr: nobody would take it
 	CCircuitUnit* FindPlanner(const springai::AIFloat3& pos) const;
-	// The outer region's exit nearest the enemy (memo.targetId kept until another is 20% nearer), else its centre
-	springai::AIFloat3 ChooseTarget(int choke, int outer, SMemo& memo) const;
+	// The outer region's exit nearest the enemy (memo.targetId kept until another is 20% nearer; one that shields a
+	// turret.choke_cap of our line as if half as far), else its centre. outTarget: the exit's index, -1 for the centre
+	springai::AIFloat3 ChooseTarget(int choke, int outer, SMemo& memo, int& outTarget) const;
 	const SGun* ChooseAnchor(int inner, int outer, const springai::AIFloat3& target) const;
 	// From anchor toward aim, a full step pulled back out of the enemy's reach; false if none (at their line)
 	bool MakeStep(const SGun& anchor, const springai::AIFloat3& aim, float fullStep, springai::AIFloat3& outEnd,

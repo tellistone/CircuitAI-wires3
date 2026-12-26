@@ -3893,13 +3893,20 @@ void CBuilderManager::UpdateTurrets()
 			chokeMap->Request();
 		}
 	}
-	auto nearChoke = [&](const std::vector<int>& list, const AIFloat3& pos, float reach) {  // the nearest in reach
+	// turret.choke_shield: the one in reach that shields the most of our line (an enemy line choke), else the nearest
+	auto nearChoke = [&](const std::vector<int>& list, const AIFloat3& pos, float reach) {
 		int best = -1;
+		float bestShield = 0.f, bestDist = reach;
 		for (int c : list) {
 			const float dist = graph.GetLineDist(graph.GetChokes()[c], pos.x, pos.z);
-			if (dist <= reach) {
+			if (dist > reach) {
+				continue;
+			}
+			const float shield = picker->GetChokeShield(c);
+			if ((best < 0) || (shield > bestShield) || ((shield == bestShield) && (dist < bestDist))) {
 				best = c;
-				reach = dist;
+				bestShield = shield;
+				bestDist = dist;
 			}
 		}
 		return best;
@@ -3910,6 +3917,12 @@ void CBuilderManager::UpdateTurrets()
 		const char* caller;
 	} lines[] = {{shortChokes, cfg.shortChokeReach, "short choke"}, {lineChokes, cfg.enemyLineReach, "enemy line"}};
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
+	// An enemy line choke's budget: lineBudget / (1 + its shield / turret.choke_cap), so a pass that shields a cap's
+	// worth of our line asks the account for half as much, and is charged half
+	const float shieldRef = (cfg.chokeCap > 0.f) ? cfg.chokeCap : 1000.f;
+	auto lineBudgetAt = [&](int c) {
+		return lineBudget / (1.f + picker->GetChokeShield(c) / shieldRef);
+	};
 	// Artillery: ours shooting a target in range (an artillery unit; an engaged anti-heavy squad with a unit in range,
 	// not mines or aircraft), only a building in anti-heavy mode; centred on it (a squad: its leader), unless a turret
 	// that hits ground (ours or an ally's, being built or queued too) stands within defended_radius of it
@@ -3956,7 +3969,7 @@ void CBuilderManager::UpdateTurrets()
 				const int c = nearChoke(l.chokes, pos, l.reach);
 				if (c >= 0) {
 					TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false, l.caller, isOrdered,
-							isOnEnemyLine[c] ? lineBudget : 1.f, !isOnEnemyLine[c]);  // on the enemy line: no A
+							isOnEnemyLine[c] ? lineBudgetAt(c) : 1.f, !isOnEnemyLine[c]);  // on the enemy line: no A
 					return true;
 				}
 			}

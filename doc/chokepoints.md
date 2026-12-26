@@ -87,7 +87,7 @@ Choke ids carry over either way. A new choke waits 20 s before anything acts on 
 | `turret.after_flee` | `true` | **Turret picker (G), after a flee.** A constructor whose flee from nearby enemies ends clear or covered orders a light turret where the flee started. |
 | `turret.near_enemy` | `true` | **Turret picker (G), near an enemy building.** A mobile ground constructor within `turret.enemy_reach` of a known enemy building, with no armed ally within `turret.ally_radius`, orders a light turret around itself. Its spot counts no A, so it goes for the enemy instead of being drawn back to cover our buildings. |
 | `turret.short_choke` | `true` | **Turret picker (G), at a short choke.** A mobile ground constructor within `turret.short_choke_reach` of a short choke of our current line (as C judges it, below) orders one centred on the choke's gap. Only defensible chokes, settled and with no enemy artillery on them, as for C. A short choke that is also on the enemy line counts no A, as for `turret.enemy_line`. |
-| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. |
+| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. With `turret.choke_shield`, of the chokes in reach it takes the one that shields the most of our line, else the nearest. |
 | `turret.artillery` | `true` | **Turret picker (G), by our artillery.** A mobile ground constructor within `turret.artillery_reach` of our artillery shooting a target in its range, or of an engaged anti-heavy squad with a unit in range of its target (not mines or aircraft), with no ground-hitting turret within `turret.defended_radius` of it, orders one centred on the artillery (an anti-heavy squad: its leader). Anti-heavy squads and anti-heavy artillery count only against a building. |
 | `turret.creep` | `true` | **Turret picker (G), the creep.** Walks our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range, as HIGH jobs for any constructor looking for work; see [The creep](#the-creep-g). |
 
@@ -158,7 +158,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.enemy_reach` | `700` | Distance to a known enemy building that starts the near-enemy caller. |
 | `turret.short_choke_reach` | `600` | Distance from a short choke's line that starts the short-choke caller. |
 | `turret.enemy_line_reach` | `800` | Distance from an enemy line choke's line that starts the enemy-line caller. |
-| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. |
+| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. With `turret.choke_shield` it is divided by (1 + the choke's shield / `turret.choke_cap`): a pass that shields a cap's worth of our line asks for and is charged half. |
 | `turret.artillery_reach` | `600` | Distance to our attacking artillery that starts the artillery caller. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |
@@ -513,10 +513,12 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
 `CCreepPlanner` (`turret.creep`) walks our turrets out along our line's chokes, lane by lane, once a second:
 
 1. **Lanes.** Each live choke of our current line, as `CFrontline` ranks them (income behind x traffic; it runs
-   while the creep is on), is a lane, highest rank first. Its inner region is our side; its outer region the other.
+   while the creep is on), is a lane, highest rank first. With `turret.choke_shield` the rank is x (1 + its target's
+   shield / `turret.choke_cap`), so a lane aiming at a pass that shields a cap's worth of our line counts double. Its inner region is our side; its outer region the other.
    Its target is the outer region's choke, with no enemy artillery on it, nearest the enemy's held ground beyond the
    outer region (its side of the map while it holds none we know of; the outer region itself if that is all there
-   is), or the region's centre if it has no other choke or is all the enemy holds. A lane keeps its target until another is 20% nearer the
+   is), or the region's centre if it has no other choke or is all the enemy holds. An exit with a `turret.choke_shield`
+   shield counts as nearer: one that shields a `turret.choke_cap` of our line as if half as far. A lane keeps its target until another is 20% nearer the
    enemy. Enemy-held outer regions are no different: the step's pull-back stops the creep at their turrets' range
    (outranging them is for later work).
 2. **Claims.** A lane rests while a finished ground defence (ours or an ally's; not AA) stands within
