@@ -148,6 +148,10 @@ static constexpr float ESCORT_THREAT_SEC = 2.f;
 static constexpr float ESCORT_SHIELD_RING = 80.f;
 static constexpr float ESCORT_SHIELD_SLACK = 0.5f;
 
+// Attack runs (KeepAttackRun)
+static constexpr float RUN_KEEP = 1.25f;
+static constexpr int RUN_REFRESH = FRAMES_PER_SEC * 6;
+
 namespace {
 // Power-weighted median weapon range against one target type, of the units that can hit it (or of all units, if none
 // can), support units left out while they are escorts (isNoSupport): the group's fire range for firing cells
@@ -315,6 +319,7 @@ void CGunshipTask::RemoveAssignee(CCircuitUnit* unit)
 		commEnd = CommEnd::NONE;
 	}
 	ISquadTask::RemoveAssignee(unit);
+	attackRuns.erase(unit);
 	if (isComm) {
 		// By whatever took it (a flee, a retreat, its death, our end), or "taken": anything else (e.g. a player order)
 		HandCommBack(unit, (reason != CommEnd::NONE) ? reason : CommEnd::TAKEN);
@@ -3300,6 +3305,38 @@ void CGunshipTask::Engage(int frame)
 			MoveUnitTo(unit, leaderPos, frame);
 		}
 	}
+}
+
+bool CGunshipTask::KeepAttackRun(const std::vector<SFireClaim>& claims, size_t self, int frame, int timeout)
+{
+	CCircuitUnit* unit = claims[self].unit;
+	const AIFloat3& uPos = unit->GetPos(frame);
+	auto it = attackRuns.find(unit);
+	const bool isRunning = (it != attackRuns.end()) && (unit->GetTarget() == target)
+			&& (it->second.targetId == target->GetId()) && (it->second.moveOrders == unit->GetMoveOrders());
+	const float range = IsMeleeUnit(unit) ? 0.f : GetFireRange(unit, target);  // melee (Krow): its close spots
+	bool isRun = (range >= SQUARE_SIZE * 4) && !IsSpotBanned(unit, uPos, frame)
+			&& (uPos.SqDistance2D(target->GetFightPos()) <= SQUARE(range * (isRunning ? RUN_KEEP : 1.f)));
+	const float safeThreat = GetEscapeSafeThreat();
+	if (isRun && (safeThreat > 0.f)) {
+		const float threat = GetTaskThreatAt(unit, uPos);
+		isRun = (threat <= 0.f)
+				|| (threat < GetAllowedThreatFor(uPos, GetSupportAt(claims, self, uPos, safeThreat), threat));
+	}
+	if (!isRun) {
+		if (it != attackRuns.end()) {
+			attackRuns.erase(it);
+			unit->ClearTarget();  // it has no spot: one now, not at the repeat
+		}
+		return false;
+	}
+
+	if (!isRunning || (frame >= it->second.frame + RUN_REFRESH)) {
+		unit->AttackHere(target, manager->GetCircuit()->GetInflMap()->Pos2Index(target->GetFightPos()), timeout);
+		attackRuns[unit] = {target->GetId(), frame, unit->GetMoveOrders()};
+	}
+	fireSpots[unit] = {uPos, frame, false};  // its claim, and what tells it from a unit holding off
+	return true;
 }
 
 void CGunshipTask::RespondToStall(int frame)

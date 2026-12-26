@@ -342,6 +342,7 @@ void CCircuitUnit::CmdMoveTo(const AIFloat3& pos, short options, int timeout)
 	if (IsPlanted()) {
 		return;
 	}
+	++moveOrders;
 //	unit->MoveTo(pos, options, timeout);
 	unit->ExecuteCustomCommand(CMD_RAW_MOVE, {pos.x, pos.y, pos.z}, options, timeout);
 }
@@ -614,6 +615,23 @@ void CCircuitUnit::AttackFrom(const AIFloat3& firePos, CEnemyInfo* enemy, int ti
 		unit->Attack(enemy->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 		// Then fight from the spot (not toward the target's position: once it dies the unit stays put)
 		unit->Fight(firePos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
+		CmdWantedSpeed(NO_SPEED_LIMIT);
+		CmdSetTarget(target);
+	)
+}
+
+void CCircuitUnit::AttackHere(CEnemyInfo* enemy, int tile, int timeout)
+{
+	NoteRetreatOrder("attack here");
+	target = enemy;
+	targetTile = tile;
+	if (IsPlantHeld(enemy)) {
+		return;
+	}
+	const AIFloat3& pos = GetPos(manager->GetCircuit()->GetLastFrame());
+	TRY_UNIT(manager->GetCircuit(), this,
+		unit->Attack(enemy->GetUnit(), UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, timeout);
+		unit->Fight(pos, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY | UNIT_COMMAND_OPTION_SHIFT_KEY, timeout);
 		CmdWantedSpeed(NO_SPEED_LIMIT);
 		CmdSetTarget(target);
 	)

@@ -191,6 +191,11 @@ public:
 	void Attack(const springai::AIFloat3& position, CEnemyInfo* enemy, int tile, int timeout);
 	// Ranged: move to firePos (a spot within weapon range of the enemy), then attack it
 	void AttackFrom(const springai::AIFloat3& firePos, CEnemyInfo* enemy, int tile, int timeout);
+	// Attack from where it is, with no move first: the engine keeps it in range and (aircraft) its nose on the enemy.
+	// Then fight from here, as AttackFrom
+	void AttackHere(CEnemyInfo* enemy, int tile, int timeout);
+	// Counts the move orders it got (CmdMoveTo): one since an attack order means it no longer attacks
+	int GetMoveOrders() const { return moveOrders; }
 	// Same, without the Attack order: move to firePos and fight there, never chase the enemy past it
 	void FightFrom(const springai::AIFloat3& firePos, CEnemyInfo* enemy, int tile, int timeout);
 	// Stay at pos (no Attack order: the engine fires at whatever comes into range); remembers enemy/tile
@@ -252,6 +257,7 @@ private:
 
 	CEnemyInfo* target;
 	int targetTile;
+	int moveOrders = 0;  // GetMoveOrders
 
 	mutable CCircuitDef::SCommWeapons commWeapons;  // GetCommWeapons
 	mutable int commReadFrame = -1;  // last read attempt

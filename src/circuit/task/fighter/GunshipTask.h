@@ -150,6 +150,15 @@ protected:
 	 *   has no range on the group's target (quota.escort.no_hit_hold: anti-air on a ground target): an escort then too
 	 */
 	virtual bool IsEscortUnit(CCircuitUnit* unit) const override;
+	/*
+	 * Attack runs. A gunship flies to its firing spot nose first and most can only fire ahead, so a new spot each pass,
+	 * as ground units get on a moving target, keeps it from firing. Once in weapon range of the target, where its local
+	 * support could stand too (as FindFireSpot judges a spot), it gets one direct attack order: the engine then holds it
+	 * in range and facing the target. That order is left alone (sent again every RUN_REFRESH: a target lost from sight
+	 * ends it) until the target changes or gets RUN_KEEP x the range away, it stands in danger, stalls, or is ordered to
+	 * move; then it takes a firing spot as before
+	 */
+	virtual bool KeepAttackRun(const std::vector<SFireClaim>& claims, size_t self, int frame, int timeout) override;
 	virtual void OrderEscorts(std::vector<SFireClaim>& claims, std::vector<SOrder>& orders, int frame, bool isRepeat,
 			int timeout) override;
 
@@ -785,6 +794,13 @@ protected:  // CClusterAttackTask builds on these
 	CommEnd commEnd = CommEnd::NONE;  // EndComm
 	bool isCommKeepFail = false;  // the last pick dropped the current target at the keep ratios
 	ICoreUnit::Id commRouteId = -1;  // the target whose route the commander took (its routes are kept at 1.0x)
+
+	struct SAttackRun {
+		ICoreUnit::Id targetId;
+		int frame;  // of the last attack order
+		int moveOrders;  // CCircuitUnit::GetMoveOrders at that order
+	};
+	std::map<CCircuitUnit*, SAttackRun> attackRuns;  // KeepAttackRun (pointers only compared)
 };
 
 } // namespace circuit

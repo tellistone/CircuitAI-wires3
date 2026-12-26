@@ -285,6 +285,7 @@ void IFighterTask::Attack(const int frame, const bool isDirect)
 	std::map<CCircuitUnit*, CEnemyInfo*> meleeTargets;
 	AssignMeleeTargets(claims, frame, meleeTargets);
 	std::vector<SOrder> orders;  // units to order
+	const int timeout = frame + FRAMES_PER_SEC * 60;
 	for (size_t i = 0; i < claims.size(); ++i) {
 		CCircuitUnit* unit = claims[i].unit;
 		if ((unit->Blocker() != nullptr) || IsScooting(unit)) {
@@ -297,6 +298,9 @@ void IFighterTask::Attack(const int frame, const bool isDirect)
 
 		auto mit = meleeTargets.find(unit);
 		CEnemyInfo* enemy = (mit != meleeTargets.end()) ? mit->second : target;
+		if ((enemy == target) && KeepAttackRun(claims, i, frame, timeout)) {
+			continue;  // it attacks from where it is, no firing spot
+		}
 		// Too near a kited enemy, or heading there: re-spotted now, not at the repeat
 		if (isRepeatAttack
 			|| (unit->GetTarget() != enemy)
@@ -306,7 +310,6 @@ void IFighterTask::Attack(const int frame, const bool isDirect)
 			orders.push_back({i, GetSpotRange(unit, enemy), enemy});
 		}
 	}
-	const int timeout = frame + FRAMES_PER_SEC * 60;
 	OrderEscorts(claims, orders, frame, isRepeatAttack, timeout);
 	if (!orders.empty()) {
 		if (spreadRadius > 0.f) {  // other anti-heavy groups, for FindFireSpot
@@ -1007,6 +1010,20 @@ bool IFighterTask::IsOnFreshSpot(CCircuitUnit* unit, int frame, bool isRiskyOnly
 	return (it != fireSpots.end()) && (!isRiskyOnly || it->second.isRisky) && (frame < it->second.frame + RISKY_GRACE);
 }
 
+float IFighterTask::GetSupportAt(const std::vector<SFireClaim>& claims, size_t self, const AIFloat3& p,
+		float safeThreat) const
+{
+	float s = std::max(claims[self].power, THREAT_MIN);
+	size_t count = 1;
+	for (size_t i = 0; i < claims.size(); ++i) {
+		if ((i != self) && (claims[i].pos.SqDistance2D(p) < SQUARE(SUPPORT_RADIUS))) {
+			s += claims[i].power;
+			++count;
+		}
+	}
+	return std::min(s * powerMod * GetCountPowerMod(count), safeThreat);
+}
+
 IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
 		const float* arcBearing, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos,
 		std::vector<SSpotCand>* outCands) const
@@ -1038,15 +1055,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// heading to within SUPPORT_RADIUS of it (itself included), not the whole group's; never more than that
 	// The group size bonus (GetCountPowerMod) counts only those units
 	auto supportAt = [&](const AIFloat3& p) {
-		float s = strength;
-		size_t count = 1;
-		for (size_t i = 0; i < claims.size(); ++i) {
-			if ((i != self) && (claims[i].pos.SqDistance2D(p) < SQUARE(SUPPORT_RADIUS))) {
-				s += claims[i].power;
-				++count;
-			}
-		}
-		return std::min(s * powerMod * GetCountPowerMod(count), safeThreat);
+		return GetSupportAt(claims, self, p, safeThreat);
 	};
 	// Danger = what the task's escape calls dangerous (same allowance as its IsInDanger), for the local support.
 	// The allowance is always above 0, so where there is no threat there is no danger (no need to work it out)

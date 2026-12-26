@@ -412,6 +412,13 @@ protected:
 	// (quota.raid_defence.riot_melee)
 	bool IsMeleeUnit(CCircuitUnit* unit) const;
 	int attackRepeat = FRAMES_PER_SEC * 3;  // re-send attack orders this often (frames)
+	// Attack, for each unit on the group's target: true = it needs no firing spot now, it keeps (or was just given) a
+	// direct attack from where it is. Default: never (CGunshipTask)
+	virtual bool KeepAttackRun(const std::vector<SFireClaim>& claims, size_t self, int frame, int timeout) { return false; }
+	// Our strength around p for claims[self] (FindFireSpot): its own and that of the claims within SUPPORT_RADIUS of p,
+	// with the group size bonus, at most safeThreat
+	float GetSupportAt(const std::vector<SFireClaim>& claims, size_t self, const springai::AIFloat3& p,
+			float safeThreat) const;
 	bool isFireSpotChase = true;  // at a firing spot: true = Attack order (engine may chase), false = fight from the spot
 	// HOLD with the target in weapon range: true = an attack on it from the unit's spot (it shoots that target first,
 	// even on hold fire, and stays there after), false = fight at the spot (whatever comes into range)
