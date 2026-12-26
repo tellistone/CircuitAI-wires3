@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace circuit {
 
@@ -33,7 +34,7 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
-	// quota.flee_reach: a scout checks its danger every poll_frames, and flees at once: its own checks come only with
+	// A scout checks its danger every quota.flee_reach poll_frames, and flees at once: its own checks come only with
 	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives.
 	// True (Update runs) when its path ahead turned dangerous, or a turret it stopped for is on the threat map
 	virtual bool PollFlee(int frame) override;
@@ -95,9 +96,11 @@ private:
 	// Flee: a scout standing in danger runs to the nearest spot well clear of it (least-threat route), and resumes
 	// scouting once it has been out of danger for FLEE_CLEAR_FRAMES. Scouts never head home.
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
-	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
-	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	// CheckFlee's danger: it stands in it (IsInDanger), or a stronger enemy could fire at it within quota.flee_reach
+	// scout_warn_sec
+	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	void ApplyFleePath(const CQueryPathSingle* query);
 	void DropGoal(CCircuitUnit* unit);  // danger there or on the way: gives up its spot (blocked for a while) or target
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
@@ -117,6 +120,10 @@ private:
 	int fleeUntil = -1;  // fleeing until this frame (pushed on while in danger); -1: not fleeing
 	int lastFleeFrame = -1;  // last flee path request
 	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
+	static constexpr float FLEE_HEAD_START = 1.f;  // seconds: our turn round and pick-up (CFleeChasers)
+	static constexpr size_t FLEE_TRIES = 3;
+	std::vector<springai::AIFloat3> fleeBad;  // this flee's spots whose route ran into the enemy (up to FLEE_TRIES)
+	int pollFrame = -1;  // PollFlee's last check
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
 	static constexpr int RAID_DELAY_FRAMES = FRAMES_PER_SEC * 5;  // DelayRaidStint

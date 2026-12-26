@@ -1,7 +1,7 @@
 /*
  * FleeReach.h
  *
- *  quota.flee_reach: raid, raid defence and scout groups don't flee from an enemy that can't reach firing range of
+ *  quota.flee_reach: raid and raid defence groups don't flee from an enemy that can't reach firing range of
  *  them before they could turn and leave (time to fire), counting the terrain and structures it must go round and the
  *  turn it must make first, as long as they keep a way out (the escape cone)
  *
@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -35,28 +36,37 @@ struct STerrainMapMobileType;
 
 /*
  * The enemies around a runner at pos that can fire at ground units: the mobile ones in sight, each heading for wherever
- * it runs, and the turrets we know of
+ * it runs, and the turrets we know of. headStart (seconds): the chasers move this long before we do (our turn round);
+ * with one, those lost from sight and radar in the last MEMORY_SEC count too, as far on as they can be by now
  */
 class CFleeChasers {
 public:
-	CFleeChasers(CCircuitAI* circuit, const springai::AIFloat3& pos, float speed);
+	CFleeChasers(CCircuitAI* circuit, const springai::AIFloat3& pos, float speed, float headStart = 0.f);
 
 	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
-	// How far short of us the nearest weapon range is on a run to p, MIN_RUN into it (so never past a chaser on the way
-	// to a far p) and at its end, whichever is less (elmos; below 0: they get us). Below 0 too when the straight run
-	// goes into a turret's range, or nearer to one that has us in range already
-	float GetLead(const springai::AIFloat3& p) const;
+	// How far short of us the nearest weapon range is on the way (its points, from pos on), from MIN_RUN into it (so
+	// never past a chaser on the way to a far end) to its end, at the least (elmos; below 0: they get us). Below 0 too
+	// when it goes into a turret's range, or nearer to one that has us in range already
+	float GetLead(std::span<const springai::AIFloat3> way) const;
+	float GetLead(const springai::AIFloat3& p) const;  // the straight run to p
+	// Seconds until the first mobile enemy of at least minThreat can fire at us, if it comes straight at us while we
+	// move on at vel (elmos per second; moving away counts as standing)
+	float GetFireSec(const springai::AIFloat3& vel, float minThreat) const;
 
 private:
 	struct SChaser {
 		springai::AIFloat3 pos;
 		float range;
-		float pace;  // its speed over ours
+		float speed;  // elmos per second
+		float threat;  // CEnemyInfo::GetThreat
 	};
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
+	static constexpr float MEMORY_SEC = 3.f;
 	std::vector<SChaser> chasers;
 	std::vector<SChaser> turrets;
 	springai::AIFloat3 pos;
+	float speed;
+	float headStart;
 };
 
 /*
@@ -105,7 +115,6 @@ public:
 		Mode mode = Mode::OFF;
 		bool isRaid = true;
 		bool isRaidDefend = true;
-		bool isScout = true;
 		bool isCluster = true;  // cluster attacks (CClusterAttackTask): their ratio and fall-back test (quota.cluster)
 		float catchRatio = 0.95f;  // only enemies slower than this x our speed are left out
 		int pollFrames = 6;  // a group holding a discount checks its danger this often
@@ -117,7 +126,7 @@ public:
 		std::set<std::string> never = {"jumpsumo"};
 		bool isSoftFlee = false;
 		bool isPathAhead = false;
-		bool isScoutRing = false;
+		float scoutWarnSec = 1.5f;  // scouts leave no enemy out: they flee from one that could fire this soon
 	};
 
 	CFleeReach(CCircuitAI* circuit, const SConfig& cfg);

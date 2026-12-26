@@ -1074,10 +1074,9 @@ void CMilitaryManager::ReadConfig()
 			}
 			const Json::Value& qtasks = q["tasks"];
 			if (!qtasks.isNull()) {
-				cfg.isRaid = cfg.isRaidDefend = cfg.isScout = cfg.isCluster = false;
+				cfg.isRaid = cfg.isRaidDefend = cfg.isCluster = false;
 				if (!qtasks.isArray()) {
-					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"scout\","
-							" \"cluster\"", cfgName.c_str());
+					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"cluster\"", cfgName.c_str());
 				}
 				for (const Json::Value& t : qtasks) {
 					const std::string name = t.isString() ? t.asString() : "";
@@ -1085,8 +1084,6 @@ void CMilitaryManager::ReadConfig()
 						cfg.isRaid = true;
 					} else if (name == "raid_defend") {
 						cfg.isRaidDefend = true;
-					} else if (name == "scout") {
-						cfg.isScout = true;
 					} else if (name == "cluster") {
 						cfg.isCluster = true;
 					} else {
@@ -1110,7 +1107,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.isTurnCredit = flag("turn_credit", cfg.isTurnCredit);
 			cfg.isSoftFlee = flag("soft_flee", cfg.isSoftFlee);
 			cfg.isPathAhead = flag("path_ahead", cfg.isPathAhead);
-			cfg.isScoutRing = flag("scout_ring", cfg.isScoutRing);
+			cfg.scoutWarnSec = num("scout_warn_sec", cfg.scoutWarnSec, 0.f, 10.f);
 			const Json::Value& qnever = q["never"];
 			if (!qnever.isNull()) {
 				if (!qnever.isArray()) {
@@ -1127,11 +1124,11 @@ void CMilitaryManager::ReadConfig()
 					}
 				}
 			}
-			circuit->DLOG("FLEE_REACH config: mode %s, raid %i, raid_defend %i, scout %i, cluster %i, catch %.2f, poll %i"
-					" frames, grant %.2f s, cone %.1f s %.0f deg, terrain %i, turn %i, soft_flee %i, path_ahead %i, scout_ring %i",
-					mode.c_str(), cfg.isRaid, cfg.isRaidDefend, cfg.isScout, cfg.isCluster, cfg.catchRatio, cfg.pollFrames, cfg.grantSec,
+			circuit->DLOG("FLEE_REACH config: mode %s, raid %i, raid_defend %i, cluster %i, catch %.2f, poll %i"
+					" frames, grant %.2f s, cone %.1f s %.0f deg, terrain %i, turn %i, soft_flee %i, path_ahead %i, scout_warn %.1f s",
+					mode.c_str(), cfg.isRaid, cfg.isRaidDefend, cfg.isCluster, cfg.catchRatio, cfg.pollFrames, cfg.grantSec,
 					cfg.coneSec, cfg.coneMinDeg, cfg.isTerrainSearch, cfg.isTurnCredit, cfg.isSoftFlee, cfg.isPathAhead,
-					cfg.isScoutRing);
+					cfg.scoutWarnSec);
 		}
 		fleeReach = std::make_unique<CFleeReach>(circuit, cfg);
 	}
@@ -4525,7 +4522,7 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	return best;
 }
 
-AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed, const AIFloat3& run) const
+AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, const CFleeChasers& chasers, const AIFloat3& run) const
 {
 	AIFloat3 best = -RgtVector;
 	if (!isFleeToMex) {
@@ -4534,7 +4531,6 @@ AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed, const AIF
 	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	const CFleeChasers chasers(circuit, pos, speed);
 	float minSqDist = std::numeric_limits<float>::max();
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* enemy = kv.second;
@@ -6004,9 +6000,10 @@ void CMilitaryManager::UpdateFleeReach()
 			polled.push_back(task);
 		}
 	};
-	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND,
-		IFighterTask::FightType::SCOUT})
-	{
+	for (IFighterTask* task : GetTasks(IFighterTask::FightType::SCOUT)) {
+		poll(task);
+	}
+	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
 		if (!fleeReach->IsActive(type)) {
 			continue;
 		}

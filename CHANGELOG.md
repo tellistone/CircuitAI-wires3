@@ -12,6 +12,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   some 30 fight tasks their own updates come a second apart, in which a Dart closing on a Glaive covers all the warning
   the Glaive's threat range gives. A run that goes into a known turret's range, or nearer to one that has us in range
   already, is ruled out (enemy mex, refuge side or not), and a scout plans its run again twice a second (once before).
+  Scouts leave no enemy out any more (`tasks` has no "scout" now, and `scout_ring` is gone): on top of the danger where
+  it stands, a scout flees from any enemy too strong for it that could fire at it within `scout_warn_sec` (new, shipped
+  and default 1.5), coming straight at it at full speed. It runs to an undefended enemy mex or to the spot with the most
+  lead on them, turning round at once; the lead counts a second for its turn, the real route there (another spot is
+  tried when the route runs into them, up to 3 times) and enemies lost from sight in the last 3 seconds.
   A scout that sees a turret for the first time in its way stops until the turret is on the threat map (a quarter of a
   second) and plans round it; one that is fleeing plans its run again without stopping.
 

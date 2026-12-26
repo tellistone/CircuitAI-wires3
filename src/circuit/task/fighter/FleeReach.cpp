@@ -59,9 +59,13 @@ CFleeReach::~CFleeReach()
 {
 }
 
-CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed)
+CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed, float headStart)
 		: pos(pos)
+		, speed(std::max(speed, 1.f))
+		, headStart(headStart)
 {
+	const int frame = circuit->GetLastFrame();
+	const int memory = (headStart > 0.f) ? static_cast<int>(MEMORY_SEC * FRAMES_PER_SEC) : 0;
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
@@ -71,31 +75,62 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 			continue;
 		}
 		if (!edef->IsMobile()) {
-			turrets.push_back({enemy->GetPos(), edef->GetGroundRange() + DEFAULT_SLACK, 0.f});  // seen once: still there
-		} else if (enemy->IsInRadarOrLOS()) {
-			chasers.push_back({enemy->GetPos(), edef->GetGroundRange(), edef->GetSpeed() / std::max(speed, 1.f)});
+			turrets.push_back({enemy->GetPos(), edef->GetGroundRange() + DEFAULT_SLACK, 0.f, enemy->GetThreat()});  // seen once: still there
+		} else if (enemy->IsRecentlySeen(frame, memory)) {
+			const float unseenSec = enemy->IsInRadarOrLOS() ? 0.f
+					: static_cast<float>(frame - enemy->GetData()->GetLastSeen()) / FRAMES_PER_SEC;
+			chasers.push_back({enemy->GetPos(), edef->GetGroundRange() + edef->GetSpeed() * unseenSec, edef->GetSpeed(),
+					enemy->GetThreat()});
 		}
 	}
+}
+
+float CFleeChasers::GetLead(std::span<const AIFloat3> way) const
+{
+	float lead = std::numeric_limits<float>::max();
+	float run = 0.f;
+	AIFloat3 from = pos;
+	for (const AIFloat3& p : way) {
+		const AIFloat3 leg = p - from;
+		const float len = from.distance2D(p);
+		run += len;
+		if ((run >= MIN_RUN - 1.f) || (&p == &way.back())) {
+			for (const SChaser& c : chasers) {
+				lead = std::min(lead, p.distance2D(c.pos) - c.range - (run / speed + headStart) * c.speed);
+			}
+		}
+		for (const SChaser& t : turrets) {
+			// The nearest this leg comes to it: not into its range, and no nearer than now when we are in it
+			const AIFloat3 to = t.pos - from;
+			const float share = utils::clamp((to.x * leg.x + to.z * leg.z) / std::max(SQUARE(len), 1.f), 0.f, 1.f);
+			lead = std::min(lead, AIFloat3(from + leg * share).distance2D(t.pos)
+					- std::min(t.range, pos.distance2D(t.pos) - 1.f));
+		}
+		from = p;
+	}
+	return lead;
 }
 
 float CFleeChasers::GetLead(const AIFloat3& p) const
 {
 	const float run = pos.distance2D(p);
-	const float early = std::min(run, MIN_RUN);
-	const AIFloat3 mid = (run > MIN_RUN) ? AIFloat3(pos + (p - pos) * (MIN_RUN / run)) : p;
-	float lead = std::numeric_limits<float>::max();
+	const AIFloat3 way[] = {(run > MIN_RUN) ? AIFloat3(pos + (p - pos) * (MIN_RUN / run)) : p, p};
+	return GetLead(way);
+}
+
+float CFleeChasers::GetFireSec(const AIFloat3& vel, float minThreat) const
+{
+	float sec = std::numeric_limits<float>::max();
 	for (const SChaser& c : chasers) {
-		lead = std::min({lead, p.distance2D(c.pos) - c.range - run * c.pace, mid.distance2D(c.pos) - c.range - early * c.pace});
+		if (c.threat < minThreat) {
+			continue;
+		}
+		const AIFloat3 to = c.pos - pos;
+		const float dist = std::max(pos.distance2D(c.pos), 1.f);
+		const float closing = c.speed + std::max(0.f, (vel.x * to.x + vel.z * to.z) / dist);
+		sec = std::min(sec, (dist - c.range) / std::max(closing, 1.f));
 	}
-	for (const SChaser& t : turrets) {
-		// The nearest the straight run comes to it: not into its range, and no nearer than now when we are in it
-		const AIFloat3 way = p - pos;
-		const AIFloat3 to = t.pos - pos;
-		const float share = utils::clamp((to.x * way.x + to.z * way.z) / std::max(SQUARE(run), 1.f), 0.f, 1.f);
-		const float now = pos.distance2D(t.pos);
-		lead = std::min(lead, AIFloat3(pos + way * share).distance2D(t.pos) - std::min(t.range, now - 1.f));
-	}
-	return lead;
+	return sec;
 }
 
 bool CFleeReach::IsActive(IFighterTask::FightType type) const
@@ -106,7 +141,6 @@ bool CFleeReach::IsActive(IFighterTask::FightType type) const
 	switch (type) {
 		case IFighterTask::FightType::RAID: return cfg.isRaid;
 		case IFighterTask::FightType::RAID_DEFEND: return cfg.isRaidDefend;
-		case IFighterTask::FightType::SCOUT: return cfg.isScout;
 		case IFighterTask::FightType::CLUSTER: return cfg.isCluster;
 		default: return false;
 	}
