@@ -33,8 +33,9 @@ class IFighterTask: public IUnitTask {
 public:
 	// RAID_DEFEND: raiders defending our ground (CRaidDefendTask, quota.raid_defence)
 	// CLUSTER: a temporary fight of units lent by their squads (CClusterAttackTask, quota.cluster)
+	// GUNSHIP: a group of main-role "air" units (CGunshipTask, a copy of CAttackTask to tune on its own)
 	enum class FightType: char {RALLY = 0, GUARD, DEFEND, SCOUT, RAID, ATTACK, BOMB, MELEE, ARTY, AA, AH, SUPPORT, SUPER,
-		RAID_DEFEND, CLUSTER, _SIZE_};
+		RAID_DEFEND, CLUSTER, GUNSHIP, _SIZE_};
 	using FT = std::underlying_type<FightType>::type;
 
 protected:

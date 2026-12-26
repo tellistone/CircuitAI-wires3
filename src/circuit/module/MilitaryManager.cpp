@@ -39,6 +39,7 @@
 #include "task/fighter/RaidTask.h"
 #include "task/fighter/RaidDefendTask.h"
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/GunshipTask.h"
 #include "task/fighter/ClusterAttackTask.h"
 #include "task/fighter/BombTask.h"
 #include "task/fighter/ArtilleryTask.h"
@@ -1505,11 +1506,12 @@ void CMilitaryManager::ReadConfig()
 			{"aa",     IFighterTask::FightType::AA},
 			{"ah",     IFighterTask::FightType::AH},
 			{"bomber", IFighterTask::FightType::BOMB},
+			{"gunship", IFighterTask::FightType::GUNSHIP},
 		};
 		for (const std::string& taskName : qthrDist.getMemberNames()) {
 			auto it = distTasks.find(taskName);
 			if (it == distTasks.end()) {
-				circuit->LOG("CONFIG %s: quota.thr_mod.distance has unknown task '%s' (scout, raid, raid_defend, defend, attack, aa, ah, bomber)", cfgName.c_str(), taskName.c_str());
+				circuit->LOG("CONFIG %s: quota.thr_mod.distance has unknown task '%s' (scout, raid, raid_defend, defend, attack, aa, ah, bomber, gunship)", cfgName.c_str(), taskName.c_str());
 				continue;
 			}
 			ThrDistCurve& curve = thrDistCurves[static_cast<IFighterTask::FT>(it->second)];
@@ -1538,6 +1540,11 @@ void CMilitaryManager::ReadConfig()
 	// quota.cluster: a cluster attack is an attack group (its firing spots, its danger checks), so the attack curve
 	thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::CLUSTER)] =
 			thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::ATTACK)];
+	// Gunship groups judge as attack groups unless they have a curve of their own
+	ThrDistCurve& gunshipCurve = thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::GUNSHIP)];
+	if (gunshipCurve.empty()) {
+		gunshipCurve = thrDistCurves[static_cast<IFighterTask::FT>(IFighterTask::FightType::ATTACK)];
+	}
 	raidMod = readThrMod("raid", attackMod);
 	scoutMod = readThrMod("scout", attackMod);
 	{
@@ -2272,6 +2279,10 @@ IFighterTask* CMilitaryManager::EnqueueTask(IFighterTask::FightType type)
 			task = new CAttackTask(this, minAttackers, NewAttackPowerMod());
 			break;
 		}
+		case IFighterTask::FightType::GUNSHIP: {
+			task = new CGunshipTask(this, minAttackers, NewAttackPowerMod());  // as ATTACK
+			break;
+		}
 		case IFighterTask::FightType::BOMB: {
 			const float mod = (float)rand() / RAND_MAX * attackMod.len + attackMod.min;
 			task = new CBombTask(this, 2.0f / mod);
@@ -2773,6 +2784,69 @@ IFighterTask* CMilitaryManager::EnqueueAttackBound(CCircuitUnit* unit)
 	// No gathering at base: reinforce the rally host, else the nearest compatible group, else start a group
 	IFighterTask* task = EnqueueReinforce(unit, 0.f);
 	return (task != nullptr) ? task : EnqueueTask(IFighterTask::FightType::ATTACK);
+}
+
+bool CMilitaryManager::CanReinforceGunship(const CGunshipTask* squad, CCircuitUnit* unit) const
+{
+	return squad->IsCompatible(unit) && !squad->IsInSetPiece() && circuit->GetTerrainManager()->CanMoveToPos(
+			unit->GetArea(), squad->GetLeader()->GetPos(circuit->GetLastFrame()));
+}
+
+CGunshipTask* CMilitaryManager::FindGunshipReinforceSquad(CCircuitUnit* unit, float power, const IFighterTask* self,
+		bool /*isRally*/) const
+{
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& pos = unit->GetPos(frame);
+	const ISquadTask::SSpeedMix mix = ISquadTask::GetSpeedMix(unit);
+	const bool isSupportOnly = !mix.HasCore();
+	CGunshipTask* best = nullptr;
+	bool isBestKeptUp = false;
+	float minSqDist = std::numeric_limits<float>::max();
+	for (IFighterTask* t : GetTasks(IFighterTask::FightType::GUNSHIP)) {
+		CGunshipTask* squad = static_cast<CGunshipTask*>(t);
+		CCircuitUnit* squadLeader = squad->GetLeader();
+		if ((squad == self) || squad->IsDead() || (squadLeader == nullptr)
+			|| !IsRankedAbove(squad->GetAttackPower(), squadLeader, power, unit))
+		{
+			continue;
+		}
+		const float sqDist = pos.SqDistance2D(squadLeader->GetPos(frame));
+		const bool isKeptUp = !isSupportOnly || squad->IsKeptUpBy(mix, escortCfg.speedMin);
+		const bool isBetter = (isKeptUp == isBestKeptUp) ? (sqDist < minSqDist) : isKeptUp;
+		if (isBetter && CanReinforceGunship(squad, unit)) {
+			minSqDist = sqDist;
+			isBestKeptUp = isKeptUp;
+			best = squad;
+		}
+	}
+	return best;
+}
+
+IFighterTask* CMilitaryManager::EnqueueGunshipReinforce(CCircuitUnit* unit, float power)
+{
+	CGunshipTask* squad = FindGunshipReinforceSquad(unit, power);
+	if (squad == nullptr) {
+		return nullptr;
+	}
+	CGunshipTask* task = static_cast<CGunshipTask*>(EnqueueTask(IFighterTask::FightType::GUNSHIP));
+	task->SetReinforce(squad);
+	return task;
+}
+
+IFighterTask* CMilitaryManager::EnqueueGunshipBound(CCircuitUnit* unit)
+{
+	if (attackBaseGather) {
+		// Checks the attack groups (as before, when gunships gathered with them), promotes to a gunship group
+		const float mod = (float)rand() / RAND_MAX * defenceMod.len + defenceMod.min;
+		CDefendTask* task = new CDefendTask(this, circuit->GetSetupManager()->GetBasePos(),
+				IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP, minAttackers, 1.0f / mod);
+		fightTasks[static_cast<IFighterTask::FT>(IFighterTask::FightType::DEFEND)].insert(task);
+		fightUpdates.push_back(task);
+		task->SetMaxCost(GetAttackGatherMetal());
+		return task;
+	}
+	IFighterTask* task = EnqueueGunshipReinforce(unit, 0.f);
+	return (task != nullptr) ? task : EnqueueTask(IFighterTask::FightType::GUNSHIP);
 }
 
 IFighterTask* CMilitaryManager::EnqueueSoloHunt()
@@ -5610,6 +5684,7 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		{ROLE_TYPE(SUPPORT), IFighterTask::FightType::SUPPORT},
 		{ROLE_TYPE(MINE),    IFighterTask::FightType::SCOUT},  // FIXME
 		{ROLE_TYPE(SUPER),   IFighterTask::FightType::SUPER},
+		{ROLE_TYPE(AIR),     IFighterTask::FightType::GUNSHIP},  // gunships (Harpy, Nimbus): CGunshipTask
 	};
 	IFighterTask* task = nullptr;
 	CCircuitDef* cdef = unit->GetCircuitDef();
@@ -5669,6 +5744,9 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 				} break;
 				case IFighterTask::FightType::DEFEND: {
 					task = EnqueueAttackBound(unit);  // see below
+				} break;
+				case IFighterTask::FightType::GUNSHIP: {
+					task = EnqueueGunshipBound(unit);
 				} break;
 				default: break;
 			}
@@ -6254,7 +6332,7 @@ void CMilitaryManager::LogLightPlant(CCircuitUnit* unit, int frame, const char* 
 	plant.logFrame = frame + FRAMES_PER_SEC * 2;
 	static const char* const taskNames[] = {"nil", "player", "idle", "wait", "retreat", "builder", "factory", "fighter"};
 	static const char* const fightNames[] = {"rally", "guard", "defend", "scout", "raid", "attack", "bomb", "melee",
-			"arty", "aa", "ah", "support", "super", "raid_defend", "cluster"};
+			"arty", "aa", "ah", "support", "super", "raid_defend", "cluster", "gunship"};
 	static_assert(sizeof(fightNames) / sizeof(fightNames[0]) == static_cast<size_t>(IFighterTask::FightType::_SIZE_),
 			"fightNames");
 	const IUnitTask* task = unit->GetTask();

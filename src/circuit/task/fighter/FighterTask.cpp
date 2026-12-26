@@ -1564,7 +1564,7 @@ bool IFighterTask::IsStallChecked() const
 {
 	return manager->GetCircuit()->GetMilitaryManager()->GetFightStall().isOn
 		&& ((fightType == FightType::ATTACK) || (fightType == FightType::RAID) || (fightType == FightType::RAID_DEFEND)
-			|| (fightType == FightType::AH) || (fightType == FightType::CLUSTER));
+			|| (fightType == FightType::AH) || (fightType == FightType::CLUSTER) || (fightType == FightType::GUNSHIP));
 }
 
 void IFighterTask::UpdateStalls(int frame)

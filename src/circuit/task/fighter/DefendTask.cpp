@@ -137,6 +137,8 @@ void CDefendTask::Update()
 			// Attack-bound groups reinforce the nearest army they can join; with none, leave as a small group
 			if (promote == FightType::ATTACK) {
 				task = militaryMgr->EnqueueReinforce(leader, attackPower);
+			} else if (promote == FightType::GUNSHIP) {
+				task = militaryMgr->EnqueueGunshipReinforce(leader, attackPower);
 			}
 			if (task == nullptr) {
 				task = militaryMgr->EnqueueTask(promote);
