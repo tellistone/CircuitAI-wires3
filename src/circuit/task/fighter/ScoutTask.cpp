@@ -860,15 +860,6 @@ void CScoutTask::OnSuddenThreat(const CEnemyInfo* turret, int frame)
 	const AIFloat3& pos = turret->GetPos();
 	const AIFloat3& unitPos = unit->GetPos(frame);
 	const float range = turret->GetCircuitDef()->GetGroundRange();
-	if (IsFleeing(frame) || (unitPos.SqDistance2D(pos) < SQUARE(range))) {
-		// Pursued, or under its fire already: never stop, run (its place is known at once, CFleeChasers)
-		if (!IsFleeing(frame)) {
-			DropGoal(unit);
-		}
-		fleeUntil = frame + FLEE_CLEAR_FRAMES;
-		Flee(unit, unitPos, frame);
-		return;
-	}
 	auto isReached = [&pos, sqReach = SQUARE(range + DEFAULT_SLACK)](const AIFloat3& p) {
 		return utils::is_valid(p) && (p.SqDistance2D(pos) < sqReach);
 	};
@@ -877,7 +868,17 @@ void CScoutTask::OnSuddenThreat(const CEnemyInfo* turret, int frame)
 	const bool isGoal = isReached(position);
 	const bool isPath = travelAct->IsActive() && (pPath != nullptr)
 			&& std::any_of(pPath->posPath.begin(), pPath->posPath.end(), isReached);
-	if (!isGoal && !isPath) {
+	const bool isUnderFire = unitPos.SqDistance2D(pos) < SQUARE(range);
+	if (!isGoal && !isPath && !isUnderFire) {
+		return;
+	}
+	if (IsFleeing(frame) || isUnderFire) {
+		// Never stop, run (its place is known at once, CFleeChasers)
+		if (!IsFleeing(frame)) {
+			DropGoal(unit);
+		}
+		fleeUntil = frame + FLEE_CLEAR_FRAMES;
+		Flee(unit, unitPos, frame);
 		return;
 	}
 	if (isGoal) {
@@ -900,13 +901,10 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos) const
 	// can fire at us within scout_warn_sec
 	CCircuitAI* circuit = manager->GetCircuit();
 	CFleeReach* fleeReach = circuit->GetMilitaryManager()->GetFleeReach();
-	if (IsInDanger(unit, pos)) {
-		const float threat = circuit->GetThreatMap()->GetThreatAt(unit, pos) - fleeReach->GetLateThreatAt(unit, pos);
-		if (threat * GetThrDistModAt(pos) >= GetSafeThreat(unit)) {
-			return true;
-		}
-	}
-	return fleeReach->IsScoutDanger(unit, pos, GetSafeThreat(unit) / GetThrDistModAt(pos));
+	const float minThreat = GetSafeThreat(unit) / GetThrDistModAt(pos);
+	const float threat = circuit->GetThreatMap()->GetThreatAt(unit, pos);
+	return ((threat >= minThreat) && (threat - fleeReach->GetLateThreatAt(unit, pos) >= minThreat))
+		|| fleeReach->IsScoutDanger(unit, pos, minThreat);
 }
 
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
@@ -921,9 +919,12 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 		aim = militaryMgr->GetFleeRefuge(unit, manager->GetCircuit()->GetThreatMap()->GetThreatAt(unit, pos), this);
 	}
 	std::shared_ptr<PathInfo> pPath = std::make_shared<PathInfo>();
-	if (!militaryMgr->GetFleeReach()->FindRun(unit, chasers, aim, fleePos,
-			[this, unit](const AIFloat3& p) { return IsInDanger(unit, p); }, pPath->posPath))
-	{
+	// IsInDanger, asked for a thousand squares: what we can take (engine calls) is read once
+	auto isDanger = [this, unit, threatMap = manager->GetCircuit()->GetThreatMap(), safeThreat = GetSafeThreat(unit)](
+			const AIFloat3& p) {
+		return threatMap->GetThreatAt(unit, p) * GetThrDistModAt(p) >= safeThreat;
+	};
+	if (!militaryMgr->GetFleeReach()->FindRun(unit, chasers, aim, fleePos, isDanger, pPath->posPath)) {
 		return;  // nowhere to go (e.g. still inside the factory): try again shortly
 	}
 	fleePos = pPath->posPath.back();

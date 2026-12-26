@@ -87,14 +87,15 @@ float CFootprintGrid::GetClimb(int x, int z, int nx, int nz, const STerrainMapMo
 	{
 		return 0.f;
 	}
-	if (((*heightMap)[to] < 0.f) && (mt->canHover || mt->canFloat)) {
-		return 0.f;  // on the water, not its bed
+	const float up = (*heightMap)[to] - (*heightMap)[from];
+	if ((up <= 0.f) || (((*heightMap)[to] < 0.f) && (mt->canHover || mt->canFloat))) {
+		return 0.f;  // down or level; on the water, not its bed
 	}
-	const float rise = ((*heightMap)[to] - (*heightMap)[from]) / (CELL * std::sqrt((float)(SQUARE(nx - x) + SQUARE(nz - z))));
+	const float rise = up / (CELL * std::sqrt((float)(SQUARE(nx - x) + SQUARE(nz - z))));
 	const float slope = (*slopeMap)[cell];  // 1 - the normal's y
-	const float up = 1.f - slope;
-	const float steepest = std::sqrt(std::max(0.f, 1.f - up * up)) / std::max(up, 0.01f);
-	return ((rise > 0.f) && (steepest > 0.f)) ? slope * std::min(rise / steepest, 1.f) : 0.f;
+	const float normal = 1.f - slope;
+	const float steepest = std::sqrt(std::max(0.f, 1.f - normal * normal)) / std::max(normal, 0.01f);
+	return (steepest > 0.f) ? slope * std::min(rise / steepest, 1.f) : 0.f;
 }
 
 const std::vector<short>& CFootprintGrid::GetYardMap(CCircuitDef* cdef, int facing)
