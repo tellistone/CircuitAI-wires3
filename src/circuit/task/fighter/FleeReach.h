@@ -65,7 +65,6 @@ public:
 		float speed;  // elmos per second
 	};
 	const std::vector<SChaser>& GetMobile() const { return chasers; }  // on the ground
-	const std::vector<SChaser>& GetTurrets() const { return turrets; }
 
 private:
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
@@ -183,8 +182,7 @@ public:
 
 	// scout_warn_sec: can a mobile enemy of at least minThreat (x its raid_thr_mod: more than the scout can take, as
 	// everywhere scouts judge threat) fire at it that soon (CanFireSoon)? Further out than the threat map draws it when
-	// they close on each other. Or are such enemies closing its ways out (IsCutOff)?
-	// No enemy aircraft; a scout that flies or is a mobile bomb: never
+	// they close on each other. No enemy aircraft; a scout that flies or is a mobile bomb: never
 	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft
@@ -261,9 +259,6 @@ private:
 	// The widest run of open rays from pos (CONE_RAYS around dir to haven): rays, and the middle's direction
 	int CastCone(const springai::AIFloat3& pos, const springai::AIFloat3& havenDir, const STerrainMapMobileType* mt,
 			const std::vector<SBlocker>& blockers, float speed, float tau, springai::AIFloat3& outDir);
-	// As the groups' cone: of the ways out on the far side from the nearest enemy of at least minThreat, is less than
-	// cone_min_deg still open for cone_sec, and more without those enemies? Faster ones don't count (nothing outruns them)
-	bool IsCutOff(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& pos, float minThreat);
 	void EndEpisode(SFleeState& state, bool isFlee, int frame);
 
 	CCircuitAI* circuit;
@@ -287,7 +282,6 @@ private:
 	int cntCone = 0;  // evaluations cancelled by the cone
 	int cntFast = 0;  // enemies too fast to leave out
 	int cntPolls = 0;
-	int cntCutOff = 0;  // scouts' checks that found their ways out closing (IsCutOff)
 	int cntLate = 0;  // enemies whose threat a scout stood in that can't fire at it in time (GetLateThreatAt)
 	int cntSearches = 0;
 	int cntSearchCapped = 0;
