@@ -437,6 +437,7 @@ void CFactoryManager::ReadConfig()
 		cdef->SetRetreatShield(behaviour.get("retreat_shield", cdef->GetRetreatShield()).asFloat());
 
 		cdef->SetCaptureHide(behaviour.get("capture_hide", cdef->GetCaptureHide()).asFloat());
+		cdef->SetSquadSize(std::clamp(behaviour.get("squad", 1).asInt(), 1, 10));
 
 		// Per-unit "light_plant": {"danger", "reach"}: the attribute, with its own values (unset: the global block's)
 		const Json::Value& lightPlant = behaviour["light_plant"];

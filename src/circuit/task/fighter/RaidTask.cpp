@@ -1345,6 +1345,11 @@ void CRaidTask::ApplyChasePath(const CQueryPathSingle* query)
 	}
 }
 
+float CRaidTask::GetLeadSec() const
+{
+	return GetMilitaryMgr()->GetRaidLeadSec();
+}
+
 AIFloat3 CRaidTask::GetLeadPos(const CEnemyInfo* enemy, const AIFloat3& from, float speed) const
 {
 	return enemy->GetInterceptPos(from, speed, GetLeadSec());

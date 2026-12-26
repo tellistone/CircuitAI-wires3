@@ -573,6 +573,9 @@ public:
 	// quota.raid_route_range, elmos (0 = off): a raid group routes only to enemies within this of its leader (not those
 	// at our base nor in a fight it is committed to); with none it roams its raid spots (CRaidTask::FindTarget)
 	float GetRaidRouteRange() const { return raidRouteRange; }
+	// quota.raid_lead_sec, seconds (0 = off): raid groups head where a moving enemy will be when they get there, at most
+	// this far ahead (CRaidTask::GetLeadSec; raid defence groups have raid_defence.lead_sec)
+	float GetRaidLeadSec() const { return raidLeadSec; }
 	// For tuning raid_thr_mod (the RAID log, once a minute): damage taken by ground units of raid and scout tasks
 	// (CThreatMap::IsRaidView), by attacker type (-1: unknown), and escapes of raid groups
 	void AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attackerDefId, float damage);
@@ -1098,6 +1101,7 @@ private:
 	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off
 	int raidTurretFirst = 0;  // quota.raid_turret_first, frames; 0 = off
 	float raidRouteRange = 0.f;  // quota.raid_route_range, elmos; 0 = off
+	float raidLeadSec = 0.f;  // quota.raid_lead_sec; 0 = off
 	std::map<CCircuitDef::Id, float> raidDamage;  // AddRaidDamage, by attacker def id (-1: unknown type) since the last log
 	int raidEscapes = 0;  // AddRaidEscape since the last log
 	int raidHomeSkips = 0;  // AddRaidHomeSkip since the last log

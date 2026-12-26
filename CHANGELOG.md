@@ -7,6 +7,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Light raiders go in squads (behaviour.json per unit `squad`, new, missing = 1).** Bandits, Daggers and Scorchers go
+  in pairs and Glaives in threes where they went alone: a new or repaired one waits at the base until there are that many
+  of its type, then they leave as one raid group (before, every raider after the first group left at once, on its own);
+  raid defence brings a post to a full squad before the next post gets its first, and moves a squad between posts whole;
+  a builder's guard isn't pulled from a raid group that would fall below its squad. They no longer fill the `quota.scout`
+  slots, where they scouted one at a time; their raid groups roam the same kind of spots (`quota.raider_spot`).
+  A squad that has lost units is not called back, and free guard slots still take one raider.
+
+- **Raid groups can aim ahead of a moving enemy (behaviour.json `quota.raid_lead_sec`, new, shipped and default 0 =
+  off).** They head where it will be when they get there, at most this many seconds ahead, as raid defence groups do
+  (`raid_defence.lead_sec`), instead of where it is.
+
 - **Scouts and raid groups flee sooner, and never past a known turret.** Every scout, raid and raid defence group now
   checks its danger every `quota.flee_reach` `poll_frames` (6), as only groups holding a flee_reach discount did: with
   some 30 fight tasks their own updates come a second apart, in which a Dart closing on a Glaive covers all the warning

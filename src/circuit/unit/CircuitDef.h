@@ -498,6 +498,9 @@ public:
 	// this many times its own cost; 0 = off
 	void SetCaptureHide(float value) { captureHide = value; }
 	float GetCaptureHide() const { return captureHide; }
+	// behaviour.json per unit "squad": a raider of this type raids and stands picket with this many at least, not alone
+	void SetSquadSize(unsigned int value) { squadSize = value; }
+	unsigned int GetSquadSize() const { return squadSize; }
 	// behaviour.json per unit "aa_value": what this building is worth to the AA turret picker (aa_turret), x its cost
 	void SetAAValue(float value) { aaValue = value; }
 	float GetAAValue() const { return aaValue; }
@@ -675,6 +678,7 @@ private:
 	float reloadScootMargin = -1.f;
 	bool isReloadScootMarginSet = false;
 	float captureHide = 0.f;
+	unsigned int squadSize = 1;
 	float aaValue = 1.f;
 	float targetDistMod = 1.f;
 	std::shared_ptr<STargetPriority> targetPriority;  // GetTargetPriority

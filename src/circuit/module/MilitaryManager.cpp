@@ -743,6 +743,7 @@ void CMilitaryManager::ReadConfig()
 	raidClearWay = readAttackNum("raid_clear_way", 0.f, 0.f, 2000.f);
 	raidTurretFirst = (int)(readAttackNum("raid_turret_first", 0.f, 0.f, 30.f) * FRAMES_PER_SEC);
 	raidRouteRange = readAttackNum("raid_route_range", 0.f, 0.f, 20000.f);
+	raidLeadSec = readAttackNum("raid_lead_sec", 0.f, 0.f, 30.f);
 	if ((raidClearWay > 0.f) && circuit->GetSetupManager()->IsChickenGame()) {
 		raidClearWay = 0.f;  // as the raider rules it is an exception to: off
 		circuit->DLOG("CONFIG %s: quota.raid_clear_way off in a chicken game", cfgName.c_str());
@@ -4223,8 +4224,10 @@ unsigned int CMilitaryManager::GetRaiderCount() const
 
 bool CMilitaryManager::IsQuotaScout(const CCircuitDef* cdef) const
 {
-	// Same main role -> fight type mapping as DefaultMakeTask: scout and mine roles scout on their own
-	return cdef->IsRoleScout() && !IsScout(cdef) && (circuit->GetBindedRole(cdef->GetMainRole()) != ROLE_TYPE(MINE));
+	// Same main role -> fight type mapping as DefaultMakeTask: scout and mine roles scout on their own. A scout is on its
+	// own: a type that goes in squads ("squad") raids instead (its groups roam the same spots, quota.raider_spot)
+	return cdef->IsRoleScout() && !IsScout(cdef) && (cdef->GetSquadSize() <= 1)
+			&& (circuit->GetBindedRole(cdef->GetMainRole()) != ROLE_TYPE(MINE));
 }
 
 bool CMilitaryManager::IsScoutSlotFree(const CCircuitDef* cdef) const
@@ -5727,7 +5730,8 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		} else if (it != types.end()) {
 			switch (it->second) {
 				case IFighterTask::FightType::RAID: {
-					if (GetTasks(IFighterTask::FightType::RAID).empty()) {
+					// The first group gathers to quota.raid[0]; a type with a "squad" always gathers that many first
+					if (GetTasks(IFighterTask::FightType::RAID).empty() || (cdef->GetSquadSize() > 1)) {
 						task = EnqueueDefend(IFighterTask::FightType::RAID, raid.min);
 					}
 				} break;

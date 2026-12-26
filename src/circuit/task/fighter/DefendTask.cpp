@@ -53,7 +53,19 @@ CDefendTask::~CDefendTask()
 
 bool CDefendTask::CanAssignTo(CCircuitUnit* unit) const
 {
-	return !isSolo && !IsGathered() && (static_cast<CDefendTask*>(unit->GetTask())->GetPromote() == promote);
+	if (isSolo || IsGathered() || (static_cast<CDefendTask*>(unit->GetTask())->GetPromote() != promote)) {
+		return false;
+	}
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	const CCircuitDef* ldef = leader->GetCircuitDef();
+	return (promote != FightType::RAID) || (cdef == ldef)
+			|| (std::max(cdef->GetSquadSize(), ldef->GetSquadSize()) <= 1);  // a squad is of one type, as a raid group is
+}
+
+bool CDefendTask::IsSquad() const
+{
+	return (promote != FightType::RAID) || (leader == nullptr)
+			|| (units.size() >= leader->GetCircuitDef()->GetSquadSize());
 }
 
 void CDefendTask::AssignTo(CCircuitUnit* unit)
@@ -133,7 +145,7 @@ void CDefendTask::Update()
 			protect->Transfer(this, task);  // before the units leave: the last one leaving ends this task
 		} else if (IsGathered()) {
 			task = militaryMgr->EnqueueTask(promote);  // big enough: leave as a new group
-		} else if (!militaryMgr->GetTasks(check).empty()
+		} else if ((IsSquad() && !militaryMgr->GetTasks(check).empty())
 			|| (IsArmyType(promote) && std::any_of(ARMY_TYPES.begin(), ARMY_TYPES.end(), [militaryMgr](FightType type) {
 				return !militaryMgr->GetTasks(type).empty();  // the army is out, on the ground or in the air
 			})))

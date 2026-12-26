@@ -176,6 +176,7 @@
  
 // Raider routing behaviour
 
+"raid_lead_sec": 0,  // seconds, 0..30; 0 = off. A raid group (not a raid defence group: raid_defence.lead_sec) heads where a moving enemy will be when it gets there, at most this far ahead, instead of where it is
 "raid_route_range": 1500,  // elmos, 0..20000; 0 = off. A raid group (not a raid defence group) routes only to enemies within this of its leader (1.25x while its last pick routed, so an enemy at the edge doesn't flip it between a route and its raid spot; never less than its pick range, about its sight); with none near enough it roams its raid spots (raider_spot: undefended enemy mexes, one group per metal cluster). Enemies at our base (in the base defence radius) and those of a protect or set piece fight it is committed to are always route goals; what it sees in its pick range (about its sight) it still picks as usual. Off in chicken games. RAID log: picks that roamed for want of an enemy in range. Missing = off
 
 
@@ -806,6 +807,10 @@
 		// Limits number of units
 //		"limit": 10,
  
+		// Raiders: this many at least go together (1..10, missing = 1: alone). Until there are, they gather at the base; a
+		// raid defence post gets that many before the next post gets its first; they don't take single scout slots
+//		"squad": 2,
+ 
 		// Unit can be built only since specific time in seconds
 //		"since": 60,
  
@@ -828,6 +833,7 @@
 		"retreat": 0.25,
 		"pwr_mod": 0.85,
 		"thr_mod": 0.8,
+		"squad": 3,
 		"batch_curve": [[24, 4], [120, 25]]  // income < 24: one at a time; 60+: batches of 10
 	},
 	"cloakheavyraid": {
@@ -1209,6 +1215,7 @@
 		"retreat": 0.01,
 		"pwr_mod": 0.9,
 		"thr_mod": 0.8,
+		"squad": 2,
 		"batch_curve": [[24, 2], [120, 15]]  // income < 24: one at a time; 60+: batches of 10
 	},
 	"shieldskirm": {
@@ -1323,6 +1330,7 @@
 		"retreat": 0.1,
 		"pwr_mod": 1.0,
 		"thr_mod": 0.8,
+		"squad": 2,
 		"batch_curve": [[24, 2], [120, 14]]  // income < 24: one at a time; 60+: batches of 10
 	},
 	"vehsupport": {
@@ -1510,6 +1518,7 @@
 		"attribute": ["prio_repair", "scout", "no_raid_defence"],		
 		"pwr_mod": 0.9,
 		"thr_mod": 0.8,
+		"squad": 2,
 		"batch_curve": [[24, 3], [60, 8]]  // income < 24: one at a time; 60+: batches of 10
 	},
 	"hoverheavyraid": {

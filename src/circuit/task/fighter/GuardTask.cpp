@@ -358,8 +358,8 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 		scouts += isScout ? 1 : 0;
 		// Only units the AI controls that are idle, on a raid/defend task, or free to leave an attack group
 		// (CAttackTask::IsGuardPullable). Under guard.summon a raid group gives up a unit only as an attack group
-		// does: alone, or with from_groups while it isn't fighting and keeps quota.raid power without it. Never
-		// retreating or player-controlled (not FIGHTER/IDLE), already guarding, defending while a raid is on
+		// does: alone, or with from_groups while it isn't fighting and keeps quota.raid power and its squad without it.
+		// Never retreating or player-controlled (not FIGHTER/IDLE), already guarding, defending while a raid is on
 		// (quota.raid_defence: its groups and anchored riots; else guard slots win), in a set piece (groups and
 		// artillery), or scouting (keeps the scout quota; under guard.summon, unless another one scouts on)
 		IUnitTask* curTask = unit->GetTask();
@@ -384,6 +384,7 @@ void CFGuardTask::Pull(CCircuitUnit* vip)
 				|| ((ft == FightType::GUNSHIP) && !static_cast<CGunshipTask*>(curTask)->IsGuardPullable(unit, isFromGroup))
 				|| (isSummon && (ft == FightType::RAID) && (fightTask->GetAssignees().size() > 1)
 					&& !(cfg.isFromGroups && !fightTask->IsFighting()
+						&& (fightTask->GetAssignees().size() > unit->GetCircuitDef()->GetSquadSize())
 						&& (fightTask->GetAttackPower() - unit->GetCircuitDef()->GetPower() >= militaryMgr->GetRaidMinPower())))
 				|| militaryMgr->GetProtect()->IsActing(fightTask)  // quota.protect
 				|| setPiece->Has(fightTask) || setPiece->HasArty(fightTask))  // quota.set_piece

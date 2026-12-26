@@ -80,8 +80,8 @@ protected:
 	// May it route to enemies in contested clusters (quota.contested)? Default: yes
 	virtual bool IsContestedAllowed() const { return true; }
 	// How far ahead of a moving enemy it heads, to meet it where it will be (CEnemyInfo::GetInterceptPos): its routes,
-	// and a moving target out of a unit's range. Default: 0, where it is
-	virtual float GetLeadSec() const { return 0.f; }
+	// and a moving target out of a unit's range. Default: quota.raid_lead_sec (0: where it is)
+	virtual float GetLeadSec() const;
 	// ... the spot a unit at from, at speed, heads for (GetLeadSec ahead at most)
 	virtual springai::AIFloat3 GetLeadPos(const CEnemyInfo* enemy, const springai::AIFloat3& from, float speed) const;
 	// Nothing to hunt (no target, no route to one). Default: FallbackRaid (roam the raid spots)
