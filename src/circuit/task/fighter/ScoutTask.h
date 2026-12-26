@@ -118,7 +118,7 @@ private:
 	int fleeUntil = -1;  // fleeing until this frame (pushed on while in danger); -1: not fleeing
 	int lastFleeFrame = -1;  // last flee path request
 	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
-	static constexpr float FLEE_HEAD_START = 1.f;  // seconds: our turn round and pick-up (CFleeChasers)
+	springai::AIFloat3 fleeAim = -RgtVector;  // the mex or refuge it leans toward
 	int pollFrame = -1;  // PollFlee's last check
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long

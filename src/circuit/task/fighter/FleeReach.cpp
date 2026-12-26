@@ -159,6 +159,12 @@ bool CFleeReach::CanFireSoon(const CFleeChasers::SChaser& c, CCircuitUnit* unit,
 			&& (GetTerrainSec(c.enemy, unit, radius, speed, frame) < sec));  // -1: nothing in its way
 }
 
+// On the raid view, as the scout's target pick and the threat map: else it runs from the prey it chose
+static bool IsThreat(const CFleeChasers::SChaser& c, float minThreat)
+{
+	return c.enemy->GetThreat() * c.enemy->GetCircuitDef()->GetRaidThrMod() >= minThreat;
+}
+
 bool CFleeReach::IsScoutDanger(CCircuitUnit* unit, const AIFloat3& pos, float minThreat)
 {
 	const CCircuitDef* cdef = unit->GetCircuitDef();
@@ -168,9 +174,54 @@ bool CFleeReach::IsScoutDanger(CCircuitUnit* unit, const AIFloat3& pos, float mi
 	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
 	const CFleeChasers chasers(circuit, pos, cdef->GetSpeed());
 	return std::any_of(chasers.GetMobile().begin(), chasers.GetMobile().end(), [&](const CFleeChasers::SChaser& c) {
-		// On the raid view, as the scout's target pick and the threat map: else it runs from the prey it chose
-		return (c.enemy->GetThreat() * c.enemy->GetCircuitDef()->GetRaidThrMod() >= minThreat) && CanFireSoon(c, unit, pos, vel);
-	});
+		return IsThreat(c, minThreat) && CanFireSoon(c, unit, pos, vel);
+	}) || IsCutOff(unit, chasers, pos, minThreat);
+}
+
+bool CFleeReach::IsCutOff(CCircuitUnit* unit, const CFleeChasers& chasers, const AIFloat3& pos, float minThreat)
+{
+	const int frame = circuit->GetLastFrame();
+	const float speed = std::max(unit->GetCircuitDef()->GetSpeed(), 1.f);
+	const float coneLen = speed * cfg.coneSec;
+	const float coneEnd = RUN_HEAD_START + cfg.coneSec;
+	static std::vector<SBlocker> blockers;  // NOTE: micro-opt
+	blockers.clear();
+	for (const CFleeChasers::SChaser& t : chasers.GetTurrets()) {
+		blockers.push_back({t.pos, 0.f, std::min(t.range, pos.distance2D(t.pos) - 1.f)});  // as GetLeadAt
+	}
+	const auto cntTurrets = blockers.size();
+	const CFleeChasers::SChaser* nearest = nullptr;
+	for (const CFleeChasers::SChaser& c : chasers.GetMobile()) {
+		const float reach = c.range + MARGIN + (c.enemy->IsInLOS() ? 0.f : RADAR_MARGIN);
+		const float dist = pos.distance2D(c.pos);
+		if ((c.speed >= cfg.catchRatio * speed) || (dist > coneLen + reach + c.speed * coneEnd) || !IsThreat(c, minThreat)
+			|| (GetTerrainSec(c.enemy, unit, reach, std::max(c.speed, 1.f), frame) >= coneEnd))
+		{
+			continue;  // the last: a cliff or structures keep it from us for longer than we look ahead
+		}
+		blockers.push_back({c.pos, c.speed, reach});
+		if ((nearest == nullptr) || (dist < pos.distance2D(nearest->pos))) {
+			nearest = &c;
+		}
+	}
+	if (nearest == nullptr) {
+		return false;
+	}
+	if (grid == nullptr) {
+		grid = std::make_unique<CFootprintGrid>(circuit);
+	}
+	grid->Refresh(frame);
+	const STerrainMapMobileType* mt = GetMobileType(unit->GetCircuitDef());
+	const AIFloat3 away = pos - nearest->pos;
+	AIFloat3 outDir;
+	const int run = CastCone(pos, away, mt, blockers, speed, RUN_HEAD_START, outDir);
+	if (run * 180.f / (CONE_RAYS - 1) >= cfg.coneMinDeg) {
+		return false;
+	}
+	blockers.erase(blockers.begin() + cntTurrets, blockers.end());  // at a map edge or a cliff there may never be more
+	const bool isCutOff = run < CastCone(pos, away, mt, blockers, speed, RUN_HEAD_START, outDir);
+	cntCutOff += isCutOff;
+	return isCutOff;
 }
 
 float CFleeReach::GetLateThreatAt(CCircuitUnit* unit, const AIFloat3& pos)
@@ -451,7 +502,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 	std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
 	open.push({0.f, start});
 	int best = -1;
-	bool isBestRun = false;  // MIN_RUN long
+	bool isBestRun = false;  // RUN_MIN long
 	float bestScore = 0.f;
 	while (!open.empty()) {
 		const int i = open.top().second;
@@ -465,7 +516,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			// The end: a real run if there is any, with the most lead (RUN_LEAD is enough) for the least way under fire, a
 			// little for the way it gets us toward aim, the old one unless another is clearly better
 			const AIFloat3 p = getPos(i);
-			const bool isRun = n.len >= CFleeChasers::MIN_RUN;
+			const bool isRun = n.len >= RUN_MIN;
 			const bool isOld = utils::is_valid(oldEnd) && (p.SqDistance2D(oldEnd) < SQUARE(SIZE * 1.5f));
 			const float score = utils::clamp(chasers.GetLeadAt(p, n.len / speed, speed), 0.f, RUN_LEAD) - n.caught
 					- p.distance2D(aim) * RUN_AIM_SHARE + (isOld ? SIZE : 0.f);
@@ -1010,11 +1061,12 @@ void CFleeReach::Log()
 			" danger after it; left out %i on the straight time, %i after their turn, %i round terrain or structures;"
 			" %i cancelled by the cone; %i too fast to leave out; %i polls; %i terrain searches (avg %.2f ms, max %.2f"
 			" ms), %i skipped at the cap; %i enemies a scout stood near without danger (can't fire in time);"
-			" %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to left-out enemies), %i ended in a flee",
+			" %i scout checks with the ways out closing; %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to"
+			" left-out enemies), %i ended in a flee",
 			(cfg.mode == Mode::ON) ? "on" : "log", cntChecks, cntAvoided, cntStraight, cntTurn, cntTerrain, cntCone,
 			cntFast, cntPolls, cntSearches, (cntSearches > 0) ? searchMs / cntSearches : 0.0, searchMaxMs,
-			cntSearchCapped, cntLate, cntEpisodes, epDealt, epTaken, epLost, epLostToExcl, cntEpisodeFlee);
-	cntChecks = cntAvoided = cntStraight = cntTerrain = cntTurn = cntCone = cntFast = cntPolls = cntLate = 0;
+			cntSearchCapped, cntLate, cntCutOff, cntEpisodes, epDealt, epTaken, epLost, epLostToExcl, cntEpisodeFlee);
+	cntChecks = cntAvoided = cntStraight = cntTerrain = cntTurn = cntCone = cntFast = cntPolls = cntLate = cntCutOff = 0;
 	cntSearches = cntSearchCapped = cntEpisodes = cntEpisodeFlee = epLost = epLostToExcl = 0;
 	searchMs = searchMaxMs = 0.0;
 	epDealt = epTaken = 0.f;

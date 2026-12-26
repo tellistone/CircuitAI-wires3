@@ -818,7 +818,7 @@ void CScoutTask::DropGoal(CCircuitUnit* unit)
 	SetTarget(nullptr);
 	lastAttackId = -1;
 	holdUntil = -1;
-	fleePos = -RgtVector;
+	fleePos = fleeAim = -RgtVector;
 	pathQueries.erase(unit);  // drop a scouting path still in flight
 }
 
@@ -911,13 +911,15 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 {
 	lastFleeFrame = frame;
 	CMilitaryManager* militaryMgr = manager->GetCircuit()->GetMilitaryManager();
-	const CFleeChasers chasers(manager->GetCircuit(), pos, unit->GetCircuitDef()->GetSpeed(), FLEE_HEAD_START);
+	const CFleeChasers chasers(manager->GetCircuit(), pos, unit->GetCircuitDef()->GetSpeed(),
+			CFleeReach::RUN_HEAD_START);
 	// Toward an undefended enemy mex (the best run is the next raid), else a refuge: the nearest of our groups and turrets
 	// stronger than the threat here, a haven or our base; but first of all away from the enemies (FindRun)
-	AIFloat3 aim = militaryMgr->GetFleeMex(unit, chasers);
+	AIFloat3 aim = militaryMgr->GetFleeMex(unit, chasers, fleeAim);  // the same mex as long as it is good: no turning back
 	if (!utils::is_valid(aim)) {
 		aim = militaryMgr->GetFleeRefuge(unit, manager->GetCircuit()->GetThreatMap()->GetThreatAt(unit, pos), this);
 	}
+	fleeAim = aim;
 	std::shared_ptr<PathInfo> pPath = std::make_shared<PathInfo>();
 	// IsInDanger, asked for a thousand squares: what we can take (engine calls) is read once
 	auto isDanger = [this, unit, threatMap = manager->GetCircuit()->GetThreatMap(), safeThreat = GetSafeThreat(unit)](

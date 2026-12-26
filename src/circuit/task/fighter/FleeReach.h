@@ -65,6 +65,7 @@ public:
 		float speed;  // elmos per second
 	};
 	const std::vector<SChaser>& GetMobile() const { return chasers; }  // on the ground
+	const std::vector<SChaser>& GetTurrets() const { return turrets; }
 
 private:
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
@@ -182,13 +183,14 @@ public:
 
 	// scout_warn_sec: can a mobile enemy of at least minThreat (x its raid_thr_mod: more than the scout can take, as
 	// everywhere scouts judge threat) fire at it that soon (CanFireSoon)? Further out than the threat map draws it when
-	// they close on each other. No enemy aircraft; a scout that flies or is a mobile bomb: never
+	// they close on each other. Or are such enemies closing its ways out (IsCutOff)?
+	// No enemy aircraft; a scout that flies or is a mobile bomb: never
 	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft
 	float GetLateThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// The scout's run from its chasers: the way itself is searched, so every step of it is judged by where they can be by
-	// the time it is there, slow climbs counted (GetLeadAt), and by the danger there now. It ends at least MIN_RUN away
+	// the time it is there, slow climbs counted (GetLeadAt), and by the danger there now. It ends at least RUN_MIN away
 	// (when there is such a way), with the most lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the
 	// run it is on (kept unless another is clearly better), or invalid. False: no way out
 	bool FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& aim,
@@ -213,9 +215,11 @@ public:
 	static constexpr float BLIP_RANGE = 250.f;  // a radar blip of unknown type blocks the cone as if it had this range
 	static constexpr float COMM_RANGE = 350.f;  // a commander with unread weapons blocks it as if it had this range
 	static constexpr int RUN_SQUARES = 16;  // FindRun: threat map squares (64 elmos) each way
+	static constexpr float RUN_MIN = 800.f;  // elmos: shorter, an enemy that cuts it off further on isn't seen in time
+	static constexpr float RUN_HEAD_START = 1.f;  // seconds: our turn round and pick-up (CFleeChasers)
 	static constexpr float RUN_LEAD = 300.f;  // elmos
 	static constexpr float RUN_CAUGHT_COST = 4.f;  // times the length
-	static constexpr float RUN_AIM_SHARE = 0.2f;  // of the way toward aim, in lead
+	static constexpr float RUN_AIM_SHARE = 0.4f;  // of the way toward aim, in lead: it keeps runs off the map edge
 	static constexpr int REENGAGE_MAX = 2;  // soft_flee: a target taken again after a lapse at most this often ...
 	static constexpr int REENGAGE_FRAMES = FRAMES_PER_SEC * 30;  // ... in this long
 
@@ -256,6 +260,9 @@ private:
 	// The widest run of open rays from pos (CONE_RAYS around dir to haven): rays, and the middle's direction
 	int CastCone(const springai::AIFloat3& pos, const springai::AIFloat3& havenDir, const STerrainMapMobileType* mt,
 			const std::vector<SBlocker>& blockers, float speed, float tau, springai::AIFloat3& outDir);
+	// As the groups' cone: of the ways out on the far side from the nearest enemy of at least minThreat, is less than
+	// cone_min_deg still open for cone_sec, and more without those enemies? Faster ones don't count (nothing outruns them)
+	bool IsCutOff(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& pos, float minThreat);
 	void EndEpisode(SFleeState& state, bool isFlee, int frame);
 
 	CCircuitAI* circuit;
@@ -279,6 +286,7 @@ private:
 	int cntCone = 0;  // evaluations cancelled by the cone
 	int cntFast = 0;  // enemies too fast to leave out
 	int cntPolls = 0;
+	int cntCutOff = 0;  // scouts' checks that found their ways out closing (IsCutOff)
 	int cntLate = 0;  // enemies whose threat a scout stood in that can't fire at it in time (GetLateThreatAt)
 	int cntSearches = 0;
 	int cntSearchCapped = 0;
