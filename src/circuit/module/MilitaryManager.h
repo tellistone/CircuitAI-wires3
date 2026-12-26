@@ -49,6 +49,7 @@ class CAllyCover;
 class CAttackBalance;
 class CProtect;
 class CRaidDefence;
+class CFleeChasers;
 class CFleeReach;
 class CSetPiece;
 class CStrategy;
@@ -326,11 +327,10 @@ public:
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
 	// nearer than the closest haven (FactoryManager); else that haven, else our base
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
-	// quota.flee_to_mex: where a fleeing scout or raid group (its slowest unit's speed) runs before any refuge: the nearest
-	// known enemy mex, not the one it is at, with no threat on it, that it can move to and that no enemy in sight can
-	// cover first (CFleeChasers). run: where the current run ends; that mex is kept down to half MIN_RUN, so a run never
-	// turns between two mexes. None: -RgtVector
-	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, float speed,
+	// quota.flee_to_mex: where a fleeing scout or raid group runs before any refuge: the nearest known enemy mex, not the
+	// one it is at, with no threat on it, that it can move to and that none of its chasers can cover first. run: where the
+	// current run ends; that mex is kept down to half MIN_RUN, so a run never turns between two mexes. None: -RgtVector
+	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, const CFleeChasers& chasers,
 			const springai::AIFloat3& run = -RgtVector) const;
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);
 	// Defence points of every metal cluster we hold (queued or finished, not on enemy ground) the unit can reach
@@ -795,7 +795,8 @@ public:
 	// quota.attack_balance outcome log counts it for the fight the unit is in
 	void NoteEnemyKilled(const CEnemyInfo* enemy, int attackerId);
 	// A turret seen for the first time (CCircuitAI::EnemyEnterLOS): attack and raid groups within its reach + their path
-	// look-ahead re-plan at the next threat-map update and get the flee grace for a while (ISquadTask::OnSuddenThreat)
+	// look-ahead re-plan at the next threat-map update and get the flee grace for a while (ISquadTask::OnSuddenThreat);
+	// scouts on their way into its range stop until then (CScoutTask::OnSuddenThreat)
 	void ReactSuddenThreat(CEnemyInfo* enemy);
 
 private:
@@ -807,8 +808,8 @@ private:
 	void Watchdog();
 	void UpdateIdle();
 	void UpdateFight();
-	// quota.flee_reach: every frame, raid, raid defence and scout groups holding a discount check their danger every
-	// poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
+	// quota.flee_reach: every frame, scouts, raid and raid defence groups check their danger every poll_frames; when it
+	// turns on, they flee at once (IFighterTask::PollFlee)
 	void UpdateFleeReach();
 	void UpdateClusters();  // quota.cluster, every frame (CClusterPlanner::Update)
 	void UpdateCaptureHide();

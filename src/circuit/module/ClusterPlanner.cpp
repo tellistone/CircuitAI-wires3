@@ -2319,7 +2319,8 @@ void CClusterPlanner::Lend(SMate& m, CCluster* cluster, int frame)
 	}
 	// A squad waiting for a set piece leaves it: from now on an ordinary squad
 	circuit->GetMilitaryManager()->GetSetPiece()->OnClusterLend(prior, frame);
-	loans[m.unit] = {prior, prior->GetFightType(), frame};
+	const bool isStint = circuit->GetMilitaryManager()->IsScoutStint(m.unit);  // the stint ends with the loan
+	loans[m.unit] = {prior, isStint ? IFighterTask::FightType::SCOUT : prior->GetFightType(), frame};
 	prior->AddLoan();  // before it loses the unit: an empty squad waits dormant instead of ending
 	isPlannerOp = true;
 	circuit->GetMilitaryManager()->AssignTask(m.unit, cluster->GetTask());
@@ -2342,11 +2343,12 @@ void CClusterPlanner::Release(CCircuitUnit* unit, CCluster* cluster, int frame)
 	}
 	auto it = loans.find(unit);
 	IFighterTask* prior = (it != loans.end()) ? it->second.prior : nullptr;
+	const bool isScout = (it != loans.end()) && (it->second.type == IFighterTask::FightType::SCOUT);
 	loans.erase(unit);
 	if ((prior != nullptr) && !prior->IsDead()) {
 		prior->RemoveLoan();
 		// Back to its squad if it's dormant (waiting for it), or its leader is within the horizon; a guard slot only if
-		// it's still free
+		// it's still free. A scout that was on a raid stint goes back to scouting, not raiding for good
 		const IFighterTask::FightType priorType = prior->GetFightType();
 		bool isBack = prior->GetAssignees().empty()
 				|| (priorType == IFighterTask::FightType::SUPPORT);  // an escort: its task follows the host anyway
@@ -2360,7 +2362,7 @@ void CClusterPlanner::Release(CCircuitUnit* unit, CCluster* cluster, int frame)
 			isBack = utils::is_valid(leaderPos)
 					&& (leaderPos.SqDistance2D(unit->GetPos(frame)) <= SQUARE(cfg.horizonSec * speed));
 		}
-		if (isBack) {
+		if (isBack && (!isScout || (priorType == IFighterTask::FightType::SCOUT))) {
 			militaryMgr->WakeDormant(prior);
 			isPlannerOp = true;
 			militaryMgr->AssignTask(unit, prior);  // rejoins where it is: the squad's regroup brings it in
