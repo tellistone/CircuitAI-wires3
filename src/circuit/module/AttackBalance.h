@@ -115,11 +115,20 @@ public:
 	 * wherever they are by then: a damaged unit leaves its group to retreat and usually dies after, so the group's
 	 * own death events miss most losses. A fight that ran its time is counted at the next Log
 	 */
-	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare);  // its id
+	// window: its arrival window at engage (quota.attack_window), seconds; < 0: not known
+	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window);  // its id
 	bool IsFightOpen(int fightId) const;
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)
 	void NoteKill(ICoreUnit::Id attackerId, float metal);  // one of our units killed an enemy
+	// quota.attack_window, for the WINDOW log: a pick's ranking, how many targets had a window worked out, how many of
+	// them none, and whether another target came first for it
+	void NoteWindowPick(int judged, int closed, bool isChanged) {
+		++stats.windowPicks;
+		stats.windowJudged += judged;
+		stats.windowClosed += closed;
+		stats.windowChanged += isChanged ? 1 : 0;
+	}
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
 	void Log();
@@ -158,6 +167,7 @@ private:
 		int endFrame;
 		float ratio;  // E/A at engage
 		float blipShare;
+		float window;
 		float metalLost = 0.f;
 		float metalKilled = 0.f;
 		bool isFled = false;
@@ -187,6 +197,11 @@ private:
 		int zonesSet = 0;
 		int zonesLifted = 0;
 		SFights bands[4];  // fights by E/A at engage: under 1, 1 to 1.5, 1.5 to 2, 2 or more
+		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
+		int windowPicks = 0;  // NoteWindowPick
+		int windowJudged = 0;
+		int windowClosed = 0;
+		int windowChanged = 0;
 		std::map<const CAttackTask*, SBlocked> blocked;  // only compared, never dereferenced
 		int rebuilds = 0;
 		float rebuildMs = 0.f;

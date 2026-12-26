@@ -1,0 +1,144 @@
+/*
+ * ArrivalMap.h
+ *
+ *  Created on: Dec 26, 2026
+ *      Author: Claude
+ */
+
+#ifndef SRC_CIRCUIT_MODULE_ARRIVALMAP_H_
+#define SRC_CIRCUIT_MODULE_ARRIVALMAP_H_
+
+#include "module/ArrivalMath.h"
+#include "module/StrategyGrid.h"
+#include "unit/CoreUnit.h"
+#include "util/Defines.h"
+
+#include "AIFloat3.h"
+
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace circuit {
+
+class CCircuitAI;
+class IFighterTask;
+
+/*
+ * quota.arrival_map: who can bring matching threat to a spot first, by real routes. Made by the strategic controller
+ * (CStrategy) once per cycle, from the route maps it works out anyway: every enemy blob's, and every ground attack
+ * group's of ours. Read-only once published, but for the enemies' positions (Refresh); each reader takes the detour of
+ * a route (its length less the straight distance) and adds it to where the unit is now, so a map a few seconds old is
+ * still right about units that walked on since. Main thread only, but for Build.
+ *
+ * - GetWindow (quota.attack_window): how long a group could fight at a spot before the enemy there matches it.
+ * - The lead, per group and node: when a matching enemy gets there less when the group does. Positive: our side, it is
+ *   there first; negative: theirs. Target routes pay for walking theirs (GetRouteCost), escapes and waiting spots keep
+ *   off it (IsTheirs).
+ */
+class CArrivalMap {
+public:
+	struct SConfig {
+		bool isOn = false;
+		float look = 45.f;  // seconds: enemies farther than this from a spot aren't looked for
+		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
+		bool isRetreat = true;  // escapes and holding spots keep to our side
+		bool isWait = true;  // a group with nothing to attack waits on our side
+	};
+	struct SWindowConfig {
+		bool isOn = false;
+		bool isLogOnly = false;  // work it out and log it, rank as before
+		float delay = 2.f;  // seconds an enemy takes to react, on top of its walk
+		float fightSec = 10.f;  // an even fight's length
+		float floor = 0.5f;  // a target with no window ranks as if 1 / this as far
+		bool isSkip = false;  // ... or isn't taken at all
+	};
+
+	struct SEnemy {
+		ICoreUnit::Id id;
+		springai::AIFloat3 pos;
+		float power;  // threat, faded out of sight
+		float speed;
+		float range;
+		int blob;  // whose route it takes
+	};
+	struct SBlob {
+		springai::AIFloat3 pos;
+		std::shared_ptr<const CStrategyGrid> grid;
+		CStrategyGrid::SSparse map;
+		float power;
+		float speed;
+		float range;
+	};
+	struct SGroup {
+		const IFighterTask* task;  // only compared: it may be gone
+		springai::AIFloat3 pos;
+		std::shared_ptr<const CStrategyGrid> grid;
+		std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached
+		float speed;
+		float power;
+		float range;
+		bool isCounted;  // for the other groups (not one that is fleeing or outnumbered)
+		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there
+		std::shared_ptr<const std::vector<float>> cost;  // per path square; nullptr: none
+	};
+	struct SAlly {  // armed mobiles of no attack group: they count where they stand
+		springai::AIFloat3 pos;
+		float power;
+		float range;
+	};
+	static constexpr float NO_LEAD = -std::numeric_limits<float>::max();
+
+	int frame = 0;  // of the snapshot
+	std::vector<SEnemy> enemies;
+	std::vector<SBlob> blobs;
+	std::vector<SGroup> groups;
+	std::vector<SAlly> allies;
+	std::map<const CStrategyGrid*, std::vector<float>> cover;  // per grid and node: allied turrets' cover there
+	float ms = 0.f;  // Build's time
+
+	CArrivalMap(const SConfig& cfg, float delay, float line);
+	~CArrivalMap();
+
+	void Build(int squareCount);  // work thread: every group's lead and route cost, from the parts above
+
+	// The enemies' places now, once a frame; those gone or no longer known are left out
+	void Refresh(CCircuitAI* circuit, int nowFrame);
+
+	void OnTaskEnd(const IFighterTask* task);  // no pointer outlives its task
+
+	struct SWindow {
+		float arrive = arrival::NEVER;  // ours, seconds from now; NEVER: no route known
+		float window = 0.f;  // from then until they match us; NEVER: they don't within the look-ahead
+		float enemy = 0.f;  // the forces there when we arrive
+		float ours = 0.f;
+		bool IsKnown() const { return arrive != arrival::NEVER; }
+	};
+	// task's window at F, standing at pos now with power; enemy0 and cover0: the enemy turrets and aircraft and the allied
+	// turrets that reach F (CAttackBalance::SForce, raw); line: the enemy matches us at this x ours
+	SWindow GetWindow(const IFighterTask* task, const springai::AIFloat3& pos, const springai::AIFloat3& F, float power,
+			float enemy0, float cover0, float line) const;
+
+	// The lead at pos for task; NO_LEAD: it doesn't get there, or isn't on the map
+	float GetLead(const IFighterTask* task, const springai::AIFloat3& pos) const;
+	// The enemy matches the group there before it arrives. Unknown ground is not theirs
+	bool IsTheirs(const IFighterTask* task, const springai::AIFloat3& pos) const {
+		const float lead = GetLead(task, pos);
+		return (lead != NO_LEAD) && (lead <= 0.f);
+	}
+	std::shared_ptr<const std::vector<float>> GetRouteCost(const IFighterTask* task) const;
+
+private:
+	const SGroup* FindGroup(const IFighterTask* task) const;
+	// The route length from the group's spot at the snapshot to pos: its node's, or the nearest reached one's beside it
+	static float GetLengthAt(const SGroup& g, const springai::AIFloat3& pos);
+
+	SConfig cfg;
+	float delay;
+	float line;  // the leads': attack_balance's pick line
+	int refreshFrame = -1;
+};
+
+} // namespace circuit
+
+#endif // SRC_CIRCUIT_MODULE_ARRIVALMAP_H_

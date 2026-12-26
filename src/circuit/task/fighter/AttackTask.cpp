@@ -95,6 +95,8 @@ static constexpr float BALANCE_BASE_CORE = 0.5f;
 // Candidates the balance checks per decision (plus the own spot); past it the rest are skipped unchecked: at least
 // MAX_TARGET_GOALS + 1 of the nearest failed, the ground ahead is the enemy's
 static constexpr int MAX_BALANCE_CHECKS = 32;
+// quota.attack_window: the targets whose window is worked out, best ranked first; the rest rank as if they had none
+static constexpr int MAX_WINDOW_CHECKS = 32;
 // A candidate is skipped while the line from the leader to its F passes this near a holding avoid zone's spot
 static constexpr float AVOID_ZONE_RADIUS = 600.f;
 // The skip line: at most one per group this often (flag and zone events always log)
@@ -1251,6 +1253,30 @@ void CAttackTask::LogBalanceSkip(const char* line, const CEnemyInfo* enemy, bool
 			100.f * force.GetBlipShare(), (fallback != nullptr) ? ", fall-back: " : "", (fallback != nullptr) ? fallback : "");
 }
 
+bool CAttackTask::IsFireBandOn() const
+{
+	return GetMilitaryMgr()->GetFireBandCfg().isOn;
+}
+
+const CArrivalMap* CAttackTask::GetArrivalMap() const
+{
+	CMilitaryManager* militaryMgr = GetMilitaryMgr();
+	if (!militaryMgr->GetArrivalCfg().isOn || (leader == nullptr) || (comm != nullptr)
+		|| leader->GetCircuitDef()->IsAbleToFly() || IsCloakRoute(leader))
+	{
+		return nullptr;
+	}
+	return militaryMgr->GetStrategy()->GetArrivalMap();
+}
+
+CArrivalMap::SWindow CAttackTask::GetWindow(const CArrivalMap& map, const AIFloat3& F, bool isHeld, int frame)
+{
+	CAttackBalance::SForce force;
+	GetForceAt(F, force);  // the turrets and aircraft that reach F, and our own force
+	return map.GetWindow(this, leader->GetPos(frame), F, force.own, force.statics + force.air, force.cover,
+			GetBalance()->GetLine(isHeld ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK));
+}
+
 void CAttackTask::NoteBalanceEngage(int frame)
 {
 	// A new target engaged (contact and base-core fights too, for the log only); one fight at a time
@@ -1263,8 +1289,15 @@ void CAttackTask::NoteBalanceEngage(int frame)
 		return;
 	}
 	CAttackBalance::SForce force;
-	GetForceAt(GetFirePos(GetRangePos(target, frame), frame), force);
-	balanceFightId = balance->OpenFight(units, force.GetRatio(), force.GetBlipShare());
+	const AIFloat3 F = GetFirePos(GetRangePos(target, frame), frame);
+	GetForceAt(F, force);
+	float window = -1.f;
+	const CArrivalMap* map = manager->GetCircuit()->IsDebugLog() ? GetArrivalMap() : nullptr;  // for the WINDOW log
+	if (map != nullptr) {
+		const CArrivalMap::SWindow w = GetWindow(*map, F, false, frame);
+		window = w.IsKnown() ? w.window : -1.f;
+	}
+	balanceFightId = balance->OpenFight(units, force.GetRatio(), force.GetBlipShare(), window);
 }
 
 void CAttackTask::Stop(bool done)
@@ -2032,13 +2065,19 @@ AIFloat3 CAttackTask::FindFleeDest(int frame) const
 	const float strength = GetSafeThreat();
 	AIFloat3 dest = -RgtVector;
 	float minSqDist = std::numeric_limits<float>::max();
+	bool isDestTheirs = true;
+	// quota.arrival_map.retreat: one a matching enemy gets to before us only if every one is
+	const CArrivalMap* map = militaryMgr->GetArrivalCfg().isRetreat ? GetArrivalMap() : nullptr;
 	for (const AIFloat3& p : clusterPositions) {
 		const float sqDist = pos.SqDistance2D(p);
-		if ((sqDist >= SQUARE(FLEE_ARRIVE_DIST)) && (sqDist < minSqDist) && (p.SqDistance2D(basePos) <= sqBaseDist)
-			&& !IsDangerAt(leader, p, strength, 0.f))
-		{
+		if ((sqDist < SQUARE(FLEE_ARRIVE_DIST)) || (p.SqDistance2D(basePos) > sqBaseDist)) {
+			continue;
+		}
+		const bool isTheirs = (map != nullptr) && map->IsTheirs(this, p);
+		if (((isTheirs != isDestTheirs) ? isDestTheirs : (sqDist < minSqDist)) && !IsDangerAt(leader, p, strength, 0.f)) {
 			minSqDist = sqDist;
 			dest = p;
+			isDestTheirs = isTheirs;
 		}
 	}
 	if (utils::is_valid(dest)) {
@@ -2399,6 +2438,7 @@ bool CAttackTask::FindTarget()
 		bool isInRange;  // IsInLeaderRange, or in contact: engaged at once, no route
 		int coverSource;  // the cover log: passed its own spot or approach line only with cover, by source (-1: not)
 		bool isZone;  // quota.protect: a zone enemy while committed (CProtect::IsZoneEnemy)
+		bool isClosed = false;  // quota.attack_window: the enemy there matches us by the time we get there
 	};
 	static std::vector<SCandidate> candidates;  // NOTE: micro-opt
 	// quota.attack_own_ground_time: early on, a target we'd walk to must be on our ground (in the loop).
@@ -2521,9 +2561,56 @@ bool CAttackTask::FindTarget()
 	// walking off to another target (a preferred type, a contested cluster), which would also put the line back on
 	// mid-fight. Roaming, target_dist_mod ranks them as any other (a scout poking the front row doesn't pull the group
 	// off its walk; one that runs is dropped as a runner, walking in too)
-	std::sort(candidates.begin(), candidates.end(), [isFight](const SCandidate& a, const SCandidate& b) {
+	auto isBefore = [isFight](const SCandidate& a, const SCandidate& b) {
 		return (isFight && (a.isContact != b.isContact)) ? a.isContact : (a.key < b.key);
-	});
+	};
+	std::sort(candidates.begin(), candidates.end(), isBefore);
+	const bool isBalanceOn = IsBalanceOn();
+	// quota.attack_window: a target where a matching enemy joins the fight soon after we get there ranks farther, up to
+	// 1 / floor x as far. The same targets as the force balance judges: not in contact, nor by our base core, nor in a
+	// committed fight. One with no route known, or past the first MAX_WINDOW_CHECKS, ranks as one with no window: it
+	// never gains on those worked out
+	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
+	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
+	if (arrivalMap != nullptr) {
+		const ICoreUnit::Id firstId = candidates.front().enemy->GetId();
+		static std::vector<float> plainKeys;  // NOTE: micro-opt
+		plainKeys.clear();
+		int judged = 0, closed = 0;
+		for (SCandidate& c : candidates) {
+			plainKeys.push_back(c.key);
+			if (c.isContact || c.isZone || IsInBaseCore(c.rangePos)) {
+				continue;
+			}
+			float factor = windowCfg.floor;
+			if (judged < MAX_WINDOW_CHECKS) {
+				++judged;
+				const bool isHeld = (c.enemy->GetId() == heldTargetId);
+				const AIFloat3 F = (isHeld && hasPlanned) ? plannedCell : GetFirePos(c.rangePos, frame);
+				const CArrivalMap::SWindow w = GetWindow(*arrivalMap, F, isHeld, frame);
+				if (w.IsKnown()) {
+					factor = arrival::GetWindowFactor(w.window,
+							arrival::GetFightTime(windowCfg.fightSec, w.enemy, w.ours), windowCfg.floor);
+					c.isClosed = (w.window <= 0.f);
+					closed += c.isClosed ? 1 : 0;
+				}
+			}
+			c.key /= SQUARE(factor);
+		}
+		const bool isChanged = (std::min_element(candidates.begin(), candidates.end(), isBefore)->enemy->GetId() != firstId);
+		GetBalance()->NoteWindowPick(judged, closed, isChanged);
+		if (windowCfg.isLogOnly) {
+			for (size_t i = 0; i < candidates.size(); ++i) {
+				candidates[i].key = plainKeys[i];
+			}
+		} else {
+			if (windowCfg.isSkip) {
+				candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+						[](const SCandidate& c) { return c.isClosed; }), candidates.end());
+			}
+			std::sort(candidates.begin(), candidates.end(), isBefore);
+		}
+	}
 	routeGoals.clear();
 	const SCandidate* best = nullptr;
 	const SCandidate* prev = nullptr;  // the current target, if still a candidate
@@ -2533,7 +2620,6 @@ bool CAttackTask::FindTarget()
 	// quota.attack_balance: every candidate out of contact and the base core is judged by the force balance at its F.
 	// Outnumbered where we stand (and not log-only): only targets in contact or inside the base core. In-range targets
 	// don't count: the in-range test uses highestRange, which includes sight
-	const bool isBalanceOn = IsBalanceOn();
 	const bool isBalanceLive = isBalanceOn && !GetBalance()->IsLogOnly();
 	const bool isFlagged = isBalanceLive && isOutnumbered;
 	int balanceChecks = 0;
@@ -3005,6 +3091,16 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 			return (isFlagged && (p.SqDistance2D(basePos) >= sqOwnDist)) || IsInAvoidZone(p, frame);
 		}), urgentPositions.end());
 	}
+	// quota.arrival_map.wait: on our side of the front, only the points we get to before a matching enemy; if there are
+	// none, those nearer our base than we are
+	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isWait ? GetArrivalMap() : nullptr;
+	if ((map != nullptr) && !urgentPositions.empty()) {
+		const bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(),
+				[&](const AIFloat3& p) { return !map->IsTheirs(this, p); });
+		urgentPositions.erase(std::remove_if(urgentPositions.begin(), urgentPositions.end(), [&](const AIFloat3& p) {
+			return isAnyOurs ? map->IsTheirs(this, p) : (p.SqDistance2D(basePos) >= sqOwnDist);
+		}), urgentPositions.end());
+	}
 	if (urgentPositions.empty()) {  // no front, or none of it we may walk to: hold here
 		logFallback("hold");
 		HoldPosition();
@@ -3221,6 +3317,17 @@ void CAttackTask::SetRouteThreat(IPathQuery* query, AttackRoute route, const CAt
 	if (isCapped && (frac > 0.f)) {
 		const float maxFrac = 0.5f * militaryMgr->GetBaseThrBonusMin() / militaryMgr->GetThrDistModMax(fightType);
 		query->SetThreatFloor(strength * std::min(frac, maxFrac));
+	}
+
+	// quota.arrival_map.route_cost: a target's route pays for ground where a matching enemy gets before us. Not with an
+	// objective: the controller's race already sent us there
+	if ((route == AttackRoute::TARGET) && (partner == nullptr) && !HasObjective()) {
+		const CArrivalMap* map = GetArrivalMap();
+		const std::shared_ptr<const FloatVec> cost = (map != nullptr) ? map->GetRouteCost(this) : nullptr;
+		CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();
+		if ((cost != nullptr) && (manager->GetCircuit()->GetPathfinder()->GetPathMapXSize() == terrainMgr->GetSectorXSize())) {
+			query->SetMoveExtra(cost);  // the map's path squares are the route's grid
+		}
 	}
 }
 
@@ -3470,6 +3577,9 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 		return isAvoidHit && (p.SqDistance2D(hitPos) < SQUARE(hitRadius));
 	};
 
+	// quota.arrival_map.retreat: never to a spot a matching enemy gets to before us
+	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isRetreat ? GetArrivalMap() : nullptr;
+
 	AIFloat3 bestPos = pos;
 	float bestThreat = isHitZone(pos) ? std::numeric_limits<float>::max() : GetTaskThreatAt(leader, pos);
 	if (outHereThreat != nullptr) {
@@ -3483,7 +3593,7 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 			const float angle = a * static_cast<float>(M_PI) / 4.f;
 			AIFloat3 p(pos.x + dist * cosf(angle), pos.y, pos.z + dist * sinf(angle));
 			CTerrainManager::CorrectPosition(p);
-			if (isHitZone(p) || !terrainMgr->CanMoveToPos(area, p)) {
+			if (isHitZone(p) || !terrainMgr->CanMoveToPos(area, p) || ((map != nullptr) && map->IsTheirs(this, p))) {
 				continue;
 			}
 			const float threat = GetTaskThreatAt(leader, p);

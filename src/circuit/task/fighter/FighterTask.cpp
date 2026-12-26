@@ -40,13 +40,15 @@ namespace circuit {
 using namespace springai;
 
 namespace {
-const float FIRE_RADIUS   = 0.9f;   // arc spots, x range
+const float FIRE_RADIUS   = fireband::RING;  // arc spots, x range (quota.fire_band: GetFireBand)
 // Escorts (quota.escort, CAttackTask): an enemy with no spot in an escort's disc is skipped by its unit type this long;
 // an escort with nothing to hit outside its disc steps back in to this share of the radius from the centre
 const int   DISC_BAN      = FRAMES_PER_SEC * 5;
 const float DISC_HOLD_IN  = 0.8f;
-const float FIRE_BAND_MIN = 0.6f;   // own/kept spot no closer than this, x range (else step back out)
-const float FIRE_BAND_MAX = 0.95f;  // own/kept spot no farther than this, x range
+const float FIRE_BAND_MIN = fireband::MIN;  // own/kept spot no closer than this, x range (else step back out)
+const float FIRE_BAND_MAX = fireband::MAX;  // own/kept spot no farther than this, x range
+const int   REACH_RESPOT  = FRAMES_PER_SEC / 2;  // quota.fire_band: a unit in the target's range is re-spotted this often
+const float REACH_MARGIN  = 32.f;   // quota.fire_band: elmos added to a target's range (its slack and our footprint)
 const float CLIFF_CAP_MIN = 0.65f;  // cliff_reach: the margin keeps a spot at least this x the height-aware range
 const float CROWD_WEIGHT  = 0.5f;   // score per crowding claim (x attack_spot_threat)
 const float SIDE_WEIGHT   = 1.5f;   // GetFireFrontCentre: a spot's arc length off the unit's own side, x walk
@@ -304,8 +306,12 @@ void IFighterTask::Attack(const int frame, const bool isDirect)
 			|| IsKiteRespot(unit, frame))
 		{
 			orders.push_back({i, GetSpotRange(unit, enemy), enemy});
+		} else if (IsReachRespot(unit, enemy, frame)) {  // the target has it in range, and needn't
+			orders.push_back({i, GetSpotRange(unit, enemy), enemy});
+			++manager->GetCircuit()->GetMilitaryManager()->GetFireBandStats().respots;
 		}
 	}
+	NoteFireBand(frame);
 	const int timeout = frame + FRAMES_PER_SEC * 60;
 	OrderEscorts(claims, orders, frame, isRepeatAttack, timeout);
 	if (!orders.empty()) {
@@ -409,6 +415,121 @@ bool IFighterTask::IsKiteRespot(CCircuitUnit* unit, int frame) const
 	auto it = fireSpots.find(unit);
 	const AIFloat3& spot = ((it != fireSpots.end()) && (frame <= it->second.frame + SPOT_KEEP)) ? it->second.pos : uPos;
 	return (FindKiteDisc(discs, spot) != nullptr) || !IsKiteWalkClear(discs, uPos, spot);
+}
+
+bool IFighterTask::IsReachRespot(CCircuitUnit* unit, const CEnemyInfo* enemy, int frame) const
+{
+	if (!IsFireBandOn() || IsCloseSpot(unit, enemy)) {
+		return false;
+	}
+	const fireband::SBand band = GetFireBand(unit, enemy);
+	if ((band.kind != fireband::Case::CLEAR) && (band.kind != fireband::Case::NARROW)) {
+		return false;
+	}
+	// Its spot is in reach too: one on its way out is left alone, and so is one with no safe spot (the repeat looks
+	// again). At most twice a second, as the target keeps coming
+	auto it = fireSpots.find(unit);
+	if ((it == fireSpots.end()) || (frame < it->second.frame + REACH_RESPOT)) {
+		return false;
+	}
+	const AIFloat3& tPos = enemy->GetFightPos();
+	const float sqReach = SQUARE(GetEnemyReach(unit, enemy));
+	return (unit->GetPos(frame).SqDistance2D(tPos) < sqReach) && (it->second.pos.SqDistance2D(tPos) < sqReach);
+}
+
+float IFighterTask::GetEnemyReach(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if ((edef == nullptr) || enemy->IsBeingBuilt()) {
+		return 0.f;
+	}
+	CCircuitAI* circuit = manager->GetCircuit();
+	const CCircuitDef::RangeType type = CCircuitDef::GetRangeType(unit->GetCircuitDef(),
+			unit->GetPos(circuit->GetLastFrame()));
+	if (edef->IsDynamicComm()) {  // its fitted weapons, once seen
+		const CCircuitDef::SCommWeapons* cw = enemy->GetData()->GetCommWeapons(circuit);
+		return (cw != nullptr) ? cw->range[static_cast<CCircuitDef::RangeT>(type)] : 0.f;
+	}
+	return edef->GetMaxRange(type);
+}
+
+float IFighterTask::GetReachMargin(const CEnemyInfo* enemy) const
+{
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	const float speed = ((edef != nullptr) && edef->IsMobile()) ? edef->GetSpeed() : 0.f;
+	return REACH_MARGIN + manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().marginSec * speed;
+}
+
+fireband::SBand IFighterTask::GetFireBand(CCircuitUnit* unit, const CEnemyInfo* enemy) const
+{
+	if (IsKited(enemy)) {  // up to the full range (the kite disc is its lower bound)
+		return {fireband::Case::USUAL, KITE_STAND, FIRE_BAND_MIN, 1.f};
+	}
+	const CCircuitDef* edef = enemy->GetCircuitDef();
+	if (!IsFireBandOn() || (edef == nullptr) || edef->IsAbleToFly() || IsMeleeUnit(unit)) {
+		return fireband::Get(0.f, 0.f, 0.f, false, 0.f);  // the usual one
+	}
+	return fireband::Get(GetFireRange(unit, enemy), GetEnemyReach(unit, enemy), GetReachMargin(enemy), edef->IsMobile(),
+			manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().outranged);
+}
+
+float IFighterTask::GetOwnThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	if ((target == nullptr) || !IsFireBandOn()
+		|| !manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().isOwnThreat)
+	{
+		return 0.f;
+	}
+	const CCircuitDef* edef = target->GetCircuitDef();
+	if ((edef == nullptr) || edef->IsAbleToFly()) {
+		return 0.f;
+	}
+	const float reach = GetEnemyReach(unit, target);
+	if ((reach <= 0.f) || (pos.SqDistance2D(target->GetFightPos()) <= SQUARE(reach + GetReachMargin(target)))) {
+		return 0.f;  // in its reach, or that isn't known
+	}
+	return manager->GetCircuit()->GetThreatMap()->GetDrawnThreatAt(unit, target->GetId(), pos);
+}
+
+void IFighterTask::NoteFireBand(int frame)
+{
+	// The FIRE_BAND log: for each unit near its firing distance, the time by case, and how much of it the target had the
+	// unit in its range. With the feature off too, by the case it would have had: the two can be compared
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int delta = std::min(frame - bandNoteFrame, FRAMES_PER_SEC);
+	bandNoteFrame = frame;
+	const CCircuitDef* edef = target->GetCircuitDef();
+	if (!circuit->IsDebugLog() || (GetFightType() != FightType::ATTACK) || (edef == nullptr) || edef->IsAbleToFly()
+		|| (delta <= 0))
+	{
+		return;
+	}
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	SFireBandStats& stats = militaryMgr->GetFireBandStats();
+	const AIFloat3& tPos = target->GetFightPos();
+	const float margin = GetReachMargin(target);
+	for (CCircuitUnit* unit : units) {
+		if ((unit->GetTarget() != target) || IsMeleeUnit(unit) || IsCloseSpot(unit, target)) {
+			continue;
+		}
+		const float range = GetFireRange(unit, target);
+		const float sqDist = unit->GetPos(frame).SqDistance2D(tPos);
+		if ((range <= 0.f) || (sqDist > SQUARE(range))) {
+			continue;  // still walking in
+		}
+		const float reach = GetEnemyReach(unit, target);
+		const fireband::SBand band = fireband::Get(range, reach, margin, edef->IsMobile(),
+				militaryMgr->GetFireBandCfg().outranged);
+		const bool isInside = (sqDist < SQUARE(reach));
+		SFireBandStats::STime& t = stats.cases[static_cast<int>(band.kind)];
+		t.frames += delta;
+		t.inside += isInside ? delta : 0;
+		if ((band.kind == fireband::Case::CLEAR) || (band.kind == fireband::Case::NARROW)) {
+			SFireBandStats::STime& u = stats.types[unit->GetCircuitDef()];
+			u.frames += delta;
+			u.inside += isInside ? delta : 0;
+		}
+	}
 }
 
 bool IFighterTask::IsKited(const CEnemyInfo* enemy) const
@@ -867,7 +988,8 @@ void IFighterTask::AssignMeleeTargets(const std::vector<SFireClaim>& claims, int
 	}
 }
 
-bool IFighterTask::IsInFireBand(CCircuitUnit* unit, const AIFloat3& pos, bool isClose, const CEnemyInfo* enemy) const
+bool IFighterTask::IsInFireBand(CCircuitUnit* unit, const AIFloat3& pos, bool isClose, const CEnemyInfo* enemy,
+		const fireband::SBand* useBand) const
 {
 	AIFloat3 cell;
 	if (!isClose && GetPlannedFireCell(enemy, cell) && (pos.SqDistance2D(cell) < SQUARE(PLANNED_CELL_BAND))
@@ -877,21 +999,22 @@ bool IFighterTask::IsInFireBand(CCircuitUnit* unit, const AIFloat3& pos, bool is
 	}
 	// Ranged: from the ground there, shorter against an enemy above it (GetFireRangeFrom)
 	const float range = isClose ? GetCloseRange(unit, enemy) : GetFireRangeFrom(unit, enemy, pos.y);
-	// Close (melee): no lower bound, closer is fine. Kited: up to the full range (the kite disc is its lower bound)
-	const float bandMin = isClose ? 0.f : FIRE_BAND_MIN;
-	const float bandMax = (!isClose && IsKited(enemy)) ? 1.f : FIRE_BAND_MAX;
+	// Close (melee): no lower bound, closer is fine
+	const fireband::SBand band = isClose ? fireband::SBand{fireband::Case::USUAL, FIRE_RADIUS, 0.f, FIRE_BAND_MAX}
+			: (useBand != nullptr) ? *useBand : GetFireBand(unit, enemy);
 	const float sqDist = pos.SqDistance2D(enemy->GetFightPos());
 	// cliff_reach: within half its margin, so a spot it was sent to (the full margin) stays kept
-	const float maxDist = std::min(range * bandMax, isClose ? range : GetCliffCap(GetFireRange(unit, enemy), range, 0.5f));
-	return (sqDist >= SQUARE(range * bandMin)) && (sqDist <= SQUARE(maxDist));
+	const float maxDist = std::min(range * band.max, isClose ? range : GetCliffCap(GetFireRange(unit, enemy), range, 0.5f));
+	return (sqDist >= SQUARE(range * band.min)) && (sqDist <= SQUARE(maxDist));
 }
 
-bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos) const
+bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos,
+		const fireband::SBand* band) const
 {
 	auto it = fireSpots.find(unit);
 	if ((it == fireSpots.end())
 		|| (manager->GetCircuit()->GetLastFrame() > it->second.frame + SPOT_KEEP)
-		|| !IsInFireBand(unit, it->second.pos, isClose, enemy))
+		|| !IsInFireBand(unit, it->second.pos, isClose, enemy, band))
 	{
 		return false;
 	}
@@ -1009,6 +1132,23 @@ bool IFighterTask::IsOnFreshSpot(CCircuitUnit* unit, int frame, bool isRiskyOnly
 
 IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
 		const float* arcBearing, bool isClose, const CEnemyInfo* enemy, AIFloat3& outPos,
+		std::vector<SSpotCand>* outCands) const
+{
+	const fireband::SBand band = GetFireBand(claims[self].unit, enemy);
+	if (!isClose && (band.kind == fireband::Case::CLOSER)) {
+		// Outranged by a mobile target: well inside our range if any spot there is safe, else on the usual ring
+		const FireSpot spot = FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, band, outPos, outCands);
+		if (spot == FireSpot::SPOT) {
+			return spot;
+		}
+		return FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, fireband::Get(0.f, 0.f, 0.f, false, 0.f),
+				outPos, outCands);
+	}
+	return FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, band, outPos, outCands);
+}
+
+IFighterTask::FireSpot IFighterTask::FindBandSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
+		const float* arcBearing, bool isClose, const CEnemyInfo* enemy, const fireband::SBand& band, AIFloat3& outPos,
 		std::vector<SSpotCand>* outCands) const
 {
 	CCircuitUnit* unit = claims[self].unit;
@@ -1148,7 +1288,7 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// bearing, so a unit at its spot or in its fire band isn't moved. Not round the far side (beyond the arc's span of
 	// the centre), nor by a centre too near the target for its bearing to mean much (a melee leader), nor for escorts
 	const AIFloat3 u = uPos - tPos;
-	const float radius = range * ((!isClose && IsKited(enemy)) ? KITE_STAND : FIRE_RADIUS);
+	const float radius = range * (isClose ? FIRE_RADIUS : band.ring);
 	const float span = static_cast<float>(M_PI) * arcSpan;
 	AIFloat3 centre;
 	bool isSide = false;
@@ -1200,11 +1340,11 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 	// Its last spot, and where it stands, while in the fire band (and on the planned arc): the distance term
 	// favours them
 	AIFloat3 keptPos;
-	if (GetKeptFireSpot(unit, isClose, enemy, keptPos) && isOnArc(keptPos)) {
+	if (GetKeptFireSpot(unit, isClose, enemy, keptPos, &band) && isOnArc(keptPos)) {
 		add(keptPos, true);
 	}
 	const size_t keptCount = cands.size();  // its last spot: no margin (see SPOT)
-	if (IsInFireBand(unit, uPos, isClose, enemy) && isOnArc(uPos)) {
+	if (IsInFireBand(unit, uPos, isClose, enemy, &band) && isOnArc(uPos)) {
 		add(uPos, true);
 	}
 	const float rangeLift = GetRangeLift(unit->GetCircuitDef(), enemy);
@@ -1833,7 +1973,8 @@ float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 
 float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos);
+	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos)
+			+ GetOwnThreatAt(unit, pos);
 }
 
 bool IFighterTask::IsMeleeUnit(CCircuitUnit* unit) const

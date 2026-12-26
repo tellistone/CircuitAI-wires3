@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_MILITARYMANAGER_H_
 #define SRC_CIRCUIT_MODULE_MILITARYMANAGER_H_
 
+#include "module/ArrivalMap.h"
 #include "module/SpotScorer.h"
 #include "module/TurretPicker.h"
 #include "module/UnitModule.h"
@@ -630,6 +631,20 @@ public:
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
 	// quota.strategy: objectives for ground attack groups with nothing within its cap (CStrategy)
 	CStrategy* GetStrategy() const { return strategy.get(); }
+	// quota.arrival_map: who brings matching threat to a spot first (CStrategy::GetArrivalMap makes it)
+	const CArrivalMap::SConfig& GetArrivalCfg() const { return arrivalCfg; }
+	// quota.attack_window: a target ranks farther the sooner a matching enemy joins the fight there
+	const CArrivalMap::SWindowConfig& GetWindowCfg() const { return windowCfg; }
+	// quota.fire_band: attack groups' distance from a target by both sides' ranges (IFighterTask::GetFireBand)
+	struct SFireBandCfg {
+		bool isOn = false;
+		bool isOwnThreat = false;  // the target's own threat left out where it can't fire (IFighterTask::GetOwnThreatAt)
+		float marginSec = 1.f;  // seconds of the target's speed added to its range
+		float outranged = 0.7f;  // x our range: where to stand against a mobile target that outranges us
+	};
+	const SFireBandCfg& GetFireBandCfg() const { return fireBandCfg; }
+	SFireBandStats& GetFireBandStats() { return fireBandStats; }
+	void LogFireBand();  // the FIRE_BAND minute log
 	float GetEnemyHalfLife() const { return enemyHalfLife; }  // quota.enemy_half_life, frames; 0 = no fading
 	// quota.cluster: units near enemies fight as one, whatever squads they belong to (CClusterPlanner)
 	CClusterPlanner* GetClusterPlanner() const { return clusterPlanner.get(); }
@@ -1113,6 +1128,10 @@ private:
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
 	std::unique_ptr<CStrategy> strategy;  // quota.strategy
+	CArrivalMap::SConfig arrivalCfg;  // quota.arrival_map
+	CArrivalMap::SWindowConfig windowCfg;  // quota.attack_window
+	SFireBandCfg fireBandCfg;  // quota.fire_band
+	SFireBandStats fireBandStats;
 	std::unique_ptr<CClusterPlanner> clusterPlanner;  // quota.cluster
 	std::set<IFighterTask*> dormantTasks;  // SetDormant: off fightTasks
 	bool isJointSpots = true;  // quota.joint_spots

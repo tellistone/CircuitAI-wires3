@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_STRATEGY_H_
 #define SRC_CIRCUIT_MODULE_STRATEGY_H_
 
+#include "module/ArrivalMap.h"
 #include "util/Defines.h"
 
 #include "AIFloat3.h"
@@ -90,6 +91,8 @@ public:
 		int minCommitFrames = FRAMES_PER_SEC * 10;
 		float travelAdd = 10.f;  // seconds added to each recruit's travel in the gain
 		int maxPeaks = 24;  // per movement class, the highest
+		CArrivalMap::SConfig arrival;  // quota.arrival_map: the route maps shared after each cycle
+		float arrivalDelay = 2.f;  // quota.attack_window.delay_sec
 	};
 
 	CStrategy(CCircuitAI* circuit, const SConfig& cfg);
@@ -104,16 +107,20 @@ public:
 	void Update();  // every interval: snapshot and the jobs; recruitment when the last one returns
 	// CMilitaryManager (dequeued or dormant): no pointer outlives its task, and its objective is cleared
 	void OnTaskEnd(IFighterTask* task);
+	// quota.arrival_map: the last cycle's, its enemies where they are now; nullptr: off, or none young enough
+	const CArrivalMap* GetArrivalMap();
 	void Log();  // the STRATEGY minute log
 	void ClearLabels();  // also on the AI's release
 
 	struct SCycle;  // one cycle's snapshot, maps and results (Strategy.cpp)
 
 private:
-	bool Snapshot(SCycle& c);  // false: no group to move and no commitment (the rest is left out)
+	// false: no group to move and no commitment, and no arrival map to make (the rest is left out)
+	bool Snapshot(SCycle& c);
 	static void RunClusters(SCycle& c);  // work thread
 	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class job
 	static void RunClass(SCycle& c, int classIdx);  // work thread: group maps, target maps, race map, peaks
+	static void RunArrival(SCycle& c);  // work thread, after the classes: the arrival map
 	void Recruit(SCycle& c);  // main thread, once the class job is back
 
 	// A commitment, kept across cycles
@@ -131,6 +138,7 @@ private:
 	SConfig cfg;
 	std::map<const IFighterTask*, SCommit> commits;  // only compared until checked against the group list
 	std::shared_ptr<SCycle> pending;  // the cycle in flight
+	std::shared_ptr<CArrivalMap> arrivalMap;  // GetArrivalMap
 	int serial;
 	int cycleCount;
 	std::vector<springai::AIFloat3> labels;
@@ -155,6 +163,8 @@ private:
 		float recruitMs = 0.f;
 		float snapshotMs = 0.f;
 		float latencyMs = 0.f;  // from the snapshot to the recruitment
+		int arrivals = 0;  // arrival maps made
+		float arrivalMs = 0.f;
 	} stats;
 };
 

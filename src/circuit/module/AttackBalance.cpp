@@ -275,13 +275,14 @@ void CAttackBalance::NoteCheck(Line line, bool isSkip, ICoreUnit::Id targetId)
 	}
 }
 
-int CAttackBalance::OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare)
+int CAttackBalance::OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window)
 {
 	const int id = nextFightId++;
 	SFight& f = fights[id];
 	f.endFrame = circuit->GetLastFrame() + FIGHT_FRAMES;
 	f.ratio = ratio;
 	f.blipShare = blipShare;
+	f.window = window;
 	f.unitIds.reserve(units.size());
 	for (const CCircuitUnit* unit : units) {
 		f.unitIds.push_back(unit->GetId());
@@ -340,12 +341,16 @@ void CAttackBalance::CloseFights()
 			++it;
 			continue;
 		}
-		SFights& b = stats.bands[(f.ratio < 1.f) ? 0 : (f.ratio < 1.5f) ? 1 : (f.ratio < 2.f) ? 2 : 3];
-		++b.count;
-		b.metalLost += f.metalLost;
-		b.metalKilled += f.metalKilled;
-		b.flees += f.isFled ? 1 : 0;
-		b.blipShare += f.blipShare;
+		SFights& byRatio = stats.bands[(f.ratio < 1.f) ? 0 : (f.ratio < 1.5f) ? 1 : (f.ratio < 2.f) ? 2 : 3];
+		SFights& byWindow = stats.windows[(f.window < 0.f) ? 4 : (f.window == arrival::NEVER) ? 3 : (f.window >= 5.f) ? 2
+				: (f.window > 0.f) ? 1 : 0];
+		for (SFights* b : {&byRatio, &byWindow}) {
+			++b->count;
+			b->metalLost += f.metalLost;
+			b->metalKilled += f.metalKilled;
+			b->flees += f.isFled ? 1 : 0;
+			b->blipShare += f.blipShare;
+		}
 		for (ICoreUnit::Id unitId : f.unitIds) {
 			auto itu = fightOfUnit.find(unitId);
 			if ((itu != fightOfUnit.end()) && (itu->second == it->first)) {
@@ -384,6 +389,17 @@ void CAttackBalance::Log()
 	}
 	circuit->DLOG("BALANCE fights last 60 s by E/A at engage (lost and killed in the 20 s after, by unit): %s",
 			bandText.c_str());
+	const CArrivalMap::SWindowConfig& windowCfg = circuit->GetMilitaryManager()->GetWindowCfg();
+	std::string windowText;
+	static const char* const windowNames[] = {"none", "under 5 s", "5 s+", "never matched", "not known"};
+	for (int i = 0; i < 5; ++i) {
+		const SFights& f = st.windows[i];
+		windowText += utils::string_format("%s%s: %i fights, metal lost %.0f, killed %.0f, %i fled", (i > 0) ? "; " : "",
+				windowNames[i], f.count, f.metalLost, f.metalKilled, f.flees);
+	}
+	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i targets judged, %i with no window, %i picks changed first place |"
+			" fights by window at engage: %s", !windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "",
+			st.windowPicks, st.windowJudged, st.windowClosed, st.windowChanged, windowText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
 	for (const auto& kv : st.blocked) {

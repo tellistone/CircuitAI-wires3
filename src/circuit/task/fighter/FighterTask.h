@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_TASK_FIGHTER_FIGHTERTASK_H_
 #define SRC_CIRCUIT_TASK_FIGHTER_FIGHTERTASK_H_
 
+#include "task/fighter/FireBand.h"
 #include "task/UnitTask.h"
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
@@ -28,6 +29,17 @@ class CAllyUnit;
 class CCircuitDef;
 class CFleeReach;
 struct SFleeState;
+
+// quota.fire_band, for the FIRE_BAND log (debug_log): unit time within firing distance of the target, in frames
+struct SFireBandStats {
+	struct STime {
+		int64_t frames = 0;
+		int64_t inside = 0;  // of them, with the unit in the target's range
+	};
+	STime cases[fireband::CASE_COUNT];
+	std::map<const CCircuitDef*, STime> types;  // against targets it outranges (CLEAR, NARROW)
+	int respots = 0;  // IFighterTask::IsReachRespot
+};
 
 class IFighterTask: public IUnitTask {
 public:
@@ -163,6 +175,24 @@ protected:
 	// Re-spot it now (Attack, CAttackTask::OrderEscorts): where it is heading (its fresh fire spot, else where it
 	// stands) is in a kite disc, or its walk there crosses one
 	bool IsKiteRespot(CCircuitUnit* unit, int frame) const;
+	/*
+	 * quota.fire_band: how far from its target a ranged unit stands, by both sides' ranges (fireband::Get). On for attack
+	 * groups; every other task, melee units, aircraft and unknown targets keep the usual band, kited types their own
+	 */
+	virtual bool IsFireBandOn() const { return false; }
+	fireband::SBand GetFireBand(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	// The enemy's weapon range against this unit where it is (land, water, air), not the threat map's padded one; a
+	// commander's fitted weapons. 0: none that hits it, unfinished, or not known
+	float GetEnemyReach(CCircuitUnit* unit, const CEnemyInfo* enemy) const;
+	// How far past its range an enemy counts as in reach: a footprint + margin_sec of its speed
+	float GetReachMargin(const CEnemyInfo* enemy) const;
+	// Re-spot it now, not at the repeat: a target we outrange has it in range, and where it is heading too
+	bool IsReachRespot(CCircuitUnit* unit, const CEnemyInfo* enemy, int frame) const;
+	// quota.fire_band.own_threat: the target's own threat as drawn at pos, where pos is outside its reach (+ margin): the
+	// threat map draws every enemy past its range, so a spot it can't fire at reads as under fire. 0: in reach, or off
+	float GetOwnThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	void NoteFireBand(int frame);  // the FIRE_BAND log (debug_log), from Attack
+	int bandNoteFrame = 0;
 	// Is this enemy's type kited (its firing spots: ring at KITE_STAND, band up to the full range)?
 	bool IsKited(const CEnemyInfo* enemy) const;
 	std::vector<const CEnemyInfo*> kited;
@@ -247,11 +277,14 @@ protected:
 	// Can unit find a firing spot by enemy inside a disc of radius r round spotDiscPos? Spots lie at FIRE_RADIUS x
 	// its range from the enemy (a distance test, before any FindFireSpot)
 	bool IsDiscReach(CCircuitUnit* unit, const CEnemyInfo* enemy, float r) const;
-	// isClose (melee's close spots): 0-0.95x GetCloseRange from the enemy; else 0.6-0.95x GetFireRange (a kited
-	// enemy: up to 1x, so a unit the game's own skirm holds at the edge of its range keeps its place)
-	bool IsInFireBand(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isClose, const CEnemyInfo* enemy) const;
+	// isClose (melee's close spots): 0-0.95x GetCloseRange from the enemy; else GetFireBand x GetFireRange: 0.6-0.95x
+	// unless quota.fire_band says otherwise (a kited enemy: up to 1x, so a unit the game's own skirm holds at the edge of
+	// its range keeps its place). band: this one instead (nullptr: GetFireBand's)
+	bool IsInFireBand(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isClose, const CEnemyInfo* enemy,
+			const fireband::SBand* band = nullptr) const;
 	// Its last spot, if still in that band
-	bool GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos) const;
+	bool GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos,
+			const fireband::SBand* band = nullptr) const;
 	// After Attack: every unit with spots (melee too) holds without one (HOLD: every spot dangerous, or none in sight)
 	// and the target is out of their weapon range, or out of sight (GetUnitSightLifts). The group would stand still for
 	// as long as it keeps this target
@@ -367,6 +400,10 @@ protected:
 	FireSpot FindFireSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
 			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, springai::AIFloat3& outPos,
 			std::vector<SSpotCand>* outCands = nullptr) const;
+	// FindFireSpot with the ring and the edges of this band (it tries a second one where the first has no safe spot)
+	FireSpot FindBandSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
+			const float* arcBearing, bool isClose, const CEnemyInfo* enemy, const fireband::SBand& band,
+			springai::AIFloat3& outPos, std::vector<SSpotCand>* outCands) const;
 	// quota.joint_spots: the orders on the group's target (not escorts, nor melee units sent elsewhere), ranged and
 	// close spots apart, 2 to JOINT_MAX of each, get their firing spots by one min-cost assignment of units to spots
 	// (Hungarian) over each unit's safe candidates (FindFireSpot's outCands), spots within a crowd radius of each other
@@ -399,7 +436,8 @@ protected:
 	// Group strength the task's escape compares threat against; <= 0: no escape, firing spots aren't limited
 	virtual float GetEscapeSafeThreat() const { return -1.f; }
 	// Threat at pos left out wherever the task weighs threat (GetTaskThreatAt, target picks): none, but an anchored
-	// riot's enemy raiders (quota.raid_defence.riot_ignore_raiders)
+	// riot's enemy raiders (quota.raid_defence.riot_ignore_raiders), and the target's own out of its reach
+	// (GetOwnThreatAt)
 	float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// Closes in on its target as a melee unit does (close spots, no kiting): the melee attribute, or an anchored riot
 	// (quota.raid_defence.riot_melee)
