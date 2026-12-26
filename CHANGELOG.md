@@ -19,7 +19,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies can be
   by the time it gets there: the way itself is checked, not a straight line to a spot. It ends at least 500 elmos away,
   where it has the most lead, rather toward an undefended enemy mex or a refuge, and starts at once. The lead counts a
-  second for the scout's turn, known turrets, and enemies lost from sight in the last 3 seconds. A scout on a
+  second for the scout's turn, slow climbs, known turrets, and enemies lost from sight in the last 3 seconds. A scout on a
   raid stint gets the same warning, whatever its raid group can take, and goes back to scouting. The escapes'
   lead now counts a commander's fitted weapons, a jumper's jump and an enemy standing higher, as the discount does.
   A scout that sees a turret for the first time in its way stops until the turret is on the threat map (a quarter of a

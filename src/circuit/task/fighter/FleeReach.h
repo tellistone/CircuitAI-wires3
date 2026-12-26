@@ -183,8 +183,8 @@ public:
 	// 0 for aircraft
 	float GetLateThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos);
 	// The scout's run from its chasers: the way itself is searched, so every step of it is judged by where they can be by
-	// then (GetLeadAt) and by the danger there now. It ends at least MIN_RUN away (when there is such a way), with the most
-	// lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the run it is on (kept unless another is clearly
+	// the time it is there, slow climbs counted (GetLeadAt), and by the danger there now. It ends at least MIN_RUN away
+	// (when there is such a way), with the most lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the run it is on (kept unless another is clearly
 	// better), or invalid. False: no way out
 	bool FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& aim,
 			const springai::AIFloat3& oldEnd, const std::function<bool (const springai::AIFloat3&)>& isDanger, F3Vec& outWay);

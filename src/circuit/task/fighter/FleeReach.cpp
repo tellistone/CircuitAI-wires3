@@ -25,6 +25,7 @@
 
 #include "Unit.h"
 #include "UnitDef.h"
+#include "MoveData.h"
 #include "Log.h"
 
 #include <algorithm>
@@ -380,7 +381,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 	// A faster enemy counts as keeping pace: nobody outruns it, and it must not hide the ones we can
 	struct SNode {
 		float cost = std::numeric_limits<float>::max();
-		float len = 0.f;  // elmos walked
+		float len = 0.f;  // elmos walked, climbing counted as the way that takes as long on level ground
 		float caught = 0.f;  // of them, where they get us, more the further they are ahead
 		int from = -1;
 		bool isClosed = false;
@@ -397,6 +398,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 	const AIFloat3& pos = unit->GetPos(frame);
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	const STerrainMapMobileType* mt = GetMobileType(cdef);
+	const float slopeMod = (mt != nullptr) ? mt->moveData->GetSlopeMod() : 0.f;
 	const float speed = std::max(cdef->GetSpeed(), 1.f);
 	int cx, cz;
 	grid->PosToCell(pos, cx, cz);
@@ -409,7 +411,9 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 		getCell(i, x, z);
 		return AIFloat3((x + 0.5f) * CFootprintGrid::CELL, pos.y, (z + 0.5f) * CFootprintGrid::CELL);
 	};
-	auto isWay = [&](int i, int dx, int dz) {
+	auto getLeg = [&](int i, int dx, int dz) {  // elmos of level ground that take as long; < 0: no way
+		const float step = ((dx != 0) && (dz != 0)) ? CFootprintGrid::CELL * 1.41421356f : CFootprintGrid::CELL;
+		float leg = 0.f;
 		int x, z;
 		getCell(i, x, z);
 		for (int s = 1; s <= CELLS; ++s) {
@@ -418,10 +422,11 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			if ((nx < 0) || (nz < 0) || (nx >= grid->GetWidth()) || (nz >= grid->GetHeight())
 				|| (!cdef->IsAbleToFly() && !grid->IsOwnPassable(nx, nz, mt)))
 			{
-				return false;
+				return -1.f;
 			}
+			leg += step * (1.f + ((slopeMod > 0.f) ? slopeMod * grid->GetClimb(nx - dx, nz - dz, nx, nz) : 0.f));
 		}
-		return true;
+		return leg;
 	};
 
 	nodes.assign(WIDTH * WIDTH, SNode());
@@ -464,8 +469,8 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			if ((k == 4) || (x < 0) || (z < 0) || (x >= WIDTH) || (z >= WIDTH) || nodes[to].isClosed) {
 				continue;
 			}
-			const float leg = ((dx != 0) && (dz != 0)) ? SIZE * 1.41421356f : SIZE;
-			if ((n.cost + leg >= nodes[to].cost) || !isWay(i, dx, dz)) {
+			const float leg = (n.cost + SIZE < nodes[to].cost) ? getLeg(i, dx, dz) : -1.f;
+			if ((leg < 0.f) || (n.cost + leg >= nodes[to].cost)) {
 				continue;
 			}
 			const AIFloat3 p = getPos(to);
