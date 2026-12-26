@@ -348,7 +348,8 @@ void CAntiAirTask::FillHomePoints()
 	if (IsProtecting()) {
 		homePoints.push_back(militaryMgr->GetProtect()->GetGoal(this));
 	}
-	const std::array<IFighterTask::FightType, 2> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::DEFEND};
+	const std::array<IFighterTask::FightType, 3> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP,
+			IFighterTask::FightType::DEFEND};
 	for (IFighterTask::FightType type : types) {
 		for (IFighterTask* task : militaryMgr->GetTasks(type)) {
 			homePoints.push_back(static_cast<ISquadTask*>(task)->GetLeaderPos(frame));

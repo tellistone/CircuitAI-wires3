@@ -451,7 +451,7 @@ AIFloat3 CFrontline::GetHoldSpot(CCircuitUnit* leader)
 	IUnitTask* unitTask = leader->GetTask();
 	if (!chokeMap->GetConfig().isHold || !chokeMap->IsReady() || (unitTask == nullptr)
 		|| (unitTask->GetType() != IUnitTask::Type::FIGHTER)
-		|| (static_cast<IFighterTask*>(unitTask)->GetFightType() != IFighterTask::FightType::ATTACK))
+		|| !IFighterTask::IsArmyType(static_cast<IFighterTask*>(unitTask)->GetFightType()))
 	{
 		return -RgtVector;
 	}

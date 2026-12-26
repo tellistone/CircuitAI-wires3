@@ -13,6 +13,7 @@
 #include "util/Defines.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <memory>
@@ -33,10 +34,15 @@ class IFighterTask: public IUnitTask {
 public:
 	// RAID_DEFEND: raiders defending our ground (CRaidDefendTask, quota.raid_defence)
 	// CLUSTER: a temporary fight of units lent by their squads (CClusterAttackTask, quota.cluster)
-	// GUNSHIP: a group of main-role "air" units (CGunshipTask, a copy of CAttackTask to tune on its own)
+	// GUNSHIP: an attack group of aircraft (CGunshipTask, a copy of CAttackTask to tune on its own)
 	enum class FightType: char {RALLY = 0, GUARD, DEFEND, SCOUT, RAID, ATTACK, BOMB, MELEE, ARTY, AA, AH, SUPPORT, SUPER,
 		RAID_DEFEND, CLUSTER, GUNSHIP, _SIZE_};
 	using FT = std::underlying_type<FightType>::type;
+	// The army's groups: attack groups and, for fliers, gunship groups. All of them ISquadTask
+	static constexpr std::array<FightType, 2> ARMY_TYPES = {FightType::ATTACK, FightType::GUNSHIP};
+	static constexpr bool IsArmyType(FightType type) {
+		return (type == FightType::ATTACK) || (type == FightType::GUNSHIP);
+	}
 
 protected:
 	IFighterTask(ITaskManager* mgr, FightType type, float powerMod, int timeout = ASSIGN_TIMEOUT);

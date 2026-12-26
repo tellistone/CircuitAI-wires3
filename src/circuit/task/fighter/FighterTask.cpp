@@ -1648,7 +1648,8 @@ void IFighterTask::UpdateStalls(int frame)
 	if (isGroupStalled) {
 		if (isLog) {
 			circuit->DLOG("STALL group #%i (%s) on %s: %i stalled units, %.0f%% of the counted power",
-					(*units.begin())->GetId(), (fightType == FightType::ATTACK) ? "attack" : (fightType == FightType::AH)
+					(*units.begin())->GetId(), (fightType == FightType::ATTACK) ? "attack" : (fightType == FightType::GUNSHIP) ? "gunship"
+						: (fightType == FightType::AH)
 						? "anti-heavy" : "raid", name, static_cast<int>(stalled.size()), 100.f * stalledPower / countedPower);
 		}
 		return;  // the task responds for all of them

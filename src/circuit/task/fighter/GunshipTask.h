@@ -24,13 +24,15 @@ enum class AttackRoute: int;  // module/MilitaryManager.h
 class CAllyCover;
 
 /*
- * Gunship group: units whose main role is "air" (behaviour.json), instead of the attack group they joined before
- * (CMilitaryManager::DefaultMakeTask). It started as a copy of CAttackTask, to be tuned for gunships on its own; what
- * never applied to a flying group was cut where it called out to attack-only code:
- * - it gathers at base in its own defend group (promote GUNSHIP), then reinforces, merges and absorbs only gunship
- *   groups (CMilitaryManager::FindGunshipReinforceSquad)
+ * Gunship group: every aircraft that would otherwise be in an attack group (CMilitaryManager::EnqueueAttackBound): main
+ * role "air" (Harpy, Nimbus), and anti-heavy ones (Revenant, Krow) while no heavy is hunted. It started as a copy of
+ * CAttackTask, to be tuned for gunships on its own; what never applied to a flying group was cut where it called out to
+ * attack-only code:
+ * - it reinforces, merges with and absorbs only gunship groups (CMilitaryManager::FindGunshipReinforceSquad), and
+ *   gathers at base with aircraft only (attack_merge.base_gather true)
  * - no attack rally, ally cover, attack balance or commander attack (all already off for a flying leader)
- * - the strategic controller, protect, cluster attacks and set pieces only take attack groups, so they leave it alone
+ * - the strategic controller, the protect's ground side and cluster attacks leave aircraft out, as before
+ * Others see it as an attack group (IFighterTask::ARMY_TYPES): set pieces take it, 3 s behind the ground wave
  * The rest of the code is CAttackTask's, including branches a flying group never takes (left for later trimming).
  */
 class CGunshipTask: public ISquadTask {
@@ -73,7 +75,7 @@ public:
 	// The cover this group lends our other attack groups (quota.attack_ally_cover, CAllyCover): the strength it picks
 	// with (GetPickStrength: lower for a few seconds after an escape) around its leader, out to its fire range past its
 	// units' spread. false: none (fleeing)
-	bool GetCoverDisc(int frame, springai::AIFloat3& outPos, float& outRange, float& outPower);
+	virtual bool GetCoverDisc(int frame, springai::AIFloat3& outPos, float& outRange, float& outPower) override;
 	// quota.attack_balance: outnumbered where it stands (UpdateOutnumbered), so left out of other groups' ally sums
 	// (CAttackBalance). Also in log-only mode, so the skip counts mean the same in both builds
 	bool IsOutnumbered() const { return isOutnumbered; }

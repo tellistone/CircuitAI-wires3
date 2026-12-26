@@ -195,13 +195,11 @@ bool ISquadTask::IsClaimedByNearer(const CEnemyInfo* enemy, const AIFloat3& pos,
 		return false;
 	}
 	const float sqClaimDist = sqDist * SQUARE(CLAIM_NEARER);
-	// Attack claims: among attack groups, or among gunship groups (CGunshipTask)
-	const FightType claimType = (fightType == FightType::GUNSHIP) ? FightType::GUNSHIP : FightType::ATTACK;
 	for (const IFighterTask* t : enemy->GetTasks()) {
 		// Raid claims: raid and raid defence groups alike (CRaidDefendTask is a raid group)
 		const FightType ft = t->GetFightType();
 		const bool isRaid = (ft == FightType::RAID) || (ft == FightType::RAID_DEFEND);
-		if ((t == this) || t->IsDead() || !((isRaidClaim && isRaid) || (isAttackClaim && (ft == claimType))))
+		if ((t == this) || t->IsDead() || !((isRaidClaim && isRaid) || (isAttackClaim && IsArmyType(ft))))
 		{
 			continue;
 		}
@@ -283,7 +281,7 @@ ISquadTask::SSpeedMix ISquadTask::GetSpeedMix(CCircuitUnit* unit)
 	IUnitTask* task = unit->GetTask();
 	if ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)) {
 		const FightType type = static_cast<IFighterTask*>(task)->GetFightType();
-		if ((type == FightType::ATTACK) || (type == FightType::DEFEND) || (type == FightType::GUNSHIP)) {
+		if (IsArmyType(type) || (type == FightType::DEFEND)) {
 			const ISquadTask* squad = static_cast<ISquadTask*>(task);
 			if (squad->GetLeader() == unit) {
 				return squad->GetSpeedMix();

@@ -7,6 +7,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Aircraft get their own attack task, the gunship task (new).** Every aircraft that used to join an attack group (Harpy,
+  Nimbus, and Revenant or Krow while no heavy is hunted) now joins a gunship group: a copy of the attack task, to be tuned
+  on its own. It plays as before: gunship groups merge with and reinforce each other, still join set pieces and still
+  lend cover. behaviour.json `quota.thr_mod.distance` takes a `gunship` curve (missing: the attack curve).
+
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
   with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't

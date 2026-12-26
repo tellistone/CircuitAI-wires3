@@ -2775,6 +2775,9 @@ void CMilitaryManager::UpdateRally(SRally& rally)
 
 IFighterTask* CMilitaryManager::EnqueueAttackBound(CCircuitUnit* unit)
 {
+	if (unit->GetCircuitDef()->IsAbleToFly()) {
+		return EnqueueGunshipBound(unit);
+	}
 	if (attackBaseGather) {
 		// Gathers until it has quota.attack power and the metal value of the known enemy army per ally
 		CDefendTask* task = static_cast<CDefendTask*>(EnqueueDefend(IFighterTask::FightType::ATTACK, minAttackers));
@@ -2836,12 +2839,7 @@ IFighterTask* CMilitaryManager::EnqueueGunshipReinforce(CCircuitUnit* unit, floa
 IFighterTask* CMilitaryManager::EnqueueGunshipBound(CCircuitUnit* unit)
 {
 	if (attackBaseGather) {
-		// Checks the attack groups (as before, when gunships gathered with them), promotes to a gunship group
-		const float mod = (float)rand() / RAND_MAX * defenceMod.len + defenceMod.min;
-		CDefendTask* task = new CDefendTask(this, circuit->GetSetupManager()->GetBasePos(),
-				IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP, minAttackers, 1.0f / mod);
-		fightTasks[static_cast<IFighterTask::FT>(IFighterTask::FightType::DEFEND)].insert(task);
-		fightUpdates.push_back(task);
+		CDefendTask* task = static_cast<CDefendTask*>(EnqueueDefend(IFighterTask::FightType::GUNSHIP, minAttackers));
 		task->SetMaxCost(GetAttackGatherMetal());
 		return task;
 	}
@@ -4580,7 +4578,7 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 		}
 	};
 	using FT = IFighterTask::FightType;
-	for (FT type : {FT::RAID, FT::RAID_DEFEND, FT::ATTACK}) {
+	for (FT type : {FT::RAID, FT::RAID_DEFEND, FT::ATTACK, FT::GUNSHIP}) {
 		for (IFighterTask* t : GetTasks(type)) {
 			const ISquadTask* g = static_cast<ISquadTask*>(t);  // attack and raid tasks are squads
 			if ((t != self) && (g->GetLeader() != nullptr) && !g->IsEscaping(frame)) {
@@ -4705,7 +4703,8 @@ void CMilitaryManager::FillAttackSafePos(CCircuitUnit* unit, F3Vec& outPositions
 
 	STerrainMapArea* area = unit->GetArea();
 
-	const std::array<IFighterTask::FightType, 2> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::DEFEND};
+	const std::array<IFighterTask::FightType, 3> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP,
+			IFighterTask::FightType::DEFEND};
 	for (IFighterTask::FightType type : types) {
 		const std::set<IFighterTask*>& atkTasks = GetTasks(type);
 		for (IFighterTask* task : atkTasks) {
@@ -4761,7 +4760,8 @@ void CMilitaryManager::FillSafePos(CCircuitUnit* unit, F3Vec& outPositions)
 	const springai::AIFloat3& pos = unit->GetPos(frame);
 	STerrainMapArea* area = unit->GetArea();
 
-	const std::array<IFighterTask::FightType, 2> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::DEFEND};
+	const std::array<IFighterTask::FightType, 3> types = {IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP,
+			IFighterTask::FightType::DEFEND};
 	for (IFighterTask::FightType type : types) {
 		const std::set<IFighterTask*>& atkTasks = GetTasks(type);
 		for (IFighterTask* task : atkTasks) {
@@ -4770,7 +4770,7 @@ void CMilitaryManager::FillSafePos(CCircuitUnit* unit, F3Vec& outPositions)
 				outPositions.push_back(ourPos);
 			}
 		}
-		if (!outPositions.empty()) {
+		if (!outPositions.empty() && (type != IFighterTask::FightType::ATTACK)) {  // attack and gunship groups together
 			return;
 		}
 	}
@@ -5434,7 +5434,7 @@ void CMilitaryManager::UpdateDefenceTasks()
 //			dt->SetPosition(clusters[index].position);
 //		}
 
-		if (dt->GetPromote() != IFighterTask::FightType::ATTACK) {
+		if (!IFighterTask::IsArmyType(dt->GetPromote())) {
 			continue;
 		}
 //		int groupIdx = -1;
@@ -5642,8 +5642,8 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 		return;
 	}
 	const int frame = circuit->GetLastFrame();
-	for (IFighterTask::FightType type : {IFighterTask::FightType::ATTACK, IFighterTask::FightType::RAID,
-		IFighterTask::FightType::RAID_DEFEND})
+	for (IFighterTask::FightType type : {IFighterTask::FightType::ATTACK, IFighterTask::FightType::GUNSHIP,
+		IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND})
 	{
 		for (IFighterTask* task : GetTasks(type)) {
 			static_cast<ISquadTask*>(task)->OnSuddenThreat(edef, enemy->GetPos(), frame);
@@ -5684,7 +5684,6 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 		{ROLE_TYPE(SUPPORT), IFighterTask::FightType::SUPPORT},
 		{ROLE_TYPE(MINE),    IFighterTask::FightType::SCOUT},  // FIXME
 		{ROLE_TYPE(SUPER),   IFighterTask::FightType::SUPER},
-		{ROLE_TYPE(AIR),     IFighterTask::FightType::GUNSHIP},  // gunships (Harpy, Nimbus): CGunshipTask
 	};
 	IFighterTask* task = nullptr;
 	CCircuitDef* cdef = unit->GetCircuitDef();
@@ -5744,9 +5743,6 @@ IUnitTask* CMilitaryManager::DefaultMakeTask(CCircuitUnit* unit)
 				} break;
 				case IFighterTask::FightType::DEFEND: {
 					task = EnqueueAttackBound(unit);  // see below
-				} break;
-				case IFighterTask::FightType::GUNSHIP: {
-					task = EnqueueGunshipBound(unit);
 				} break;
 				default: break;
 			}
@@ -5814,7 +5810,7 @@ void CMilitaryManager::UpdateAhPull()
 			continue;  // retreat, player control, idle, ...
 		}
 		const IFighterTask::FightType type = static_cast<IFighterTask*>(task)->GetFightType();
-		if ((type != IFighterTask::FightType::ATTACK) && (type != IFighterTask::FightType::DEFEND)
+		if (!IFighterTask::IsArmyType(type) && (type != IFighterTask::FightType::DEFEND)
 			&& (type != IFighterTask::FightType::SUPPORT))  // support: only unarmed walkers now (armed ones are attack-bound)
 		{
 			continue;  // already anti-heavy, or a guard

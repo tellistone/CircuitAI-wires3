@@ -137,17 +137,16 @@ public:
 	// New attack task that walks to FindReinforceSquad(unit, power) and merges into it; nullptr if there is none
 	IFighterTask* EnqueueReinforce(CCircuitUnit* unit, float power);
 	// An attack-bound unit's first task: a gathering group at base (quota.attack_merge.base_gather true), else
-	// reinforce the rally host or the nearest compatible group, else a new attack group
+	// reinforce the rally host or the nearest compatible group, else a new attack group. A flier: EnqueueGunshipBound
 	IFighterTask* EnqueueAttackBound(CCircuitUnit* unit);
-	// Gunship groups (CGunshipTask, main role "air"): as the attack group's three above, among gunship groups only and
+	// Gunship groups (CGunshipTask, aircraft): as the attack group's three above, among gunship groups only and
 	// with no rally (isRally is kept for the copied call sites and ignored)
 	bool CanReinforceGunship(const CGunshipTask* squad, CCircuitUnit* unit) const;
 	CGunshipTask* FindGunshipReinforceSquad(CCircuitUnit* unit, float power, const IFighterTask* self = nullptr,
 			bool isRally = true) const;
 	IFighterTask* EnqueueGunshipReinforce(CCircuitUnit* unit, float power);
-	// A main-role "air" unit's first task, as EnqueueAttackBound: a gathering group at base (promoting to a gunship
-	// group, and leaving early once any attack group exists, as it did when it gathered with them), else reinforce the
-	// nearest gunship group, else a new one
+	// EnqueueAttackBound for a flier: a gathering group at base (base_gather true; it promotes to a gunship group, and
+	// leaves early once any attack or gunship group exists), else reinforce the nearest gunship group, else a new one
 	IFighterTask* EnqueueGunshipBound(CCircuitUnit* unit);
 	// quota.solo_hunt: a one-unit defend task that hunts enemies on our ground and never merges or promotes, until
 	// the one-off switch flips (IsSoloHuntOver); then the unit is attack-bound. With no target it waits where
