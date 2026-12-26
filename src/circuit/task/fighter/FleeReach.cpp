@@ -21,6 +21,8 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include "spring/SpringMap.h"
+
 #include "Unit.h"
 #include "UnitDef.h"
 #include "Log.h"
@@ -28,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <queue>
 
 namespace circuit {
 
@@ -87,28 +90,14 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 	}
 }
 
-float CFleeChasers::GetLead(std::span<const AIFloat3> way) const
+float CFleeChasers::GetLeadAt(const AIFloat3& p, float sec) const
 {
 	float lead = std::numeric_limits<float>::max();
-	float run = 0.f;
-	AIFloat3 from = pos;
-	for (const AIFloat3& p : way) {
-		const AIFloat3 leg = p - from;
-		const float len = from.distance2D(p);
-		run += len;
-		if ((run >= MIN_RUN - 1.f) || (&p == &way.back())) {
-			for (const SChaser& c : chasers) {
-				lead = std::min(lead, p.distance2D(c.pos) - c.range - (run / speed + headStart) * c.speed);
-			}
-		}
-		for (const SChaser& t : turrets) {
-			// The nearest this leg comes to it: not into its range, and no nearer than now when we are in it
-			const AIFloat3 to = t.pos - from;
-			const float share = utils::clamp((to.x * leg.x + to.z * leg.z) / std::max(SQUARE(len), 1.f), 0.f, 1.f);
-			lead = std::min(lead, AIFloat3(from + leg * share).distance2D(t.pos)
-					- std::min(t.range, pos.distance2D(t.pos) - 1.f));
-		}
-		from = p;
+	for (const SChaser& c : chasers) {
+		lead = std::min(lead, p.distance2D(c.pos) - c.range - (sec + headStart) * c.speed);
+	}
+	for (const SChaser& t : turrets) {  // not into its range, and no nearer than now when we are in it
+		lead = std::min(lead, p.distance2D(t.pos) - std::min(t.range, pos.distance2D(t.pos) - 1.f));
 	}
 	return lead;
 }
@@ -116,8 +105,19 @@ float CFleeChasers::GetLead(std::span<const AIFloat3> way) const
 float CFleeChasers::GetLead(const AIFloat3& p) const
 {
 	const float run = pos.distance2D(p);
-	const AIFloat3 way[] = {(run > MIN_RUN) ? AIFloat3(pos + (p - pos) * (MIN_RUN / run)) : p, p};
-	return GetLead(way);
+	const AIFloat3 way = p - pos;
+	float lead = GetLeadAt(p, run / speed);
+	if (run > MIN_RUN) {
+		lead = std::min(lead, GetLeadAt(pos + way * (MIN_RUN / run), MIN_RUN / speed));
+	}
+	for (const SChaser& t : turrets) {
+		// The nearest the way comes to it
+		const AIFloat3 to = t.pos - pos;
+		const float share = utils::clamp((to.x * way.x + to.z * way.z) / std::max(SQUARE(run), 1.f), 0.f, 1.f);
+		lead = std::min(lead, AIFloat3(pos + way * share).distance2D(t.pos)
+				- std::min(t.range, pos.distance2D(t.pos) - 1.f));
+	}
+	return lead;
 }
 
 bool CFleeReach::CanFireSoon(const CFleeChasers::SChaser& c, CCircuitUnit* unit, const AIFloat3& pos, const AIFloat3& vel)
@@ -368,6 +368,123 @@ float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float 
 	}
 	searches[key] = SSearch{sec, frame};
 	return sec;
+}
+
+bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const AIFloat3& aim, const AIFloat3& oldEnd,
+		const std::function<bool (const AIFloat3&)>& isDanger, F3Vec& outWay)
+{
+	// Dijkstra over the threat map's squares around us, each edge walked on the footprint grid. A square where they get us
+	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length: into it only to get out
+	struct SNode {
+		float cost = std::numeric_limits<float>::max();
+		float len = 0.f;  // elmos walked
+		float caught = 0.f;  // of them, where they get us
+		int from = -1;
+		bool isClosed = false;
+	};
+	static constexpr int CELLS = 4;  // footprint cells a square
+	static constexpr float SIZE = CELLS * CFootprintGrid::CELL;
+	static constexpr int WIDTH = 2 * RUN_SQUARES + 1;
+	static std::vector<SNode> nodes;  // NOTE: micro-opt
+	if (grid == nullptr) {
+		grid = std::make_unique<CFootprintGrid>(circuit);
+	}
+	const int frame = circuit->GetLastFrame();
+	grid->Refresh(frame);
+	const AIFloat3& pos = unit->GetPos(frame);
+	CCircuitDef* cdef = unit->GetCircuitDef();
+	const STerrainMapMobileType* mt = GetMobileType(cdef);
+	const float speed = std::max(cdef->GetSpeed(), 1.f);
+	int cx, cz;
+	grid->PosToCell(pos, cx, cz);
+	auto getCell = [cx, cz](int i, int& x, int& z) {
+		x = cx + (i % WIDTH - RUN_SQUARES) * CELLS;
+		z = cz + (i / WIDTH - RUN_SQUARES) * CELLS;
+	};
+	auto getPos = [&](int i) {
+		int x, z;
+		getCell(i, x, z);
+		return AIFloat3((x + 0.5f) * CFootprintGrid::CELL, pos.y, (z + 0.5f) * CFootprintGrid::CELL);
+	};
+	auto isWay = [&](int i, int dx, int dz) {
+		int x, z;
+		getCell(i, x, z);
+		for (int s = 1; s <= CELLS; ++s) {
+			const int nx = x + dx * s;
+			const int nz = z + dz * s;
+			if ((nx < 0) || (nz < 0) || (nx >= grid->GetWidth()) || (nz >= grid->GetHeight())
+				|| (!cdef->IsAbleToFly() && !grid->IsOwnPassable(nx, nz, mt)))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	nodes.assign(WIDTH * WIDTH, SNode());
+	const int start = RUN_SQUARES * WIDTH + RUN_SQUARES;
+	nodes[start].cost = 0.f;
+	using Entry = std::pair<float, int>;  // cost, square
+	std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+	open.push({0.f, start});
+	int best = -1;
+	bool isBestRun = false;  // MIN_RUN long
+	float bestScore = 0.f;
+	while (!open.empty()) {
+		const int i = open.top().second;
+		open.pop();
+		if (nodes[i].isClosed) {
+			continue;
+		}
+		nodes[i].isClosed = true;
+		const SNode n = nodes[i];
+		if (i != start) {
+			// The end: a real run if there is any, with the most lead (RUN_LEAD is enough) for the least way under fire, a
+			// little for the way it gets us toward aim, the old one unless another is clearly better
+			const AIFloat3 p = getPos(i);
+			const bool isRun = n.len >= CFleeChasers::MIN_RUN;
+			const bool isOld = utils::is_valid(oldEnd) && (p.SqDistance2D(oldEnd) < SQUARE(SIZE * 1.5f));
+			const float score = std::min(chasers.GetLeadAt(p, n.len / speed), RUN_LEAD) - n.caught - p.distance2D(aim) * RUN_AIM_SHARE
+					+ (isOld ? SIZE : 0.f);
+			if ((best < 0) || (isRun && !isBestRun) || ((isRun == isBestRun) && (score > bestScore))) {
+				best = i;
+				isBestRun = isRun;
+				bestScore = score;
+			}
+		}
+		for (int k = 0; k < 9; ++k) {
+			const int dx = k % 3 - 1;
+			const int dz = k / 3 - 1;
+			const int x = i % WIDTH + dx;
+			const int z = i / WIDTH + dz;
+			const int to = z * WIDTH + x;
+			if ((k == 4) || (x < 0) || (z < 0) || (x >= WIDTH) || (z >= WIDTH) || nodes[to].isClosed) {
+				continue;
+			}
+			const float leg = ((dx != 0) && (dz != 0)) ? SIZE * 1.41421356f : SIZE;
+			if ((n.cost + leg >= nodes[to].cost) || !isWay(i, dx, dz)) {
+				continue;
+			}
+			const AIFloat3 p = getPos(to);
+			const bool isCaught = (chasers.GetLeadAt(p, (n.len + leg) / speed) <= 0.f) || isDanger(p);
+			const float cost = n.cost + leg * (isCaught ? RUN_CAUGHT_COST : 1.f);
+			if (cost < nodes[to].cost) {
+				nodes[to].cost = cost;
+				nodes[to].len = n.len + leg;
+				nodes[to].caught = n.caught + (isCaught ? leg : 0.f);
+				nodes[to].from = i;
+				open.push({cost, to});
+			}
+		}
+	}
+	outWay.clear();
+	for (int i = best; (i >= 0) && (i != start); i = nodes[i].from) {
+		AIFloat3 p = getPos(i);
+		p.y = circuit->GetMap()->GetElevationAt(p.x, p.z);
+		outWay.push_back(p);
+	}
+	std::reverse(outWay.begin(), outWay.end());
+	return !outWay.empty();
 }
 
 void CFleeReach::Prune(int frame)

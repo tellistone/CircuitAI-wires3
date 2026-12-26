@@ -13,7 +13,6 @@
 
 #include <memory>
 #include <unordered_map>
-#include <vector>
 
 namespace circuit {
 
@@ -93,14 +92,13 @@ private:
 	// Danger at p: threat x thr_mod.distance(p) / GetSafeThreat; at 1 or more the scout can't take it
 	float GetDangerRatio(CCircuitUnit* unit, const springai::AIFloat3& p) const;
 	bool IsInDanger(CCircuitUnit* unit, const springai::AIFloat3& p) const { return GetDangerRatio(unit, p) >= 1.f; }
-	// Flee: a scout standing in danger runs to the nearest spot well clear of it (least-threat route), and resumes
+	// Flee: a scout standing in danger runs clear of it (CFleeReach::FindRun), and resumes
 	// scouting once it has been out of danger for FLEE_CLEAR_FRAMES. Scouts never head home.
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
 	// CheckFlee's danger: it stands in it (IsInDanger), or a stronger enemy could fire at it within quota.flee_reach
 	// scout_warn_sec
 	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
-	void ApplyFleePath(const CQueryPathSingle* query);
 	void DropGoal(CCircuitUnit* unit);  // danger there or on the way: gives up its spot (blocked for a while) or target
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
@@ -121,8 +119,6 @@ private:
 	int lastFleeFrame = -1;  // last flee path request
 	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
 	static constexpr float FLEE_HEAD_START = 1.f;  // seconds: our turn round and pick-up (CFleeChasers)
-	static constexpr size_t FLEE_TRIES = 3;
-	std::vector<springai::AIFloat3> fleeBad;  // spots tried for the current run whose route ran into the enemy
 	int pollFrame = -1;  // PollFlee's last check
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long

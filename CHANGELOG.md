@@ -11,13 +11,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   checks its danger every `quota.flee_reach` `poll_frames` (6), as only groups holding a flee_reach discount did: with
   some 30 fight tasks their own updates come a second apart, in which a Dart closing on a Glaive covers all the warning
   the Glaive's threat range gives. A run that goes into a known turret's range, or nearer to one that has us in range
-  already, is ruled out (enemy mex, refuge side or not), and a scout plans its run again twice a second (once before).
+  already, is ruled out (for scouts: a last resort), and a scout plans its run again twice a second (once before).
   Scouts have their own rule instead of the discount (`tasks` has no "scout" now, and `scout_ring` is gone): a scout
   flees from the mobile enemies that can fire at it within `scout_warn_sec` (new, shipped and default 1.5), coming at
   full speed after the turn they must make first, round terrain and structures, while the scout moves on as it does.
-  It runs to an undefended enemy mex or to the spot with the most
-  lead on them, turning round at once; the lead counts a second for its turn, the real route there (another spot is
-  tried when the route runs into them, up to 3 times) and enemies lost from sight in the last 3 seconds. A scout on a
+  Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies can be
+  by the time it gets there: the way itself is checked, not a straight line to a spot. It ends at least 500 elmos away,
+  where it has the most lead, rather toward an undefended enemy mex or a refuge, and starts at once. The lead counts a
+  second for the scout's turn, known turrets, and enemies lost from sight in the last 3 seconds. A scout on a
   raid stint gets the same warning, of enemies too strong for its raid group, and goes back to scouting. The escapes'
   lead now counts a commander's fitted weapons, a jumper's jump and an enemy standing higher, as the discount does.
   A scout that sees a turret for the first time in its way stops until the turret is on the threat map (a quarter of a

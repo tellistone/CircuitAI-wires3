@@ -17,10 +17,10 @@
 
 #include "AIFloat3.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
-#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,11 +44,12 @@ public:
 	CFleeChasers(CCircuitAI* circuit, const springai::AIFloat3& pos, float speed, float headStart = 0.f);
 
 	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
-	// How far short of us the nearest weapon range is on the way (its points, from pos on), from MIN_RUN into it (so
-	// never past a chaser on the way to a far end) to its end, at the least (elmos; below 0: they get us). Below 0 too
-	// when it goes into a turret's range, or nearer to one that has us in range already
-	float GetLead(std::span<const springai::AIFloat3> way) const;
-	float GetLead(const springai::AIFloat3& p) const;  // the straight run to p
+	// How far short of p the nearest weapon range is when we get there in sec seconds (elmos; below 0: they get us). Below 0
+	// too in a turret's range, or nearer to a turret that has us in range already
+	float GetLeadAt(const springai::AIFloat3& p, float sec) const;
+	// The least on the straight run to p: MIN_RUN into it (so never past a chaser on the way to a far p) and at its end,
+	// and where it comes nearest to a turret
+	float GetLead(const springai::AIFloat3& p) const;
 
 	struct SChaser {
 		CEnemyInfo* enemy;
@@ -178,6 +179,12 @@ public:
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft
 	float GetLateThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos);
+	// The scout's run from its chasers: the way itself is searched, so every step of it is judged by where they can be by
+	// then (GetLeadAt) and by the danger there now. It ends at least MIN_RUN away (when there is such a way), with the most
+	// lead (RUN_LEAD is enough) and rather toward aim. oldEnd: the end of the run it is on (kept unless another is clearly
+	// better), or invalid. False: no way out
+	bool FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const springai::AIFloat3& aim,
+			const springai::AIFloat3& oldEnd, const std::function<bool (const springai::AIFloat3&)>& isDanger, F3Vec& outWay);
 	// Every now and then: drops what is no longer used
 	void Prune(int frame);
 
@@ -197,6 +204,10 @@ public:
 	static constexpr float CONE_STEP = 16.f;
 	static constexpr float BLIP_RANGE = 250.f;  // a radar blip of unknown type blocks the cone as if it had this range
 	static constexpr float COMM_RANGE = 350.f;  // a commander with unread weapons blocks it as if it had this range
+	static constexpr int RUN_SQUARES = 16;  // FindRun: threat map squares (64 elmos) each way
+	static constexpr float RUN_LEAD = 300.f;  // elmos
+	static constexpr float RUN_CAUGHT_COST = 5.f;
+	static constexpr float RUN_AIM_SHARE = 0.2f;  // of the way toward aim, in lead
 	static constexpr int REENGAGE_MAX = 2;  // soft_flee: a target taken again after a lapse at most this often ...
 	static constexpr int REENGAGE_FRAMES = FRAMES_PER_SEC * 30;  // ... in this long
 

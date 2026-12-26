@@ -792,9 +792,7 @@ bool CScoutTask::CheckFlee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 		}
 		fleeUntil = frame + FLEE_CLEAR_FRAMES;
 		// Re-plan twice a second (the danger moves, a turret comes into view), sooner when the run ended
-		if (IsQueryReady(unit)
-			&& (frame >= lastFleeFrame + (unit->GetTravelAct()->IsActive() ? FRAMES_PER_SEC / 2 : THREAT_UPDATE_RATE)))
-		{
+		if (frame >= lastFleeFrame + (unit->GetTravelAct()->IsActive() ? FRAMES_PER_SEC / 2 : THREAT_UPDATE_RATE)) {
 			Flee(unit, pos, frame);
 		}
 		return true;
@@ -802,12 +800,11 @@ bool CScoutTask::CheckFlee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	if (fleeUntil < 0) {
 		return false;
 	}
-	if ((frame < fleeUntil) && (unit->GetTravelAct()->IsActive() || !IsQueryReady(unit))) {
-		return true;  // keep running along the flee path (or till it is here) until clear for long enough, or to its end
+	if ((frame < fleeUntil) && unit->GetTravelAct()->IsActive()) {
+		return true;  // keep running along the flee path until clear for long enough, or to its end: a scout never waits
 	}
 	// Clear: resume scouting from here (position was dropped at the start, so a fresh spot is picked)
 	fleeUntil = -1;
-	pathQueries.erase(unit);  // a flee path still in flight must not send the scout off afterwards
 	return false;
 }
 
@@ -822,7 +819,6 @@ void CScoutTask::DropGoal(CCircuitUnit* unit)
 	lastAttackId = -1;
 	holdUntil = -1;
 	fleePos = -RgtVector;
-	fleeBad.clear();
 	pathQueries.erase(unit);  // drop a scouting path still in flight
 }
 
@@ -916,105 +912,22 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos) const
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 {
 	lastFleeFrame = frame;
-	CCircuitAI* circuit = manager->GetCircuit();
-	ITravelAction* travelAct = unit->GetTravelAct();
-	const CFleeChasers chasers(circuit, pos, unit->GetCircuitDef()->GetSpeed(), FLEE_HEAD_START);
-	auto isBad = [this](const AIFloat3& p) {  // the way there turned out to run into them
-		return std::any_of(fleeBad.begin(), fleeBad.end(), [&p](const AIFloat3& bad) {
-			return p.SqDistance2D(bad) < SQUARE(CFleeChasers::MIN_RUN);
-		});
-	};
-	// Keep to the run while its end is still good: a new one each time makes the scout weave
-	if (utils::is_valid(fleePos) && travelAct->IsActive() && !isBad(fleePos)
-		&& (pos.SqDistance2D(fleePos) >= SQUARE(CFleeChasers::MIN_RUN * 0.5f))
-		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (chasers.GetLead(fleePos) > 0.f))
+	CMilitaryManager* militaryMgr = manager->GetCircuit()->GetMilitaryManager();
+	const CFleeChasers chasers(manager->GetCircuit(), pos, unit->GetCircuitDef()->GetSpeed(), FLEE_HEAD_START);
+	// Toward an undefended enemy mex (the best run is the next raid), else a refuge: the nearest of our groups and turrets
+	// stronger than the threat here, a haven or our base; but first of all away from the enemies (FindRun)
+	AIFloat3 aim = militaryMgr->GetFleeMex(unit, chasers);
+	if (!utils::is_valid(aim)) {
+		aim = militaryMgr->GetFleeRefuge(unit, manager->GetCircuit()->GetThreatMap()->GetThreatAt(unit, pos), this);
+	}
+	std::shared_ptr<PathInfo> pPath = std::make_shared<PathInfo>();
+	if (!militaryMgr->GetFleeReach()->FindRun(unit, chasers, aim, fleePos,
+			[this, unit](const AIFloat3& p) { return IsInDanger(unit, p); }, pPath->posPath))
 	{
-		travelAct->ResetUpdateTimer();  // its next steps now, as in ActivatePath
-		unit->Update(circuit);
-		return;
+		return;  // nowhere to go (e.g. still inside the factory): try again shortly
 	}
-
-	// Run to an undefended enemy mex (GetFleeMex: the best run is the next raid), else to the spot with the most lead on
-	// the enemies in sight (GetLead; past MIN_RUN more makes no difference: the one nearest a refuge, the nearest of our
-	// groups and turrets stronger than the threat here, a haven or our base), on the map (an edge spot is a corner to be
-	// caught in), well clear of the threat (under half the safe level) and a real run away (MIN_RUN); else to the least
-	// dangerous spot around
-	AIFloat3 dest = circuit->GetMilitaryManager()->GetFleeMex(unit, chasers);
-	if (!utils::is_valid(dest) || isBad(dest)) {
-		const float pursuit = circuit->GetThreatMap()->GetThreatAt(unit, pos);
-		const AIFloat3 refuge = circuit->GetMilitaryManager()->GetFleeRefuge(unit, pursuit, this);
-		dest = -RgtVector;
-		AIFloat3 leastSpot = -RgtVector;
-		float leastRatio = std::numeric_limits<float>::max();
-		float bestLead = std::numeric_limits<float>::lowest();
-		for (const AIFloat3& p : GetRingSpots(unit, pos, /*isOnMap*/ true)) {
-			const float ratio = GetDangerRatio(unit, p);
-			if ((ratio < 0.5f) && (pos.SqDistance2D(p) >= SQUARE(CFleeChasers::MIN_RUN)) && !isBad(p)) {
-				const float lead = std::min(chasers.GetLead(p), CFleeChasers::MIN_RUN);
-				if ((lead > bestLead)
-					|| ((lead == bestLead) && (p.SqDistance2D(refuge) < dest.SqDistance2D(refuge))))
-				{
-					bestLead = lead;
-					dest = p;
-				}
-			} else if (ratio < leastRatio) {
-				leastRatio = ratio;
-				leastSpot = p;
-			}
-		}
-		if (!utils::is_valid(dest)) {
-			dest = leastSpot;
-		}
-		if (!utils::is_valid(dest)) {
-			return;  // nowhere to go (e.g. still inside the factory): try again shortly
-		}
-	}
-	if (!utils::is_valid(fleePos)) {
-		// The start of the flee: turn round now, not when the route comes back
-		travelAct->StateWait();
-		TRY_UNIT(circuit, unit,
-			unit->CmdMoveTo(dest, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-			unit->CmdWantedSpeed(NO_SPEED_LIMIT);
-		)
-	}
-	fleePos = dest;
-
-	// Least-threat route (no cap: we stand in danger, every route starts in it). No route (unreachable): nothing to do,
-	// the next re-plan tries again
-	CPathFinder* pathfinder = circuit->GetPathfinder();
-	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathSingleQuery(
-			unit, circuit->GetThreatMap(), frame, pos, dest, pathfinder->GetSquareSize());
-	pathQueries[unit] = query;
-	query->HoldTask(this);
-
-	pathfinder->RunQuery(query, [this](const IPathQuery* query) {
-		if (this->IsQueryAlive(query)) {
-			this->ApplyFleePath(static_cast<const CQueryPathSingle*>(query));
-		}
-	});
-}
-
-void CScoutTask::ApplyFleePath(const CQueryPathSingle* query)
-{
-	const std::shared_ptr<PathInfo>& pPath = query->GetPathInfo();
-	if (pPath->posPath.empty()) {
-		return;
-	}
-	CCircuitUnit* unit = query->GetUnit();
-	CCircuitAI* circuit = manager->GetCircuit();
-	const int frame = circuit->GetLastFrame();
-	const AIFloat3& pos = unit->GetPos(frame);
-	// The spot was picked by the straight way there: when the real one lets them get us, try another (a few times)
-	if ((fleeBad.size() < FLEE_TRIES)
-		&& (CFleeChasers(circuit, pos, unit->GetCircuitDef()->GetSpeed(), FLEE_HEAD_START).GetLead(pPath->posPath) <= 0.f))
-	{
-		fleeBad.push_back(fleePos);
-		Flee(unit, pos, frame);
-		return;
-	}
-	fleeBad.clear();
-	ActivatePath(unit, pPath, -1, false);
 	fleePos = pPath->posPath.back();
+	ActivatePath(unit, pPath, -1, false);
 }
 
 void CScoutTask::HoldScout(CCircuitUnit* unit, int frames)
