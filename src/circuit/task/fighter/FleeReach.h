@@ -36,10 +36,11 @@ class CFootprintGrid;
 struct STerrainMapMobileType;
 
 /*
- * The enemies around a runner at pos that can fire at ground units: the mobile ones in sight, each heading for wherever
- * it runs, and the turrets we know of. Aircraft can't be outrun, so they count only against a far goal (GetLead): the
- * threat map has them where they are. headStart (seconds): the chasers move this long before we do (our turn round);
- * with one, those lost from sight and radar in the last MEMORY_SEC count too, as far on as they can be by now
+ * The enemies around a runner at pos that can fire at ground units and are a threat on the raid view (raid_thr_mod 0:
+ * none): the mobile ones in sight, each heading for wherever it runs, and the turrets we know of. Aircraft can't be
+ * outrun, so they count only against a far goal (GetLead): the threat map has them where they are. headStart (seconds):
+ * the chasers move this long before we do (our turn round); with one, those lost from sight and radar in the last
+ * MEMORY_SEC count too, as far on as they can be by now
  */
 class CFleeChasers {
 public:

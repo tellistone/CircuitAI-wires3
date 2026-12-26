@@ -75,7 +75,8 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 		CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
 		if ((edef == nullptr) || enemy->IsHidden() || (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(SIGHT))
-			|| (!edef->IsDynamicComm() && (edef->GetGroundRange() <= 0.f)))
+			|| (!edef->IsDynamicComm()
+				&& ((edef->GetGroundRange() <= 0.f) || (edef->GetThreat() * edef->GetRaidThrMod() <= 0.f))))
 		{
 			continue;
 		}
