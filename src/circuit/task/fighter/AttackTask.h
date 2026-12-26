@@ -9,6 +9,7 @@
 #define SRC_CIRCUIT_TASK_FIGHTER_ATTACKTASK_H_
 
 #include "task/fighter/SquadTask.h"
+#include "module/ArrivalMap.h"
 #include "module/AttackBalance.h"
 #include "unit/CoreUnit.h"
 
@@ -89,6 +90,7 @@ public:
 	// within 1.25 x cap of the leader (any target with cap 0, uncapped)
 	bool IsStrategyBusy(float cap, int frame);
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
+	float GetStrategyRange() const { return GetGroundFireRange(); }
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
 	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), no recent empty route
@@ -126,6 +128,7 @@ protected:
 	virtual bool GetFireFrontCentre(springai::AIFloat3& outPos) const override;
 	// The planned firing cell of the current target while it is on an inner ring and valid (GetPlannedCell)
 	virtual bool GetPlannedFireCell(const CEnemyInfo* enemy, springai::AIFloat3& outPos) const override;
+	virtual bool IsFireBandOn() const override;  // quota.fire_band
 
 	/*
 	 * Escorts (quota.escort). Support units (role or "support" attribute) are members like any other: they walk the
@@ -441,6 +444,13 @@ protected:  // CClusterAttackTask builds on these
 	// The outcome log: on a move to ENGAGE on a new target, a fight opens (CAttackBalance::OpenFight) with its E/A at
 	// F; one at a time. Flee marks it
 	void NoteBalanceEngage(int frame);
+	/*
+	 * quota.arrival_map, quota.attack_window (CArrivalMap): who brings matching threat to a spot first, by real routes
+	 */
+	// nullptr: off, none fresh, or a group it doesn't judge (a commander's attack, fliers, cloaked)
+	const CArrivalMap* GetArrivalMap() const;
+	// How long we could fight at F before the enemy there matches us; isHeld: the target we hold, at the keep line
+	CArrivalMap::SWindow GetWindow(const CArrivalMap& map, const springai::AIFloat3& F, bool isHeld, int frame);
 	// Blocked time: from this decision to the next (outnumbered, or every candidate skipped by the balance)
 	void NoteBlocked(int frame) { blockSince = (blockSince < 0) ? frame : blockSince; }
 

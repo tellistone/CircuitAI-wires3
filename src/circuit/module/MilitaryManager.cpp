@@ -903,6 +903,55 @@ void CMilitaryManager::ReadConfig()
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
 	}
 	{
+		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, log_only, delay_sec,
+		// fight_sec, floor, skip} (CArrivalMap) and quota.fire_band: {on, margin_sec, outranged, own_threat}
+		// (IFighterTask::GetFireBand). Missing (or not an object): off; keys as quota.set_piece's. The strategic
+		// controller makes the map, and the window reads it
+		auto getObject = [&](const char* key) -> const Json::Value& {
+			const Json::Value& q = quotas[key];
+			if (!q.isNull() && !q.isObject()) {
+				circuit->LOG("CONFIG %s: quota.%s must be an object, it is off", cfgName.c_str(), key);
+			}
+			return q.isObject() ? q : Json::Value::nullSingleton();
+		};
+		const Json::Value& qa = getObject("arrival_map");
+		if (!qa.isNull()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "arrival_map", qa, key, def, lo, hi);
+			};
+			arrivalCfg.isOn = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "on", false);
+			arrivalCfg.look = num("look_sec", 45.f, 5.f, 120.f);
+			arrivalCfg.routeCost = num("route_cost", 1.f, 0.f, 20.f);
+			arrivalCfg.isRetreat = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "retreat", true);
+			arrivalCfg.isWait = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "wait", true);
+		}
+		const Json::Value& qw = getObject("attack_window");
+		if (!qw.isNull()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "attack_window", qw, key, def, lo, hi);
+			};
+			windowCfg.isOn = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "on", false);
+			windowCfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "log_only", false);
+			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
+			windowCfg.fightSec = num("fight_sec", 10.f, 0.f, 60.f);
+			windowCfg.floor = num("floor", 0.5f, 0.05f, 1.f);
+			windowCfg.isSkip = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "skip", false);
+		}
+		const Json::Value& qb = getObject("fire_band");
+		if (!qb.isNull()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "fire_band", qb, key, def, lo, hi);
+			};
+			fireBandCfg.isOn = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "on", false);
+			fireBandCfg.isClear = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "clear", true);
+			fireBandCfg.isNarrow = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "narrow", true);
+			fireBandCfg.isCloser = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "closer", true);
+			fireBandCfg.marginSec = num("margin_sec", 1.f, 0.f, 5.f);
+			fireBandCfg.outranged = num("outranged", 0.7f, 0.3f, 0.9f);
+			fireBandCfg.isOwnThreat = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "own_threat", true);
+		}
+	}
+	{
 		// quota.strategy: {enable, log_only, ally_share, label, interval_sec, cap, horizon_sec, delay_sec, peak_radius,
 		// choke_bonus, cover_weight, strike_weight, switch_margin, min_commit_sec, travel_add_sec, max_peaks} (CStrategy).
 		// Keys as quota.set_piece's. It judges with attack_balance's lines, so it stays off while the balance is off
@@ -946,6 +995,16 @@ void CMilitaryManager::ReadConfig()
 				cfg.isEnabled = false;
 			}
 		}
+		if (arrivalCfg.isOn && !cfg.isEnabled) {
+			circuit->LOG("CONFIG %s: quota.arrival_map needs quota.strategy (its route maps), it is off", cfgName.c_str());
+			arrivalCfg.isOn = false;
+		}
+		if (windowCfg.isOn && !arrivalCfg.isOn) {
+			circuit->LOG("CONFIG %s: quota.attack_window needs quota.arrival_map, it is off", cfgName.c_str());
+			windowCfg.isOn = false;
+		}
+		cfg.arrival = arrivalCfg;
+		cfg.arrivalDelay = windowCfg.delay;
 		strategy = std::make_unique<CStrategy>(circuit, cfg);
 	}
 	{
@@ -2085,6 +2144,9 @@ void CMilitaryManager::Init()
 		if (allyCover->IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAllyCover::Log, allyCover.get()), FRAMES_PER_SEC * 60, offset + 3);
 		}
+		if (circuit->IsDebugLog()) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::LogFireBand, this), FRAMES_PER_SEC * 60, offset + 4);
+		}
 		if (attackBalance->IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAttackBalance::Log, attackBalance.get()), FRAMES_PER_SEC * 60, offset + 4);
 		}
@@ -2346,6 +2408,36 @@ void CMilitaryManager::CountJointSolve(int units, int moved)
 				circuit->GetLastFrame(), jointSolves, jointUnits, jointMoved);
 		jointSolves = jointUnits = jointMoved = 0;
 	}
+}
+
+void CMilitaryManager::LogFireBand()
+{
+	// Unit-seconds within firing distance by case, and the share of them in the target's range: the band works when that
+	// share falls where we outrange it (clear, narrow)
+	SFireBandStats& st = fireBandStats;
+	static const char* const names[] = {"usual", "clear", "narrow", "closer"};
+	std::string text;
+	int64_t total = 0;
+	for (int i = 0; i < fireband::CASE_COUNT; ++i) {
+		const SFireBandStats::STime& t = st.cases[i];
+		total += t.frames;
+		text += utils::string_format("%s%s %.0f s (%.0f%% in its range, %.0f%% in ours)", (i > 0) ? ", " : "", names[i],
+				static_cast<float>(t.frames) / FRAMES_PER_SEC, (t.frames > 0) ? 100.f * t.inside / t.frames : 0.f,
+				(t.near > 0) ? 100.f * t.frames / t.near : 0.f);
+	}
+	if (total > 0) {
+		std::vector<std::pair<const CCircuitDef*, SFireBandStats::STime>> types(st.types.begin(), st.types.end());
+		std::sort(types.begin(), types.end(), [](const auto& a, const auto& b) { return a.second.frames > b.second.frames; });
+		std::string top;
+		for (size_t i = 0; (i < types.size()) && (i < 6); ++i) {
+			const SFireBandStats::STime& t = types[i].second;
+			top += utils::string_format("%s%s %.0f s (%.0f%%)", (i > 0) ? ", " : "", types[i].first->GetDef()->GetName(),
+					static_cast<float>(t.frames) / FRAMES_PER_SEC, 100.f * t.inside / t.frames);
+		}
+		circuit->DLOG("FIRE_BAND%s last 60 s: %s; %i re-spots | outranging, by unit: %s", fireBandCfg.isOn ? "" : " (off)",
+				text.c_str(), st.respots, top.empty() ? "none" : top.c_str());
+	}
+	st = SFireBandStats();
 }
 
 void CMilitaryManager::SetDormant(IFighterTask* task)

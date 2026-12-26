@@ -60,6 +60,10 @@ public:
 	// cross it: the cap alone blocks)
 	void SetThreatAllowance(std::vector<float>&& allowByDist, float step, const springai::AIFloat3& basePos,
 			int pathMapXSize, int squareSize, bool isDynamic, float maxWeight, float margin, float marginMod);
+	// quota.arrival_map: ground that costs this much more to walk, in squares of walk per path square (same grid as the
+	// threat). A cost only: no cell is blocked by it; the path isn't straightened across dearer ground. Kept alive with
+	// the query's runs. Call after creating the query, before running it
+	void SetMoveExtra(const std::shared_ptr<const FloatVec>& extra);
 	float GetThreatFloor() const { return threatFloor; }
 	// spider_high_ground (CPathFinder::FillMapData): straighten by summed cost (CMicroPather::RefinePath)
 	bool IsSumRefine() const { return isSumRefine; }
