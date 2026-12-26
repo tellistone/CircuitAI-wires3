@@ -18,7 +18,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
   `quota.arrival_map`, new, shipped false, missing = false).** Attack groups' routes to a target cost more over ground the
-  enemy gets to before them, they don't retreat to such ground while there is another place, and with nothing to attack
+  enemy gets to before them, they retreat to such ground only when no other place is better, and with nothing to attack
   they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each minute (debug_log).
 
 - **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
@@ -29,7 +29,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   fight had.
 
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
-  without them (the window then at most doubled a target's distance).
+  without them. That was before a review fixed bugs in all three (and the window then at most doubled a target's
+  distance), so they are worth testing again.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
