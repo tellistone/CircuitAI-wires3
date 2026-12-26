@@ -87,7 +87,7 @@ Choke ids carry over either way. A new choke waits 20 s before anything acts on 
 | `turret.after_flee` | `true` | **Turret picker (G), after a flee.** A constructor whose flee from nearby enemies ends clear or covered orders a light turret where the flee started. |
 | `turret.near_enemy` | `true` | **Turret picker (G), near an enemy building.** A mobile ground constructor within `turret.enemy_reach` of a known enemy building, with no armed ally within `turret.ally_radius`, orders a light turret around itself. Its spot counts no A, so it goes for the enemy instead of being drawn back to cover our buildings. |
 | `turret.short_choke` | `true` | **Turret picker (G), at a short choke.** A mobile ground constructor within `turret.short_choke_reach` of a short choke of our current line (as C judges it, below) orders one centred on the choke's gap. Only defensible chokes, settled and with no enemy artillery on them, as for C. A short choke that is also on the enemy line counts no A, as for `turret.enemy_line`. |
-| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. |
+| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. With `turret.choke_shield`, of the chokes in reach it takes the one that shields the most of our line, else the nearest; one a ground defence holds (ours or an ally's; finished, being built or queued; within `turret.defended_radius`, or with the gap in range and a clear line) weighs no shield, nor for 60 s one after an order there (for every constructor if a turret was placed, for the one that asked if it found nothing), so constructors aren't all drawn to one pass. |
 | `turret.artillery` | `true` | **Turret picker (G), by our artillery.** A mobile ground constructor within `turret.artillery_reach` of our artillery shooting a target in its range, or of an engaged anti-heavy squad with a unit in range of its target (not mines or aircraft), with no ground-hitting turret within `turret.defended_radius` of it, orders one centred on the artillery (an anti-heavy squad: its leader). Anti-heavy squads and anti-heavy artillery count only against a building. |
 | `turret.creep` | `true` | **Turret picker (G), the creep.** Walks our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range, as HIGH jobs for any constructor looking for work; see [The creep](#the-creep-g). |
 
@@ -147,6 +147,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.choke` | `100` | Metal a choke of our current line or the enemy line in range adds (C). |
 | `turret.choke_econ` | `1.0` | A choke of our current line adds this × our economy to C: the cost of our and allied energy, pylons and factories on our held ground, split among the current line chokes by the traffic through each (evenly with no traffic). Mexes are left out; they steer the traffic. 0 = off. |
 | `turret.choke_enemy` | `400` | Metal a choke of the enemy line adds to C, on top of `turret.choke` (and of the economy share for a choke on both lines). |
+| `turret.choke_shield` | `0` | An enemy line choke adds this × the C of the current line chokes behind it (those onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by traffic; capped by `turret.choke_cap` on its own. 0 = off. Shipped `0.5`. |
 | `turret.choke_cap` | `1000` | The most C one choke carries, before depth and halving, so the busiest pass doesn't soak up every turret. 0 = no cap. |
 | `turret.choke_depth` | `1.0` | C × (1 − this × the choke's distance ÷ range). At 1, a choke is worth all of its C right under the turret and nothing at the edge of its range; at 0, the same anywhere in range. A tower covering the choke halves its C for the next by as much: fully when it stands on it, by a quarter when the choke is halfway out at 1. |
 | `turret.not_defence` | `["staticheavyarty", "zenith", "mahlazer", "starlight_satellite", "raveparty", "staticnuke", "staticantinuke"]` | Armed statics that defend nothing in the field: Big Bertha, Zenith, Starlight and its Glint, Disco Rave Party, Trinity and the Antinuke. They never cover a target, and the callers don't count them as a defence or as allied power. Claw mines and missiles are left out the same way, by their `mobilebuilding` mark. |
@@ -157,11 +158,13 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.enemy_reach` | `700` | Distance to a known enemy building that starts the near-enemy caller. |
 | `turret.short_choke_reach` | `600` | Distance from a short choke's line that starts the short-choke caller. |
 | `turret.enemy_line_reach` | `800` | Distance from an enemy line choke's line that starts the enemy-line caller. |
-| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. |
+| `turret.enemy_line_first` | `false` | The enemy-line caller goes before the short-choke caller at its open chokes: none that a ground defence holds (ours or an ally's; finished, being built or queued; within `turret.defended_radius`, or with the gap in range and a clear line), nor for 60 s one after an order there (for every constructor if a turret was placed, for the one that asked if it found nothing). Its other chokes come after the short ones. Shipped `true`. |
+| `turret.enemy_line_budget` | `0.5` | An order at a choke of the enemy line (taken by either choke caller) needs only this × the dearest def's cost in the turret account, and is charged this × the cost of the turret it builds (refunds and `loss_refund` follow that charge); 0 to 1, 0 = never refused and free. With `turret.choke_shield` it is divided by (1 + the choke's shield / `turret.choke_cap`, at most 1; 1000 with no cap): a pass that shields a cap's worth of our line asks for and is charged half. |
 | `turret.artillery_reach` | `600` | Distance to our attacking artillery that starts the artillery caller. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |
 | `turret.creep_interval` | `10` | Seconds between orders on one lane at the least. |
+| `turret.creep_mex` | `false` | Our finished mexes are anchors too: a step may start from the mex nearest the target, as from a turret, stepping `turret.creep_step` x the longest land range of the `turret.light` defs available. So the creep can start with no turret of ours yet. Shipped `true`. |
 | `turret.creep_step` | `0.7` | A step's length, x the land range of the turret it steps from. A lane whose step would be shorter than a quarter of that is at the enemy's line. |
 | `turret.creep_margin` | `64` | Elmos a creep turret keeps outside every known enemy static's land range. |
 | `turret.creep_radius` | `250` | The picker's radius about a step's end on the target (half the step, if less, short of it). A finished defence within it of the target claims the lane; within it of the gap, a turret is past it. |
@@ -404,7 +407,13 @@ cost:
   choke adds `turret.choke_econ` × our economy (the cost of our and allied energy, pylons and factories on our
   held ground), split among the current line's chokes by the traffic field across each one's line: the enemy's routes
   to what we hold show which pass shuts it in, a base one region back or behind two passes too. An enemy line choke
-  adds `turret.choke_enemy`; a choke on both lines adds both. The whole is capped at `turret.choke_cap` and × (1 −
+  adds `turret.choke_enemy`; a choke on both lines adds both. With `turret.choke_shield`, an enemy line choke also
+  adds that × the C (before the cap) of the current line chokes behind it: those onto the same stretch of ground
+  between the lines (regions neither side holds, joined through their chokes), split among the enemy line chokes onto
+  that stretch by the traffic across each. So the pass that would shut off three of our line chokes counts about three
+  times one that shuts off a single one. A choke on both lines has no ground between and gets none. The shield is
+  capped at `turret.choke_cap` on its own, so a choke `choke_enemy` already maxes out still ranks by what it shields.
+  The rest is capped at `turret.choke_cap` and × (1 −
   `turret.choke_depth` × its distance ÷ range). A choke gets none until it has settled after a graph rebuild, or while
   enemy artillery is on it, as choke defence waits; its part of the economy isn't moved onto the others. A spot that
   counts a choke's economy doesn't count the same economy buildings in A again: A keeps only what is left over. One choke's worth at most. Every other target counts in full anywhere in range, so without the depth a
@@ -462,7 +471,12 @@ once our share of the map's mexes unlocks it, at NORMAL priority:
    (our towers that hit ground don't cover all of its gap, or are short of 1.2 × the enemy army outside it: C's
    reading, every 10 s), centred on the choke's gap.
 4. A mobile ground constructor within `turret.enemy_line_reach` of the line of a choke of the enemy line, centred
-   on the choke's gap.
+   on the choke's gap. With `turret.enemy_line_first`, its open chokes (none that a ground defence holds, nor one an
+   order was placed at in the last 60 s, or found nothing at for this constructor) come before 3, and the rest after.
+   A constructor that gets nothing there, or not yet for the budget, may still help or order at a short choke.
+   One that leaves the job the moment it gets it, for a better one nearer, counts as finding nothing: the job is
+   dropped and the next constructor asked. A constructor isn't asked again for 60 s at a choke where it got nothing,
+   and a commander in hide mode skips the chokes that come first.
 
    3 and 4 take only defensible chokes (`choke.defensible`: a gap towers can close), settled for 20 s since a
    rebuild and with no enemy artillery seen in range of them in the last 5 minutes, the chokes C counts; the nearest
@@ -505,17 +519,23 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
 `CCreepPlanner` (`turret.creep`) walks our turrets out along our line's chokes, lane by lane, once a second:
 
 1. **Lanes.** Each live choke of our current line, as `CFrontline` ranks them (income behind x traffic; it runs
-   while the creep is on), is a lane, highest rank first. Its inner region is our side; its outer region the other.
+   while the creep is on), is a lane, highest rank first. With `turret.choke_shield` the rank is x (1 + its target's
+   shield / `turret.choke_cap`, at most 1), so a lane aiming at a pass that shields a cap's worth of our line counts
+   double. Its inner region is our side; its outer region the other.
    Its target is the outer region's choke, with no enemy artillery on it, nearest the enemy's held ground beyond the
    outer region (its side of the map while it holds none we know of; the outer region itself if that is all there
-   is), or the region's centre if it has no other choke or is all the enemy holds. A lane keeps its target until another is 20% nearer the
+   is), or the region's centre if it has no other choke or is all the enemy holds. An exit with a `turret.choke_shield`
+   shield counts as nearer: one that shields a `turret.choke_cap` of our line as if half as far. If the lane has no
+   step toward the exit the shield favours (held already, no nearer the enemy than the anchor, in enemy reach, claimed),
+   it steps toward the nearest one. A lane keeps each of the two until another is 20% nearer the
    enemy. Enemy-held outer regions are no different: the step's pull-back stops the creep at their turrets' range
    (outranging them is for later work).
 2. **Claims.** A lane rests while a finished ground defence (ours or an ally's; not AA) stands within
    `turret.creep_radius` of its target. Once our turret there has held the region 20 s, held ground turns it ours and the line moves on to its
    exits; the turret is the next lanes' anchor.
-3. **Steps.** From our finished turret that hits ground nearest the target, in the lane's two regions (else
-   anywhere), and only if the target is nearer the enemy than that turret (no flanks or back doors):
+3. **Steps.** From our finished turret that hits ground nearest the target (with `turret.creep_mex`, or our finished
+   mex nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else
+   anywhere; where the mex gives no step, from turrets only), and only if the target is nearer the enemy than that turret (no flanks or back doors):
    `turret.creep_step` x its land range toward the lane's gap until within `turret.creep_radius` of it, so steps go
    through the gap the graph found, then toward the target, landing on it once within a step. The end is pulled
    back, to a half and then a quarter, until it is outside every known enemy static's land range +
@@ -529,12 +549,15 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    whatever our mex share; the picker tries the heaviest first, so the creep builds heavier turrets whenever the
    budget allows. At the line (a step on the target, or pulled back by enemy range) it also offers the tiers our mex
    share has unlocked, and the money check asks for the dearest, so the account saves for it. The creep starts from a first ground turret of ours that another
-   caller (porc, the field callers) built; staking the middle before that is for later work.
+   caller (porc, the field callers) built, or with `turret.creep_mex` from our first finished mex.
 4. **Rests.** `turret.creep_losses` of our ground-hitting turrets lost in the outer region or within a step of the
    end since the lane's last rest (from the unit-destroyed event), or two failed steps within 2 minutes (no spot, or
    a creep job dropped on arrival), rest the lane 2 minutes. Each rest within 10 minutes of the last doubles, up to 16
    minutes. A step's end under threat by the picker's creep rule (point 7) isn't a failure: the lane waits while
-   other lanes go on.
+   other lanes go on. A lane's plain step (toward the exit nearest the enemy, from a turret: the one it would make
+   without `turret.choke_shield` and `turret.creep_mex`) and its other steps wait, fail and rest apart (turrets lost in the outer region count for both). While the
+   others wait (`turret.creep_interval` after one was refused, 60 s after its job was cancelled unstarted) or rest, the
+   lane takes the plain step.
 5. **Steps at once.** Up to `turret.creep_builders` creep steps are queued or under way at once, plus one per
    `turret.creep_income` metal/s of income. A lane has one at a time: its job (which carries the lane) holds it
    until that turret is up and the next step starts from it, or until the job times out.

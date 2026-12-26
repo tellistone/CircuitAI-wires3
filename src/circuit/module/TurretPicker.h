@@ -16,6 +16,7 @@
 
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,7 +60,8 @@ struct STurretOrder {
  *   C, turret.choke when a choke of our current line or the enemy line has its middle in range; a current line
  *      choke adds turret.choke_econ x our economy (energy, pylons, factories on our held ground) split among the
  *      current line's chokes by the traffic through each, an enemy line choke turret.choke_enemy (one on both lines, both),
- *      at most turret.choke_cap, none for a choke not settled or with enemy artillery on it;
+ *      at most turret.choke_cap, none for a choke not settled or with enemy artillery on it; an enemy line choke also
+ *      turret.choke_shield x the C of the current line chokes behind it (CTurretPicker::Gather), capped on its own;
  *      x (1 - turret.choke_depth x its distance / range): worth the most on the choke, so a turret stands at it, not
  *      just reaching it with its outer range
  * each one the def hits, in a clear line of fire (high-arc: any), and halved for every tower of ours or an ally's,
@@ -91,6 +93,9 @@ public:
 		float chokeEcon = 1.f;  // x our economy, split among the current line chokes by traffic, added to C
 		float chokeEnemy = 400.f;  // metal an enemy line choke adds to C
 		float chokeCap = 1000.f;  // the most C one choke carries; 0 = no cap
+		// An enemy line choke adds this x the C of the current line chokes behind it (onto the same stretch between
+		// the lines), split among that stretch's enemy line chokes by traffic; capped by chokeCap on its own. 0 = off
+		float chokeShield = 0.f;
 		// Armed statics that defend nothing in the field: no tower covering a target, nor a defence to the callers
 		std::vector<CCircuitDef*> notDefence;
 		// Callers (CBuilderManager::UpdateTurrets)
@@ -102,6 +107,7 @@ public:
 		float shortChokeReach = 600.f;
 		bool isEnemyLine = true;  // near a choke of the enemy line
 		float enemyLineReach = 800.f;
+		bool isEnemyLineFirst = false;  // its open chokes before the short ones
 		float enemyLineBudget = 0.5f;  // x the balance the account must hold for a choke on the enemy line, and x the charge (0 to 1)
 		bool isArtillery = true;  // near our artillery shooting a target in its range, no turret within defendedRadius
 		float artilleryReach = 600.f;
@@ -128,6 +134,7 @@ public:
 		float cooldown = 30.f;  // seconds
 		// The creep (CCreepPlanner): builders step turrets forward to just outside enemy static range
 		bool isCreep = true;
+		bool isCreepMex = false;  // our finished mexes anchor steps too, as the longest-ranged light turret
 		int creepBuilders = 1;  // steps queued or under way at once, each a HIGH job for any builder
 		float creepIncome = 30.f;  // metal/s of income per extra step at once; 0 = none
 		float creepInterval = 10.f;  // seconds between orders on one lane
@@ -173,6 +180,21 @@ public:
 	// in turret.not_defence
 	bool IsDefence(const CCircuitDef* cdef) const;
 	bool IsGroundGun(const CCircuitDef* cdef) const;  // IsDefence and hits ground: what the creep steps and fears
+	// C of a choke of our current line or the enemy line, before the cap: turret.choke, + choke_econ x our economy split
+	// by traffic (econ: that part), + choke_enemy on the enemy line; shield: turret.choke_shield's part of an enemy line
+	// choke (the C of the current line chokes behind it, its traffic share; shieldEcon: their economy in it). Live chokes
+	// only; worked out once a frame
+	struct SChokeWorth {
+		float metal = 0.f;
+		float econ = 0.f;
+		float shield = 0.f;
+		float shieldEcon = 0.f;
+	};
+	const std::map<int, SChokeWorth>& GetChokeWorths() const;
+	float GetChokeShield(int choke) const;  // its shield, capped by turret.choke_cap; 0 off the enemy line
+	// Its shield over turret.choke_cap (1000 with no cap), at most 1: what the callers and the creep weigh by
+	float GetShieldShare(int choke) const;
+	float CapChoke(float metal) const;  // turret.choke_cap
 	// The creep's threat rule at pos for builder (as its orders and their arrival use it): the creep waits on it
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;
 	// A known enemy building: not a fake, a Claw mine or a missile. isFresh: and in radar or sight in the last 3
@@ -291,6 +313,10 @@ private:
 	SConfig config;
 	float inflRadius;  // defence.infl_rad in elmos
 	SLast last;
+	mutable std::map<int, SChokeWorth> chokeWorths;  // GetChokeWorths, this frame's
+	mutable int chokeWorthFrame = -1;
+	mutable int chokeWorthVersion = -1;
+	mutable int shieldLogFrame = 0;
 };
 
 } // namespace circuit
