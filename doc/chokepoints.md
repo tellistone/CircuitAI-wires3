@@ -475,7 +475,8 @@ once our share of the map's mexes unlocks it, at NORMAL priority:
    order was placed at in the last 60 s, or found nothing at for this constructor) come before 3, and the rest after.
    A constructor that gets nothing there, or not yet for the budget, may still help or order at a short choke.
    One that leaves the job the moment it gets it, for a better one nearer, counts as finding nothing: the job is
-   dropped and the next constructor asked.
+   dropped and the next constructor asked. A constructor isn't asked again for 60 s at a choke where it got nothing,
+   and a commander in hide mode skips the chokes that come first.
 
    3 and 4 take only defensible chokes (`choke.defensible`: a gap towers can close), settled for 20 s since a
    rebuild and with no enemy artillery seen in range of them in the last 5 minutes, the chokes C counts; the nearest
@@ -554,7 +555,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    a creep job dropped on arrival), rest the lane 2 minutes. Each rest within 10 minutes of the last doubles, up to 16
    minutes. A step's end under threat by the picker's creep rule (point 7) isn't a failure: the lane waits while
    other lanes go on. A lane's plain step (toward the exit nearest the enemy, from a turret: the one it would make
-   without `turret.choke_shield` and `turret.creep_mex`) and its other steps wait, fail and rest apart. While the
+   without `turret.choke_shield` and `turret.creep_mex`) and its other steps wait, fail and rest apart (turrets lost in the outer region count for both). While the
    others wait (`turret.creep_interval` after one was refused, 60 s after its job was cancelled unstarted) or rest, the
    lane takes the plain step.
 5. **Steps at once.** Up to `turret.creep_builders` creep steps are queued or under way at once, plus one per

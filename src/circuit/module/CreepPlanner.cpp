@@ -119,6 +119,9 @@ void CCreepPlanner::OrderSteps(int most)
 		memo.isPlainStep = lane.isPlain;
 		const int result = builderMgr->OrderCreepTurret(unit, lane.end, lane.radius, lane.isAtLine, lane.chokeId);
 		if (result == 0) {
+			if (lane.isAtLine) {
+				wait();  // it saves for the dearest tier: a plain step that asks for less has its turn
+			}
 			break;  // budget: again next second
 		}
 		if (result == 1) {

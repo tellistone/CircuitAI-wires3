@@ -3939,12 +3939,12 @@ void CBuilderManager::UpdateTurrets()
 		return ((share > 0.f) && isOpen(c, unit)) ? share : 0.f;
 	};
 	auto nearChoke = [&](const std::vector<int>& list, const CCircuitUnit* unit, const AIFloat3& pos, float reach,
-			bool isOpenOnly) {
+			bool isOpenOnly, bool isAsked) {
 		int best = -1;
 		float bestShield = 0.f, bestDist = reach;
 		for (int c : list) {
 			const float dist = graph.GetLineDist(graph.GetChokes()[c], pos.x, pos.z);
-			if ((dist > reach) || (isOpenOnly && !isOpen(c, unit))) {
+			if ((dist > reach) || (isOpenOnly && !isOpen(c, unit)) || (!isAsked && isPaused(c, unit->GetId()))) {
 				continue;
 			}
 			const float shield = shieldOf(c, unit);
@@ -3963,13 +3963,14 @@ void CBuilderManager::UpdateTurrets()
 		float reach;
 		const char* caller;
 		bool isOpenOnly;
+		bool isAsked;  // false: not a choke that this builder found nothing at, or left, lately
 	};
 	std::vector<SLineCaller> lines;
 	if (cfg.isEnemyLineFirst) {
-		lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", true});
+		lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", true, false});
 	}
-	lines.push_back({&shortChokes, cfg.shortChokeReach, "short choke", false});
-	lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", false});
+	lines.push_back({&shortChokes, cfg.shortChokeReach, "short choke", false, true});
+	lines.push_back({&lineChokes, cfg.enemyLineReach, "enemy line", false, !cfg.isEnemyLineFirst});
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
 	// An enemy line choke's budget: lineBudget / (1 + its shield share of turret.choke_cap, at most 1), so a pass that
 	// shields a cap's worth of our line asks the account for half as much, and is charged half. Not one held already
@@ -4018,25 +4019,34 @@ void CBuilderManager::UpdateTurrets()
 			continue;
 		}
 		auto tryLines = [&]() {
-			bool isInReach = false;
+			const bool isHidden = unit->GetCircuitDef()->IsRoleComm() && IsCommHiding();
+			const bool wasOrdered = isOrdered;
+			bool isInReach = false, isSearched = false;
 			for (const SLineCaller& l : lines) {
-				const int c = nearChoke(*l.chokes, unit, pos, l.reach, l.isOpenOnly);
-				if (c >= 0) {
-					isInReach = true;
-					const bool wasOrdered = isOrdered;
-					bool isRefused = false;
-					const bool isDone = TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false,
-							l.caller, isOrdered, isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c],
-							&isRefused, l.isOpenOnly);  // on the enemy line: no A
-					if ((isRefused || (isOrdered && !wasOrdered)) && isOnEnemyLine[c]) {
-						linePauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + LINE_PAUSE_FRAMES;
-					}
-					if (!l.isOpenOnly || (isDone && !isRefused) || !IsTurretFree(unit)) {
-						return true;
-					}
-					// Nothing there, or not yet (the budget): it may still help or order at a short choke
+				if (l.isOpenOnly && isHidden) {
+					continue;  // a commander in hide mode isn't sent past our own line first, as the creep's
 				}
+				const int c = nearChoke(*l.chokes, unit, pos, l.reach, l.isOpenOnly, l.isAsked);
+				if (c < 0) {
+					continue;
+				}
+				isInReach = true;
+				isOrdered = wasOrdered;  // after a search that found nothing it may still order, the only one this second
+				TurretRefusal refusal = TurretRefusal::NONE;
+				const bool isDone = TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false,
+						l.caller, isOrdered, isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c],
+						&refusal, cfg.isEnemyLineFirst && isOnEnemyLine[c]);  // on the enemy line: no A
+				const bool isRefused = (refusal != TurretRefusal::NONE);
+				if ((isRefused || (isOrdered && !wasOrdered)) && isOnEnemyLine[c]) {
+					linePauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + LINE_PAUSE_FRAMES;
+				}
+				isSearched |= isOrdered;
+				if (!l.isOpenOnly || (isDone && (refusal != TurretRefusal::NOTHING))) {
+					break;
+				}
+				// Nothing there, or not yet (the budget): it may still help or order at a short choke
 			}
+			isOrdered |= isSearched;
 			return isInReach;
 		};
 		if (tryLines()) {
@@ -4054,11 +4064,11 @@ void CBuilderManager::UpdateTurrets()
 
 bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		const std::function<bool (const CCircuitDef*)>& canHit, bool isAfterFlee, const char* caller, bool& isOrdered,
-		float budgetMod, bool isAlly, bool* outRefused, bool isKeptOnly)
+		float budgetMod, bool isAlly, TurretRefusal* outRefusal, bool isKeptOnly)
 {
 	const std::vector<CCircuitDef*> defs = GetTurretDefs(unit, centre, canHit);
-	if (outRefused != nullptr) {
-		*outRefused = defs.empty();
+	if (outRefusal != nullptr) {
+		*outRefusal = defs.empty() ? TurretRefusal::NOTHING : TurretRefusal::NONE;
 	}
 	if (defs.empty() || AssistTurret(unit, centre, canHit, !isAfterFlee, caller)) {
 		return true;
@@ -4093,10 +4103,10 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 	isOrdered = true;
 	// charged budgetMod x its cost too
 	IBuilderTask* task = OrderTurret(unit, centre, defs, caller, isAlly, budgetMod);
-	bool isPlaced = (task != nullptr);
-	if (isPlaced && isKeptOnly && (unit->GetTask() != task)) {
+	TurretRefusal refusal = (task != nullptr) ? TurretRefusal::NONE : TurretRefusal::NOTHING;
+	if ((task != nullptr) && isKeptOnly && (unit->GetTask() != task)) {
 		// Its first look at the job already picked a nearer one (IBuilderTask::Reevaluate)
-		isPlaced = false;
+		refusal = TurretRefusal::LEFT;
 		const std::set<IBuilderTask*>& jobs = GetTasks(IBuilderTask::BuildType::DEFENCE);
 		if (jobs.find(task) != jobs.end()) {
 			circuit->DLOG("TURRET %s: %s %i has a nearer job, asks another", caller, unit->GetCircuitDef()->GetDef()->GetName(),
@@ -4104,8 +4114,8 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 			AbortTask(task);
 		}
 	}
-	if (outRefused != nullptr) {
-		*outRefused = !isPlaced;
+	if (outRefusal != nullptr) {
+		*outRefusal = refusal;
 	}
 	return true;
 }

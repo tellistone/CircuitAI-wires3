@@ -604,11 +604,13 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 			return (a >= 0) ? a : b;
 		};
 		std::vector<float> behind(stretchCount, 0.f);  // the C of our line chokes onto each stretch
+		std::vector<float> behindEcon(stretchCount, 0.f);  // our economy in it
 		for (int c : line) {
 			const auto it = worth.find(c);
 			const int st = stretchAt(c);
 			if ((it != worth.end()) && (st >= 0)) {
 				behind[st] += it->second.metal;
+				behindEcon[st] += it->second.econ;
 			}
 		}
 		// The enemy line chokes onto each stretch, live or not: a shelled pass's part isn't moved onto the others
@@ -628,6 +630,7 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 				const auto it = worth.find(gates[st][i]);
 				if (it != worth.end()) {  // live
 					it->second.shield = config.chokeShield * behind[st] * parts[i];
+					it->second.shieldEcon = config.chokeShield * behindEcon[st] * parts[i];
 				}
 			}
 		}
@@ -758,7 +761,9 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 				const float base = CapChoke(w.metal);
 				const float extra = CapChoke(w.shield);
 				const float metal = base + extra;
-				g.raws.push_back({ground(pos), metal, CTurretValue::Kind::CHOKE, (base * w.econ / w.metal) / metal});
+				// Our economy in it, behind the shield too: A keeps only what is left over
+				const float econ = base * w.econ / w.metal + ((w.shield > 0.f) ? extra * w.shieldEcon / w.shield : 0.f);
+				g.raws.push_back({ground(pos), metal, CTurretValue::Kind::CHOKE, econ / metal});
 			}
 		}
 	}

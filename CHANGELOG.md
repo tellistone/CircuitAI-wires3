@@ -13,7 +13,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   without an order there in the last 60 s. Held ones come after the short chokes, and a constructor that gets nothing at
   the enemy line, or waits there for the budget, may still help or order at a short choke. The jobs stay NORMAL, so a
   constructor with a better job nearer may leave one the moment it gets it; that job is dropped at once and the next
-  constructor asked, where it used to hold the choke and the budget until it timed out.
+  constructor asked, where it used to hold the choke and the budget until it timed out. A commander in hide mode doesn't
+  go to the enemy line first.
 
 - **The enemy line caller and the creep pick chokes by `turret.choke_shield` too.** The enemy line caller (and the
   short choke caller at a choke also on the enemy line) took the nearest choke in reach; it now takes the one that
@@ -26,14 +27,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   a clear line), nor for 60 s after an order there: for every constructor if a turret was placed, for the one that asked
   if it found nothing. A creep lane that can't step toward the shielded exit steps toward the nearest one, and one that
   can't step from a mex steps from a turret. The step without either key keeps its own waits, failures and rests, so a
-  shielded or mex step that is refused, dropped or rested never stops it. Off with `choke_shield` 0.
+  shielded or mex step that is refused, dropped or too dear never stops it; turrets lost in the outer region rest both. Off with `choke_shield` 0.
 
 - **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
   `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat
   `choke_enemy`. An enemy line choke now also adds `choke_shield` x the C of the current line chokes behind it (those
   onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by the traffic
   across each (a pass under artillery keeps its part, so it isn't moved onto the others). The shield has its own
-  `choke_cap`, so a choke already at the cap still ranks by what it shields.
+  `choke_cap`, so a choke already at the cap still ranks by what it shields; our economy in it isn't counted again in A.
   `choke_overlay set choke_shield` changes it live; DLOG `TURRET choke_shield` lines list the shields once a minute.
 
 - **The creep can step out from a mex as well as a turret (behaviour.json `turret.creep_mex`, new; shipped true,

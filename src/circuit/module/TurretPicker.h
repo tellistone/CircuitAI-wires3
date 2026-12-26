@@ -182,11 +182,13 @@ public:
 	bool IsGroundGun(const CCircuitDef* cdef) const;  // IsDefence and hits ground: what the creep steps and fears
 	// C of a choke of our current line or the enemy line, before the cap: turret.choke, + choke_econ x our economy split
 	// by traffic (econ: that part), + choke_enemy on the enemy line; shield: turret.choke_shield's part of an enemy line
-	// choke (the C of the current line chokes behind it, its traffic share). Live chokes only; worked out once a frame
+	// choke (the C of the current line chokes behind it, its traffic share; shieldEcon: their economy in it). Live chokes
+	// only; worked out once a frame
 	struct SChokeWorth {
 		float metal = 0.f;
 		float econ = 0.f;
 		float shield = 0.f;
+		float shieldEcon = 0.f;
 	};
 	const std::map<int, SChokeWorth>& GetChokeWorths() const;
 	float GetChokeShield(int choke) const;  // its shield, capped by turret.choke_cap; 0 off the enemy line
