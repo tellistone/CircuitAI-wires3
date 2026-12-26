@@ -150,6 +150,7 @@ static constexpr float ESCORT_SHIELD_SLACK = 0.5f;
 
 // Attack runs (KeepAttackRun)
 static constexpr float RUN_KEEP = 1.25f;
+static constexpr float RUN_STAND = 0.9f;  // CMobileCAI::ExecuteObjectAttack
 static constexpr int RUN_REFRESH = FRAMES_PER_SEC * 6;
 
 namespace {
@@ -3319,9 +3320,23 @@ bool CGunshipTask::KeepAttackRun(const std::vector<SFireClaim>& claims, size_t s
 			&& (uPos.SqDistance2D(target->GetFightPos()) <= SQUARE(range * (isRunning ? RUN_KEEP : 1.f)));
 	const float safeThreat = GetEscapeSafeThreat();
 	if (isRun && (safeThreat > 0.f)) {
-		const float threat = GetTaskThreatAt(unit, uPos);
-		isRun = (threat <= 0.f)
-				|| (threat < GetAllowedThreatFor(uPos, GetSupportAt(claims, self, uPos, safeThreat), threat));
+		auto isSafeAt = [&](const AIFloat3& p) {
+			const float threat = GetTaskThreatAt(unit, p);
+			return (threat <= 0.f) || (threat < GetAllowedThreatFor(p, GetSupportAt(claims, self, p, safeThreat), threat));
+		};
+		isRun = isSafeAt(uPos);
+		// And where the engine takes it: in to RUN_STAND x its engine range, which the game sets for some well under
+		// its weapon's (Revenant: 160 of 270)
+		if (isRun) {
+			const AIFloat3& tPos = target->GetFightPos();
+			const float dist = uPos.distance2D(tPos);
+			const float stand = unit->GetUnit()->GetMaxRange() * RUN_STAND;
+			if (dist > stand + SQUARE_SIZE) {
+				AIFloat3 p = tPos + (uPos - tPos) * (stand / dist);
+				CTerrainManager::CorrectPosition(p);
+				isRun = isSafeAt(p);
+			}
+		}
 	}
 	if (!isRun) {
 		if (it != attackRuns.end()) {

@@ -352,6 +352,7 @@ void CCircuitUnit::CmdFightTo(const AIFloat3& pos, short options, int timeout)
 	if (IsPlanted()) {
 		return;
 	}
+	++moveOrders;
 	unit->Fight(pos, options, timeout);
 }
 

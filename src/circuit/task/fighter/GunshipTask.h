@@ -154,7 +154,7 @@ protected:
 	 * Attack runs. A gunship flies to its firing spot nose first and most can only fire ahead, so a new spot each pass,
 	 * as ground units get on a moving target, keeps it from firing. Once in weapon range of the target, where its local
 	 * support could stand too (as FindFireSpot judges a spot), it gets one direct attack order: the engine then holds it
-	 * in range and facing the target. That order is left alone (sent again every RUN_REFRESH: a target lost from sight
+	 * in range and facing the target (it must be safe where the engine takes it too). That order is left alone (sent again every RUN_REFRESH: a target lost from sight
 	 * ends it) until the target changes or gets RUN_KEEP x the range away, it stands in danger, stalls, or is ordered to
 	 * move; then it takes a firing spot as before
 	 */
