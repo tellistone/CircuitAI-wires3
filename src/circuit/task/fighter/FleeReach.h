@@ -49,17 +49,16 @@ public:
 	// when it goes into a turret's range, or nearer to one that has us in range already
 	float GetLead(std::span<const springai::AIFloat3> way) const;
 	float GetLead(const springai::AIFloat3& p) const;  // the straight run to p
-	// Seconds until the first mobile enemy of at least minThreat can fire at us, if it comes straight at us while we
-	// move on at vel (elmos per second; moving away counts as standing)
-	float GetFireSec(const springai::AIFloat3& vel, float minThreat) const;
 
-private:
 	struct SChaser {
+		CEnemyInfo* enemy;
 		springai::AIFloat3 pos;
 		float range;
 		float speed;  // elmos per second
-		float threat;  // CEnemyInfo::GetThreat
 	};
+	const std::vector<SChaser>& GetMobile() const { return chasers; }
+
+private:
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
 	static constexpr float MEMORY_SEC = 3.f;
 	std::vector<SChaser> chasers;
@@ -126,7 +125,7 @@ public:
 		std::set<std::string> never = {"jumpsumo"};
 		bool isSoftFlee = false;
 		bool isPathAhead = false;
-		float scoutWarnSec = 1.5f;  // scouts leave no enemy out: they flee from one that could fire this soon
+		float scoutWarnSec = 1.5f;  // scouts flee from the enemies that can fire at them this soon (CanFireSoon)
 	};
 
 	CFleeReach(CCircuitAI* circuit, const SConfig& cfg);
@@ -172,9 +171,15 @@ public:
 	// < 0: unknown (no discount)
 	float GetReach(CEnemyInfo* enemy, float y) const;
 
-	// scout_warn_sec: could an enemy of at least minThreat (more than the scout, or its raid
-	// group on a stint, can take) soon fire at it? Aircraft and mobile bombs: never
-	bool IsScoutWarned(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat) const;
+	// scout_warn_sec: can a mobile enemy of at least minThreat (more than the scout, or its raid group on a stint, can
+	// take) fire at it that soon (CanFireSoon)? Further out than the threat map draws it when they close on each other.
+	// Aircraft and mobile bombs: never
+	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
+	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
+	// 0 for aircraft
+	float GetLateThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos);
+	// Every now and then: drops what is no longer used
+	void Prune(int frame);
 
 	void AddPoll() { ++cntPolls; }
 	void AddAvoided() { ++cntAvoided; }
@@ -224,6 +229,11 @@ private:
 	// Seconds before it can fire within radius of to, round the solid cells; < 0: not searched (straight blocked
 	// nowhere, the cap, or no grid)
 	float GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float radius, float speed, int frame);
+	void RecordHeading(CEnemyInfo* enemy, SEnemyCache& cache, int frame);  // for GetTurnCredit
+	// Can it fire at the scout at pos within scout_warn_sec, coming at it at full speed after the turn it must make
+	// (GetTurnCredit), round terrain and structures (GetTerrainSec), while the scout moves on at vel (elmos per second)?
+	bool CanFireSoon(const CFleeChasers::SChaser& c, CCircuitUnit* unit, const springai::AIFloat3& pos,
+			const springai::AIFloat3& vel);
 	// The widest run of open rays from pos (CONE_RAYS around dir to haven): rays, and the middle's direction
 	int CastCone(const springai::AIFloat3& pos, const springai::AIFloat3& havenDir, const STerrainMapMobileType* mt,
 			const std::vector<SBlocker>& blockers, float speed, float tau, springai::AIFloat3& outDir);
@@ -250,6 +260,7 @@ private:
 	int cntCone = 0;  // evaluations cancelled by the cone
 	int cntFast = 0;  // enemies too fast to leave out
 	int cntPolls = 0;
+	int cntLate = 0;  // enemies whose threat a scout stood in that can't fire at it in time (GetLateThreatAt)
 	int cntSearches = 0;
 	int cntSearchCapped = 0;
 	double searchMs = 0.0;

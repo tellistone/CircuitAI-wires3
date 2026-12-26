@@ -900,8 +900,17 @@ void CScoutTask::OnSuddenThreat(const CEnemyInfo* turret, int frame)
 
 bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return IsInDanger(unit, pos)
-		|| manager->GetCircuit()->GetMilitaryManager()->GetFleeReach()->IsScoutWarned(unit, pos, GetSafeThreat(unit));
+	// The threat map draws a mobile enemy some 200 elmos past its range, whatever its way to us. What counts is whether it
+	// can fire at us within scout_warn_sec
+	CCircuitAI* circuit = manager->GetCircuit();
+	CFleeReach* fleeReach = circuit->GetMilitaryManager()->GetFleeReach();
+	if (IsInDanger(unit, pos)) {
+		const float threat = circuit->GetThreatMap()->GetThreatAt(unit, pos) - fleeReach->GetLateThreatAt(unit, pos);
+		if (threat * GetThrDistModAt(pos) >= GetSafeThreat(unit)) {
+			return true;
+		}
+	}
+	return fleeReach->IsScoutDanger(unit, pos, GetSafeThreat(unit));
 }
 
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)

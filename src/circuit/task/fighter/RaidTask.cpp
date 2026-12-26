@@ -519,7 +519,7 @@ void CRaidTask::OnUnitIdle(CCircuitUnit* unit)
 bool CRaidTask::IsStintWarned(CCircuitUnit* unit, int frame) const
 {
 	return GetMilitaryMgr()->IsScoutStint(unit) && !IsInSetPiece()
-		&& GetMilitaryMgr()->GetFleeReach()->IsScoutWarned(unit, unit->GetPos(frame), GetSafeThreat());
+		&& GetMilitaryMgr()->GetFleeReach()->IsScoutDanger(unit, unit->GetPos(frame), GetSafeThreat());
 }
 
 bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)

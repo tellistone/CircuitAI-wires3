@@ -5988,6 +5988,7 @@ void CMilitaryManager::UpdateClusters()
 void CMilitaryManager::UpdateFleeReach()
 {
 	const int frame = circuit->GetLastFrame();
+	fleeReach->Prune(frame);
 	static std::vector<IFighterTask*> polled;  // NOTE: micro-opt; Update may change the task sets
 	polled.clear();
 	auto poll = [this](IFighterTask* task) {
