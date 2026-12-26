@@ -278,15 +278,23 @@ void CCreepPlanner::MakeLanes()
 		}
 		const int outer = graph.OtherSide(chokes[c], inner);
 		const AIFloat3 gapPos = chokeMap->GetCellPos(chokes[c].centre);
-		// First with turret.choke_shield and turret.creep_mex. A shielded target that brings no progress from the anchor
-		// (it won only by its shield) falls back to the nearest exit; a mex anchor whose step a defence claims (the
-		// step went toward the gap, away from the target, and the mex is still nearest it) falls back to turrets only
+		// First with turret.choke_shield and turret.creep_mex. A target that won by its shield and is held already, or
+		// brings no progress from the anchor, falls back to the exit nearest the enemy; a mex anchor that brings no
+		// progress, has no step out of enemy reach, or whose step a defence claims (the step went toward the gap, away
+		// from the target, and the mex is still nearest it) falls back to turrets only. Each flag drops once, so at most
+		// three passes. Every pass weighs the target the lane kept from last second, not the one an earlier pass chose
+		const int keptId = memo.targetId;
 		bool isShield = true, isMexOk = true;
 		for (;;) {
 			int targetChoke;
+			memo.targetId = keptId;
 			const AIFloat3 target = ChooseTarget(c, outer, memo, isShield, targetChoke);
 			const float shieldShare = (isShield && (targetChoke >= 0)) ? picker->GetShieldShare(targetChoke) : 0.f;
 			if (builderMgr->FindTurretDefence(target, cfg.creepRadius, isGround, defencePos) == DF::FINISHED) {
+				if (shieldShare > 0.f) {
+					isShield = false;
+					continue;
+				}
 				++skips[CLAIMED];
 				break;
 			}
@@ -301,6 +309,10 @@ void CCreepPlanner::MakeLanes()
 					isShield = false;
 					continue;
 				}
+				if (anchor->isMex) {
+					isMexOk = false;
+					continue;
+				}
 				++skips[NO_PROGRESS];  // a flank or a back door: it doesn't bring us nearer the enemy
 				break;
 			}
@@ -310,6 +322,10 @@ void CCreepPlanner::MakeLanes()
 			AIFloat3 end;
 			float len;
 			if (!MakeStep(*anchor, aim, fullStep, end, len)) {
+				if (anchor->isMex) {
+					isMexOk = false;
+					continue;
+				}
 				++skips[IN_REACH];
 				break;
 			}

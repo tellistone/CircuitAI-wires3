@@ -520,7 +520,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    outer region (its side of the map while it holds none we know of; the outer region itself if that is all there
    is), or the region's centre if it has no other choke or is all the enemy holds. An exit with a `turret.choke_shield`
    shield counts as nearer: one that shields a `turret.choke_cap` of our line as if half as far. If the shielded exit
-   wins but is no nearer the enemy than the step's anchor, the lane falls back to the nearest exit. A lane keeps its target until another is 20% nearer the
+   wins but is held already or no nearer the enemy than the step's anchor, the lane falls back to the nearest exit. A lane keeps its target until another is 20% nearer the
    enemy. Enemy-held outer regions are no different: the step's pull-back stops the creep at their turrets' range
    (outranging them is for later work).
 2. **Claims.** A lane rests while a finished ground defence (ours or an ally's; not AA) stands within
@@ -528,7 +528,8 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    exits; the turret is the next lanes' anchor.
 3. **Steps.** From our finished turret that hits ground nearest the target (with `turret.creep_mex`, or our finished
    mex nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else
-   anywhere; if a mex anchor's step end is already claimed by a defence, the step is made again from turrets only), and only if the target is nearer the enemy than that turret (no flanks or back doors):
+   anywhere; if a mex anchor brings no progress, has no step out of enemy reach, or its step end is already claimed
+   by a defence, the step is made again from turrets only), and only if the target is nearer the enemy than that turret (no flanks or back doors):
    `turret.creep_step` x its land range toward the lane's gap until within `turret.creep_radius` of it, so steps go
    through the gap the graph found, then toward the target, landing on it once within a step. The end is pulled
    back, to a half and then a quarter, until it is outside every known enemy static's land range +

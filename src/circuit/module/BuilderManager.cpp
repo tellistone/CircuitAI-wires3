@@ -3936,9 +3936,9 @@ void CBuilderManager::UpdateTurrets()
 	} lines[] = {{shortChokes, cfg.shortChokeReach, "short choke"}, {lineChokes, cfg.enemyLineReach, "enemy line"}};
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
 	// An enemy line choke's budget: lineBudget / (1 + its shield share of turret.choke_cap, at most 1), so a pass that
-	// shields a cap's worth of our line asks the account for half as much, and is charged half
+	// shields a cap's worth of our line asks the account for half as much, and is charged half. Not one held already
 	auto lineBudgetAt = [&](int c) {
-		return lineBudget / (1.f + picker->GetShieldShare(c));
+		return lineBudget / (1.f + shieldOf(c));
 	};
 	// Artillery: ours shooting a target in range (an artillery unit; an engaged anti-heavy squad with a unit in range,
 	// not mines or aircraft), only a building in anti-heavy mode; centred on it (a squad: its leader), unless a turret
