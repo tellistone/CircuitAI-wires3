@@ -121,10 +121,18 @@ public:
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)
 	void NoteKill(ICoreUnit::Id attackerId, float metal);  // one of our units killed an enemy
-	// quota.attack_window, for the WINDOW log: a pick's ranking, how many targets had a window worked out, how many of
-	// them short of full_sec, whether another target came first for it, and the windows of the one that would have come
-	// first and of the one that did (seconds, < 0: not judged)
-	void NoteWindowPick(int judged, int shorts, bool isChanged, float windowBefore, float windowAfter);
+	// quota.attack_window, for the WINDOW log: a pick's ranking
+	struct SWindowPick {
+		int judged = 0;  // targets looked at, by window:
+		int unknown = 0;  // no route known (ranked as with none)
+		int none = 0;  // the enemy matches us on arrival
+		int shorts = 0;  // ... within full_sec of it
+		bool isAlike = true;  // all judged got the same push: their order can't change
+		bool isChanged = false;  // another target came first for it
+		float before = -1.f;  // window of the one that would have come first, seconds; < 0: not judged
+		float after = -1.f;  // ... of the one that did
+	};
+	void NoteWindowPick(const SWindowPick& pick);
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
 	void Log();
@@ -195,8 +203,8 @@ private:
 		SFights bands[4];  // fights by E/A at engage: under 1, 1 to 1.5, 1.5 to 2, 2 or more
 		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
 		int windowPicks = 0;  // NoteWindowPick
-		int windowJudged = 0;
-		int windowShort = 0;
+		SWindowPick window;  // the sums of its counts
+		int windowAlike = 0;
 		int windowChanged = 0;
 		float windowBefore = 0.f;  // over the changed picks with both windows judged: sums, each up to full_sec
 		float windowAfter = 0.f;

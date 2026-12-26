@@ -2591,31 +2591,42 @@ bool CAttackTask::FindTarget()
 	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
 	if (arrivalMap != nullptr) {
 		const ICoreUnit::Id firstId = candidates.front().enemy->GetId();
-		int judged = 0, shorts = 0;
-		float firstWindow = -1.f;  // the nearest one's; < 0: not judged
+		CAttackBalance::SWindowPick pick;
+		float minWindow = windowCfg.fullSec, maxWindow = 0.f;
 		for (SCandidate& c : candidates) {
 			if (c.isContact || c.isZone || IsInBaseCore(c.rangePos)) {
 				continue;
 			}
 			float window = 0.f;
-			if (judged < MAX_WINDOW_CHECKS) {
+			if (pick.judged < MAX_WINDOW_CHECKS) {
 				const bool isHeld = (c.enemy->GetId() == heldTargetId);
 				const AIFloat3 F = (isHeld && hasPlanned) ? plannedCell : GetFirePos(c.rangePos, frame);
 				const CArrivalMap::SWindow w = GetWindow(*arrivalMap, F, isHeld, frame);
 				if (w.IsKnown()) {
 					window = w.window;
 				}
-				++judged;
-				shorts += (window < windowCfg.fullSec) ? 1 : 0;
-				if (c.enemy->GetId() == firstId) {
-					firstWindow = window;
+				++pick.judged;
+				if (!w.IsKnown()) {
+					++pick.unknown;
+				} else if (window <= 0.f) {
+					++pick.none;
+				} else if (window < windowCfg.fullSec) {
+					++pick.shorts;
 				}
+				if (c.enemy->GetId() == firstId) {
+					pick.before = window;
+				}
+				minWindow = std::min(minWindow, window);
+				maxWindow = std::max(maxWindow, std::min(window, windowCfg.fullSec));
 			}
 			c.window = window;
 			c.key *= SQUARE(arrival::GetWindowFactor(window, windowCfg.fullSec, windowCfg.weight));
 		}
 		const SCandidate& first = *std::min_element(candidates.begin(), candidates.end(), isBefore);
-		GetBalance()->NoteWindowPick(judged, shorts, first.enemy->GetId() != firstId, firstWindow, first.window);
+		pick.isAlike = maxWindow - minWindow < 1.f;
+		pick.isChanged = first.enemy->GetId() != firstId;
+		pick.after = first.window;
+		GetBalance()->NoteWindowPick(pick);
 		if (windowCfg.isLogOnly) {
 			for (SCandidate& c : candidates) {
 				c.key = c.plainKey;

@@ -365,19 +365,22 @@ void CAttackBalance::CloseFights()
 	}
 }
 
-void CAttackBalance::NoteWindowPick(int judged, int shorts, bool isChanged, float windowBefore, float windowAfter)
+void CAttackBalance::NoteWindowPick(const SWindowPick& pick)
 {
 	++stats.windowPicks;
-	stats.windowJudged += judged;
-	stats.windowShort += shorts;
-	if (!isChanged) {
+	stats.window.judged += pick.judged;
+	stats.window.unknown += pick.unknown;
+	stats.window.none += pick.none;
+	stats.window.shorts += pick.shorts;
+	stats.windowAlike += pick.isAlike ? 1 : 0;
+	if (!pick.isChanged) {
 		return;
 	}
 	++stats.windowChanged;
-	if ((windowBefore >= 0.f) && (windowAfter >= 0.f)) {
+	if ((pick.before >= 0.f) && (pick.after >= 0.f)) {
 		const float full = circuit->GetMilitaryManager()->GetWindowCfg().fullSec;
-		stats.windowBefore += std::min(windowBefore, full);
-		stats.windowAfter += std::min(windowAfter, full);
+		stats.windowBefore += std::min(pick.before, full);
+		stats.windowAfter += std::min(pick.after, full);
 		++stats.windowCompared;
 	}
 }
@@ -422,10 +425,12 @@ void CAttackBalance::Log()
 		windowText += utils::string_format("%s%s: %i fights, metal lost %.0f, killed %.0f, %i fled", (i > 0) ? "; " : "",
 				windowNames[i], f.count, f.metalLost, f.metalKilled, f.flees);
 	}
-	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i targets judged, %i with a short window, %i picks changed first place"
+	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i with every target pushed alike, %i targets judged (%i no known"
+			" route, %i matched on arrival, %i within full_sec, the rest later or never), %i picks changed first place"
 			" (window %.1f to %.1f s) |"
 			" fights by window at engage: %s", !windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "",
-			st.windowPicks, st.windowJudged, st.windowShort, st.windowChanged,
+			st.windowPicks, st.windowAlike, st.window.judged, st.window.unknown, st.window.none, st.window.shorts,
+			st.windowChanged,
 			st.windowBefore / std::max(st.windowCompared, 1), st.windowAfter / std::max(st.windowCompared, 1),
 			windowText.c_str());
 	std::vector<SBlocked> blocked;
