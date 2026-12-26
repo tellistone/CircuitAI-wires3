@@ -4027,11 +4027,11 @@ void CBuilderManager::UpdateTurrets()
 					bool isRefused = false;
 					const bool isDone = TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false,
 							l.caller, isOrdered, isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c],
-							&isRefused);  // on the enemy line: no A
+							&isRefused, l.isOpenOnly);  // on the enemy line: no A
 					if ((isRefused || (isOrdered && !wasOrdered)) && isOnEnemyLine[c]) {
 						linePauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + LINE_PAUSE_FRAMES;
 					}
-					if (!l.isOpenOnly || (isDone && !isRefused)) {
+					if (!l.isOpenOnly || (isDone && !isRefused) || !IsTurretFree(unit)) {
 						return true;
 					}
 					// Nothing there, or not yet (the budget): it may still help or order at a short choke
@@ -4054,7 +4054,7 @@ void CBuilderManager::UpdateTurrets()
 
 bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		const std::function<bool (const CCircuitDef*)>& canHit, bool isAfterFlee, const char* caller, bool& isOrdered,
-		float budgetMod, bool isAlly, bool* outRefused)
+		float budgetMod, bool isAlly, bool* outRefused, bool isKeptOnly)
 {
 	const std::vector<CCircuitDef*> defs = GetTurretDefs(unit, centre, canHit);
 	if (outRefused != nullptr) {
@@ -4092,7 +4092,18 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 	}
 	isOrdered = true;
 	// charged budgetMod x its cost too
-	const bool isPlaced = (OrderTurret(unit, centre, defs, caller, isAlly, budgetMod) != nullptr);
+	IBuilderTask* task = OrderTurret(unit, centre, defs, caller, isAlly, budgetMod);
+	bool isPlaced = (task != nullptr);
+	if (isPlaced && isKeptOnly && (unit->GetTask() != task)) {
+		// Its first look at the job already picked a nearer one (IBuilderTask::Reevaluate)
+		isPlaced = false;
+		const std::set<IBuilderTask*>& jobs = GetTasks(IBuilderTask::BuildType::DEFENCE);
+		if (jobs.find(task) != jobs.end()) {
+			circuit->DLOG("TURRET %s: %s %i has a nearer job, asks another", caller, unit->GetCircuitDef()->GetDef()->GetName(),
+					unit->GetId());
+			AbortTask(task);
+		}
+	}
 	if (outRefused != nullptr) {
 		*outRefused = !isPlaced;
 	}

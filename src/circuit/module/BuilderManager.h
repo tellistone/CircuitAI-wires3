@@ -447,10 +447,12 @@ private:
 	// after a flee, no other defence that hits it within turret.defended_radius; the choke analysis (asked for now,
 	// waited for while an after-flee ask lasts); the budget; one order a second. true: done (ordered, helped, or
 	// nothing to have), false: try again next second. budgetMod: x the balance the budget asks for (the charge is
-	// the full cost). isAlly: STurretOrder::isAlly. outRefused: no def for it there, or its order found no spot
+	// the full cost). isAlly: STurretOrder::isAlly. outRefused: no def for it there, its order found no spot, or (isKeptOnly) it left the
+	// job at once for a nearer one: the job is dropped then, so another may be asked
 	bool TryTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
 			const std::function<bool (const CCircuitDef*)>& canHit, bool isAfterFlee, const char* caller,
-			bool& isOrdered, float budgetMod = 1.f, bool isAlly = true, bool* outRefused = nullptr);
+			bool& isOrdered, float budgetMod = 1.f, bool isAlly = true, bool* outRefused = nullptr,
+			bool isKeptOnly = false);
 	// The light defs and the tiers isTierOpen passes, given a tier's defs and whether our mex share unlocked it
 	// (nullptr: the unlocked ones)
 	std::vector<CCircuitDef*> GetTurretDefs(CCircuitUnit* unit, const springai::AIFloat3& centre,

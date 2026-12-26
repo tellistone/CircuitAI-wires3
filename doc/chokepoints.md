@@ -474,6 +474,8 @@ once our share of the map's mexes unlocks it, at NORMAL priority:
    on the choke's gap. With `turret.enemy_line_first`, its open chokes (none that a ground defence holds, nor one an
    order was placed at in the last 60 s, or found nothing at for this constructor) come before 3, and the rest after.
    A constructor that gets nothing there, or not yet for the budget, may still help or order at a short choke.
+   One that leaves the job the moment it gets it, for a better one nearer, counts as finding nothing: the job is
+   dropped and the next constructor asked.
 
    3 and 4 take only defensible chokes (`choke.defensible`: a gap towers can close), settled for 20 s since a
    rebuild and with no enemy artillery seen in range of them in the last 5 minutes, the chokes C counts; the nearest

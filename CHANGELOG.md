@@ -11,7 +11,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   true, default false).** A constructor in reach of a short choke of our line never got to the enemy line, and with both
   reaches at 2000 one nearly always was. Now an open enemy line choke comes first: one no ground defence holds, and
   without an order there in the last 60 s. Held ones come after the short chokes, and a constructor that gets nothing at
-  the enemy line, or waits there for the budget, may still help or order at a short choke.
+  the enemy line, or waits there for the budget, may still help or order at a short choke. The jobs stay NORMAL, so a
+  constructor with a better job nearer may leave one the moment it gets it; that job is dropped at once and the next
+  constructor asked, where it used to hold the choke and the budget until it timed out.
 
 - **The enemy line caller and the creep pick chokes by `turret.choke_shield` too.** The enemy line caller (and the
   short choke caller at a choke also on the enemy line) took the nearest choke in reach; it now takes the one that
