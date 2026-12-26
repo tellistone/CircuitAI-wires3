@@ -374,11 +374,12 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 		const std::function<bool (const AIFloat3&)>& isDanger, F3Vec& outWay)
 {
 	// Dijkstra over the threat map's squares around us, each edge walked on the footprint grid. A square where they get us
-	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length: into it only to get out
+	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length more, twice that where they are
+	// RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be
 	struct SNode {
 		float cost = std::numeric_limits<float>::max();
 		float len = 0.f;  // elmos walked
-		float caught = 0.f;  // of them, where they get us
+		float caught = 0.f;  // of them, where they get us, more the further they are ahead
 		int from = -1;
 		bool isClosed = false;
 	};
@@ -466,12 +467,13 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 				continue;
 			}
 			const AIFloat3 p = getPos(to);
-			const bool isCaught = (chasers.GetLeadAt(p, (n.len + leg) / speed) <= 0.f) || isDanger(p);
-			const float cost = n.cost + leg * (isCaught ? RUN_CAUGHT_COST : 1.f);
+			const float lead = chasers.GetLeadAt(p, (n.len + leg) / speed);
+			const float caught = ((lead <= 0.f) || isDanger(p)) ? leg * (1.f + std::max(0.f, -lead) / RUN_LEAD) : 0.f;
+			const float cost = n.cost + leg + caught * RUN_CAUGHT_COST;
 			if (cost < nodes[to].cost) {
 				nodes[to].cost = cost;
 				nodes[to].len = n.len + leg;
-				nodes[to].caught = n.caught + (isCaught ? leg : 0.f);
+				nodes[to].caught = n.caught + caught;
 				nodes[to].from = i;
 				open.push({cost, to});
 			}

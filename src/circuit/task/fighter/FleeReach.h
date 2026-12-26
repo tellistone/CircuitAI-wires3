@@ -206,7 +206,7 @@ public:
 	static constexpr float COMM_RANGE = 350.f;  // a commander with unread weapons blocks it as if it had this range
 	static constexpr int RUN_SQUARES = 16;  // FindRun: threat map squares (64 elmos) each way
 	static constexpr float RUN_LEAD = 300.f;  // elmos
-	static constexpr float RUN_CAUGHT_COST = 5.f;
+	static constexpr float RUN_CAUGHT_COST = 4.f;  // times the length
 	static constexpr float RUN_AIM_SHARE = 0.2f;  // of the way toward aim, in lead
 	static constexpr int REENGAGE_MAX = 2;  // soft_flee: a target taken again after a lapse at most this often ...
 	static constexpr int REENGAGE_FRAMES = FRAMES_PER_SEC * 30;  // ... in this long
