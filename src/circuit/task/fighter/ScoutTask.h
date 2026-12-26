@@ -33,9 +33,13 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
-	// quota.flee_reach: a scout holding a discount checks its danger every poll_frames, and flees at once when it
-	// turns on (its own checks come only with the task's staggered update)
+	// A scout checks its danger every quota.flee_reach poll_frames, and flees at once: its own checks come only with
+	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives.
+	// True (Update runs) when its path ahead turned dangerous, or a turret it stopped for is on the threat map
 	virtual bool PollFlee(int frame) override;
+	// A turret seen for the first time (CMilitaryManager::ReactSuddenThreat): a scout on its way into its range stops,
+	// until the turret is on the threat map and it can plan round it; one fleeing, or in its range already, runs at once
+	void OnSuddenThreat(const CEnemyInfo* turret, int frame);
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our scout fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {
 		int& held = heldTargets[id];
@@ -88,12 +92,14 @@ private:
 	// Danger at p: threat x thr_mod.distance(p) / GetSafeThreat; at 1 or more the scout can't take it
 	float GetDangerRatio(CCircuitUnit* unit, const springai::AIFloat3& p) const;
 	bool IsInDanger(CCircuitUnit* unit, const springai::AIFloat3& p) const { return GetDangerRatio(unit, p) >= 1.f; }
-	// Flee: a scout standing in danger runs to the nearest spot well clear of it (least-threat route), and resumes
+	// Flee: a scout standing in danger runs clear of it (CFleeReach::FindRun), and resumes
 	// scouting once it has been out of danger for FLEE_CLEAR_FRAMES. Scouts never head home.
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
-	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
-	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	// CheckFlee's danger: it stands in it (IsInDanger), or a stronger enemy could fire at it within quota.flee_reach
+	// scout_warn_sec
+	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
+	void DropGoal(CCircuitUnit* unit);  // danger there or on the way: gives up its spot (blocked for a while) or target
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
 
@@ -112,6 +118,8 @@ private:
 	int fleeUntil = -1;  // fleeing until this frame (pushed on while in danger); -1: not fleeing
 	int lastFleeFrame = -1;  // last flee path request
 	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
+	springai::AIFloat3 fleeAim = -RgtVector;  // the mex or refuge it leans toward
+	int pollFrame = -1;  // PollFlee's last check
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
 	static constexpr int RAID_DELAY_FRAMES = FRAMES_PER_SEC * 5;  // DelayRaidStint

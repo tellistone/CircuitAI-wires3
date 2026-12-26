@@ -21,13 +21,17 @@
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
+#include "spring/SpringMap.h"
+
 #include "Unit.h"
 #include "UnitDef.h"
+#include "MoveData.h"
 #include "Log.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <queue>
 
 namespace circuit {
 
@@ -59,30 +63,132 @@ CFleeReach::~CFleeReach()
 {
 }
 
-CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed)
+CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed, float headStart)
 		: pos(pos)
+		, speed(std::max(speed, 1.f))
+		, headStart(headStart)
 {
+	const int frame = circuit->GetLastFrame();
+	const int memory = (headStart > 0.f) ? static_cast<int>(MEMORY_SEC * FRAMES_PER_SEC) : 0;
+	const CFleeReach* fleeReach = circuit->GetMilitaryManager()->GetFleeReach();
 	for (const auto& kv : circuit->GetEnemyInfos()) {
-		const CEnemyInfo* enemy = kv.second;
+		CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		if ((edef != nullptr) && edef->IsMobile() && !enemy->IsHidden() && enemy->IsInRadarOrLOS()
-			&& (edef->GetGroundRange() > 0.f) && (pos.SqDistance2D(enemy->GetPos()) < SQUARE(SIGHT)))
+		if ((edef == nullptr) || enemy->IsHidden() || (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(SIGHT))
+			|| (!edef->IsDynamicComm()
+				&& ((edef->GetGroundRange() <= 0.f) || (edef->GetThreat() * edef->GetRaidThrMod() <= 0.f))))
 		{
-			chasers.push_back({enemy->GetPos(), edef->GetGroundRange(), edef->GetSpeed() / std::max(speed, 1.f)});
+			continue;
+		}
+		const float read = fleeReach->GetReach(enemy, pos.y);
+		const float reach = (read >= 0.f) ? read : CFleeReach::COMM_RANGE;
+		if (!edef->IsMobile()) {
+			turrets.push_back({enemy, enemy->GetPos(), reach + DEFAULT_SLACK, 0.f});  // seen once: still there
+		} else if (enemy->IsRecentlySeen(frame, memory)) {
+			const float unseenSec = enemy->IsInRadarOrLOS() ? 0.f
+					: static_cast<float>(frame - enemy->GetData()->GetLastSeen()) / FRAMES_PER_SEC;
+			(edef->IsAbleToFly() ? aircraft : chasers).push_back(
+					{enemy, enemy->GetPos(), reach + edef->GetSpeed() * unseenSec, edef->GetSpeed()});
 		}
 	}
+}
+
+float CFleeChasers::GetLeadAt(const AIFloat3& p, float sec, float maxSpeed) const
+{
+	float lead = std::numeric_limits<float>::max();
+	for (const SChaser& c : chasers) {
+		lead = std::min(lead, p.distance2D(c.pos) - c.range - (sec + headStart) * std::min(c.speed, maxSpeed));
+	}
+	for (const SChaser& t : turrets) {  // not into its range, and no nearer than now when we are in it
+		lead = std::min(lead, p.distance2D(t.pos) - std::min(t.range, pos.distance2D(t.pos) - 1.f));
+	}
+	return lead;
+}
+
+float CFleeChasers::GetFireAt(const AIFloat3& p, float sec, float maxSpeed) const
+{
+	float fire = 0.f;
+	auto add = [&fire](float lead) { fire += (lead <= 0.f) ? 1.f - lead / CFleeReach::RUN_LEAD : 0.f; };
+	for (const SChaser& c : chasers) {
+		add(p.distance2D(c.pos) - c.range - (sec + headStart) * std::min(c.speed, maxSpeed));
+	}
+	for (const SChaser& t : turrets) {
+		add(p.distance2D(t.pos) - std::min(t.range, pos.distance2D(t.pos) - 1.f));
+	}
+	return fire;
 }
 
 float CFleeChasers::GetLead(const AIFloat3& p) const
 {
 	const float run = pos.distance2D(p);
-	const float early = std::min(run, MIN_RUN);
-	const AIFloat3 mid = (run > MIN_RUN) ? AIFloat3(pos + (p - pos) * (MIN_RUN / run)) : p;
-	float lead = std::numeric_limits<float>::max();
-	for (const SChaser& c : chasers) {
-		lead = std::min({lead, p.distance2D(c.pos) - c.range - run * c.pace, mid.distance2D(c.pos) - c.range - early * c.pace});
+	const AIFloat3 way = p - pos;
+	float lead = GetLeadAt(p, run / speed);
+	if (run > MIN_RUN) {
+		lead = std::min(lead, GetLeadAt(pos + way * (MIN_RUN / run), MIN_RUN / speed));
+	}
+	for (const SChaser& a : aircraft) {
+		lead = std::min(lead, p.distance2D(a.pos) - a.range - (run / speed + headStart) * a.speed);
+	}
+	for (const SChaser& t : turrets) {
+		// The nearest the way comes to it
+		const AIFloat3 to = t.pos - pos;
+		const float share = utils::clamp((to.x * way.x + to.z * way.z) / std::max(SQUARE(run), 1.f), 0.f, 1.f);
+		lead = std::min(lead, AIFloat3(pos + way * share).distance2D(t.pos)
+				- std::min(t.range, pos.distance2D(t.pos) - 1.f));
 	}
 	return lead;
+}
+
+bool CFleeReach::CanFireSoon(const CFleeChasers::SChaser& c, CCircuitUnit* unit, const AIFloat3& pos, const AIFloat3& vel)
+{
+	const int frame = circuit->GetLastFrame();
+	SEnemyCache& cache = GetCache(c.enemy, frame);
+	RecordHeading(c.enemy, cache, frame);
+	const float speed = std::max(GetEnemySpeed(c.enemy, cache, frame), 1.f);
+	const float sec = cfg.scoutWarnSec;
+	// The scout moves on as it does now: what it closes by itself in that time (nothing moving away)
+	const AIFloat3 to = c.pos - pos;
+	const float dist = std::max(pos.distance2D(c.pos), 1.f);
+	const float closing = std::max(0.f, (vel.x * to.x + vel.z * to.z) / dist) * sec;
+	const float radius = c.range + MARGIN + (c.enemy->IsInLOS() ? 0.f : RADAR_MARGIN) + closing;
+	const float gap = dist - radius;
+	if ((gap > 0.f) && (gap >= speed * sec)) {
+		return false;
+	}
+	return (gap <= 0.f) || ((gap / speed + GetTurnCredit(c.enemy, cache, pos, speed, gap, frame) < sec)
+			&& (GetTerrainSec(c.enemy, unit, radius, speed, frame) < sec));  // -1: nothing in its way
+}
+
+bool CFleeReach::IsScoutDanger(CCircuitUnit* unit, const AIFloat3& pos, float minThreat)
+{
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	if (cdef->IsAbleToFly() || cdef->IsRoleMine()) {  // a mobile bomb has to get close
+		return false;
+	}
+	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
+	const CFleeChasers chasers(circuit, pos, cdef->GetSpeed());
+	return std::any_of(chasers.GetMobile().begin(), chasers.GetMobile().end(), [&](const CFleeChasers::SChaser& c) {
+		// On the raid view, as the scout's target pick and the threat map: else it runs from the prey it chose
+		return (c.enemy->GetThreat() * c.enemy->GetCircuitDef()->GetRaidThrMod() >= minThreat) && CanFireSoon(c, unit, pos, vel);
+	});
+}
+
+float CFleeReach::GetLateThreatAt(CCircuitUnit* unit, const AIFloat3& pos)
+{
+	if (unit->GetCircuitDef()->IsAbleToFly()) {
+		return 0.f;  // CFleeChasers has the ranges at ground units
+	}
+	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
+	const CFleeChasers chasers(circuit, pos, unit->GetCircuitDef()->GetSpeed());
+	float threat = 0.f;
+	for (const CFleeChasers::SChaser& c : chasers.GetMobile()) {
+		const float drawn = circuit->GetThreatMap()->GetDrawnThreatAt(unit, c.enemy->GetId(), pos);
+		if ((drawn > 0.f) && !CanFireSoon(c, unit, pos, vel)) {
+			threat += drawn;
+			++cntLate;
+		}
+	}
+	return threat;
 }
 
 bool CFleeReach::IsActive(IFighterTask::FightType type) const
@@ -93,7 +199,6 @@ bool CFleeReach::IsActive(IFighterTask::FightType type) const
 	switch (type) {
 		case IFighterTask::FightType::RAID: return cfg.isRaid;
 		case IFighterTask::FightType::RAID_DEFEND: return cfg.isRaidDefend;
-		case IFighterTask::FightType::SCOUT: return cfg.isScout;
 		case IFighterTask::FightType::CLUSTER: return cfg.isCluster;
 		default: return false;
 	}
@@ -126,6 +231,18 @@ float CFleeReach::GetEnemySpeed(CEnemyInfo* enemy, SEnemyCache& cache, int frame
 		cache.speedMult = mult;
 	}
 	return edef->GetSpeed() * cache.speedMult;
+}
+
+void CFleeReach::RecordHeading(CEnemyInfo* enemy, SEnemyCache& cache, int frame)
+{
+	const AIFloat3& vel = enemy->GetVel();
+	const float v = vel.Length2D();
+	if (enemy->IsInLOS() && (v > 0.01f) && ((cache.dirFrame[0] < 0) || (frame >= cache.dirFrame[0] + 4))) {
+		cache.dir[1] = cache.dir[0];
+		cache.dirFrame[1] = cache.dirFrame[0];
+		cache.dir[0] = AIFloat3(vel.x / v, 0.f, vel.z / v);
+		cache.dirFrame[0] = frame;
+	}
 }
 
 float CFleeReach::GetReach(CEnemyInfo* enemy, float y) const
@@ -217,7 +334,8 @@ float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float 
 	auto it = searches.find(key);
 	if ((it != searches.end()) && (frame < it->second.frame + (int)(SEARCH_VALID_SEC * FRAMES_PER_SEC))) {
 		const SSearch& s = it->second;
-		return (s.sec < 0.f) ? -1.f : std::max(0.f, s.sec - (float)(frame - s.frame) / FRAMES_PER_SEC);
+		return (s.sec < 0.f) ? -1.f : std::max(0.f, s.sec - (float)(frame - s.frame) / FRAMES_PER_SEC
+				- std::max(0.f, radius - s.radius) / speed);  // asked for a longer reach: there that much sooner
 	}
 	if (frame != searchFrame) {
 		searchFrame = frame;
@@ -266,8 +384,142 @@ float CFleeReach::GetTerrainSec(CEnemyInfo* enemy, CCircuitUnit* nearest, float 
 			searchMaxMs = std::max(searchMaxMs, ms);
 		}
 	}
-	searches[key] = SSearch{sec, frame};
+	searches[key] = SSearch{sec, frame, radius};
 	return sec;
+}
+
+bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const AIFloat3& aim, const AIFloat3& oldEnd,
+		const std::function<bool (const AIFloat3&)>& isDanger, F3Vec& outWay)
+{
+	// Dijkstra over the threat map's squares around us, each edge walked on the footprint grid. A square where they get us
+	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length more for each of them, twice that
+	// for one RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be.
+	// A faster enemy counts as keeping pace: nobody outruns it, and it must not hide the ones we can
+	struct SNode {
+		float cost = std::numeric_limits<float>::max();
+		float len = 0.f;  // elmos walked, climbing counted as the way that takes as long on level ground
+		float caught = 0.f;  // of them, where they get us, for each of them and more the further it is ahead
+		int from = -1;
+		bool isClosed = false;
+	};
+	static constexpr int CELLS = 4;  // footprint cells a square
+	static constexpr float SIZE = CELLS * CFootprintGrid::CELL;
+	static constexpr int WIDTH = 2 * RUN_SQUARES + 1;
+	static std::vector<SNode> nodes;  // NOTE: micro-opt
+	if (grid == nullptr) {
+		grid = std::make_unique<CFootprintGrid>(circuit);
+	}
+	const int frame = circuit->GetLastFrame();
+	grid->Refresh(frame);
+	const AIFloat3& pos = unit->GetPos(frame);
+	CCircuitDef* cdef = unit->GetCircuitDef();
+	const STerrainMapMobileType* mt = GetMobileType(cdef);
+	const float slopeMod = (mt != nullptr) ? mt->moveData->GetSlopeMod() : 0.f;
+	const float speed = std::max(cdef->GetSpeed(), 1.f);
+	int cx, cz;
+	grid->PosToCell(pos, cx, cz);
+	auto getCell = [cx, cz](int i, int& x, int& z) {
+		x = cx + (i % WIDTH - RUN_SQUARES) * CELLS;
+		z = cz + (i / WIDTH - RUN_SQUARES) * CELLS;
+	};
+	auto getPos = [&](int i) {
+		int x, z;
+		getCell(i, x, z);
+		return AIFloat3((x + 0.5f) * CFootprintGrid::CELL, pos.y, (z + 0.5f) * CFootprintGrid::CELL);
+	};
+	auto getLeg = [&](int i, int dx, int dz) {  // elmos of level ground that take as long; < 0: no way
+		const float step = ((dx != 0) && (dz != 0)) ? CFootprintGrid::CELL * 1.41421356f : CFootprintGrid::CELL;
+		float leg = 0.f;
+		int x, z;
+		getCell(i, x, z);
+		for (int s = 1; s <= CELLS; ++s) {
+			const int nx = x + dx * s;
+			const int nz = z + dz * s;
+			if ((nx < 0) || (nz < 0) || (nx >= grid->GetWidth()) || (nz >= grid->GetHeight())
+				|| (!cdef->IsAbleToFly() && !grid->IsOwnPassable(nx, nz, mt)))
+			{
+				return -1.f;
+			}
+			leg += step * (1.f + ((slopeMod > 0.f) ? slopeMod * grid->GetClimb(nx - dx, nz - dz, nx, nz, mt) : 0.f));
+		}
+		return leg;
+	};
+
+	nodes.assign(WIDTH * WIDTH, SNode());
+	const int start = RUN_SQUARES * WIDTH + RUN_SQUARES;
+	nodes[start].cost = 0.f;
+	using Entry = std::pair<float, int>;  // cost, square
+	std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+	open.push({0.f, start});
+	int best = -1;
+	bool isBestRun = false;  // RUN_MIN long
+	float bestScore = 0.f;
+	while (!open.empty()) {
+		const int i = open.top().second;
+		open.pop();
+		if (nodes[i].isClosed) {
+			continue;
+		}
+		nodes[i].isClosed = true;
+		const SNode n = nodes[i];
+		if (i != start) {
+			// The end: a real run if there is any, with the most lead (RUN_LEAD is enough) for the least way under fire, a
+			// little for the way it gets us toward aim, the old one unless another is clearly better
+			const AIFloat3 p = getPos(i);
+			const bool isRun = n.len >= RUN_MIN;
+			const bool isOld = utils::is_valid(oldEnd) && (p.SqDistance2D(oldEnd) < SQUARE(SIZE * 1.5f));
+			const float score = utils::clamp(chasers.GetLeadAt(p, n.len / speed, speed), 0.f, RUN_LEAD) - n.caught
+					- p.distance2D(aim) * RUN_AIM_SHARE + (isOld ? SIZE : 0.f);
+			if ((best < 0) || (isRun && !isBestRun) || ((isRun == isBestRun) && (score > bestScore))) {
+				best = i;
+				isBestRun = isRun;
+				bestScore = score;
+			}
+		}
+		for (int k = 0; k < 9; ++k) {
+			const int dx = k % 3 - 1;
+			const int dz = k / 3 - 1;
+			const int x = i % WIDTH + dx;
+			const int z = i / WIDTH + dz;
+			const int to = z * WIDTH + x;
+			if ((k == 4) || (x < 0) || (z < 0) || (x >= WIDTH) || (z >= WIDTH) || nodes[to].isClosed) {
+				continue;
+			}
+			const float leg = (n.cost + SIZE < nodes[to].cost) ? getLeg(i, dx, dz) : -1.f;
+			if ((leg < 0.f) || (n.cost + leg >= nodes[to].cost)) {
+				continue;
+			}
+			const AIFloat3 p = getPos(to);
+			const float fire = chasers.GetFireAt(p, (n.len + leg) / speed, speed);
+			const float caught = leg * ((fire > 0.f) ? fire : isDanger(p) ? 1.f : 0.f);
+			const float cost = n.cost + leg + caught * RUN_CAUGHT_COST;
+			if (cost < nodes[to].cost) {
+				nodes[to].cost = cost;
+				nodes[to].len = n.len + leg;
+				nodes[to].caught = n.caught + caught;
+				nodes[to].from = i;
+				open.push({cost, to});
+			}
+		}
+	}
+	outWay.clear();
+	for (int i = best; (i >= 0) && (i != start); i = nodes[i].from) {
+		AIFloat3 p = getPos(i);
+		p.y = circuit->GetMap()->GetElevationAt(p.x, p.z);
+		outWay.push_back(p);
+	}
+	std::reverse(outWay.begin(), outWay.end());
+	return !outWay.empty();
+}
+
+void CFleeReach::Prune(int frame)
+{
+	if (frame < pruneFrame + FRAMES_PER_SEC * 10) {
+		return;
+	}
+	pruneFrame = frame;
+	std::erase_if(enemyCache, [frame](const auto& kv) { return frame >= kv.second.seenFrame + FRAMES_PER_SEC * 10; });
+	std::erase_if(searches, [frame](const auto& kv) { return frame >= kv.second.frame + FRAMES_PER_SEC; });
 }
 
 int CFleeReach::CastCone(const AIFloat3& pos, const AIFloat3& havenDir, const STerrainMapMobileType* mt,
@@ -326,11 +578,6 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 	state.evalFrame = frame;
 	state.wasHolding = state.IsHolding();
 	std::erase_if(state.banned, [frame](const auto& kv) { return frame >= kv.second; });
-	if (frame >= pruneFrame + FRAMES_PER_SEC * 10) {
-		pruneFrame = frame;
-		std::erase_if(enemyCache, [frame](const auto& kv) { return frame >= kv.second.seenFrame + FRAMES_PER_SEC * 10; });
-		std::erase_if(searches, [frame](const auto& kv) { return frame >= kv.second.frame + FRAMES_PER_SEC; });
-	}
 
 	// The group: its slowest unit sets the pace, its slowest turner the turn round
 	float speed = std::numeric_limits<float>::max();
@@ -402,19 +649,9 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 		SEnemyCache& cache = GetCache(enemy, frame);
 		const float vE = GetEnemySpeed(enemy, cache, frame);
 		const AIFloat3& ePos = enemy->GetFightPos();
-		auto recordHeading = [&]() {
-			const AIFloat3& vel = enemy->GetVel();
-			const float v = vel.Length2D();
-			if (enemy->IsInLOS() && (v > 0.01f) && ((cache.dirFrame[0] < 0) || (frame >= cache.dirFrame[0] + 4))) {
-				cache.dir[1] = cache.dir[0];
-				cache.dirFrame[1] = cache.dirFrame[0];
-				cache.dir[0] = AIFloat3(vel.x / v, 0.f, vel.z / v);
-				cache.dirFrame[0] = frame;
-			}
-		};
 		if (vE >= cfg.catchRatio * speed) {
 			++cntFast;  // it runs us down: its threat stands
-			recordHeading();
+			RecordHeading(enemy, cache, frame);
 			continue;
 		}
 		// Judged against our unit nearest to where it is now
@@ -458,7 +695,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 				}
 			}
 		}
-		recordHeading();
+		RecordHeading(enemy, cache, frame);
 		if (how == 0) {
 			continue;
 		}
@@ -773,12 +1010,12 @@ void CFleeReach::Log()
 	circuit->DLOG("FLEE_REACH last 60 s (mode %s): %i danger checks with an enemy to leave out, %i of them out of"
 			" danger after it; left out %i on the straight time, %i after their turn, %i round terrain or structures;"
 			" %i cancelled by the cone; %i too fast to leave out; %i polls; %i terrain searches (avg %.2f ms, max %.2f"
-			" ms), %i skipped at the cap; %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to left-out"
-			" enemies), %i ended in a flee",
+			" ms), %i skipped at the cap; %i enemies a scout stood near without danger (can't fire in time);"
+			" %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to left-out enemies), %i ended in a flee",
 			(cfg.mode == Mode::ON) ? "on" : "log", cntChecks, cntAvoided, cntStraight, cntTurn, cntTerrain, cntCone,
 			cntFast, cntPolls, cntSearches, (cntSearches > 0) ? searchMs / cntSearches : 0.0, searchMaxMs,
-			cntSearchCapped, cntEpisodes, epDealt, epTaken, epLost, epLostToExcl, cntEpisodeFlee);
-	cntChecks = cntAvoided = cntStraight = cntTerrain = cntTurn = cntCone = cntFast = cntPolls = 0;
+			cntSearchCapped, cntLate, cntEpisodes, epDealt, epTaken, epLost, epLostToExcl, cntEpisodeFlee);
+	cntChecks = cntAvoided = cntStraight = cntTerrain = cntTurn = cntCone = cntFast = cntPolls = cntLate = 0;
 	cntSearches = cntSearchCapped = cntEpisodes = cntEpisodeFlee = epLost = epLostToExcl = 0;
 	searchMs = searchMaxMs = 0.0;
 	epDealt = epTaken = 0.f;

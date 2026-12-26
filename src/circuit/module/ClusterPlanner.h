@@ -219,7 +219,7 @@ private:
 	};
 	struct SLoan {
 		IFighterTask* prior;  // the squad it goes back to; nullptr: that squad ended
-		IFighterTask::FightType type;  // the prior's
+		IFighterTask::FightType type;  // the prior's; SCOUT for a scout on a raid stint (prior: its raid group)
 		int frame;
 	};
 	struct SFled {

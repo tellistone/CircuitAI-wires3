@@ -78,6 +78,13 @@ CEnemyUnit* CEnemyManager::GetEnemyUnit(ICoreUnit::Id unitId) const
 	return (it != enemyUnits.end()) ? it->second : nullptr;
 }
 
+// Neutral or marked as none of our business right now, or a type that always is.
+// IsNeutral works in los or radar, @see rts/ExternalAI/AICallback.cpp CAICallback::IsUnitNeutral
+static bool IsIgnored(Unit* u, const CCircuitDef* cdef)
+{
+	return ((cdef != nullptr) && cdef->IsIgnore()) || u->IsNeutral() || (u->GetRulesParamFloat("ignoredByAI", 0.f) > 0.f);
+}
+
 void CEnemyManager::UpdateEnemyDatas(CQuadField& quadField)
 {
 //	static std::vector<CEnemyUnit*> batchUpdate;
@@ -112,6 +119,9 @@ void CEnemyManager::UpdateEnemyDatas(CQuadField& quadField)
 				continue;
 			}
 
+			if (enemy->IsIgnore() && !IsIgnored(enemy->GetUnit(), enemy->GetCircuitDef())) {
+				enemy->ClearIgnore();  // Zero-K keeps a building neutral only while it is barely started
+			}
 			enemy->UpdateInRadarData(pos);
 			enemy->TrackStill(circuit->GetLastFrame());
 			quadField.MovedEnemyUnit(enemy);
@@ -315,8 +325,6 @@ std::pair<CEnemyUnit*, bool> CEnemyManager::RegisterEnemyUnit(ICoreUnit::Id unit
 	if (e == nullptr) {
 		return std::make_pair(nullptr, true);  // true error
 	}
-	// IsNeutral works in los or radar, @see rts/ExternalAI/AICallback.cpp CAICallback::IsUnitNeutral
-	bool isIgnore = e->IsNeutral() || (e->GetRulesParamFloat("ignoredByAI", 0.f) > 0.f);
 
 	CCircuitDef* cdef = nullptr;
 	if (isInLOS) {
@@ -326,14 +334,13 @@ std::pair<CEnemyUnit*, bool> CEnemyManager::RegisterEnemyUnit(ICoreUnit::Id unit
 			return std::make_pair(nullptr, false);
 		}
 		cdef = circuit->GetCircuitDef(unitDefId);
-		isIgnore |= cdef->IsIgnore();
 	}
 	CEnemyUnit* data = new CEnemyUnit(unitId, e, cdef);
 
 	enemyUnits[unitId] = data;
 	enemyUpdates.push_back(data);
 
-	if (isIgnore) {
+	if (IsIgnored(e, cdef)) {
 		data->SetIgnore();
 	}
 
@@ -345,17 +352,14 @@ CEnemyUnit* CEnemyManager::RegisterEnemyUnit(Unit* e)
 	const ICoreUnit::Id unitId = e->GetUnitId();
 	CEnemyUnit* data = GetEnemyUnit(unitId);
 	CCircuitDef::Id unitDefId = circuit->GetCallback()->Unit_GetDefId(unitId);
-	// IsNeutral works in los or radar, @see rts/ExternalAI/AICallback.cpp CAICallback::IsUnitNeutral
-	bool isIgnore = e->IsNeutral() || (e->GetRulesParamFloat("ignoredByAI", 0.f) > 0.f);
 
 	if (data != nullptr) {
 		if ((data->GetCircuitDef() == nullptr) || data->GetCircuitDef()->GetId() != unitDefId) {
 			CCircuitDef* cdef = circuit->GetCircuitDef(unitDefId);
 			data->SetCircuitDef(cdef);
 			data->SetCost(data->GetUnit()->GetRulesParamFloat("comm_cost", data->GetCost()));
-			isIgnore |= cdef->IsIgnore();
 		}
-		if (isIgnore) {
+		if (IsIgnored(e, data->GetCircuitDef())) {
 			data->SetIgnore();
 		}
 		delete e;
@@ -363,15 +367,12 @@ CEnemyUnit* CEnemyManager::RegisterEnemyUnit(Unit* e)
 	}
 
 	CCircuitDef* cdef = circuit->GetCircuitDef(unitDefId);
-	if (cdef != nullptr) {
-		isIgnore |= cdef->IsIgnore();
-	}
 	data = new CEnemyUnit(unitId, e, cdef);
 
 	enemyUnits[unitId] = data;
 	enemyUpdates.push_back(data);
 
-	if (isIgnore) {
+	if (IsIgnored(e, cdef)) {
 		data->SetIgnore();
 	}
 
