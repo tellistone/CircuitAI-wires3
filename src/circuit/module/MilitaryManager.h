@@ -318,8 +318,8 @@ public:
 	// nearer than the closest haven (FactoryManager); else that haven, else our base
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
 	// quota.flee_to_mex: where a fleeing scout or raid group runs before any refuge: the nearest known enemy mex, not the
-	// one it is at, with no threat on it, that it can move to and that none of its chasers can cover first. run: where the current run ends; that mex is kept down to half MIN_RUN, so a run never
-	// turns between two mexes. None: -RgtVector
+	// one it is at, with no threat on it, that it can move to and that none of its chasers can cover first. run: where the
+	// current run ends; that mex is kept down to half MIN_RUN, so a run never turns between two mexes. None: -RgtVector
 	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, const CFleeChasers& chasers,
 			const springai::AIFloat3& run = -RgtVector) const;
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);

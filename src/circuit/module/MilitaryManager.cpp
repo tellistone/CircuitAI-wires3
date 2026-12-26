@@ -1076,7 +1076,8 @@ void CMilitaryManager::ReadConfig()
 			if (!qtasks.isNull()) {
 				cfg.isRaid = cfg.isRaidDefend = cfg.isCluster = false;
 				if (!qtasks.isArray()) {
-					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"cluster\"", cfgName.c_str());
+					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"cluster\"",
+							cfgName.c_str());
 				}
 				for (const Json::Value& t : qtasks) {
 					const std::string name = t.isString() ? t.asString() : "";

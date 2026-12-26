@@ -13,8 +13,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   the Glaive's threat range gives. A run that goes into a known turret's range, or nearer to one that has us in range
   already, is ruled out (for scouts: a last resort), and a scout plans its run again twice a second (once before).
   Scouts have their own rule instead of the discount (`tasks` has no "scout" now, and `scout_ring` is gone): a scout
-  flees from the mobile enemies that can fire at it within `scout_warn_sec` (new, shipped and default 1.5), coming at
-  full speed after the turn they must make first, round terrain and structures, while the scout moves on as it does.
+  flees from the mobile enemies too strong for it (threat x `raid_thr_mod`, as it picks its targets) that can fire at it
+  within `scout_warn_sec` (new, shipped and default 1.5), coming at full speed after the turn they must make first, round
+  terrain and structures, while the scout moves on as it does.
   Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies can be
   by the time it gets there: the way itself is checked, not a straight line to a spot. It ends at least 500 elmos away,
   where it has the most lead, rather toward an undefended enemy mex or a refuge, and starts at once. The lead counts a
@@ -1121,6 +1122,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   metal is in it, and an enemy that was neutral at our first sight of it was ignored for the rest of the game: a turret
   (Lotus) a scout saw being started was no threat to anything, even in sight and firing, and such a mex or factory was
   never a target. The mark is now read again while the enemy is in sight or radar, and dropped with the neutrality.
+
+- **A scout back from a cluster attack scouts again.** One lent to a cluster while on a raid stint went back to its raid
+  group with the stint forgotten: it raided for good, often alone, without a scout's flee, and no longer counted as a
+  scout.
 
 - **A squad with no units left can't read its missing leader in a raid group's update, escape or merge check.** A
   raid group whose units are all on loan to a cluster waits dormant, with no leader. The fight update skips dormant

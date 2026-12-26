@@ -90,11 +90,11 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 	}
 }
 
-float CFleeChasers::GetLeadAt(const AIFloat3& p, float sec) const
+float CFleeChasers::GetLeadAt(const AIFloat3& p, float sec, float maxSpeed) const
 {
 	float lead = std::numeric_limits<float>::max();
 	for (const SChaser& c : chasers) {
-		lead = std::min(lead, p.distance2D(c.pos) - c.range - (sec + headStart) * c.speed);
+		lead = std::min(lead, p.distance2D(c.pos) - c.range - (sec + headStart) * std::min(c.speed, maxSpeed));
 	}
 	for (const SChaser& t : turrets) {  // not into its range, and no nearer than now when we are in it
 		lead = std::min(lead, p.distance2D(t.pos) - std::min(t.range, pos.distance2D(t.pos) - 1.f));
@@ -152,7 +152,8 @@ bool CFleeReach::IsScoutDanger(CCircuitUnit* unit, const AIFloat3& pos, float mi
 	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
 	const CFleeChasers chasers(circuit, pos, cdef->GetSpeed());
 	return std::any_of(chasers.GetMobile().begin(), chasers.GetMobile().end(), [&](const CFleeChasers::SChaser& c) {
-		return (c.enemy->GetThreat() >= minThreat) && CanFireSoon(c, unit, pos, vel);
+		// On the raid view, as the scout's target pick and the threat map: else it runs from the prey it chose
+		return (c.enemy->GetThreat() * c.enemy->GetCircuitDef()->GetRaidThrMod() >= minThreat) && CanFireSoon(c, unit, pos, vel);
 	});
 }
 
@@ -375,7 +376,8 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 {
 	// Dijkstra over the threat map's squares around us, each edge walked on the footprint grid. A square where they get us
 	// by the time we are there (or in danger now) costs RUN_CAUGHT_COST times its length more, twice that where they are
-	// RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be
+	// RUN_LEAD ahead and so on: into it only to get out, and no deeper than need be.
+	// A faster enemy counts as keeping pace: nobody outruns it, and it must not hide the ones we can
 	struct SNode {
 		float cost = std::numeric_limits<float>::max();
 		float len = 0.f;  // elmos walked
@@ -445,8 +447,8 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 			const AIFloat3 p = getPos(i);
 			const bool isRun = n.len >= CFleeChasers::MIN_RUN;
 			const bool isOld = utils::is_valid(oldEnd) && (p.SqDistance2D(oldEnd) < SQUARE(SIZE * 1.5f));
-			const float score = std::min(chasers.GetLeadAt(p, n.len / speed), RUN_LEAD) - n.caught - p.distance2D(aim) * RUN_AIM_SHARE
-					+ (isOld ? SIZE : 0.f);
+			const float score = std::min(chasers.GetLeadAt(p, n.len / speed, speed), RUN_LEAD) - n.caught
+					- p.distance2D(aim) * RUN_AIM_SHARE + (isOld ? SIZE : 0.f);
 			if ((best < 0) || (isRun && !isBestRun) || ((isRun == isBestRun) && (score > bestScore))) {
 				best = i;
 				isBestRun = isRun;
@@ -467,7 +469,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 				continue;
 			}
 			const AIFloat3 p = getPos(to);
-			const float lead = chasers.GetLeadAt(p, (n.len + leg) / speed);
+			const float lead = chasers.GetLeadAt(p, (n.len + leg) / speed, speed);
 			const float caught = ((lead <= 0.f) || isDanger(p)) ? leg * (1.f + std::max(0.f, -lead) / RUN_LEAD) : 0.f;
 			const float cost = n.cost + leg + caught * RUN_CAUGHT_COST;
 			if (cost < nodes[to].cost) {
@@ -987,8 +989,8 @@ void CFleeReach::Log()
 	circuit->DLOG("FLEE_REACH last 60 s (mode %s): %i danger checks with an enemy to leave out, %i of them out of"
 			" danger after it; left out %i on the straight time, %i after their turn, %i round terrain or structures;"
 			" %i cancelled by the cone; %i too fast to leave out; %i polls; %i terrain searches (avg %.2f ms, max %.2f"
-			" ms), %i skipped at the cap; %i enemies a scout stood near without danger (can't fire in time); %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to left-out"
-			" enemies), %i ended in a flee",
+			" ms), %i skipped at the cap; %i enemies a scout stood near without danger (can't fire in time);"
+			" %i episodes: dealt %.0f metal, took %.0f, lost %i units (%i to left-out enemies), %i ended in a flee",
 			(cfg.mode == Mode::ON) ? "on" : "log", cntChecks, cntAvoided, cntStraight, cntTurn, cntTerrain, cntCone,
 			cntFast, cntPolls, cntSearches, (cntSearches > 0) ? searchMs / cntSearches : 0.0, searchMaxMs,
 			cntSearchCapped, cntLate, cntEpisodes, epDealt, epTaken, epLost, epLostToExcl, cntEpisodeFlee);

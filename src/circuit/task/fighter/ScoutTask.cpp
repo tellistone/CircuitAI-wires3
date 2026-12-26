@@ -853,7 +853,7 @@ void CScoutTask::OnSuddenThreat(const CEnemyInfo* turret, int frame)
 {
 	CCircuitUnit* unit = units.empty() ? nullptr : *units.begin();
 	if ((unit == nullptr) || (unit->Blocker() != nullptr) || IsCloakRoute(unit) || unit->GetCircuitDef()->IsAbleToFly()
-		|| (turret->GetThreat() < GetSafeThreat(unit)))  // no danger to it, or barely started
+		|| (turret->GetThreat() * turret->GetCircuitDef()->GetRaidThrMod() < GetSafeThreat(unit)))  // no danger to it, or barely started
 	{
 		return;
 	}
@@ -906,7 +906,7 @@ bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos) const
 			return true;
 		}
 	}
-	return fleeReach->IsScoutDanger(unit, pos, GetSafeThreat(unit));
+	return fleeReach->IsScoutDanger(unit, pos, GetSafeThreat(unit) / GetThrDistModAt(pos));
 }
 
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)

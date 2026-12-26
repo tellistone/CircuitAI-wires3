@@ -18,6 +18,7 @@
 #include "AIFloat3.h"
 
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -46,7 +47,8 @@ public:
 	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
 	// How far short of p the nearest weapon range is when we get there in sec seconds (elmos; below 0: they get us). Below 0
 	// too in a turret's range, or nearer to a turret that has us in range already
-	float GetLeadAt(const springai::AIFloat3& p, float sec) const;
+	// maxSpeed (elmos per second): faster chasers count at this
+	float GetLeadAt(const springai::AIFloat3& p, float sec, float maxSpeed = std::numeric_limits<float>::max()) const;
 	// The least on the straight run to p: MIN_RUN into it (so never past a chaser on the way to a far p) and at its end,
 	// and where it comes nearest to a turret
 	float GetLead(const springai::AIFloat3& p) const;
@@ -172,9 +174,10 @@ public:
 	// < 0: unknown (no discount)
 	float GetReach(CEnemyInfo* enemy, float y) const;
 
-	// scout_warn_sec: can a mobile enemy of at least minThreat (more than the scout can take) fire at it that soon
-	// (CanFireSoon)? Further out than the threat map draws it when they close on each other. Aircraft and mobile bombs:
-	// never
+	// scout_warn_sec: can a mobile enemy of at least minThreat (x its raid_thr_mod: more than the scout can take, as
+	// everywhere scouts judge threat) fire at it that soon
+	// (CanFireSoon)? Further out than the threat map draws it when they close on each other. A scout that flies or is a
+	// mobile bomb: never
 	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft
