@@ -17,7 +17,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   within `scout_warn_sec` (new, shipped and default 1.5), coming at full speed after the turn they must make first, round
   terrain and structures, while the scout moves on as it does.
   Its run is a search of the ground around it (1000 elmos each way) that judges every step by where the enemies (but
-  those with no threat to raiders: `raid_thr_mod` 0, or a weapon that does no damage) can be by the time it gets there:
+  those whose weapon does no damage) can be by the time it gets there:
   the way itself is checked, not a straight line to a spot. It ends at least 800 elmos away, where it has the most lead,
   rather toward an undefended enemy mex (the same one as long as it is good) or a refuge, and starts at once. The lead counts a
   second for the scout's turn, slow climbs, known turrets, and enemies lost from sight in the last 3 seconds. A scout on a
