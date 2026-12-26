@@ -41,9 +41,7 @@ protected:
 	float GetMaxPower() const { return maxPower; }
 	float GetMaxCost() const { return maxCost; }
 	float GetAttackCost() const { return attackCost; }
-	bool IsGathered() const { return (attackPower >= maxPower) && (attackCost >= maxCost) && IsSquad(); }
-	// Raiders: at least as many as the leader's type leaves with (behaviour.json per unit "squad"); others: always
-	bool IsSquad() const;
+	bool IsGathered() const { return (attackPower >= maxPower) && (attackCost >= maxCost); }
 
 private:
 	virtual void Merge(ISquadTask* task) override;

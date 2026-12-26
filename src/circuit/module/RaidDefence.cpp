@@ -1355,12 +1355,7 @@ void CRaidDefence::UpdatePickets()
 		return;
 	}
 	const float one = (cfg.isPicketShortfall && (raiderPower > 0.f)) ? raiderPower / raiderCount : 0.f;
-	// A type that goes in squads ("squad") is a whole picket only with that many: the fewest is by whole pickets, the
-	// soonest raided first, so a post begun gets the rest of its squad before another post gets its first
-	auto weight = [this, one](CCircuitUnit* unit) {
-		return (one > 0.f) ? GetOurPower(unit) / one : 1.f / unit->GetCircuitDef()->GetSquadSize();
-	};
-	auto whole = [](float value) { return std::floor(value + 1e-3f); };  // whole pickets (three thirds are one)
+	auto weight = [this, one](CCircuitUnit* unit) { return (one > 0.f) ? GetOurPower(unit) / one : 1.f; };
 	std::vector<float> load(sites.size(), 0.f);
 	std::vector<size_t> count(sites.size(), 0);  // pickets
 	std::vector<bool> isPost(sites.size(), false);
@@ -1402,9 +1397,8 @@ void CRaidDefence::UpdatePickets()
 	auto fewest = [&]() {
 		return posts[FindBest(posts.size(), [](size_t) { return true; }, [&](size_t k) {
 			const SSite& s = sites[posts[k]];
-			const float held = whole(load[posts[k]]);
-			const bool isBare = s.isBareBuilder && (s.riotCount == 0) && ((count[posts[k]] == 0) || (held < 1.f));
-			return std::make_tuple(isBare, share[posts[k]] * total - held, -s.earlyAny);
+			const bool isBare = s.isBareBuilder && (s.riotCount == 0) && (count[posts[k]] == 0);
+			return std::make_tuple(isBare, share[posts[k]] * total - std::floor(load[posts[k]]), -s.earlyAny);
 		})];
 	};
 	// A unit's move: to post 'to' from its own post 'home' (-1: a free unit); it moves while they differ
@@ -1434,8 +1428,7 @@ void CRaidDefence::UpdatePickets()
 	// The rebalance leaves the giver no worse off than the taker: 2 apart, in the moving unit's weight. 1 apart when a
 	// tracked raid (not a rush) makes for the taker (converge's guess, within horizon_sec), FOLLOW_SEC before the
 	// giver (one wavering between the two moves nothing), and the unit gets there by converge's deadline (its arrival
-	// and dwell): a target never gives, and once the raid is gone 2 apart holds the unit there. A squad begun at the
-	// taker is finished: the giver's begun squad counts as whole, the taker's not at all
+	// and dwell): a target never gives, and once the raid is gone 2 apart holds the unit there
 	auto isFill = [&](int from, int to, CCircuitUnit* unit) {
 		const float sec = GetArriveSec(sites[to], unit);
 		return std::any_of(raids.begin(), raids.end(), [&](const SRaid& r) {
@@ -1457,11 +1450,9 @@ void CRaidDefence::UpdatePickets()
 			return gap(posts[k], to);
 		});
 		const int from = (k >= 0) ? posts[k] : to;
-		const float begun = (one > 0.f) ? 0.f : load[to] - whole(load[to]);
-		const float diff = gap(from, to) + ((begun > 1e-3f) ? begun - whole(-load[from]) - load[from] : 0.f);
+		const float diff = gap(from, to);
 		CCircuitUnit* nearest = (diff > 0.f) ? GetNearestPicket(from, sites[to].pos, rebalanced) : nullptr;
-		const float picket = ((nearest != nullptr) && (one > 0.f)) ? weight(nearest) : 1.f;
-		if ((nearest == nullptr) || (diff + 1e-3f < (isFill(from, to, nearest) ? 1.f : 2.f) * picket)) {
+		if ((nearest == nullptr) || (diff < (isFill(from, to, nearest) ? 1.f : 2.f) * weight(nearest))) {
 			break;
 		}
 		circuit->DLOG("RAIDDEF rebalance: %s %i from site #%i to #%i (holding %.1f of %.1f and %.1f of %.1f)",
@@ -1495,10 +1486,8 @@ void CRaidDefence::UpdatePickets()
 			for (size_t b = a + 1; b < moves.size(); ++b) {
 				SMove& ma = moves[a];
 				SMove& mb = moves[b];
-				if ((ma.to == mb.to) || ((ma.to == ma.home) && (mb.to == mb.home))
-					|| (weight(ma.unit) != weight(mb.unit)))
-				{
-					continue;  // the same post, two standing at home, or a trade that would break up a squad
+				if ((ma.to == mb.to) || ((ma.to == ma.home) && (mb.to == mb.home))) {
+					continue;  // the same post, or two standing at home
 				}
 				const float aa = sec(a, ma.to), bb = sec(b, mb.to), ab = sec(a, mb.to), ba = sec(b, ma.to);
 				const bool isNoLater = (isQuiet(ma.to) || (ba <= aa)) && (isQuiet(mb.to) || (ab <= bb));
@@ -2232,8 +2221,7 @@ void CRaidDefence::ReleaseAll(int frame)
 
 void CRaidDefence::ReleaseGroup(CRaidDefendTask* group, int frame)
 {
-	// A new raid group of its units (fewer than their type's "squad": gathering for one). Not recruited again for
-	// RELEASE_IMMUNE_FRAMES while no raid is on
+	// A new raid group of its units. Not recruited again for RELEASE_IMMUNE_FRAMES while no raid is on
 	const std::vector<CCircuitUnit*> units(group->GetAssignees().begin(), group->GetAssignees().end());
 	if (group->IsDead() || units.empty()) {
 		return;
@@ -2241,9 +2229,7 @@ void CRaidDefence::ReleaseGroup(CRaidDefendTask* group, int frame)
 	circuit->DLOG("RAIDDEF release: a group of %i (%.1f), R %.1f / D %.1f", (int)units.size(), group->GetSafeThreat(),
 			reserveR, needD);
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const bool isSquad = units.size() >= units.front()->GetCircuitDef()->GetSquadSize();
-	IFighterTask* raid = isSquad ? militaryMgr->EnqueueTask(IFighterTask::FightType::RAID)
-			: militaryMgr->EnqueueDefend(IFighterTask::FightType::RAID, militaryMgr->GetRaidMinPower());
+	IFighterTask* raid = militaryMgr->EnqueueTask(IFighterTask::FightType::RAID);
 	for (CCircuitUnit* unit : units) {
 		releasedFrames[unit->GetId()] = frame;
 		militaryMgr->AssignTask(unit, raid);
