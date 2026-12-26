@@ -10,7 +10,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
   with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't
-  affected. Shipped off: against ZKGBAI, scouts kept out of clusters died alone instead, and we won fewer games.
+  affected. Shipped off: in games against ZKGBAI it did not help: scouts kept out of clusters died alone instead.
 
 - **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
   [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
