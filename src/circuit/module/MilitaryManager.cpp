@@ -936,7 +936,7 @@ void CMilitaryManager::ReadConfig()
 			windowCfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "log_only", false);
 			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
 			windowCfg.fullSec = num("full_sec", 20.f, 0.f, 45.f);
-			windowCfg.weight = num("weight", 0.15f, 0.f, 5.f);
+			windowCfg.weight = num("weight", 0.8f, 0.f, 5.f);
 		}
 		const Json::Value& qb = getObject("fire_band");
 		if (!qb.isNull()) {

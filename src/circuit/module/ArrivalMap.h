@@ -50,7 +50,7 @@ public:
 		bool isLogOnly = false;  // work it out and log it, rank as before
 		float delay = 2.f;  // seconds an enemy takes to react, on top of its walk
 		float fullSec = 20.f;  // a window this long is as good as any
-		float weight = 0.15f;  // a target with no window ranks this share of its distance farther
+		float weight = 0.8f;  // a target with no window ranks this share of its distance farther
 	};
 
 	struct SEnemy {

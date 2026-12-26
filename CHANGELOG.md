@@ -24,7 +24,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
   `quota.attack_window`, new, shipped false, missing = false).** For each target, the time between our arrival and the
   moment the enemy threat that can get there matches ours, along both sides' real routes. The shorter it is under
-  `full_sec` (20), the farther the target ranks, by up to `weight` (0.15) of its distance. No target is dropped for it.
+  `full_sec` (20), the farther the target ranks, by up to `weight` (0.8) of its distance. No target is dropped for it.
   Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
   fight had.
 
