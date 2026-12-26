@@ -516,6 +516,12 @@ void CRaidTask::OnUnitIdle(CCircuitUnit* unit)
 	}
 }
 
+bool CRaidTask::IsStintWarned(CCircuitUnit* unit, int frame) const
+{
+	return GetMilitaryMgr()->IsScoutStint(unit) && !IsInSetPiece()
+		&& GetMilitaryMgr()->GetFleeReach()->IsScoutWarned(unit, unit->GetPos(frame), GetSafeThreat());
+}
+
 bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 {
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
@@ -528,13 +534,13 @@ bool CRaidTask::UpdateScoutStints(int frame, bool isInDanger)
 	const bool isIdle = !IsInSetPiece() && (target == nullptr) && (frame >= fleeFrame);
 	for (CCircuitUnit* unit : units) {
 		const int endFrame = militaryMgr->GetScoutStintEnd(unit);
-		if ((endFrame >= 0) && (isInDanger || (isIdle && (frame >= endFrame)))) {
+		if ((endFrame >= 0) && (isInDanger || (isIdle && (frame >= endFrame)) || IsStintWarned(unit, frame))) {
 			leaving.push_back(unit);
 		}
 	}
 	for (CCircuitUnit* unit : leaving) {
 		CScoutTask* task = static_cast<CScoutTask*>(militaryMgr->EnqueueTask(FightType::SCOUT));
-		if (isInDanger) {
+		if (isInDanger || IsStintWarned(unit, frame)) {
 			task->DelayRaidStint();  // its flee runs first: no stint straight back into the danger
 		}
 		manager->AssignTask(unit, task);  // RemoveAssignee ends the stint; the last unit leaving aborts us
@@ -1613,7 +1619,8 @@ bool CRaidTask::PollFlee(int frame)
 	fs.pollFrame = frame;
 	fleeReach->AddPoll();
 	const bool wasDanger = fs.lastDanger;
-	return IsFleeDanger(frame, GetMilitaryMgr()->GetRaidFleeShare()) && !wasDanger;
+	return (IsFleeDanger(frame, GetMilitaryMgr()->GetRaidFleeShare()) && !wasDanger)
+		|| std::any_of(units.begin(), units.end(), [this, frame](CCircuitUnit* unit) { return IsStintWarned(unit, frame); });
 }
 
 float CRaidTask::GetFleeKeepExcl(const CEnemyInfo* enemy, const AIFloat3& ePos, bool isTargetPick) const

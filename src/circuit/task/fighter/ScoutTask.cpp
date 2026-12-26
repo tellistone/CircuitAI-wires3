@@ -900,19 +900,8 @@ void CScoutTask::OnSuddenThreat(const CEnemyInfo* turret, int frame)
 
 bool CScoutTask::IsFleeDanger(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	if (IsInDanger(unit, pos)) {
-		return true;
-	}
-	// The threat map draws an enemy some 200 elmos past its range: less than a second's warning when we close on each
-	// other. One too strong for us that could fire within scout_warn_sec: turn away while we still outrun it
-	const CCircuitDef* cdef = unit->GetCircuitDef();
-	if (cdef->IsAbleToFly()) {
-		return false;
-	}
-	CCircuitAI* circuit = manager->GetCircuit();
-	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
-	return CFleeChasers(circuit, pos, cdef->GetSpeed()).GetFireSec(vel, GetSafeThreat(unit))
-			< circuit->GetMilitaryManager()->GetFleeReach()->GetConfig().scoutWarnSec;
+	return IsInDanger(unit, pos)
+		|| manager->GetCircuit()->GetMilitaryManager()->GetFleeReach()->IsScoutWarned(unit, pos, GetSafeThreat(unit));
 }
 
 void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
@@ -921,8 +910,13 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	CCircuitAI* circuit = manager->GetCircuit();
 	ITravelAction* travelAct = unit->GetTravelAct();
 	const CFleeChasers chasers(circuit, pos, unit->GetCircuitDef()->GetSpeed(), FLEE_HEAD_START);
+	auto isBad = [this](const AIFloat3& p) {  // the way there turned out to run into them
+		return std::any_of(fleeBad.begin(), fleeBad.end(), [&p](const AIFloat3& bad) {
+			return p.SqDistance2D(bad) < SQUARE(CFleeChasers::MIN_RUN);
+		});
+	};
 	// Keep to the run while its end is still good: a new one each time makes the scout weave
-	if (utils::is_valid(fleePos) && travelAct->IsActive()
+	if (utils::is_valid(fleePos) && travelAct->IsActive() && !isBad(fleePos)
 		&& (pos.SqDistance2D(fleePos) >= SQUARE(CFleeChasers::MIN_RUN * 0.5f))
 		&& (GetDangerRatio(unit, fleePos) < 0.5f) && (chasers.GetLead(fleePos) > 0.f))
 	{
@@ -935,12 +929,7 @@ void CScoutTask::Flee(CCircuitUnit* unit, const AIFloat3& pos, int frame)
 	// the enemies in sight (GetLead; past MIN_RUN more makes no difference: the one nearest a refuge, the nearest of our
 	// groups and turrets stronger than the threat here, a haven or our base), on the map (an edge spot is a corner to be
 	// caught in), well clear of the threat (under half the safe level) and a real run away (MIN_RUN); else to the least
-	// dangerous spot around. Not where the way there turned out to run into them (fleeBad)
-	auto isBad = [this](const AIFloat3& p) {
-		return std::any_of(fleeBad.begin(), fleeBad.end(), [&p](const AIFloat3& bad) {
-			return p.SqDistance2D(bad) < SQUARE(CFleeChasers::MIN_RUN);
-		});
-	};
+	// dangerous spot around
 	AIFloat3 dest = circuit->GetMilitaryManager()->GetFleeMex(unit, chasers);
 	if (!utils::is_valid(dest) || isBad(dest)) {
 		const float pursuit = circuit->GetThreatMap()->GetThreatAt(unit, pos);
@@ -1014,6 +1003,7 @@ void CScoutTask::ApplyFleePath(const CQueryPathSingle* query)
 		Flee(unit, pos, frame);
 		return;
 	}
+	fleeBad.clear();
 	ActivatePath(unit, pPath, -1, false);
 	fleePos = pPath->posPath.back();
 }

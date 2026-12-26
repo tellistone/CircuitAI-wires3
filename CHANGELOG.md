@@ -16,7 +16,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   it stands, a scout flees from any enemy too strong for it that could fire at it within `scout_warn_sec` (new, shipped
   and default 1.5), coming straight at it at full speed. It runs to an undefended enemy mex or to the spot with the most
   lead on them, turning round at once; the lead counts a second for its turn, the real route there (another spot is
-  tried when the route runs into them, up to 3 times) and enemies lost from sight in the last 3 seconds.
+  tried when the route runs into them, up to 3 times) and enemies lost from sight in the last 3 seconds. A scout on a
+  raid stint gets the same warning, of enemies too strong for its raid group, and goes back to scouting. The escapes'
+  lead now counts a commander's fitted weapons, a jumper's jump and an enemy standing higher, as the discount does.
   A scout that sees a turret for the first time in its way stops until the turret is on the threat map (a quarter of a
   second) and plans round it; one that is fleeing plans its run again without stopping.
 

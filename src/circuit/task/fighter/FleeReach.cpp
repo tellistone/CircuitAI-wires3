@@ -66,21 +66,23 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 {
 	const int frame = circuit->GetLastFrame();
 	const int memory = (headStart > 0.f) ? static_cast<int>(MEMORY_SEC * FRAMES_PER_SEC) : 0;
+	const CFleeReach* fleeReach = circuit->GetMilitaryManager()->GetFleeReach();
 	for (const auto& kv : circuit->GetEnemyInfos()) {
-		const CEnemyInfo* enemy = kv.second;
+		CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		if ((edef == nullptr) || enemy->IsHidden() || (edef->GetGroundRange() <= 0.f)
-			|| (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(SIGHT)))
+		if ((edef == nullptr) || enemy->IsHidden() || (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(SIGHT))
+			|| (!edef->IsDynamicComm() && (edef->GetGroundRange() <= 0.f)))
 		{
 			continue;
 		}
+		const float read = fleeReach->GetReach(enemy, pos.y);
+		const float reach = (read >= 0.f) ? read : CFleeReach::COMM_RANGE;
 		if (!edef->IsMobile()) {
-			turrets.push_back({enemy->GetPos(), edef->GetGroundRange() + DEFAULT_SLACK, 0.f, enemy->GetThreat()});  // seen once: still there
+			turrets.push_back({enemy->GetPos(), reach + DEFAULT_SLACK, 0.f, enemy->GetThreat()});  // seen once: still there
 		} else if (enemy->IsRecentlySeen(frame, memory)) {
 			const float unseenSec = enemy->IsInRadarOrLOS() ? 0.f
 					: static_cast<float>(frame - enemy->GetData()->GetLastSeen()) / FRAMES_PER_SEC;
-			chasers.push_back({enemy->GetPos(), edef->GetGroundRange() + edef->GetSpeed() * unseenSec, edef->GetSpeed(),
-					enemy->GetThreat()});
+			chasers.push_back({enemy->GetPos(), reach + edef->GetSpeed() * unseenSec, edef->GetSpeed(), enemy->GetThreat()});
 		}
 	}
 }
@@ -131,6 +133,18 @@ float CFleeChasers::GetFireSec(const AIFloat3& vel, float minThreat) const
 		sec = std::min(sec, (dist - c.range) / std::max(closing, 1.f));
 	}
 	return sec;
+}
+
+bool CFleeReach::IsScoutWarned(CCircuitUnit* unit, const AIFloat3& pos, float minThreat) const
+{
+	// The threat map draws an enemy some 200 elmos past its range: less than a second's warning when we close on each
+	// other. Turn away while we still outrun it
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	if (cdef->IsAbleToFly() || cdef->IsRoleMine()) {  // a mobile bomb has to get close
+		return false;
+	}
+	const AIFloat3 vel = unit->GetUnit()->GetVel() * FRAMES_PER_SEC;
+	return CFleeChasers(circuit, pos, cdef->GetSpeed()).GetFireSec(vel, minThreat) < cfg.scoutWarnSec;
 }
 
 bool CFleeReach::IsActive(IFighterTask::FightType type) const

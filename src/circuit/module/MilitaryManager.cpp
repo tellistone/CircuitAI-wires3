@@ -1992,12 +1992,7 @@ void CMilitaryManager::Init()
 		const int offset = circuit->GetSkirmishAIId() % interval;
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateIdle, this), interval, offset + 0);
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFight, this), 1/*interval / 2*/, offset + 1);
-		if (fleeReach->IsOn()  // the log mode changes nothing: no poll
-			&& (fleeReach->IsActive(IFighterTask::FightType::RAID) || fleeReach->IsActive(IFighterTask::FightType::RAID_DEFEND)
-				|| fleeReach->IsActive(IFighterTask::FightType::SCOUT)))
-		{
-			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFleeReach, this), 1, offset + 1);
-		}
+		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateFleeReach, this), 1, offset + 1);
 		if (clusterPlanner->IsEnabled()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateClusters, this), 1, offset + 1);
 		}
@@ -6004,15 +5999,15 @@ void CMilitaryManager::UpdateFleeReach()
 		poll(task);
 	}
 	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
-		if (!fleeReach->IsActive(type)) {
-			continue;
+		if (!fleeReach->IsOn() || !fleeReach->IsActive(type)) {
+			continue;  // the log mode changes nothing: no poll
 		}
 		for (IFighterTask* task : GetTasks(type)) {
 			poll(task);
 		}
 	}
 	// quota.cluster: a cluster's raid group (raid mode) polls as a raid group
-	if (fleeReach->IsActive(IFighterTask::FightType::RAID)) {
+	if (fleeReach->IsOn() && fleeReach->IsActive(IFighterTask::FightType::RAID)) {
 		for (IFighterTask* task : GetTasks(IFighterTask::FightType::CLUSTER)) {
 			if (task->IsClusterRaid()) {
 				poll(task);

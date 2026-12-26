@@ -70,7 +70,7 @@ private:
 };
 
 /*
- * One group's discount (a raid or scout task owns it): the enemies whose threat its danger check leaves out
+ * One group's discount (its raid, raid defence or cluster task owns it): the enemies whose threat its danger check leaves out
  */
 struct SFleeState {
 	struct SExcl {
@@ -117,7 +117,7 @@ public:
 		bool isRaidDefend = true;
 		bool isCluster = true;  // cluster attacks (CClusterAttackTask): their ratio and fall-back test (quota.cluster)
 		float catchRatio = 0.95f;  // only enemies slower than this x our speed are left out
-		int pollFrames = 6;  // a group holding a discount checks its danger this often
+		int pollFrames = 6;  // a scout or a group it covers checks its danger this often
 		float grantSec = 0.2f;  // a new enemy is left out only with this much time to spare
 		float coneSec = 3.f;  // the cone's rays run this long at our speed
 		float coneMinDeg = 90.f;  // a cone at least this wide grants; half of it keeps
@@ -168,6 +168,14 @@ public:
 	// Where an escape from a lapsed discount moves at once: along escapeDir, coneSec at our speed (on the map)
 	springai::AIFloat3 GetEscapePos(const SFleeState& state, const springai::AIFloat3& pos) const;
 
+	// Its firing range at a unit of ours at height y (the height bonus, a ready jump, a commander's fitted weapons);
+	// < 0: unknown (no discount)
+	float GetReach(CEnemyInfo* enemy, float y) const;
+
+	// scout_warn_sec: could an enemy of at least minThreat (more than the scout, or its raid
+	// group on a stint, can take) soon fire at it? Aircraft and mobile bombs: never
+	bool IsScoutWarned(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat) const;
+
 	void AddPoll() { ++cntPolls; }
 	void AddAvoided() { ++cntAvoided; }
 	void Log();  // FLEE_REACH, every 60 s beside RAID
@@ -208,9 +216,6 @@ private:
 
 	SEnemyCache& GetCache(CEnemyInfo* enemy, int frame);
 	float GetEnemySpeed(CEnemyInfo* enemy, SEnemyCache& cache, int frame);
-	// Its firing range at a unit of ours at height y (the height bonus, a ready jump, a commander's fitted weapons);
-	// < 0: unknown (no discount)
-	float GetReach(CEnemyInfo* enemy, float y) const;
 	float GetTurnOmega(CCircuitDef* cdef);
 	const STerrainMapMobileType* GetMobileType(CCircuitDef* cdef) const;
 	// Seconds from the turn it must make: it heads off the line to us, steadily, at speed (TurnCredit)

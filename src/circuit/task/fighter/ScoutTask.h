@@ -122,7 +122,7 @@ private:
 	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
 	static constexpr float FLEE_HEAD_START = 1.f;  // seconds: our turn round and pick-up (CFleeChasers)
 	static constexpr size_t FLEE_TRIES = 3;
-	std::vector<springai::AIFloat3> fleeBad;  // this flee's spots whose route ran into the enemy (up to FLEE_TRIES)
+	std::vector<springai::AIFloat3> fleeBad;  // spots tried for the current run whose route ran into the enemy
 	int pollFrame = -1;  // PollFlee's last check
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
