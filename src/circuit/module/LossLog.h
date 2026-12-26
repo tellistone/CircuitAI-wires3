@@ -21,7 +21,8 @@ class CEnemyInfo;
 /*
  * The LOSSES log (debug_log), every minute: what our army units were doing when they died, and what those that killed
  * something were doing. Army: finished armed mobiles, no builders nor commanders. A retreating unit counts as
- * retreating, by what it did before. Off, nothing is kept
+ * retreating, by what it did before; but one hit to death counts for what it was doing: that hit alone sends it to
+ * retreat just before it dies. Off, nothing is kept
  */
 class CLossLog {
 public:
@@ -66,7 +67,11 @@ private:
 	};
 
 	CCircuitAI* circuit;
-	std::unordered_map<ICoreUnit::Id, Doing> lastDoing;  // at its last sample out of retreat
+	struct SLast {
+		Doing doing = Doing::NONE;  // at its last sample out of retreat
+		bool isRetreat = false;  // at its last sample
+	};
+	std::unordered_map<ICoreUnit::Id, SLast> lasts;
 	SStat stats[2][DOING_COUNT];  // [1]: retreating, by what it did before
 };
 

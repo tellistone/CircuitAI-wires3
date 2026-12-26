@@ -74,27 +74,28 @@ void CLossLog::Sample()
 			continue;
 		}
 		const bool isRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
-		Doing& doing = lastDoing.insert({kv.first, Doing::NONE}).first->second;
+		SLast& last = lasts[kv.first];
+		last.isRetreat = isRetreat;
 		if (!isRetreat) {
-			doing = GetDoing(unit);
+			last.doing = GetDoing(unit);
 		}
-		stats[isRetreat ? 1 : 0][static_cast<int>(doing)].metalSec += unit->GetCircuitDef()->GetCostM()
+		stats[isRetreat ? 1 : 0][static_cast<int>(last.doing)].metalSec += unit->GetCircuitDef()->GetCostM()
 				* SAMPLE_FRAMES / FRAMES_PER_SEC;
 	}
 }
 
 void CLossLog::OnUnitDestroyed(CCircuitUnit* unit, const CEnemyInfo* attacker)
 {
-	auto it = lastDoing.find(unit->GetId());
-	const Doing last = (it != lastDoing.end()) ? it->second : Doing::NONE;
-	if (it != lastDoing.end()) {
-		lastDoing.erase(it);  // ids get reused
+	auto it = lasts.find(unit->GetId());
+	const SLast last = (it != lasts.end()) ? it->second : SLast();
+	if (it != lasts.end()) {
+		lasts.erase(it);  // ids get reused
 	}
 	if (!circuit->IsDebugLog() || !IsArmy(unit) || (unit->GetTask() == nullptr) || unit->GetUnit()->IsBeingBuilt()) {
 		return;
 	}
-	const bool isRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
-	SStat& st = stats[isRetreat ? 1 : 0][static_cast<int>(isRetreat ? last : GetDoing(unit))];
+	const bool isOnRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
+	SStat& st = stats[(isOnRetreat && last.isRetreat) ? 1 : 0][static_cast<int>(isOnRetreat ? last.doing : GetDoing(unit))];
 	const float metal = unit->GetCircuitDef()->GetCostM();
 	st.lost += metal;
 	++st.units;
@@ -124,8 +125,8 @@ void CLossLog::OnEnemyKilled(ICoreUnit::Id attackerId, float metal)
 		stats[0][static_cast<int>(GetDoing(unit))].killed += metal;
 		return;
 	}
-	auto it = lastDoing.find(attackerId);
-	stats[1][static_cast<int>((it != lastDoing.end()) ? it->second : Doing::NONE)].killed += metal;
+	auto it = lasts.find(attackerId);
+	stats[1][static_cast<int>((it != lasts.end()) ? it->second.doing : Doing::NONE)].killed += metal;
 }
 
 void CLossLog::Log()
