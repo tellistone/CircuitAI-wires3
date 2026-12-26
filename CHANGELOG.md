@@ -15,6 +15,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   constructor with a better job nearer may leave one the moment it gets it; that job is dropped at once and the next
   constructor asked, where it used to hold the choke and the budget until it timed out. A commander in hide mode doesn't
   go to the enemy line first.
+  Shipped `turret.enemy_line_reach` 2000 to 1000: of the turrets ordered from further away, few were built.
 
 - **The enemy line caller and the creep pick chokes by `turret.choke_shield` too.** The enemy line caller (and the
   short choke caller at a choke also on the enemy line) took the nearest choke in reach; it now takes the one that
