@@ -12,10 +12,13 @@
 #include "util/math/QuadField.h"
 #include "util/Defines.h"
 
+#include "AIFloat3.h"
+
 #include <memory>
 #include <array>
 #include <map>
 #include <unordered_set>
+#include <vector>
 
 namespace springai {
 	class AIFloat3;
@@ -33,6 +36,7 @@ class CChokeMap;
 class CDefenceMatrix;
 class CPathFinder;
 class CFactoryData;
+class CStrategyGrid;
 struct STerrainMapArea;
 
 class CAllyTeam {
@@ -129,6 +133,26 @@ public:
 		}
 	}
 
+	/*
+	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their units
+	 * as no one's value; for allies with a higher AI id, their groups at their objective from their arrival and their
+	 * clusters as answered), and the strategic grids, one per movement type for the whole ally team
+	 */
+	struct SStrategyCommit {
+		springai::AIFloat3 pos;  // the objective
+		int arriveFrame;
+		float strength;
+	};
+	struct SStrategyBoard {
+		int frame = -1;  // when it was posted
+		std::vector<SStrategyCommit> commits;
+		std::vector<springai::AIFloat3> covered;  // the value clusters its commitments cover, reach or strike
+		std::unordered_set<ICoreUnit::Id> unitIds;  // the units of its committed groups
+	};
+	void SetStrategyBoard(int aiId, SStrategyBoard&& board) { strategyBoards[aiId] = std::move(board); }
+	const std::map<int, SStrategyBoard>& GetStrategyBoards() const { return strategyBoards; }
+	std::map<int, std::shared_ptr<const CStrategyGrid>>& GetStrategyGrids() { return strategyGrids; }
+
 	// Escalation: a terraunit has been seen this game by any of our CircuitAIs (terraform stays on the map)
 	bool IsTerraSeen() const { return isTerraSeen; }
 	void SetTerraSeen() { isTerraSeen = true; }
@@ -159,6 +183,8 @@ private:
 	};
 	std::array<SEscClaim, ESC_KINDS> escClaims;
 	bool isTerraSeen = false;
+	std::map<int, SStrategyBoard> strategyBoards;  // by skirmish AI id
+	std::map<int, std::shared_ptr<const CStrategyGrid>> strategyGrids;  // by movement type
 
 	std::map<int, SClusterTeam> occupants;  // Cluster owner on start. clusterId: SClusterTeam
 	// FIXME: DEBUG

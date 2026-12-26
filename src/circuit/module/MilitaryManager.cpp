@@ -12,6 +12,7 @@
 #include "module/AttackBalance.h"
 #include "module/Protect.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
 #include "module/RaidDefence.h"
 #include "task/fighter/FleeReach.h"
 #include "module/BuilderManager.h"
@@ -441,6 +442,19 @@ float CMilitaryManager::ReadDensityMult(CCircuitAI* circuit, const Json::Value& 
 	return mult;
 }
 
+float CMilitaryManager::ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def)
+{
+	if (value.isNumeric()) {
+		return value.asFloat();
+	}
+	std::vector<std::pair<float, float>> curve;
+	ReadCurve(circuit, value, key, "density", curve);
+	const float density = GetMapDensity(circuit);
+	const float num = utils::eval_curve(curve, density, def);
+	circuit->DLOG("DENSITY: %s = %.3f (map player density %.2f)", key.c_str(), num, density);
+	return num;
+}
+
 float CMilitaryManager::ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec)
 {
 	if (value.isNumeric()) {
@@ -647,7 +661,7 @@ void CMilitaryManager::ReadConfig()
 		isRaiderSpot = readSpot("raider_spot", raiderSpot);
 	}
 	const Json::Value& qraid = quotas["raid"];
-	raid.min = qraid.get((unsigned)0, 3.f).asFloat();
+	raid.min = ReadDensityNum(circuit, qraid.get((unsigned)0, 3.f), "quota.raid[0]", 3.f);
 	raid.avg = qraid.get((unsigned)1, 5.f).asFloat();
 	minAttackers = quotas.get("attack", 8.f).asFloat();
 	const Json::Value& qfleeShare = quotas.get("raid_flee_share", 0.5f);
@@ -705,6 +719,11 @@ void CMilitaryManager::ReadConfig()
 		circuit->LOG("CONFIG %s: quota.scout_to_raid must be true or false, it is off", cfgName.c_str());
 	}
 	isScoutToRaid = qscoutRaid.isBool() && qscoutRaid.asBool();
+	const Json::Value& qfleeMex = quotas.get("flee_to_mex", false);
+	if (!qfleeMex.isBool()) {
+		circuit->LOG("CONFIG %s: quota.flee_to_mex must be true or false, it is off", cfgName.c_str());
+	}
+	isFleeToMex = qfleeMex.isBool() && qfleeMex.asBool();
 	auto readRaiderRule = [&](const char* key) {
 		const Json::Value& value = quotas.get(key, false);
 		if (!value.isBool()) {
@@ -883,6 +902,52 @@ void CMilitaryManager::ReadConfig()
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
 	}
 	{
+		// quota.strategy: {enable, log_only, ally_share, label, interval_sec, cap, horizon_sec, delay_sec, peak_radius,
+		// choke_bonus, cover_weight, strike_weight, switch_margin, min_commit_sec, travel_add_sec, max_peaks} (CStrategy).
+		// Keys as quota.set_piece's. It judges with attack_balance's lines, so it stays off while the balance is off
+		const Json::Value& q = quotas["strategy"];
+		if (!q.isNull() && !q.isObject()) {
+			circuit->LOG("CONFIG %s: quota.strategy must be an object, it is off", cfgName.c_str());
+		}
+		CStrategy::SConfig cfg;  // off
+		if (q.isObject()) {
+			auto num = [&](const char* key, float def, float lo, float hi) {
+				return ReadQuotaNum(circuit, cfgName, "strategy", q, key, def, lo, hi);
+			};
+			auto flag = [&](const char* key, bool def) {
+				return ReadQuotaFlag(circuit, cfgName, "strategy", q, key, def);
+			};
+			cfg.isEnabled = flag("enable", false);
+			cfg.isLogOnly = flag("log_only", true);
+			cfg.isAllyShare = flag("ally_share", true);
+			cfg.isLabel = flag("label", true);
+			cfg.intervalFrames = static_cast<int>(num("interval_sec", 2.f, 1.f, 30.f) * FRAMES_PER_SEC);
+			cfg.cap = num("cap", 1000.f, 0.f, 10000.f);  // 0: uncapped
+			cfg.horizon = num("horizon_sec", 30.f, 5.f, 120.f);
+			cfg.delay = num("delay_sec", 5.f, 0.f, 60.f);
+			cfg.peakRadius = num("peak_radius", 400.f, 128.f, 2000.f);
+			cfg.chokeBonus = num("choke_bonus", 0.5f, 0.f, 5.f);
+			const Json::Value& curve = q["cover_weight"];
+			if (!curve.isNull()) {
+				std::vector<std::pair<float, float>> points;
+				ReadCurve(curve, "quota.strategy.cover_weight", "army ratio", points);
+				if (!points.empty()) {
+					cfg.coverCurve = points;
+				}
+			}
+			cfg.strikeWeight = num("strike_weight", 8.f, 0.f, 20.f);
+			cfg.switchMargin = num("switch_margin", 1.25f, 1.f, 5.f);
+			cfg.minCommitFrames = static_cast<int>(num("min_commit_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
+			cfg.travelAdd = num("travel_add_sec", 10.f, 0.f, 120.f);
+			cfg.maxPeaks = static_cast<int>(num("max_peaks", 24.f, 1.f, 200.f));
+			if (cfg.isEnabled && !attackBalance->IsOn()) {
+				circuit->LOG("CONFIG %s: quota.strategy needs quota.attack_balance (its lines), it is off", cfgName.c_str());
+				cfg.isEnabled = false;
+			}
+		}
+		strategy = std::make_unique<CStrategy>(circuit, cfg);
+	}
+	{
 		// quota.raid_defence (CRaidDefence): see behaviour.json. Missing (or not an object): off; keys as quota.protect's
 		const Json::Value& q = quotas["raid_defence"];
 		if (!q.isNull() && !q.isObject()) {
@@ -944,7 +1009,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.maxFrames = frames("max_sec", cfg.maxFrames, 0.f, 7200.f);
 			cfg.margin = num("margin", cfg.margin, 0.5f, 5.f);
 			cfg.maxShare = num("max_share", cfg.maxShare, 0.f, 1.f);
-			cfg.minShare = num("min_share", cfg.minShare, 0.f, 1.f);
+			cfg.minShare = utils::clamp(ReadDensityNum(circuit, q["min_share"], "raid_defence.min_share", cfg.minShare), 0.f, 1.f);
 			cfg.riotCut = num("riot_cut", cfg.riotCut, 0.f, 1.f);
 			cfg.riotCalmFrames = frames("riot_release_sec", cfg.riotCalmFrames, 0.f, 600.f);
 			cfg.riotCalmRaiders = num("riot_release_raiders", cfg.riotCalmRaiders, 0.f, 50.f);
@@ -1092,6 +1157,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.releaseSec = num("release_sec", cfg.releaseSec, 0.f, 10.f);
 			cfg.isDraw = flag("draw", cfg.isDraw);
 			cfg.isOneSquad = flag("one_squad", cfg.isOneSquad);
+			cfg.isScoutHome = flag("scouts_home", cfg.isScoutHome);
 			cfg.maxRadius = num("max_radius", cfg.maxRadius, 200.f, 5000.f);
 			cfg.nearRange = num("near_range", cfg.nearRange, 100.f, 3000.f);
 			// A word from a list; anything else: the default, with a CONFIG line
@@ -1121,9 +1187,10 @@ void CMilitaryManager::ReadConfig()
 			cfg.fallBack = static_cast<FallBack>(word("fall_back", {"group", "release", "raid"},
 					static_cast<int>(cfg.fallBack)));
 			circuit->DLOG("CLUSTER config: enable %i, join %.1f s, keep %.1f s, engage %.2f, keep %.2f, horizon %.0f s,"
-					" release %.1f s, draw %i, one_squad %i, max_radius %.0f, near_range %.0f, flee_check %s, fall_back %s",
+					" release %.1f s, draw %i, one_squad %i, scouts_home %i, max_radius %.0f, near_range %.0f, flee_check %s, fall_back %s",
 					cfg.isEnabled, cfg.joinSec, cfg.keepSec, cfg.engage, cfg.keep, cfg.horizonSec, cfg.releaseSec,
-					cfg.isDraw, cfg.isOneSquad, cfg.maxRadius, cfg.nearRange, CClusterPlanner::FleeCheckName(cfg.fleeCheck),
+					cfg.isDraw, cfg.isOneSquad, cfg.isScoutHome, cfg.maxRadius, cfg.nearRange,
+					CClusterPlanner::FleeCheckName(cfg.fleeCheck),
 					CClusterPlanner::FallBackName(cfg.fallBack));
 		}
 		clusterPlanner = std::make_unique<CClusterPlanner>(circuit, cfg);
@@ -1765,8 +1832,8 @@ void CMilitaryManager::ReadConfig()
 	tb.mexLoss = std::max(budget.get("mex_loss", tb.mexLoss).asFloat(), 0.f);
 	tb.balance = std::max(budget.get("start", tb.balance).asFloat(), 0.f);
 	tb.waitFrames = int(std::max(budget.get("wait_sec", tb.waitFrames / FRAMES_PER_SEC).asFloat(), 0.f) * FRAMES_PER_SEC);
-	tb.sinceFrame = int(ReadMapSeconds(circuit, budget["since"], "porcupine.budget.since", tb.sinceFrame / FRAMES_PER_SEC)
-			* FRAMES_PER_SEC);
+	tb.sinceFrame = int(std::max(ReadDensityNum(circuit, budget["since"], "porcupine.budget.since",
+			tb.sinceFrame / FRAMES_PER_SEC), 0.f) * FRAMES_PER_SEC);
 	// Missing or [] = x1
 	std::vector<std::pair<float, float>> budgetMap;
 	ReadCurve(budget["map"], "porcupine.budget.map", "map area per player", budgetMap);
@@ -2020,6 +2087,13 @@ void CMilitaryManager::Init()
 		}
 		if (attackBalance->IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAttackBalance::Log, attackBalance.get()), FRAMES_PER_SEC * 60, offset + 4);
+		}
+		// quota.strategy: off the busy frames, after the protect and set piece took their groups this second
+		if (strategy->IsEnabled()) {
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::UpdateStrategy, this),
+					strategy->GetInterval(), offset + 19);
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CStrategy::Log, strategy.get()), FRAMES_PER_SEC * 60, offset + 5);
+			scheduler->RunOnRelease(std::make_shared<CGameTask>(&CStrategy::ClearLabels, strategy.get()));
 		}
 
 		scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::Watchdog, this),
@@ -2284,6 +2358,7 @@ void CMilitaryManager::SetDormant(IFighterTask* task)
 	OnRallyTaskEnd(raidRally, task);
 	protect->OnTaskEnd(task);
 	setPiece->OnTaskEnd(task);
+	strategy->OnTaskEnd(task);
 }
 
 void CMilitaryManager::WakeDormant(IFighterTask* task)
@@ -2555,6 +2630,12 @@ void CMilitaryManager::UpdateProtect()
 	protect->Update();
 }
 
+void CMilitaryManager::UpdateStrategy()
+{
+	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
+	strategy->Update();
+}
+
 void CMilitaryManager::UpdateSetPiece()
 {
 	SCOPED_TIME(circuit, __PRETTY_FUNCTION__);
@@ -2783,6 +2864,7 @@ void CMilitaryManager::DequeueTask(IUnitTask* task, bool done)
 			OnRallyTaskEnd(raidRally, taskF);
 			protect->OnTaskEnd(taskF);  // its address may be reused by a new task before the next update
 			setPiece->OnTaskEnd(taskF);
+			strategy->OnTaskEnd(taskF);
 			if (taskF->GetFightType() == IFighterTask::FightType::GUARD) {
 				// A guard slot can abort itself (builder gone): drop its builder entry so nothing points at a dead task
 				for (auto it = guardTasks.begin(); it != guardTasks.end();) {
@@ -4029,6 +4111,11 @@ bool CMilitaryManager::IsRaider(const CCircuitDef* cdef) const
 	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(RAIDER);
 }
 
+bool CMilitaryManager::IsScout(const CCircuitDef* cdef) const
+{
+	return circuit->GetBindedRole(cdef->GetMainRole()) == ROLE_TYPE(SCOUT);
+}
+
 bool CMilitaryManager::IsScouting(const CCircuitUnit* unit) const
 {
 	// On a scout task, or on a raid stint (CScoutTask: no safe route to its spot), which comes back to scouting
@@ -4072,8 +4159,7 @@ unsigned int CMilitaryManager::GetRaiderCount() const
 bool CMilitaryManager::IsQuotaScout(const CCircuitDef* cdef) const
 {
 	// Same main role -> fight type mapping as DefaultMakeTask: scout and mine roles scout on their own
-	const CCircuitDef::RoleT role = circuit->GetBindedRole(cdef->GetMainRole());
-	return cdef->IsRoleScout() && (role != ROLE_TYPE(SCOUT)) && (role != ROLE_TYPE(MINE));
+	return cdef->IsRoleScout() && !IsScout(cdef) && (circuit->GetBindedRole(cdef->GetMainRole()) != ROLE_TYPE(MINE));
 }
 
 bool CMilitaryManager::IsScoutSlotFree(const CCircuitDef* cdef) const
@@ -4434,6 +4520,43 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 		if (!cdef->IsMobile() && cdef->IsAttacker() && cdef->HasAntiLand() && !u->GetUnit()->IsBeingBuilt()) {
 			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
 			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
+		}
+	}
+	return best;
+}
+
+AIFloat3 CMilitaryManager::GetFleeMex(CCircuitUnit* unit, float speed, const AIFloat3& run) const
+{
+	AIFloat3 best = -RgtVector;
+	if (!isFleeToMex) {
+		return best;
+	}
+	const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
+	CThreatMap* threatMap = circuit->GetThreatMap();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	const CFleeChasers chasers(circuit, pos, speed);
+	float minSqDist = std::numeric_limits<float>::max();
+	for (const auto& kv : circuit->GetEnemyInfos()) {
+		const CEnemyInfo* enemy = kv.second;
+		const CCircuitDef* edef = enemy->GetCircuitDef();
+		if ((edef == nullptr) || !edef->IsMex() || enemy->IsHidden()) {
+			continue;
+		}
+		const AIFloat3& ePos = enemy->GetPos();
+		const float sqDist = pos.SqDistance2D(ePos);
+		const bool isRun = utils::is_valid(run) && (ePos.SqDistance2D(run) < SQUARE(SQUARE_SIZE * 16));
+		if ((sqDist < SQUARE(CFleeChasers::MIN_RUN * (isRun ? 0.5f : 1.f))) || (!isRun && (sqDist >= minSqDist))
+			|| (threatMap->GetThreatAt(unit, ePos) > THREAT_MIN) || (chasers.GetLead(ePos) <= 0.f))
+		{
+			continue;
+		}
+		const AIFloat3 p = terrainMgr->GetMovePosition(unit->GetArea(), ePos);
+		if (utils::is_valid(p) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			if (isRun) {
+				return p;
+			}
+			minSqDist = sqDist;
+			best = p;
 		}
 	}
 	return best;

@@ -8,6 +8,7 @@
 #include "terrain/ChokeOverlay.h"
 #include "terrain/ChokeMap.h"
 #include "module/ChokeDefence.h"
+#include "module/StrategyGrid.h"
 #include "module/Frontline.h"
 #include "module/MilitaryManager.h"
 #include "module/SensorPlanner.h"
@@ -51,7 +52,7 @@ using namespace springai;
 namespace {
 
 const char* LAYER_NAMES[] = {"chokes", "pockets", "lines", "ranks", "traffic", "spots", "radar", "regions", "sides",
-		"turrets"};
+		"turrets", "grid"};
 
 AIColor ColourOf(int colour)
 {
@@ -82,6 +83,7 @@ CChokeOverlay::CChokeOverlay(CChokeMap* chokeMap)
 		, drawnVersion(-1)
 		, drawnFrame(-1)
 		, commandFrame(-1)
+		, drawnGrid(nullptr)
 		, isWidgetDrawn(false)
 		, isGridSent(false)
 		, isWidgetHinted(false)
@@ -162,7 +164,9 @@ void CChokeOverlay::Update()
 			|| (layer == Layer::RADAR) || (layer == Layer::TURRETS) || (layer == Layer::SIDES);
 	const int liveFrames = (layer == Layer::SIDES) ? SIDES_FRAMES : LIVE_FRAMES;
 	const int frame = circuit->GetLastFrame();
-	if ((drawnVersion != chokeMap->GetVersion()) || (isLive && (frame >= drawnFrame + liveFrames))) {
+	if ((drawnVersion != chokeMap->GetVersion()) || (isLive && (frame >= drawnFrame + liveFrames))
+		|| ((layer == Layer::GRID) && (GetShownGrid() != drawnGrid)))
+	{
 		Draw();
 	}
 }
@@ -471,6 +475,7 @@ void CChokeOverlay::Draw()
 		case Layer::REGIONS: DrawRegions(graph); break;
 		case Layer::SIDES: DrawSides(); break;
 		case Layer::TURRETS: DrawTurrets(); break;
+		case Layer::GRID: DrawGrid(); break;
 		default: break;
 	}
 }
@@ -798,6 +803,63 @@ void CChokeOverlay::GetChokeEnds(const CRegionGraph& graph, const CRegionGraph::
 	}
 	outA = AIFloat3(mask.CentreX(a), 0.f, mask.CentreZ(a));
 	outB = AIFloat3(mask.CentreX(b), 0.f, mask.CentreZ(b));
+}
+
+/*
+ * quota.strategy's grid (CStrategyGrid): a red line on the border of two neighbouring cells that both have nodes but no
+ * link (a cliff or wall between them), an orange cross on each node of a cell split in parts (either side of an edge)
+ */
+void CChokeOverlay::DrawGrid()
+{
+	drawnGrid = GetShownGrid();
+	if (drawnGrid == nullptr) {
+		return;  // the controller builds a grid for its groups' movement types
+	}
+	const CStrategyGrid& grid = *drawnGrid;
+	const float size = grid.GetCellSize();
+	for (int cz = 0; cz < grid.GetCellZSize(); ++cz) {
+		for (int cx = 0; cx < grid.GetCellXSize(); ++cx) {
+			const int cell = cz * grid.GetCellXSize() + cx;
+			const int begin = grid.GetCellBegin(cell), end = grid.GetCellBegin(cell + 1);
+			for (int n = begin; (end - begin > 1) && (n < end); ++n) {
+				AddCross(grid.GetNode(n).pos, Colour::ORANGE, 24.f);
+			}
+			// The cell to the right and the one below
+			for (int side = 0; (side < 2) && (begin < end); ++side) {
+				const int nx = cx + 1 - side, nz = cz + side;
+				if ((nx >= grid.GetCellXSize()) || (nz >= grid.GetCellZSize())) {
+					continue;
+				}
+				const int ncell = nz * grid.GetCellXSize() + nx;
+				if (grid.GetCellBegin(ncell) == grid.GetCellBegin(ncell + 1)) {
+					continue;  // impassable: the terrain shows it
+				}
+				bool isLinked = false;
+				for (int n = begin; (n < end) && !isLinked; ++n) {
+					for (int e = grid.GetNode(n).edgeBegin; (e < grid.GetNode(n).edgeEnd) && !isLinked; ++e) {
+						isLinked = (grid.GetNode(grid.GetEdge(e).to).cell == ncell);
+					}
+				}
+				if (!isLinked) {
+					const float x = (cx + 1) * size, z = (cz + 1) * size;  // the shared border's far end
+					AddLine(OnGround(side ? cx * size : x, side ? z : cz * size), OnGround(x, z), Colour::RED, 12.f);
+				}
+			}
+		}
+	}
+}
+
+const CStrategyGrid* CChokeOverlay::GetShownGrid() const
+{
+	const auto& grids = circuit->GetAllyTeam()->GetStrategyGrids();
+	if (grids.empty()) {
+		return nullptr;
+	}
+	if (typeClass < 0) {
+		return grids.begin()->second.get();
+	}
+	auto it = grids.find(chokeMap->GetMoveClasses()[typeClass].mobileId);
+	return (it != grids.end()) ? it->second.get() : nullptr;
 }
 
 void CChokeOverlay::AddLine(const AIFloat3& from, const AIFloat3& to, Colour colour, float width)

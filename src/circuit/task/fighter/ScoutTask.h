@@ -95,7 +95,7 @@ private:
 	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
-	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: stop, wait
+	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
 
 	std::unordered_map<ICoreUnit::Id, int> badTargets;
 	std::unordered_map<ICoreUnit::Id, int> heldTargets;  // HoldTarget: skipped by FindTarget until the frame
@@ -108,9 +108,10 @@ private:
 
 	static constexpr int FLEE_CLEAR_FRAMES = FRAMES_PER_SEC * 2;  // out of danger this long ends the flee
 	static constexpr float FRONT_ARRIVE_DIST = 200.f;  // last-resort front spot: not one we already stand at
-	static constexpr int EXPLORE_HOLD_FRAMES = FRAMES_PER_SEC * 3;  // boxed in: wait this long before looking again
+	static constexpr int EXPLORE_HOLD_FRAMES = FRAMES_PER_SEC * 3;  // boxed in: this long at most before looking again
 	int fleeUntil = -1;  // fleeing until this frame (pushed on while in danger); -1: not fleeing
 	int lastFleeFrame = -1;  // last flee path request
+	springai::AIFloat3 fleePos = -RgtVector;  // where the current run ends
 	int holdUntil = -1;  // HoldScout: no new scouting pick until this frame
 	static constexpr int RAID_STINT_FRAMES = FRAMES_PER_SEC * 10;  // a raid stint lasts at least this long
 	static constexpr int RAID_DELAY_FRAMES = FRAMES_PER_SEC * 5;  // DelayRaidStint

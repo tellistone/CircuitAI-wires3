@@ -115,7 +115,8 @@ bool CRaidDefendTask::IsTargetAllowed(const CEnemyInfo* enemy, bool isZone, bool
 
 bool CRaidDefendTask::IsPreferredTarget(const CEnemyInfo* enemy, const CCircuitDef* edef, bool isTurretMode) const
 {
-	return CRaidTask::IsPreferredTarget(enemy, edef, isTurretMode)
+	// Not a building with the raid_target attribute (a mex): it draws raids, and would draw a defender off the raid
+	return ((isTurretMode || edef->IsMobile()) && CRaidTask::IsPreferredTarget(enemy, edef, isTurretMode))
 			|| GetMilitaryMgr()->GetRaidDefence()->IsRecentAttacker(enemy->GetId(), manager->GetCircuit()->GetLastFrame());
 }
 
@@ -170,8 +171,8 @@ AIFloat3 CRaidDefendTask::GetFleeHaven() const
 {
 	// The nearest fire sack nearer than the raid's haven with no more threat there (not past the raid), and not one it
 	// stands in (Flee: no escape there); else the raid's haven
-	const AIFloat3 haven = CRaidTask::GetFleeHaven();
 	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
+	const AIFloat3 haven = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
 	const float havenThreat = GetTaskThreatAt(leader, haven);
 	static F3Vec sacks;  // NOTE: micro-opt
 	sacks.clear();

@@ -255,6 +255,9 @@ void CRaidTask::Start(CCircuitUnit* unit)
 void CRaidTask::Update()
 {
 	++updCount;
+	if (leader == nullptr) {
+		return;  // dormant (all units on loan to a cluster, quota.cluster): nothing to merge, flee or attack with
+	}
 
 	/*
 	 * Merge tasks if possible
@@ -696,7 +699,7 @@ bool CRaidTask::FindTarget()
 			continue;
 		}
 		// The near-base doubling (sqCheckSpeed) is not for a runner that outranges us
-		if (IsRunningAway(enemy, pos, sqCheckSpeed, sqOutrangeSpeed, highestRange)) {
+		if (IsRunningAway(enemy, pos, sqCheckSpeed, sqOutrangeSpeed, highestRange, cdef->IsAttrNoChase())) {
 			continue;
 		}
 
@@ -1488,12 +1491,22 @@ void CRaidTask::UpdateTurretFire(const AIFloat3& pos, const CEnemyInfo* prevTarg
 
 AIFloat3 CRaidTask::GetFleeHaven() const
 {
-	const AIFloat3& pos = leader->GetPos(manager->GetCircuit()->GetLastFrame());
-	return GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	const int frame = manager->GetCircuit()->GetLastFrame();
+	const AIFloat3& pos = leader->GetPos(frame);
+	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	if (pos.SqDistance2D(refuge) < SQUARE(FLEE_HOME_DIST)) {
+		return refuge;  // beside it already: stand there (Flee)
+	}
+	const AIFloat3 run = (frame < fleeFrame + FRAMES_PER_SEC) ? fleeDest : AIFloat3(-RgtVector);  // as wasFleeing in Flee
+	const AIFloat3 mexPos = GetMilitaryMgr()->GetFleeMex(leader, lowestSpeed, run);
+	return utils::is_valid(mexPos) ? mexPos : refuge;  // the best run is the next raid
 }
 
 bool CRaidTask::Flee(int frame)
 {
+	if (leader == nullptr) {
+		return false;  // no units left (the last ones left in this update): GetFleeHaven reads the leader
+	}
 	CCircuitAI* circuit = manager->GetCircuit();
 	const AIFloat3 dest = GetFleeHaven();
 	if (leader->GetPos(frame).SqDistance2D(dest) < SQUARE(FLEE_HOME_DIST)) {

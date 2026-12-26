@@ -20,6 +20,92 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   anchor, and a mex steps `creep_step` x the longest land range of the `turret.light` defs available. With porc and
   preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
   counts the anchors (turrets, mexes).
+- **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
+  false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
+  with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't
+  affected. Shipped off: in games against ZKGBAI it did not help: scouts kept out of clusters died alone instead.
+
+- **More constructors on maps with a lot of ground per player (economy.json `buildpower`, shipped
+  [[72, 1.3], [96, 1.6]], was 1.3).** The build power wanted per metal income can be a [[map player density, ratio], ...]
+  curve (density as `density_curve` in response.json reads it), linear between points and flat beyond the ends; a plain
+  number still works. Logged as `DENSITY: economy.buildpower`, and the ratio in use is in the `BUILDERS` line. The easy
+  and previous configs keep 1.25. At 1.6 on Comet Catcher Redux 1v1 against ZKGBAI: 28 mexes at minute 15 (20 at 1.3), a
+  third more total value, 14 wins of 40 (7 of 31). A curve that rises from density 6 cost army on the usual 1v1 maps
+  (density 32 to 72), so they keep 1.3.
+
+- **A fleeing scout makes a real run away, and a scout never stands still unless it fires.** It runs to a clear spot at
+  least 500 elmos off (250 before) that no armed ground enemy in sight can have in range before the scout gets there,
+  on the side of its refuge when there is such a spot, and keeps to that run while its end stays good. It used to hop to
+  the nearest clear spot, pick another every second, and could run past its chaser toward a refuge behind it. At the end
+  of its run it scouts on at once (up to 2 s of waiting before), and with nowhere safe to scout it circles between safe
+  spots nearby instead of stopping.
+
+- **Scouts and raid groups flee to the next raid (behaviour.json `quota.flee_to_mex`, new, shipped true, default false).**
+  The first choice of a flee is the nearest known enemy mex at least 500 elmos away with no threat on it, that no enemy
+  in sight can cover before we get there. A raid group keeps to that mex while it stays good. With none, they run to a
+  friendly group, turret or haven as before; a raid group already beside its refuge stays there. Raid defence groups
+  keep their own refuges.
+
+- **Fast units get enough waypoints.** A move order holds 3 s of travel (4 waypoints for a Dart, 3 for a Glaive), at least 2
+  as before: orders go out every 1 to 2 s, so a fast unit could run out.
+
+- **Raid groups go for mexes first (behaviour.json `staticmex` has the `raid_target` attribute).** The nearest
+  constructor, commander, wind, radar or, now, mex in sight wins over the most dangerous enemy there. A mex has no weapon,
+  so it came last. Raid defence groups don't: they prefer mobile targets and whoever attacked us, not buildings. On Comet
+  Catcher Redux 1v1 our raiders and scouts killed 6.5 mexes by minute 10 and ZKGBAI's 13.4.
+
+- **Smaller first raid groups on maps with a lot of ground per player (behaviour.json `quota.raid`, first number shipped
+  [[50, 5.0], [96, 2.5]], was 5.0).** The power raiders gather at base before they leave, while we have no raid group, can
+  be a [[map player density, power], ...] curve, as `buildpower`; a plain number still works. Raiders are also counted for
+  `raider_per_mex` by the mexes a group of this power can reach. Logged as `DENSITY: quota.raid[0]`.
+
+- **Planned turrets wait on maps with a lot of ground per player, and the turrets-to-army brake starts sooner
+  (build_chain.json `porcupine.budget`).** `since` is now a number or a [[map player density, seconds], ...] curve, as
+  `buildpower` (a curve was over map size before), shipped [[70, 0], [96, 480]], was 0. The turret account fills meanwhile
+  and towers near an enemy don't wait. `army_since` is 300, was 400, on every map. Logged as
+  `DENSITY: porcupine.budget.since`.
+
+- **Half the preventive towers on maps with a lot of ground per player (build_chain.json `porcupine.prevent_density`,
+  shipped [[70, 1.0], [96, 0.5]], was off).** They are free of the turret account, so `budget.since` doesn't hold them:
+  about 600 metal of them were ordered before 5:00 in a Comet Catcher Redux 1v1, over half of our early turret metal.
+
+- **One more factory for the same income (economy.json `factory_income` 50, was 40).** The minimum is now 1 + floor(metal income /
+  50), was floor(metal income / 40): the second factory comes at 50 metal income (80 before), the third at 100 (120).
+  It reads our own income, no longer times ecoFactor, so allies don't bring factories forward.
+
+- **A shortage of energy no longer brings the first fusion forward.** Short of energy, the AI counted full metal income
+  not only for how many energy jobs it may queue but also for whether a generator is quick to build, so it ordered a
+  fusion from 40 metal income (63 at minute 5 when energy was fine), and no solar or wind until it was done. The build
+  time test now keeps the time-scaled income: a shortage needs twice the income a fusion needs otherwise.
+
+- **Winds no longer block solars.** On land a wind may only stand near our base (`energy.base_only`), but it's tried before
+  a solar, so a constructor farther out, or with no gap in the grid close by, was given no energy job at all, even in a
+  shortage. A wind with no site is now passed over for a solar. And a constructor with no place for a solar where
+  it stands (e.g. under threat) no longer gets a fusion that is still slow to build, while solars have room.
+
+- **At least 30 solars allowed on land maps (economy.json `energy.land.energysolar` [30, 40], was [20, 40]).** The limit is
+  picked at random in that range each game.
+
+- **More builders on a fusion or singularity while energy is short (economy.json `builder_jobs.big_energy` 4, new, missing
+  = 1 = off).** Such a job ranks as HIGH and as if it stood that many times nearer, so builders between jobs go there
+  first. Our first fusion took about 58 s on Comet Catcher Redux 1v1, and no other energy is planned meanwhile.
+
+- **`raid_defence.min_share` can follow map player density (behaviour.json, shipped a plain 0.2 as before).** It takes a
+  [[map player density, share], ...] curve, as `buildpower`. Above `max_share` the pickets win: the reserve never goes
+  below them. Logged as `DENSITY: raid_defence.min_share`. A share of 0.5 on Comet Catcher Redux 1v1 was no better: 9 wins
+  of 40 against ZKGBAI, 7 of 31 at 0.2.
+
+- **More constructors in the opening on maps with a lot of ground per player (economy.json
+  `buildpower_spots.per_builder`, shipped [[64, 7], [96, 3]], was 7).** A factory makes one next while safe open mex spots
+  outnumber that many times our builders; now a number or a [[map player density, spots], ...] curve, as `buildpower`.
+  Logged as `DENSITY: economy.buildpower_spots.per_builder`. At 2 or 3 on the usual 1v1 maps (density 32 to 72) we had 60
+  to 110 metal less army at minute 2, and ZKGBAI made 300 to 400 more metal by minute 6. At 2, with `enemy_sec` 15, on
+  Comet Catcher Redux 1v1 against ZKGBAI: 15.7 mexes claimed by minute 5 (13.4 before) and 13% more total value, no
+  change in wins (7 of 31 against 14 of 57).
+
+- **Ground counts as safe again 15 s after the last enemy was seen, was 30 (behaviour.json `guard.summon.enemy_sec`).**
+  It decides which free mex spots ask for more constructors (`buildpower_spots`), when a builder calls an escort and
+  whether it holds its jump for an escape.
 
 - **Porc mode can stay off on crowded maps, and the preventive tower chance can follow map player density
   (build_chain.json `porcupine.porc_mode_min_density`, new, shipped 13, default 0 = never; `porcupine.prevent_density`,
@@ -1028,6 +1114,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **A squad with no units left can't read its missing leader in a raid group's update, escape or merge check.** A
+  raid group whose units are all on loan to a cluster waits dormant, with no leader. The fight update skips dormant
+  groups, and since #325 the update stops when scout stints take its last units. Guards now cover the rest of that
+  path anyway: `CRaidTask::Update` returns at once with no leader, `CRaidTask::Flee` gives up, and
+  `ISquadTask::CheckMergeTask` finds no merge. The crash they guard against (`CRaidTask::GetFleeHaven` reading a null
+  leader) hit 2 of 200 benchmark games on 0369f9e4, before #325.
+
 - **A big static (`builder_jobs.big_assist`) is no longer started a second time beside its own half-built frame.**
   - A constructor could be taken off a Singularity or fusion job in the frame it placed it: by the turret picker, an
     escort, a retreat, going idle. The engine still made the nanoframe, which then matched no job, so it was
@@ -1235,6 +1328,57 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Added
 
+- **A strategic controller picks where ground attack groups go when nothing is near them (`quota.strategy`, new;
+  shipped `"enable": true, "log_only": false`, missing = off; needs `attack_balance`).** Every 2 s it races travel
+  times on a coarse grid (128-elmo nodes per movement type, cliffs and chokes kept, threat as a route price) to find
+  where groups cover our assets or catch the enemy's, then recruits just enough groups to each objective to win there:
+  - **Value:** our side is everything no controller on our team moves (ours and allies'), plus the free mex spots on
+    our held ground at a mex's cost; the enemy's is every unit and building. A mex of either side also counts a
+    minute of its spot's income, as raid defence counts it. Each side is grouped within 800 elmos by metal; a cluster
+    stands at its member nearest its metal-weighted centre, so a strike on a moving army doesn't jump across it. Enemy
+    blobs are their armed ground mobiles per movement type, with threat-weighted speed and range. Out of sight, enemy
+    mobiles fade by `enemy_half_life`; buildings stay in full, as the balance counts them. Enemies raid defence or set
+    piece answer are left out. Each group's map reads its own threat layer (amphibious or surface, squad or plain, as
+    its own checks do) and stops at 60 s of walking.
+  - **Objectives:** the peaks of a race map (each node scores the value of our clusters it covers, by the share of their
+    threat a group from it beats there, x `cover_weight` on the army ratio (0.5 at even armies), x up to 1 +
+    `choke_bonus` on the traffic field's approach, plus the enemy value it reaches first), and a strike on every enemy
+    cluster, worth its metal x `strike_weight` (8: the gain is per second of walking, and a strike's walk is about 4x a
+    position's).
+  - **Hold test:** attack_balance's force model and lines over arrivals: turrets and aircraft from the start, allies
+    and our turrets in range at 0.75, each blob from its arrival + `delay_sec` (5) weighted by max(0, 1 - t / 30 s),
+    each recruit in full from its arrival; the enemy must stay under the line from the first recruit's arrival on.
+  - **Recruitment:** greedy: for each objective, the nearest free groups that pass the spot check (pick allowance, avoid
+    zones, our ground only while the group's own targets are, the objective it holds with the current target's margins
+    on ground and threat, not where its own route was just refused) until they hold it, leaving out the groups that
+    would lose there before any other could come to help; the best value / sum of (travel + 10 s) is committed, the
+    clusters it answers are taken: ours a position covers, and a strike's own. An enemy cluster a position only reaches
+    counts for no other position, but may still be struck (the group there fights only within the cap). An objective
+    none hold is closed for the cycle. Held objectives use the keep line and gain x1.25; commitments last 10 s unless
+    the keep line or the spot check fails. A strike within 800 elmos of last cycle's is the same one (a cluster's centre
+    jumps as units join or leave), and so is a peak within `peak_radius` of a held position. Fleeing groups are left
+    where they are.
+  - **Groups:** a group holding an objective searches targets only within `cap` (1000; current target to 1.25x, contact
+    always), walks to its objective with nothing to attack and stands there (its route kept while a strike's objective
+    drifts under 10% of the way, as a route to a group is), and joins only a group holding the same one or the attack
+    rally's host; groups with none (new production too) may join it and take its objective. Groups with none keep
+    today's behaviour otherwise, and those under the `quota.attack` floor never get one: they reinforce an army.
+    Protect, set piece, the attack rally, cluster loans and the group's own balance flag come first. Allied CircuitAIs
+    share their commitments: the one with the lowest AI id plans as if alone, and each other plans around those before
+    it (each cycle reads the boards of the cycle before, so two AIs reading each other would drop and retake a shared
+    cluster together).
+  - **Logs (debug_log):** `STRATEGY` lines for every commitment, switch and drop with its hold margin, groups their
+    balance flagged after committing, a cycle summary with each stage's time and the groups on positions and on strikes,
+    and a minute summary with the group-cycles spent defending (a position worth more for what it covers of
+    ours) and attacking (a strike, or a position worth more for what it reaches of theirs); peaks and objectives are
+    labelled on the map. The `THREAT` minute line gives the threat map's wait on the work queue, behind the controller's
+    jobs among others. With `log_only` it logs what it would do and gives no objective, so groups behave as before.
+  - **Cost:** a movement type's grid is rebuilt only when a terraform changes where it can go (its areas), not on
+    every crater. Nothing past the group list is gathered while no group is free and nothing is committed. Target maps
+    are built only from clusters that count (none from ours no enemy blob reaches).
+  - **Overlay:** `choke_overlay grid` draws the controller's grid: red where two neighbouring cells have no link,
+    orange crosses on the nodes of split cells.
+
 - **Raiders and scouts stop fleeing from enemies that can't reach them in time (`quota.flee_reach`, new; shipped
   `"mode": "on"`, missing = off).** The threat map draws a mobile enemy's threat a little past its range in every
   direction, so raid, raid defence and scout groups fled from enemies that were walking away, slow, stuck behind a
@@ -1242,9 +1386,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   group's nearest unit is at least the group's reaction time (+ `grant_sec`, 0.2 s, for an enemy not already left
   out, so the answer doesn't flip each check):
   - **Time to fire:** the distance less its range (its height above us, a jumper's jump whether ready or not, and a
-    commander's fitted weapons included), 32 elmos (+64 on radar only), its speed over the last staleness of its position (0.2 s), and our own
-    closing speed over a check's gap plus our turn radius (both doubled for hovers), over its speed. Speeds read in
-    LOS: a slow never counts below 1 x, a commander's module speed counts.
+    commander's fitted weapons included), 32 elmos (+64 on radar only), its speed over the last staleness of its
+    position (0.2 s), and our own closing speed over a check's gap plus our turn radius (both doubled for hovers), over
+    its speed. Speeds read in LOS: a slow never counts below 1 x, a commander's module speed counts.
   - **Reaction time:** the gap between checks (`poll_frames`, 6, while the group holds a discount: the military
     manager polls raid, raid defence and scout groups holding one, and they flee at once when their danger turns on)
     and the time the group's slowest turner needs to turn round.

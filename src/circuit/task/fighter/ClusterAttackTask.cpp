@@ -528,6 +528,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 		const float keep = (enemy == target) ? PICK_KEEP : 1.f;
 		float hit = 0.f;
 		float hitSpeed = 0.f;
+		float hitNoChase = 0.f;  // the "no_chase" units' part of hit
 		bool isContact = false;
 		for (const SPickFighter& f : fighters) {
 			const CCircuitDef* cdef = f.unit->GetCircuitDef();
@@ -540,6 +541,7 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 			}
 			hit += f.power;
 			hitSpeed += f.power * cdef->GetSpeed();
+			hitNoChase += cdef->IsAttrNoChase() ? f.power : 0.f;
 			// The current target stays in contact out to PICK_KEEP x (the attack group's TARGET_KEEP): an enemy at the
 			// edge doesn't flip the pick by turns
 			isContact = isContact
@@ -560,7 +562,8 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 		// draw the cluster after it. In contact it is shot at as it goes
 		const float chaseSpeed = hitSpeed / hit;
 		if (!isContact && IsRunningAway(enemy, centre, SQUARE(chaseSpeed * CHASE_SPEED_MOD / FRAMES_PER_SEC),
-				SQUARE(chaseSpeed * OUTRANGE_CHASE_SPEED_MOD / FRAMES_PER_SEC), groundRange))
+				SQUARE(chaseSpeed * OUTRANGE_CHASE_SPEED_MOD / FRAMES_PER_SEC), groundRange,
+				hitNoChase * 2.f > hit))
 		{
 			continue;
 		}

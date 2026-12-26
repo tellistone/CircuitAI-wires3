@@ -34,6 +34,29 @@ class CFootprintGrid;
 struct STerrainMapMobileType;
 
 /*
+ * The mobile enemies in sight around a runner at pos that can fire at ground units, each heading for wherever it runs
+ */
+class CFleeChasers {
+public:
+	CFleeChasers(CCircuitAI* circuit, const springai::AIFloat3& pos, float speed);
+
+	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
+	// How far short of us the nearest weapon range is on a run to p, MIN_RUN into it (so never past a chaser on the way
+	// to a far p) and at its end, whichever is less (elmos; below 0: they get us)
+	float GetLead(const springai::AIFloat3& p) const;
+
+private:
+	struct SChaser {
+		springai::AIFloat3 pos;
+		float range;
+		float pace;  // its speed over ours
+	};
+	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
+	std::vector<SChaser> chasers;
+	springai::AIFloat3 pos;
+};
+
+/*
  * One group's discount (a raid or scout task owns it): the enemies whose threat its danger check leaves out
  */
 struct SFleeState {

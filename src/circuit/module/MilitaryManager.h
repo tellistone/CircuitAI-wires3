@@ -50,6 +50,7 @@ class CProtect;
 class CRaidDefence;
 class CFleeReach;
 class CSetPiece;
+class CStrategy;
 class CClusterPlanner;
 class CFrontline;
 class CTurretPicker;
@@ -76,7 +77,7 @@ public:
 			std::vector<std::pair<float, float>>& curve);
 	// Seconds for this map: a number, or [[<map size>, <seconds>], ...] (linear between points, flat beyond the ends),
 	// map size = sqrt(width x height) in 512-elmo map units (8x8 = 8); missing = defSec. economy.mex_escort,
-	// economy.opening.time, porcupine.budget.since
+	// economy.opening.time
 	static float ReadMapSeconds(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float defSec);
 	// Map player density = map area / 2 / allied team size, sides in map units (512 elmos, the 16x16 players quote):
 	// 16x16 1v1 = 128, 8x8 5v5 = 6.4. x of response.<role>.density_curve and factory.json income_tier_density
@@ -84,6 +85,9 @@ public:
 	// [[density, mult], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = 1, logged when set.
 	// response.<role>.density_curve, factory.json income_tier_density and factory.<fac>.density_curve
 	static float ReadDensityMult(CCircuitAI* circuit, const Json::Value& value, const std::string& key);
+	// A number, or [[density, number], ...] at GetMapDensity (linear between points, flat beyond the ends); missing = def.
+	// economy.buildpower, economy.buildpower_spots.per_builder, porcupine.budget.since, quota.raid[0], raid_defence.min_share
+	static float ReadDensityNum(CCircuitAI* circuit, const Json::Value& value, const std::string& key, float def);
 	void Release();
 
 	virtual int UnitCreated(CCircuitUnit* unit, CCircuitUnit* builder) override;
@@ -312,6 +316,12 @@ public:
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
 	// nearer than the closest haven (FactoryManager); else that haven, else our base
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
+	// quota.flee_to_mex: where a fleeing scout or raid group (its slowest unit's speed) runs before any refuge: the nearest
+	// known enemy mex, not the one it is at, with no threat on it, that it can move to and that no enemy in sight can
+	// cover first (CFleeChasers). run: where the current run ends; that mex is kept down to half MIN_RUN, so a run never
+	// turns between two mexes. None: -RgtVector
+	springai::AIFloat3 GetFleeMex(CCircuitUnit* unit, float speed,
+			const springai::AIFloat3& run = -RgtVector) const;
 	void FillFrontPos(CCircuitUnit* unit, F3Vec& outPositions);
 	// Defence points of every metal cluster we hold (queued or finished, not on enemy ground) the unit can reach
 	void FillFriendlyClusterPos(CCircuitUnit* unit, F3Vec& outPositions);
@@ -489,6 +499,7 @@ public:
 	unsigned int GetMinRaiders(const CCircuitDef* cdef) const { return raiderQuota.Get(cdef->GetMobileId()); }
 	bool IsRaiderQuotaOn() const { return raiderQuota.IsOn(); }
 	bool IsRaider(const CCircuitDef* cdef) const;
+	bool IsScout(const CCircuitDef* cdef) const;  // main role scout: not a raider that scouts too (attribute "scout")
 	unsigned int GetRaiderCount() const;  // raider units in the army not scouting (factory tasks are counted by the caller)
 	// Base towers (build_chain.json "base") once due, and the hub towers HoldHubTower holds: an account turret waits
 	// until the turret account (porcupine.budget) covers it, asking it to save, for budget.wait_sec at most, then
@@ -617,6 +628,9 @@ public:
 	bool IsFightNear(const CCircuitDef* cdef, const springai::AIFloat3& pos) const;
 	// quota.set_piece: one planned attack by every group in reach on an enemy force on our ground (CSetPiece)
 	CSetPiece* GetSetPiece() const { return setPiece.get(); }
+	// quota.strategy: objectives for ground attack groups with nothing within its cap (CStrategy)
+	CStrategy* GetStrategy() const { return strategy.get(); }
+	float GetEnemyHalfLife() const { return enemyHalfLife; }  // quota.enemy_half_life, frames; 0 = no fading
 	// quota.cluster: units near enemies fight as one, whatever squads they belong to (CClusterPlanner)
 	CClusterPlanner* GetClusterPlanner() const { return clusterPlanner.get(); }
 	// quota.joint_spots: the units being re-spotted in an Attack pass get their firing spots by one joint assignment
@@ -797,6 +811,7 @@ private:
 	void UpdateAhStats();  // every second (NoteAh)
 	void LogAhStats();
 	void UpdateProtect();  // quota.protect, once a second
+	void UpdateStrategy();  // quota.strategy, every interval_sec
 	void UpdateRaidDefence();  // quota.raid_defence, once a second
 	void UpdateSetPiece();  // quota.set_piece, once a second
 	void UpdateAttackRally();  // quota.attack_merge.rally, once a second
@@ -1066,6 +1081,7 @@ private:
 	float attackKeepThreat;  // quota.attack_keep_threat
 	bool isRaidAttackFactor;  // quota.raid_attack_factor
 	bool isScoutToRaid = false;  // quota.scout_to_raid
+	bool isFleeToMex = false;  // quota.flee_to_mex
 	bool isRaidHomeRaiders = false;  // quota.raid_home_raiders
 	bool isRaidSkipHomeRaiders = false;  // quota.raid_skip_home_raiders
 	float raidClearWay = 0.f;  // quota.raid_clear_way, elmos; 0 = off
@@ -1096,6 +1112,7 @@ private:
 	std::unique_ptr<CRaidDefence> raidDefence;  // quota.raid_defence
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
+	std::unique_ptr<CStrategy> strategy;  // quota.strategy
 	std::unique_ptr<CClusterPlanner> clusterPlanner;  // quota.cluster
 	std::set<IFighterTask*> dormantTasks;  // SetDormant: off fightTasks
 	bool isJointSpots = true;  // quota.joint_spots

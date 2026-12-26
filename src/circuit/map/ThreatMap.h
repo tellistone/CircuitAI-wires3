@@ -12,6 +12,7 @@
 #include "unit/enemy/EnemyUnit.h"
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -254,6 +255,10 @@ private:
 	float updateMsSum = 0.f;
 	float updateMsMax = 0.f;
 	int updateNum = 0;
+	// Its wait on the work queue, behind other modules' jobs (quota.strategy's among them): EnqueueUpdate to Update
+	std::chrono::steady_clock::time_point enqueueTime;
+	float waitMsSum = 0.f;
+	float waitMsMax = 0.f;
 	void LogStats();
 
 	// A static that covers (PrepareCover): its cell, cover power and range in cells

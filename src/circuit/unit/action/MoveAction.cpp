@@ -85,7 +85,7 @@ void CMoveAction::Update(CCircuitAI* circuit)
 		}
 		unit->CmdWantedSpeed(stepSpeed);
 
-		for (int i = 2; (step < pathMaxIndex) && (i < 3); ++i) {
+		for (int i = 2; (step < pathMaxIndex) && (i <= queueSteps); ++i) {
 			step = std::min(step + increment, pathMaxIndex);
 			unit->CmdMoveTo(GetStepPos(circuit, step, pathMaxIndex), options, lastFrame + FRAMES_PER_SEC * 60 * i);
 		}

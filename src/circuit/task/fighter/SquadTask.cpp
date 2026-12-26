@@ -328,6 +328,9 @@ bool ISquadTask::IsMergeSafe() const
 
 ISquadTask* ISquadTask::CheckMergeTask()
 {
+	if (leader == nullptr) {
+		return nullptr;  // dormant (units on loan to a cluster) or emptied: nothing to merge
+	}
 	const ISquadTask* task = nullptr;
 
 	CCircuitAI* circuit = manager->GetCircuit();
@@ -903,8 +906,15 @@ void ISquadTask::Scoot(CCircuitUnit* unit, SScoot* scoot, int frame, float margi
 }
 
 bool ISquadTask::IsRunningAway(CEnemyInfo* enemy, const AIFloat3& pos, float sqSpeed, float sqOutrangeSpeed,
-		float ourRange)
+		float ourRange, bool isNoChase)
 {
+	CCircuitDef* edef = enemy->GetCircuitDef();
+	if (isNoChase && (edef != nullptr) && edef->IsEnemyRoleAny(CCircuitDef::RoleMask::RAIDER | CCircuitDef::RoleMask::SCOUT)
+		&& (pos.SqDistance2D(enemy->GetPos()) > SQUARE(ourRange)))
+	{
+		sqSpeed *= SQUARE(NO_CHASE_SPEED_MOD);
+		sqOutrangeSpeed = std::min(sqOutrangeSpeed, sqSpeed);
+	}
 	// A jumper in flight by its walk (GetGroundSpeed): it lands and walks on, so a jump away is no run
 	const AIFloat3& eVel = enemy->GetVel();
 	const float sqVel = SQUARE(enemy->GetGroundSpeed());
@@ -914,7 +924,6 @@ bool ISquadTask::IsRunningAway(CEnemyInfo* enemy, const AIFloat3& pos, float sqS
 	if (sqVel >= sqSpeed) {
 		return true;
 	}
-	CCircuitDef* edef = enemy->GetCircuitDef();
 	float eRange;
 	return (edef != nullptr) && !edef->IsEnemyRoleAny(OUTRANGE_CHASED_ROLES) && IsGroundDangerDef(edef, false, eRange)
 		&& (eRange > ourRange * OUTRANGE_MOD);

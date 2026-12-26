@@ -104,6 +104,8 @@ struct STerrainMapMobileType {
 	std::vector<STerrainMapArea> area;  // Each MoveType has it's own MapArea list
 	STerrainMapArea* areaLargest;  // Largest area usable by this type, otherwise = 0
 
+	int areaVersion = 0;  // bumped each time its areas are rebuilt (a terraform changed where it can go)
+
 	float maxSlope;      // = MoveData*->maxSlope
 	float maxElevation;  // = -ud->minWaterDepth
 	float minElevation;  // = -MoveData*->depth

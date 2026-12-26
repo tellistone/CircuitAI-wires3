@@ -19,7 +19,7 @@
 			"energysingu": [6],
 			"energyfusion": [3, 6],
 			"energygeo": [3, 6],  // also capped by free vents; skipped (doesn't block cheaper energy) when none is free
-			"energysolar": [20, 40],
+			"energysolar": [30, 40],
 			"energywind": [20]
 		},
 		"water": {
@@ -91,11 +91,13 @@
 	// Scales metal income as the AI perceives it: ecoFactor = (allies alive - 1) x eps_step + 1, so eps_step 0 = own
 	// income, 1 = x allied team size. A number, or [[<seconds>, <eps_step>], ...] over game time, linear between points
 	// and clamped at the ends (more points for an S-curve). Everything that reads income x ecoFactor follows it, except
-	// constructor counts (buildpower ratio, and a constructor's factory tier weight) and build_sec, on raw income
+	// constructor counts (buildpower ratio, and a constructor's factory tier weight), factory_income and build_sec, on raw income
 	"eps_step": [[0, 0.34], [1200, 1.0]],
 
-	// Mobile buildpower to metal income ratio
-	"buildpower": 1.3,
+	// Constructors: mobile build power wanted per metal income (the lower of metal and energy income). A number, or
+	// [[<map player density>, <ratio>], ...] (density as density_curve in response.json: 16x16 1v1 = 128, 8x8 5v5 = 6.4),
+	// linear between points and flat beyond the ends
+	"buildpower": [[72, 1.3], [96, 1.6]],
 
         "buildpower_reclaim": {"ratio": 0.4, "since": 400},
         "buildpower_army": {"ratio": 0.225, "since": 400},
@@ -230,7 +232,9 @@
 	// big_assist: a static costing this much metal or more is never started twice at once, builders help the one under
 	// way (0 = off); an ally's frame of it counts within big_assist_ally elmos of our base (0 = never; at any range for a
 	// type with the behaviour.json attribute "big_assist_any"), and our builders help it at HIGH priority
-	"big_assist": 1000, "big_assist_ally": 1500},
+	// big_energy: while energy is short, a generator of that cost (a fusion, a singularity) ranks as HIGH and this many
+	// times nearer than it is, so builders between jobs go to finish it. Missing or 1 = off
+	"big_assist": 1000, "big_assist_ally": 1500, "big_energy": 4},
 
         // Mex board, in the opening (false = off): builders are matched to spots by arrival (job left + walk, scored as
         // mex_front, within its nearest clusters), one spot each; a walker keeps its spot until it fails its own test
@@ -247,8 +251,9 @@
 
 	// In the opening, a factory makes a constructor next while open mex spots on safe ground outnumber <per_builder> x
 	// our builders (the commander one of them), up to <max> builders; not before our first combat unit is finished, nor
-	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder 0 = off
-	"buildpower_spots": {"per_builder": 7, "max": 30},
+	// while the known enemy army is over 1.5x ours, nor after two constructors died within a minute. per_builder: a
+	// number, or [[<map player density>, <spots>], ...] as buildpower; 0 = off
+	"buildpower_spots": {"per_builder": [[64, 7], [96, 3]], "max": 30},
 
 	// Construction order delay in seconds, -1 to disable
 	// [[<start_delay>, <start_time>], [<end_delay>, <end_time>]]
@@ -257,8 +262,9 @@
 	// New factory switch interval, in seconds (each new factory resets timer, switch event is also based on eco + caretakers)
 	// switch = random(<min_interval>..<max_interval>)
 	"switch": [520, 780],
-	// Minimum factory count: at least floor(<metal income without reclaim> x ecoFactor / factory_income); 0 = off
-	"factory_income": 40,
+	// Minimum factory count: at least 1 + floor(<own metal income without reclaim> / factory_income), so at 50 the second
+	// comes at 50, the third at 100, whatever the number of allies; 0 = off
+	"factory_income": 50,
 
 	"terra": "terraunit",
 	"airpad": "staticrearm",

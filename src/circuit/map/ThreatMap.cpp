@@ -187,6 +187,7 @@ void CThreatMap::EnqueueUpdate()
 	CCircuitAI* circuit = manager->GetCircuit();
 	areaData = circuit->GetTerrainManager()->GetAreaData();
 	drawFrame = circuit->GetLastFrame();
+	enqueueTime = std::chrono::steady_clock::now();
 
 	circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>(&CThreatMap::Update, this),
 											 std::make_shared<CGameTask>(&CThreatMap::Apply, this));
@@ -970,6 +971,9 @@ void CThreatMap::FinishLayers(SThreatData& threatData)
 void CThreatMap::Update()
 {
 	const auto startTime = std::chrono::steady_clock::now();
+	const float waitMs = std::chrono::duration<float, std::milli>(startTime - enqueueTime).count();
+	waitMsSum += waitMs;
+	waitMsMax = std::max(waitMsMax, waitMs);
 	Prepare(*GetNextThreatData());
 	raidModCount = 0;
 
@@ -1033,20 +1037,23 @@ void CThreatMap::LogStats()
 		}
 	}
 	const float avgMs = (updateNum > 0) ? updateMsSum / updateNum : 0.f;
+	const float avgWaitMs = (updateNum > 0) ? waitMsSum / updateNum : 0.f;
 	if (gapIdx >= 0) {
 		const AIFloat3 gapPos = XZToPos(gapIdx % width, gapIdx / width);
 		circuit->DLOG("THREAT raid view: %i of %i enemies have a raid multiplier; biggest gap at (%.0f, %.0f):"
-				" surface %.2f, raid %.2f | update %.2f ms avg, %.2f ms max (%i updates)",
-				raidModCount, hostileCount, gapPos.x, gapPos.z, surfThreat[gapIdx] - THREAT_BASE,
-				raidSurf[gapIdx] - THREAT_BASE, avgMs, updateMsMax, updateNum);
+				" surface %.2f, raid %.2f | update %.2f ms avg, %.2f ms max (%i updates); queue wait %.2f ms avg,"
+				" %.2f ms max", raidModCount, hostileCount, gapPos.x, gapPos.z, surfThreat[gapIdx] - THREAT_BASE,
+				raidSurf[gapIdx] - THREAT_BASE, avgMs, updateMsMax, updateNum, avgWaitMs, waitMsMax);
 	} else {
 		circuit->DLOG("THREAT raid view: %i of %i enemies have a raid multiplier; same as surface"
-				" | update %.2f ms avg, %.2f ms max (%i updates)",
-				raidModCount, hostileCount, avgMs, updateMsMax, updateNum);
+				" | update %.2f ms avg, %.2f ms max (%i updates); queue wait %.2f ms avg, %.2f ms max",
+				raidModCount, hostileCount, avgMs, updateMsMax, updateNum, avgWaitMs, waitMsMax);
 	}
 	updateMsSum = 0.f;
 	updateMsMax = 0.f;
 	updateNum = 0;
+	waitMsSum = 0.f;
+	waitMsMax = 0.f;
 }
 
 void CThreatMap::SwapBuffers()
