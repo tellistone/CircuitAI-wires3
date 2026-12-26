@@ -81,17 +81,10 @@ inline SMatch FindMatch(const std::vector<SEvent>& events, float enemy0, float o
 	return m;
 }
 
-// How long the fight should take: fightSec for an even one, less for an easier one (a quarter at least)
-inline float GetFightTime(float fightSec, float enemy, float ours)
+// How much farther a target ranks by its window: 1 from fullSec on, up to 1 + weight with none
+inline float GetWindowFactor(float window, float fullSec, float weight)
 {
-	const float share = (ours > 0.f) ? enemy / ours : 1.f;
-	return fightSec * std::min(std::max(share, 0.25f), 1.f);
-}
-
-// Is the window longer than the fight
-inline bool HasTime(float window, float fightTime)
-{
-	return window > fightTime;
+	return (fullSec <= 0.f) ? 1.f : 1.f + weight * std::max(1.f - std::max(window, 0.f) / fullSec, 0.f);
 }
 
 } // namespace arrival

@@ -95,7 +95,7 @@ static constexpr float BALANCE_BASE_CORE = 0.5f;
 // Candidates the balance checks per decision (plus the own spot); past it the rest are skipped unchecked: at least
 // MAX_TARGET_GOALS + 1 of the nearest failed, the ground ahead is the enemy's
 static constexpr int MAX_BALANCE_CHECKS = 32;
-// quota.attack_window: the targets whose window is worked out, best ranked first; the rest are let through
+// quota.attack_window: the targets whose window is worked out, best ranked first; the rest rank as if they had none
 static constexpr int MAX_WINDOW_CHECKS = 32;
 // A candidate is skipped while the line from the leader to its F passes this near a holding avoid zone's spot
 static constexpr float AVOID_ZONE_RADIUS = 600.f;
@@ -2443,6 +2443,7 @@ bool CAttackTask::FindTarget()
 		bool isInRange;  // IsInLeaderRange, or in contact: engaged at once, no route
 		int coverSource;  // the cover log: passed its own spot or approach line only with cover, by source (-1: not)
 		bool isZone;  // quota.protect: a zone enemy while committed (CProtect::IsZoneEnemy)
+		float window = -1.f;  // quota.attack_window: seconds until a match, 0 if not known; < 0: not judged
 	};
 	static std::vector<SCandidate> candidates;  // NOTE: micro-opt
 	// quota.attack_own_ground_time: early on, a target we'd walk to must be on our ground (in the loop).
@@ -2570,12 +2571,51 @@ bool CAttackTask::FindTarget()
 	};
 	std::sort(candidates.begin(), candidates.end(), isBefore);
 	const bool isBalanceOn = IsBalanceOn();
-	// quota.attack_window: which targets become goals at all (in the loop). Not in the ranking: the route goes to
-	// whichever goal it reaches first, so a target merely ranked farther is still attacked
+	// quota.attack_window: arrival breaks the tie between similarly near targets. The key's distance (near-base scale,
+	// target_dist_mod, bonuses) grows by up to weight (a share of it) as the window falls short of full_sec: how long
+	// we'd have there from our arrival until enemies that match us can fire. No target is dropped for it. The same targets
+	// as the force balance judges: not in contact, nor by our base core, nor in a committed fight. One with no route
+	// known, or past the first MAX_WINDOW_CHECKS, counts as one with no window: it never gains on those worked out
 	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
-	int windowChecks = 0;
-	int windowSkips = 0;
+	if (arrivalMap != nullptr) {
+		const ICoreUnit::Id firstId = candidates.front().enemy->GetId();
+		static std::vector<float> plainKeys;  // NOTE: micro-opt
+		plainKeys.clear();
+		int judged = 0, shorts = 0;
+		float firstWindow = -1.f;  // the nearest one's; < 0: not judged
+		for (SCandidate& c : candidates) {
+			plainKeys.push_back(c.key);
+			if (c.isContact || c.isZone || IsInBaseCore(c.rangePos)) {
+				continue;
+			}
+			float window = 0.f;
+			if (judged < MAX_WINDOW_CHECKS) {
+				const bool isHeld = (c.enemy->GetId() == heldTargetId);
+				const AIFloat3 F = (isHeld && hasPlanned) ? plannedCell : GetFirePos(c.rangePos, frame);
+				const CArrivalMap::SWindow w = GetWindow(*arrivalMap, F, isHeld, frame);
+				if (w.IsKnown()) {
+					window = w.window;
+				}
+				++judged;
+				shorts += (window < windowCfg.fullSec) ? 1 : 0;
+				if (c.enemy->GetId() == firstId) {
+					firstWindow = window;
+				}
+			}
+			c.window = window;
+			c.key *= SQUARE(arrival::GetWindowFactor(window, windowCfg.fullSec, windowCfg.weight));
+		}
+		const SCandidate& first = *std::min_element(candidates.begin(), candidates.end(), isBefore);
+		GetBalance()->NoteWindowPick(judged, shorts, first.enemy->GetId() != firstId, firstWindow, first.window);
+		if (windowCfg.isLogOnly) {
+			for (size_t i = 0; i < candidates.size(); ++i) {
+				candidates[i].key = plainKeys[i];
+			}
+		} else {
+			std::sort(candidates.begin(), candidates.end(), isBefore);
+		}
+	}
 	routeGoals.clear();
 	const SCandidate* best = nullptr;
 	const SCandidate* prev = nullptr;  // the current target, if still a candidate
@@ -2670,18 +2710,6 @@ bool CAttackTask::FindTarget()
 			} else {
 				isBalancePass = true;
 			}
-			// quota.attack_window: left out if enemies that match us get there before the fight there should be over.
-			// No route known to it yet: let through
-			if ((arrivalMap != nullptr) && (windowChecks < MAX_WINDOW_CHECKS)) {
-				++windowChecks;
-				const CArrivalMap::SWindow w = GetWindow(*arrivalMap, firePos, id == heldTargetId, frame);
-				if (w.IsKnown() && !arrival::HasTime(w.window, arrival::GetFightTime(windowCfg.fightSec, w.enemy, w.ours))) {
-					++windowSkips;
-					if (!windowCfg.isLogOnly) {
-						continue;
-					}
-				}
-			}
 		} else {
 			isBalancePass = true;
 		}
@@ -2739,9 +2767,6 @@ bool CAttackTask::FindTarget()
 
 	if (isBalanceSkip && !isBalancePass) {
 		NoteBlocked(frame);  // quota.attack_balance: blocked time (log-only: what would have been)
-	}
-	if (arrivalMap != nullptr) {
-		GetBalance()->NoteWindowPick(windowChecks, windowSkips, (best == nullptr) && (windowSkips > 0), HasObjective());
 	}
 	if (best == nullptr) {
 		ClearScaleAnchor();  // no fight accepted: no near-base discount

@@ -906,7 +906,7 @@ void CMilitaryManager::ReadConfig()
 	}
 	{
 		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, log_only, delay_sec,
-		// fight_sec, floor, skip} (CArrivalMap) and quota.fire_band: {on, margin_sec, outranged, own_threat}
+		// full_sec, weight} (CArrivalMap) and quota.fire_band: {on, margin_sec, outranged, own_threat}
 		// (IFighterTask::GetFireBand). Missing (or not an object): off; keys as quota.set_piece's. The strategic
 		// controller makes the map, and the window reads it
 		auto getObject = [&](const char* key) -> const Json::Value& {
@@ -935,7 +935,8 @@ void CMilitaryManager::ReadConfig()
 			windowCfg.isOn = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "on", false);
 			windowCfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "log_only", false);
 			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
-			windowCfg.fightSec = num("fight_sec", 10.f, 0.f, 60.f);
+			windowCfg.fullSec = num("full_sec", 20.f, 0.f, 45.f);
+			windowCfg.weight = num("weight", 0.15f, 0.f, 1.f);
 		}
 		const Json::Value& qb = getObject("fire_band");
 		if (!qb.isNull()) {

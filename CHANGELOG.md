@@ -21,14 +21,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   enemy gets to before them, they don't retreat to such ground while there is another place, and with nothing to attack
   they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each minute (debug_log).
 
-- **Attack groups leave out targets where the enemy's help arrives before the fight is over (behaviour.json
-  `quota.attack_window`, new, shipped false, missing = false).** For each target that passed the other checks, the time
-  between our arrival and the moment the enemy threat that can get there matches ours, along both sides' real routes. A
-  target with too little time for the fight isn't one of the up to 16 the group's route may go to. Needs
-  `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the fight had.
+- **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
+  `quota.attack_window`, new, shipped false, missing = false).** For each target, the time between our arrival and the
+  moment the enemy threat that can get there matches ours, along both sides' real routes. The shorter it is under
+  `full_sec` (20), the farther the target ranks, by up to `weight` (0.15) of its distance. No target is dropped for it.
+  Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
+  fight had.
 
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
-  without them (the window then only ranked targets).
+  without them (the window then at most doubled a target's distance).
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and

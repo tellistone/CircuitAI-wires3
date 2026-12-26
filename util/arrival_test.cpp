@@ -95,9 +95,10 @@ static void TestWindow()
 	Check(arrival::FindMatch({}, 0.f, 0.f, 3.f, 1.25f).time == arrival::NEVER, "no enemy at all");
 	Check(Near(arrival::FindMatch({}, 5.f, 4.f, 3.f, 1.25f).time, 3.f), "turrets match us from the start");
 
-	Check(Near(arrival::GetFightTime(10.f, 20.f, 15.f), 10.f) && Near(arrival::GetFightTime(10.f, 0.f, 15.f), 2.5f), "fight time");
-	Check(!arrival::HasTime(0.f, 0.f) && !arrival::HasTime(8.f, 10.f) && arrival::HasTime(8.f, 2.5f)
-			&& arrival::HasTime(arrival::NEVER, 10.f), "time for the fight");
+	Check(Near(arrival::GetWindowFactor(0.f, 20.f, 0.15f), 1.15f) && Near(arrival::GetWindowFactor(10.f, 20.f, 0.15f), 1.075f)
+			&& (arrival::GetWindowFactor(25.f, 20.f, 0.15f) == 1.f)
+			&& (arrival::GetWindowFactor(arrival::NEVER, 20.f, 0.15f) == 1.f)
+			&& (arrival::GetWindowFactor(0.f, 0.f, 0.15f) == 1.f), "window factor");
 
 	// Against a brute-force sweep at every event time
 	std::mt19937 rng(7);
