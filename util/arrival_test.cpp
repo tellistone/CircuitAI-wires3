@@ -51,6 +51,13 @@ static void TestBand()
 	// The gap is under the margin: the far edge
 	b = get(600.f, 460.f, 90.f, true);
 	Check((b.kind == Case::NARROW) && Near(b.ring, 0.95f) && Near(b.min, 0.85f) && Near(b.max, 1.f), "narrow", b.ring);
+	// Its reach is past the usual line: no closer than that, and still under the ring
+	b = get(600.f, 540.f, 60.f, true);
+	Check((b.kind == Case::NARROW) && Near(b.min, 0.9f), "narrow, long reach", b.min);
+	b = get(600.f, 569.f, 60.f, true);
+	Check((b.kind == Case::NARROW) && Near(b.min, 0.94f), "narrow, capped line", b.min);
+	b = get(1000.f, 868.f, 0.f, false);
+	Check((b.kind == Case::CLEAR) && Near(b.min, 0.868f), "clear, long range", b.min);
 	// Outranged by a mobile one, a turret, and by little
 	b = get(400.f, 600.f, 60.f, true);
 	Check((b.kind == Case::CLOSER) && Near(b.ring, 0.7f) && Near(b.min, 0.5f) && Near(b.max, 0.85f), "outranged by a mobile", b.ring);

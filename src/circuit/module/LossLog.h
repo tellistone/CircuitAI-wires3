@@ -8,8 +8,10 @@
 #ifndef SRC_CIRCUIT_MODULE_LOSSLOG_H_
 #define SRC_CIRCUIT_MODULE_LOSSLOG_H_
 
+#include "module/AttackBalance.h"
 #include "unit/CoreUnit.h"
 
+#include <memory>
 #include <unordered_map>
 
 namespace circuit {
@@ -22,11 +24,11 @@ class CEnemyInfo;
  * The LOSSES log (debug_log), every minute: what our army units were doing when they died, and what those that killed
  * something were doing. Army: finished armed mobiles, no builders nor commanders. A retreating unit counts as
  * retreating, by what it did before; but one hit to death counts for what it was doing: that hit alone sends it to
- * retreat just before it dies. Off, nothing is kept
+ * retreat just before it dies. Captured units and those we blow up ourselves aren't counted. Off, nothing is kept
  */
 class CLossLog {
 public:
-	CLossLog(CCircuitAI* circuit);
+	CLossLog(CCircuitAI* circuit, const CAttackBalance::SConfig& cfg);
 	~CLossLog();
 
 	void Sample();  // every SAMPLE_FRAMES: the metal in each activity, and what each unit does (before it retreats)
@@ -60,13 +62,14 @@ private:
 	struct SStat {
 		float lost = 0.f;  // metal
 		int units = 0;
-		float outnumbered = 0.f;  // of lost: where the enemy force was 1.5x ours or more
+		float outnumbered = 0.f;  // of lost: where the known enemy force was 1.5x ours or more (ours: without fleeing groups)
 		float toTurrets = 0.f;  // of lost: killed by a building
 		float killed = 0.f;
 		float metalSec = 0.f;  // metal x seconds spent
 	};
 
 	CCircuitAI* circuit;
+	std::unique_ptr<CAttackBalance> balance;  // its own: asking the shared one would rebuild its lists at other frames
 	struct SLast {
 		Doing doing = Doing::NONE;  // at its last sample out of retreat
 		bool isRetreat = false;  // at its last sample

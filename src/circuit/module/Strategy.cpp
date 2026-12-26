@@ -108,6 +108,7 @@ struct CStrategy::SCycle {
 		bool isGroup;  // in one of our attack groups (the arrival map has the group)
 	};
 	std::vector<SAlly> allies;  // allied armed mobiles no controller on our team moves
+	std::vector<SAlly> boardAllies;  // those an allied CircuitAI's controller moves: only the arrival map counts them
 	std::vector<CAllyTeam::SStrategyCommit> allyCommits;  // allied CircuitAIs' commitments
 	std::vector<AIFloat3> allyCovered;
 	std::map<int, std::vector<float>> defend;  // per blob movement type: our side's static defence per node
@@ -513,12 +514,16 @@ bool CStrategy::Snapshot(SCycle& c)
 	// outnumbered ones left out, as the balance does)
 	CInfluenceMap* inflMap = circuit->GetInflMap();
 	for (const auto& kv : inflMap->GetMobileArmedPos()) {
-		if (moved.find(kv.first) != moved.end()) {
+		const bool isMoved = (moved.find(kv.first) != moved.end());
+		if (isMoved && !isArrival) {
 			continue;
 		}
 		const CCircuitDef* adef = nullptr;
 		bool isGroup = false;
 		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
+		if (isMoved && (unit != nullptr)) {
+			continue;  // ours: the arrival map has its group
+		}
 		if (unit != nullptr) {
 			const IUnitTask* t = unit->GetTask();
 			if ((t != nullptr) && (t->GetType() == IUnitTask::Type::RETREAT)) {
@@ -544,7 +549,7 @@ bool CStrategy::Snapshot(SCycle& c)
 		}
 		float rangeLand, rangeWater;
 		CAttackBalance::GetRanges(adef, rangeLand, rangeWater);
-		c.allies.push_back({kv.second, adef->GetPower(), std::max(rangeLand, rangeWater), isGroup});
+		(isMoved ? c.boardAllies : c.allies).push_back({kv.second, adef->GetPower(), std::max(rangeLand, rangeWater), isGroup});
 	}
 
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
@@ -603,7 +608,8 @@ void CStrategy::RunClusters(SCycle& c)
 
 	// Enemy blobs, per movement type: speed and range are their members' threat-weighted averages. Those left out here
 	// make blobs of their own, for the arrival map
-	const float reachSec = (c.arrival != nullptr) ? std::max(horizon, c.cfg.arrival.look) : horizon;
+	// (enemies that come up to look seconds after our group maps end)
+	const float reachSec = (c.arrival != nullptr) ? GROUP_MAP_HORIZONS * horizon + c.cfg.arrival.look : horizon;
 	CStrategyGrid::SScratch scratch;
 	auto addBlobs = [&](bool isLeftOut, std::vector<SCycle::SBlob>& blobs) {
 		std::map<int, std::vector<CEnemyManager::SBlobMember>> byType;
@@ -814,9 +820,11 @@ void CStrategy::RunArrival(SCycle& c)
 					a.blob + (a.isLeftOut ? static_cast<int>(c.blobs.size()) : 0)});
 		}
 	}
-	for (const SCycle::SAlly& a : c.allies) {
-		if (!a.isGroup) {
-			map.allies.push_back({a.pos, a.power, a.range});
+	for (const std::vector<SCycle::SAlly>* allies : {&c.allies, &c.boardAllies}) {
+		for (const SCycle::SAlly& a : *allies) {
+			if (!a.isGroup) {
+				map.allies.push_back({a.pos, a.power, a.range});
+			}
 		}
 	}
 	CStrategyGrid::SScratch scratch;

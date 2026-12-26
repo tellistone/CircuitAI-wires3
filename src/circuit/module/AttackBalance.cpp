@@ -394,6 +394,10 @@ void CAttackBalance::Log()
 	// For tuning quota.attack_balance: how often each line skipped, the fights by the E/A they were engaged at and how
 	// they ended (the ratio belongs where losses outgrow kills), how long groups were held back, and the cost
 	CloseFights();
+	if (!circuit->IsDebugLog()) {
+		stats = SStats();
+		return;
+	}
 	SStats& st = stats;
 	circuit->DLOG("BALANCE last 60 s%s: checks pick %i, keep %i, own spot %i, zone %i; skips pick %i, keep %i, own spot %i,"
 			" zone %i (%i targets); outnumbered on %i, off %i; zones set %i, lifted %i",

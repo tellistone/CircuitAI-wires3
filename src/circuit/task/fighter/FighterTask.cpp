@@ -1026,11 +1026,17 @@ bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnem
 		const fireband::SBand* band) const
 {
 	auto it = fireSpots.find(unit);
-	if ((it == fireSpots.end())
-		|| (manager->GetCircuit()->GetLastFrame() > it->second.frame + SPOT_KEEP)
-		|| !IsInFireBand(unit, it->second.pos, isClose, enemy, band))
-	{
+	if ((it == fireSpots.end()) || (manager->GetCircuit()->GetLastFrame() > it->second.frame + SPOT_KEEP)) {
 		return false;
+	}
+	if (!IsInFireBand(unit, it->second.pos, isClose, enemy, band)) {
+		// Outranged (CLOSER) and no safe spot farther in: it was sent to the usual ring (FindFireSpot)
+		const fireband::SBand usual = fireband::Get(0.f, 0.f, 0.f, false, 0.f);
+		if (isClose || (band != nullptr) || (GetFireBand(unit, enemy).kind != fireband::Case::CLOSER)
+			|| !IsInFireBand(unit, it->second.pos, false, enemy, &usual))
+		{
+			return false;
+		}
 	}
 	outPos = it->second.pos;
 	return true;
@@ -2041,8 +2047,10 @@ bool IFighterTask::IsFleeDangerAt(CCircuitUnit* unit, const AIFloat3& p, float s
 		return IsDangerAt(unit, p, strength);
 	}
 	const CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
-	const float excl = (arriveSec < 0.f) ? fleeReach->GetExclThreatAt(*fleeState, unit, p, false)
-			: fleeReach->GetExclThreatAtSpot(*fleeState, unit, p, p, arriveSec + fleeState->tau, false);
+	// Not the target's twice: GetIgnoredThreatAt leaves it out where it can't reach (quota.fire_band.own_threat)
+	const ICoreUnit::Id skipId = (GetOwnThreatAt(unit, p) > 0.f) ? target->GetId() : -1;
+	const float excl = (arriveSec < 0.f) ? fleeReach->GetExclThreatAt(*fleeState, unit, p, false, skipId)
+			: fleeReach->GetExclThreatAtSpot(*fleeState, unit, p, p, arriveSec + fleeState->tau, false, skipId);
 	if (excl <= 0.f) {
 		return IsDangerAt(unit, p, strength);
 	}

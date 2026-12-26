@@ -6,7 +6,6 @@
  */
 
 #include "module/LossLog.h"
-#include "module/AttackBalance.h"
 #include "module/MilitaryManager.h"
 #include "module/SetPiece.h"
 #include "task/fighter/AttackTask.h"
@@ -19,9 +18,12 @@ namespace circuit {
 
 using namespace springai;
 
-CLossLog::CLossLog(CCircuitAI* circuit)
+CLossLog::CLossLog(CCircuitAI* circuit, const CAttackBalance::SConfig& cfg)
 		: circuit(circuit)
 {
+	if (circuit->IsDebugLog() && (cfg.ratio > 0.f)) {
+		balance = std::make_unique<CAttackBalance>(circuit, cfg);
+	}
 }
 
 CLossLog::~CLossLog()
@@ -70,7 +72,7 @@ void CLossLog::Sample()
 {
 	for (const auto& kv : circuit->GetTeamUnits()) {
 		const CCircuitUnit* unit = kv.second;
-		if (!IsArmy(unit) || unit->IsDead() || (unit->GetTask() == nullptr)) {
+		if (!IsArmy(unit) || unit->IsDead() || (unit->GetTask() == nullptr) || unit->GetUnit()->IsBeingBuilt()) {
 			continue;
 		}
 		const bool isRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
@@ -91,7 +93,9 @@ void CLossLog::OnUnitDestroyed(CCircuitUnit* unit, const CEnemyInfo* attacker)
 	if (it != lasts.end()) {
 		lasts.erase(it);  // ids get reused
 	}
-	if (!circuit->IsDebugLog() || !IsArmy(unit) || (unit->GetTask() == nullptr) || unit->GetUnit()->IsBeingBuilt()) {
+	if (!circuit->IsDebugLog() || !IsArmy(unit) || (unit->GetTask() == nullptr) || unit->GetUnit()->IsBeingBuilt()
+		|| (unit->GetUnit()->GetHealth() > 0.f))
+	{
 		return;
 	}
 	const bool isOnRetreat = (unit->GetTask()->GetType() == IUnitTask::Type::RETREAT);
@@ -99,12 +103,14 @@ void CLossLog::OnUnitDestroyed(CCircuitUnit* unit, const CEnemyInfo* attacker)
 	const float metal = unit->GetCircuitDef()->GetCostM();
 	st.lost += metal;
 	++st.units;
-	// Both sides by the force balance's own count (by how soon they could shoot there), ours at full weight
-	CAttackBalance::SForce force;
-	circuit->GetMilitaryManager()->GetAttackBalance()->GetForceAt(unit->GetPos(circuit->GetLastFrame()), nullptr,
-			unit->GetCircuitDef()->IsAmphibious(), force);
-	if (force.enemy >= 1.5f * (force.allied + force.cover)) {
-		st.outnumbered += metal;
+	if (balance != nullptr) {  // both sides by how soon they could shoot there, ours at full weight and with this unit
+		CAttackBalance::SForce force;
+		balance->GetForceAt(unit->GetPos(circuit->GetLastFrame()), nullptr, unit->GetCircuitDef()->IsAmphibious(), force);
+		if ((force.enemy > 0.f)
+			&& (force.enemy >= 1.5f * (force.allied + force.cover + (isOnRetreat ? unit->GetCircuitDef()->GetPower() : 0.f))))
+		{
+			st.outnumbered += metal;
+		}
 	}
 	const CCircuitDef* killer = (attacker != nullptr) ? attacker->GetCircuitDef() : nullptr;
 	if ((killer != nullptr) && !killer->IsMobile()) {

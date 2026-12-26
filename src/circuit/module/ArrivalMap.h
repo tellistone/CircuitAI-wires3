@@ -40,7 +40,7 @@ class CArrivalMap {
 public:
 	struct SConfig {
 		bool isOn = false;
-		float look = 45.f;  // seconds: enemies farther than this from a spot aren't looked for
+		float look = 20.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 		bool isRetreat = true;  // escapes and holding spots keep to our side
 		bool isWait = true;  // a group with nothing to attack waits on our side
@@ -108,7 +108,7 @@ public:
 
 	struct SWindow {
 		float arrive = arrival::NEVER;  // ours, seconds from now; NEVER: no route known
-		float window = 0.f;  // from then until they match us; NEVER: they don't within the look-ahead
+		float window = 0.f;  // from then until they match us; NEVER: they don't within look seconds
 		float enemy = 0.f;  // the forces there when we arrive
 		float ours = 0.f;
 		bool IsKnown() const { return arrive != arrival::NEVER; }

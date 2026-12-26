@@ -826,7 +826,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_balance", q, "log_only", true);
 		}
 		attackBalance = std::make_unique<CAttackBalance>(circuit, cfg);
-		lossLog = std::make_unique<CLossLog>(circuit);
+		lossLog = std::make_unique<CLossLog>(circuit, cfg);
 	}
 	{
 		// quota.protect: {enable, zone, keep_sec, respond_sec, go_ratio} (CProtect). Missing (or not an object): off; a
@@ -922,7 +922,7 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaNum(circuit, cfgName, "arrival_map", qa, key, def, lo, hi);
 			};
 			arrivalCfg.isOn = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "on", false);
-			arrivalCfg.look = num("look_sec", 45.f, 5.f, 120.f);
+			arrivalCfg.look = num("look_sec", 20.f, 5.f, 60.f);
 			arrivalCfg.routeCost = num("route_cost", 1.f, 0.f, 20.f);
 			arrivalCfg.isRetreat = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "retreat", true);
 			arrivalCfg.isWait = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "wait", true);
@@ -999,6 +999,11 @@ void CMilitaryManager::ReadConfig()
 		if (arrivalCfg.isOn && !cfg.isEnabled) {
 			circuit->LOG("CONFIG %s: quota.arrival_map needs quota.strategy (its route maps), it is off", cfgName.c_str());
 			arrivalCfg.isOn = false;
+		}
+		if (windowCfg.isOn && (windowCfg.fullSec > arrivalCfg.look)) {
+			circuit->LOG("CONFIG %s: quota.attack_window.full_sec can't be over quota.arrival_map.look_sec, it is %.0f",
+					cfgName.c_str(), arrivalCfg.look);
+			windowCfg.fullSec = arrivalCfg.look;
 		}
 		if (windowCfg.isOn && !arrivalCfg.isOn) {
 			circuit->LOG("CONFIG %s: quota.attack_window needs quota.arrival_map, it is off", cfgName.c_str());
@@ -5745,7 +5750,9 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 void CMilitaryManager::NoteEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 {
 	attackBalance->NoteKill(attackerId, enemy->GetCost());
-	lossLog->OnEnemyKilled(attackerId, enemy->GetCost());
+	if (!enemy->IsBeingBuilt()) {
+		lossLog->OnEnemyKilled(attackerId, enemy->GetCost());
+	}
 	raidDefence->OnEnemyKilled(enemy, attackerId);
 }
 

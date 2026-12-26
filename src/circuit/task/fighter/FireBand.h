@@ -21,7 +21,7 @@ namespace fireband {
 enum class Case: int {
 	USUAL = 0,  // near-equal ranges, a turret that outranges us, no reach known, or the feature off: 0.9, 0.6..0.95
 	CLEAR,  // we outrange it with room to spare: the usual ring, and no closer than its reach + the margin
-	NARROW,  // we outrange it by less: the far edge of our range, still outside its reach
+	NARROW,  // we outrange it by less: the far edge of our range, outside its reach
 	CLOSER,  // a mobile target outranges us: well inside our range, so it stays in reach when it backs off
 	_SIZE_
 };
@@ -39,7 +39,8 @@ constexpr float MIN = 0.6f;
 constexpr float MAX = 0.95f;
 constexpr float CLEAR_MIN_CAP = 0.85f;  // CLEAR: room between the step-back line and the ring
 constexpr float NARROW_RING = 0.95f;
-constexpr float NARROW_MIN = 0.85f;
+constexpr float NARROW_MIN = 0.85f;  // ... or its reach, if farther
+constexpr float NARROW_MIN_CAP = 0.94f;
 constexpr float OUTRANGED_BY = 1.1f;  // CLOSER: its reach over this x our range
 constexpr float CLOSER_MIN = 0.2f;  // CLOSER: the band round the ring, in to this far
 constexpr float CLOSER_MAX = 0.15f;  // ... and out to this far
@@ -53,10 +54,11 @@ inline SBand Get(float range, float reach, float margin, bool isMobile, float ou
 		return usual;
 	}
 	if (reach + margin <= RING * range) {
-		return {Case::CLEAR, RING, std::min(std::max((reach + margin) / range, MIN), CLEAR_MIN_CAP), MAX};
+		return {Case::CLEAR, RING, std::max(std::min(std::max((reach + margin) / range, MIN), CLEAR_MIN_CAP),
+				reach / range), MAX};
 	}
 	if (reach < NARROW_RING * range) {
-		return {Case::NARROW, NARROW_RING, NARROW_MIN, 1.f};
+		return {Case::NARROW, NARROW_RING, std::min(std::max(reach / range, NARROW_MIN), NARROW_MIN_CAP), 1.f};
 	}
 	if (isMobile && (reach > OUTRANGED_BY * range)) {
 		return {Case::CLOSER, outranged, std::max(outranged - CLOSER_MIN, 0.f), std::min(outranged + CLOSER_MAX, MAX)};

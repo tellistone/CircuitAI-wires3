@@ -713,6 +713,7 @@ protected:  // CClusterAttackTask builds on these
 
 	// Targets and routes
 	std::vector<STargetGoal> routeGoals;  // FindTarget: goals of the next target route, nearest first (max 16)
+	std::vector<STargetGoal> windowGoals;  // FindTarget: nearer than the best, but behind it by quota.attack_window (retry goals)
 	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets before stickiness trims them (retry goals)
 	// (target, sector; -1: the whole target) dropped for an unsafe route approach -> skip until frame
 	std::map<std::pair<ICoreUnit::Id, int>, SRejection> rejectedUntil;

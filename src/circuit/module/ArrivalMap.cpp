@@ -105,7 +105,13 @@ void CArrivalMap::Build(int squareCount)
 				}
 			}
 			std::sort(steps.begin(), steps.end(), [](const SStep& a, const SStep& b) { return a.t < b.t; });
-			const float covered = CAttackBalance::ALLY_SHARE * ((cit != cover.end()) ? cit->second[n] : 0.f);
+			float allied = (cit != cover.end()) ? cit->second[n] : 0.f;
+			for (const SAlly& a : allies) {  // where they stand, as in GetWindow
+				if (isEnemy && (a.pos.SqDistance2D(pos) <= SQUARE(a.range))) {
+					allied += a.power;
+				}
+			}
+			const float covered = CAttackBalance::ALLY_SHARE * allied;
 			for (size_t i = 0; i < groups.size(); ++i) {
 				SGroup& g = groups[i];
 				if ((g.grid.get() != grid) || (g.lengths[n] == NO_LENGTH)) {
@@ -232,7 +238,7 @@ CArrivalMap::SWindow CArrivalMap::GetWindow(const IFighterTask* task, const AIFl
 			continue;
 		}
 		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), e.range, e.speed, delay);
-		if (t <= cfg.look) {
+		if (t <= w.arrive + cfg.look) {
 			events.push_back({t, e.power, 0.f});
 		}
 	}
