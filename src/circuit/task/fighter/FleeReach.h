@@ -172,9 +172,9 @@ public:
 	// < 0: unknown (no discount)
 	float GetReach(CEnemyInfo* enemy, float y) const;
 
-	// scout_warn_sec: can a mobile enemy of at least minThreat (more than the scout, or its raid group on a stint, can
-	// take) fire at it that soon (CanFireSoon)? Further out than the threat map draws it when they close on each other.
-	// Aircraft and mobile bombs: never
+	// scout_warn_sec: can a mobile enemy of at least minThreat (more than the scout can take) fire at it that soon
+	// (CanFireSoon)? Further out than the threat map draws it when they close on each other. Aircraft and mobile bombs:
+	// never
 	bool IsScoutDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, float minThreat);
 	// The threat at pos, where the scout is, of the mobile enemies in sight that can't fire at it that soon.
 	// 0 for aircraft

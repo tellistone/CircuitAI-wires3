@@ -249,7 +249,8 @@ protected:
 	// they are in now: back to a new scout task at danger (the scout's own flee, never the escape home), or once the
 	// stint is over and we fight nothing (not while in a set piece). True: the last unit left, this task aborted
 	bool UpdateScoutStints(int frame, bool isInDanger);
-	// A scout on a stint keeps a scout's early warning (CFleeReach::IsScoutDanger) of enemies too strong for the group
+	// A scout on a stint keeps a scout's early warning (CFleeReach::IsScoutDanger) of enemies too strong for it alone:
+	// its group may take them on, but not with scouts
 	bool IsStintWarned(CCircuitUnit* unit, int frame) const;
 	void AttackDirect(int frame);  // direct Attack, no firing spots (moving targets)
 	void SendPendingFight(int frame);  // short roam path: the Fight order sent from Update() (not from the path callback)
