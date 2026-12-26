@@ -12,7 +12,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   shields the most of our line, else the nearest, and its `enemy_line_budget` is divided by (1 + shield /
   `choke_cap`). The creep's target exit counts as nearer the enemy by its shield (a cap's worth: half as far), and its
   lanes rank by the frontline rank x (1 + their target's shield / `choke_cap`). The shield is worked out once a frame
-  (`CTurretPicker::GetChokeWorths`) and shared with the picker's C. Off with `choke_shield` 0.
+  (`CTurretPicker::GetChokeWorths`, again after a graph rebuild) and shared with the picker's C. Its weight is the
+  shield over `choke_cap` (1000 with no cap), at most 1. The enemy line caller weighs no shield at a choke a finished
+  ground defence already holds (within `defended_radius`). A creep lane whose shielded target is no nearer the enemy
+  than its anchor falls back to the nearest exit, and a mex anchor whose step a defence already claims falls back to
+  turrets only. Off with `choke_shield` 0.
 
 - **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
   `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat

@@ -491,6 +491,12 @@ float CTurretPicker::GetChokeShield(int choke) const
 	return (it == worths.end()) ? 0.f : CapChoke(it->second.shield);
 }
 
+float CTurretPicker::GetShieldShare(int choke) const
+{
+	const float ref = (config.chokeCap > 0.f) ? config.chokeCap : 1000.f;
+	return std::min(GetChokeShield(choke) / ref, 1.f);
+}
+
 const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths() const
 {
 	/*

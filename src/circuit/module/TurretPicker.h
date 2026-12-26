@@ -189,6 +189,8 @@ public:
 	};
 	const std::map<int, SChokeWorth>& GetChokeWorths() const;
 	float GetChokeShield(int choke) const;  // its shield, capped by turret.choke_cap; 0 off the enemy line
+	// Its shield over turret.choke_cap (1000 with no cap), at most 1: what the callers and the creep weigh by
+	float GetShieldShare(int choke) const;
 	float CapChoke(float metal) const;  // turret.choke_cap
 	// The creep's threat rule at pos for builder (as its orders and their arrival use it): the creep waits on it
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;

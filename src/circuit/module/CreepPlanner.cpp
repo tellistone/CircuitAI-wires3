@@ -251,7 +251,6 @@ void CCreepPlanner::MakeLanes()
 	}
 	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
 	const CTurretPicker::SConfig& cfg = picker->GetConfig();
-	const float shieldRef = (cfg.chokeCap > 0.f) ? cfg.chokeCap : 1000.f;
 	const CRegionGraph& graph = chokeMap->GetGraph();
 	const std::vector<CRegionGraph::SChoke>& chokes = graph.GetChokes();
 	CBuilderManager* builderMgr = circuit->GetBuilderManager();
@@ -278,70 +277,85 @@ void CCreepPlanner::MakeLanes()
 			continue;
 		}
 		const int outer = graph.OtherSide(chokes[c], inner);
-		int targetChoke;
-		const AIFloat3 target = ChooseTarget(c, outer, memo, targetChoke);
-		if (builderMgr->FindTurretDefence(target, cfg.creepRadius, isGround, defencePos) == DF::FINISHED) {
-			++skips[CLAIMED];
-			continue;
-		}
-		const SGun* anchor = ChooseAnchor(inner, outer, target);
-		const float fullStep = cfg.creepStep * anchor->range;
-		if (fullStep <= 0.f) {
-			++skips[NO_ANCHOR];
-			continue;
-		}
-		if (EnemySqDist(target, outer) >= EnemySqDist(anchor->pos, outer)) {
-			++skips[NO_PROGRESS];  // a flank or a back door: it doesn't bring us nearer the enemy
-			continue;
-		}
-		// Through the gap the graph found, then on to the target, landing on it once within a step
 		const AIFloat3 gapPos = chokeMap->GetCellPos(chokes[c].centre);
-		const bool isPastGap = (anchor->region == outer) || (anchor->pos.SqDistance2D(gapPos) <= SQUARE(cfg.creepRadius));
-		const AIFloat3 aim = isPastGap ? target : gapPos;
-		AIFloat3 end;
-		float len;
-		if (!MakeStep(*anchor, aim, fullStep, end, len)) {
-			++skips[IN_REACH];
-			continue;
-		}
-		const float dist = anchor->pos.distance2D(aim);
-		const bool isAtTarget = isPastGap && (len >= dist);
-		const bool isPulledBack = (len < std::min(fullStep, dist));
-		// Our turrets lost in the outer region or a step of the end, since the lane's last rest
-		if ((cfg.creepLosses > 0) && (std::count_if(losses.begin(), losses.end(), [&](const std::pair<AIFloat3, int>& l) {
-				return (l.second > memo.lastRest)
-					&& ((chokeMap->GetRegionAt(l.first) == outer) || (l.first.SqDistance2D(end) <= SQUARE(fullStep)));
-			}) >= cfg.creepLosses))
-		{
-			Rest(memo);
-			++skips[RESTING];
-			continue;
-		}
-		// The picker stays within half the step of its end, so the turret lands ahead of the one behind it (on the
-		// target: creep_radius, as its claim). A finished ground defence there, or an ally's being built, takes the
-		// step; one of ours being built or queued is helped: up to NORMAL, for a builder looking for work
-		const float radius = isAtTarget ? cfg.creepRadius : std::min(cfg.creepRadius, 0.5f * len);
-		const bool isAtLine = isAtTarget || isPulledBack;
-		switch (builderMgr->FindTurretDefence(end, radius, isGround, defencePos)) {
-			case DF::FINISHED:
-			case DF::ALLY_PENDING: {
+		// First with turret.choke_shield and turret.creep_mex. A shielded target that brings no progress from the anchor
+		// (it won only by its shield) falls back to the nearest exit; a mex anchor whose step a defence claims (the
+		// step went toward the gap, away from the target, and the mex is still nearest it) falls back to turrets only
+		bool isShield = true, isMexOk = true;
+		for (;;) {
+			int targetChoke;
+			const AIFloat3 target = ChooseTarget(c, outer, memo, isShield, targetChoke);
+			const float shieldShare = (isShield && (targetChoke >= 0)) ? picker->GetShieldShare(targetChoke) : 0.f;
+			if (builderMgr->FindTurretDefence(target, cfg.creepRadius, isGround, defencePos) == DF::FINISHED) {
 				++skips[CLAIMED];
-			} break;
-			case DF::OURS_PENDING: {
-				builderMgr->PromoteTurretJob(end, radius, IBuilderTask::Priority::NORMAL);
-				++skips[HELPED];
-			} break;
-			case DF::NONE: {
-				// Ranked by the frontline's rank x (1 + the target's shield / turret.choke_cap)
-				const float shield = (targetChoke >= 0) ? picker->GetChokeShield(targetChoke) : 0.f;
-				lanes.push_back({f.chokeId, end, radius, isAtLine, f.rank * (1.f + shield / shieldRef)});
-			} break;
+				break;
+			}
+			const SGun* anchor = ChooseAnchor(inner, outer, target, isMexOk);
+			const float fullStep = (anchor != nullptr) ? cfg.creepStep * anchor->range : 0.f;
+			if (fullStep <= 0.f) {
+				++skips[NO_ANCHOR];
+				break;
+			}
+			if (EnemySqDist(target, outer) >= EnemySqDist(anchor->pos, outer)) {
+				if (shieldShare > 0.f) {
+					isShield = false;
+					continue;
+				}
+				++skips[NO_PROGRESS];  // a flank or a back door: it doesn't bring us nearer the enemy
+				break;
+			}
+			// Through the gap the graph found, then on to the target, landing on it once within a step
+			const bool isPastGap = (anchor->region == outer) || (anchor->pos.SqDistance2D(gapPos) <= SQUARE(cfg.creepRadius));
+			const AIFloat3 aim = isPastGap ? target : gapPos;
+			AIFloat3 end;
+			float len;
+			if (!MakeStep(*anchor, aim, fullStep, end, len)) {
+				++skips[IN_REACH];
+				break;
+			}
+			const float dist = anchor->pos.distance2D(aim);
+			const bool isAtTarget = isPastGap && (len >= dist);
+			const bool isPulledBack = (len < std::min(fullStep, dist));
+			// Our turrets lost in the outer region or a step of the end, since the lane's last rest
+			if ((cfg.creepLosses > 0) && (std::count_if(losses.begin(), losses.end(), [&](const std::pair<AIFloat3, int>& l) {
+					return (l.second > memo.lastRest)
+						&& ((chokeMap->GetRegionAt(l.first) == outer) || (l.first.SqDistance2D(end) <= SQUARE(fullStep)));
+				}) >= cfg.creepLosses))
+			{
+				Rest(memo);
+				++skips[RESTING];
+				break;
+			}
+			// The picker stays within half the step of its end, so the turret lands ahead of the one behind it (on the
+			// target: creep_radius, as its claim). A finished ground defence there, or an ally's being built, takes the
+			// step; one of ours being built or queued is helped: up to NORMAL, for a builder looking for work
+			const float radius = isAtTarget ? cfg.creepRadius : std::min(cfg.creepRadius, 0.5f * len);
+			const bool isAtLine = isAtTarget || isPulledBack;
+			switch (builderMgr->FindTurretDefence(end, radius, isGround, defencePos)) {
+				case DF::FINISHED:
+				case DF::ALLY_PENDING: {
+					if (anchor->isMex) {
+						isMexOk = false;
+						continue;
+					}
+					++skips[CLAIMED];
+				} break;
+				case DF::OURS_PENDING: {
+					builderMgr->PromoteTurretJob(end, radius, IBuilderTask::Priority::NORMAL);
+					++skips[HELPED];
+				} break;
+				case DF::NONE: {
+					// Ranked by the frontline's rank x (1 + the target's shield share of turret.choke_cap)
+					lanes.push_back({f.chokeId, end, radius, isAtLine, f.rank * (1.f + shieldShare)});
+				} break;
+			}
+			break;
 		}
 	}
 	std::stable_sort(lanes.begin(), lanes.end(), [](const SLane& a, const SLane& b) { return a.rank > b.rank; });
 }
 
-AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, int& outTarget) const
+AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, bool isShield, int& outTarget) const
 {
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	const CRegionGraph& graph = chokeMap->GetGraph();
@@ -356,7 +370,6 @@ AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, int& out
 	int targetId = -1;
 	outTarget = -1;
 	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
-	const float shieldRef = (picker->GetConfig().chokeCap > 0.f) ? picker->GetConfig().chokeCap : 1000.f;
 	float bestSqDist = std::numeric_limits<float>::max();
 	for (int k : region.chokes) {
 		if (!isBeyond || (k == choke) || chokeMap->IsArtilleryNear(k, frame)) {
@@ -364,8 +377,9 @@ AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, int& out
 		}
 		const AIFloat3 p = chokeMap->GetCellPos(chokes[k].centre);
 		// turret.choke_shield: an exit that shields a cap's worth of our line counts as half as far
+		const float shield = isShield ? picker->GetShieldShare(k) : 0.f;
 		const float d = EnemySqDist(p, outer) / ((chokes[k].id == memo.targetId) ? SQUARE(KEEP_TARGET) : 1.f)
-				/ SQUARE(1.f + picker->GetChokeShield(k) / shieldRef);
+				/ SQUARE(1.f + shield);
 		if (d < bestSqDist) {
 			bestSqDist = d;
 			target = p;
@@ -377,14 +391,14 @@ AIFloat3 CCreepPlanner::ChooseTarget(int choke, int outer, SMemo& memo, int& out
 	return target;
 }
 
-const CCreepPlanner::SGun* CCreepPlanner::ChooseAnchor(int inner, int outer, const AIFloat3& target) const
+const CCreepPlanner::SGun* CCreepPlanner::ChooseAnchor(int inner, int outer, const AIFloat3& target, bool isMexOk) const
 {
-	// Our gun (or, with turret.creep_mex, mex) nearest the target in the lane's two regions, else anywhere (guns
-	// isn't empty)
+	// Our gun (or, with turret.creep_mex and isMexOk, mex) nearest the target in the lane's two regions, else
+	// anywhere; nullptr if none (no turret, mexes left out)
 	auto nearest = [&](bool isInLane) {
 		const SGun* best = nullptr;
 		for (const SGun& g : guns) {
-			if ((!isInLane || (g.region == inner) || (g.region == outer))
+			if ((isMexOk || !g.isMex) && (!isInLane || (g.region == inner) || (g.region == outer))
 				&& ((best == nullptr) || (g.pos.SqDistance2D(target) < best->pos.SqDistance2D(target))))
 			{
 				best = &g;

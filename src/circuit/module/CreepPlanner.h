@@ -94,10 +94,12 @@ private:
 	// travel cap at its speed, as MakeBuilderTask takes jobs; else the commander (not while hide mode holds it), so
 	// a constructor's search isn't held to the commander's flee zones. nullptr: nobody would take it
 	CCircuitUnit* FindPlanner(const springai::AIFloat3& pos) const;
-	// The outer region's exit nearest the enemy (memo.targetId kept until another is 20% nearer; one that shields a
-	// turret.choke_cap of our line as if half as far), else its centre. outTarget: the exit's index, -1 for the centre
-	springai::AIFloat3 ChooseTarget(int choke, int outer, SMemo& memo, int& outTarget) const;
-	const SGun* ChooseAnchor(int inner, int outer, const springai::AIFloat3& target) const;
+	// The outer region's exit nearest the enemy (memo.targetId kept until another is 20% nearer; with isShield one
+	// that shields a turret.choke_cap of our line as if half as far), else its centre. outTarget: the exit's index, -1
+	// for the centre
+	springai::AIFloat3 ChooseTarget(int choke, int outer, SMemo& memo, bool isShield, int& outTarget) const;
+	// isMexOk false: turrets only (nullptr if none)
+	const SGun* ChooseAnchor(int inner, int outer, const springai::AIFloat3& target, bool isMexOk) const;
 	// From anchor toward aim, a full step pulled back out of the enemy's reach; false if none (at their line)
 	bool MakeStep(const SGun& anchor, const springai::AIFloat3& aim, float fullStep, springai::AIFloat3& outEnd,
 			float& outLen) const;

@@ -3893,7 +3893,25 @@ void CBuilderManager::UpdateTurrets()
 			chokeMap->Request();
 		}
 	}
-	// turret.choke_shield: the one in reach that shields the most of our line (an enemy line choke), else the nearest
+	// turret.choke_shield: the one in reach that shields the most of our line (an enemy line choke), else the nearest.
+	// One a finished ground defence of ours or an ally's already stands at (within defended_radius of its middle)
+	// weighs no shield, so builders aren't all drawn to a pass that is held, or keeps refusing them, past an open one
+	auto isGroundDef = [](const CCircuitDef* d) { return d->HasAntiLand(); };
+	std::map<int, float> shieldAt;  // choke -> its weight this second
+	auto shieldOf = [&](int c) {
+		auto it = shieldAt.find(c);
+		if (it == shieldAt.end()) {
+			float share = picker->GetShieldShare(c);
+			AIFloat3 heldPos;
+			if ((share > 0.f) && (FindTurretDefence(chokeMap->GetCellPos(graph.GetChokes()[c].centre), cfg.defendedRadius,
+					isGroundDef, heldPos) == DefenceFound::FINISHED))
+			{
+				share = 0.f;
+			}
+			it = shieldAt.emplace(c, share).first;
+		}
+		return it->second;
+	};
 	auto nearChoke = [&](const std::vector<int>& list, const AIFloat3& pos, float reach) {
 		int best = -1;
 		float bestShield = 0.f, bestDist = reach;
@@ -3902,7 +3920,7 @@ void CBuilderManager::UpdateTurrets()
 			if (dist > reach) {
 				continue;
 			}
-			const float shield = picker->GetChokeShield(c);
+			const float shield = shieldOf(c);
 			if ((best < 0) || (shield > bestShield) || ((shield == bestShield) && (dist < bestDist))) {
 				best = c;
 				bestShield = shield;
@@ -3917,11 +3935,10 @@ void CBuilderManager::UpdateTurrets()
 		const char* caller;
 	} lines[] = {{shortChokes, cfg.shortChokeReach, "short choke"}, {lineChokes, cfg.enemyLineReach, "enemy line"}};
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
-	// An enemy line choke's budget: lineBudget / (1 + its shield / turret.choke_cap), so a pass that shields a cap's
-	// worth of our line asks the account for half as much, and is charged half
-	const float shieldRef = (cfg.chokeCap > 0.f) ? cfg.chokeCap : 1000.f;
+	// An enemy line choke's budget: lineBudget / (1 + its shield share of turret.choke_cap, at most 1), so a pass that
+	// shields a cap's worth of our line asks the account for half as much, and is charged half
 	auto lineBudgetAt = [&](int c) {
-		return lineBudget / (1.f + picker->GetChokeShield(c) / shieldRef);
+		return lineBudget / (1.f + picker->GetShieldShare(c));
 	};
 	// Artillery: ours shooting a target in range (an artillery unit; an engaged anti-heavy squad with a unit in range,
 	// not mines or aircraft), only a building in anti-heavy mode; centred on it (a squad: its leader), unless a turret
