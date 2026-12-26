@@ -472,8 +472,12 @@ fireband::SBand IFighterTask::GetFireBand(CCircuitUnit* unit, const CEnemyInfo* 
 	if (!IsFireBandOn() || (edef == nullptr) || edef->IsAbleToFly() || IsMeleeUnit(unit)) {
 		return fireband::Get(0.f, 0.f, 0.f, false, 0.f);  // the usual one
 	}
-	return fireband::Get(GetFireRange(unit, enemy), GetEnemyReach(unit, enemy), GetReachMargin(enemy), edef->IsMobile(),
-			manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().outranged);
+	const auto& cfg = manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg();
+	const fireband::SBand band = fireband::Get(GetFireRange(unit, enemy), GetEnemyReach(unit, enemy), GetReachMargin(enemy),
+			edef->IsMobile(), cfg.outranged);
+	const bool isCaseOn = (band.kind == fireband::Case::CLEAR) ? cfg.isClear
+			: (band.kind == fireband::Case::NARROW) ? cfg.isNarrow : (band.kind != fireband::Case::CLOSER) || cfg.isCloser;
+	return isCaseOn ? band : fireband::Get(0.f, 0.f, 0.f, false, 0.f);
 }
 
 float IFighterTask::GetOwnThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
@@ -520,7 +524,7 @@ void IFighterTask::NoteFireBand(int frame)
 		}
 		const float range = GetFireRange(unit, target);
 		const float sqDist = unit->GetPos(frame).SqDistance2D(tPos);
-		if ((range <= 0.f) || (sqDist > SQUARE(range))) {
+		if ((range <= 0.f) || (sqDist > SQUARE(range * 1.25f))) {
 			continue;  // still walking in
 		}
 		const float reach = GetEnemyReach(unit, target);
@@ -528,6 +532,10 @@ void IFighterTask::NoteFireBand(int frame)
 				militaryMgr->GetFireBandCfg().outranged);
 		const bool isInside = (sqDist < SQUARE(reach));
 		SFireBandStats::STime& t = stats.cases[static_cast<int>(band.kind)];
+		t.near += delta;
+		if (sqDist > SQUARE(range)) {
+			continue;  // just out of ours
+		}
 		t.frames += delta;
 		t.inside += isInside ? delta : 0;
 		if ((band.kind == fireband::Case::CLEAR) || (band.kind == fireband::Case::NARROW)) {

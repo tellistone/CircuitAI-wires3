@@ -943,6 +943,9 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaNum(circuit, cfgName, "fire_band", qb, key, def, lo, hi);
 			};
 			fireBandCfg.isOn = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "on", false);
+			fireBandCfg.isClear = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "clear", true);
+			fireBandCfg.isNarrow = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "narrow", true);
+			fireBandCfg.isCloser = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "closer", true);
 			fireBandCfg.marginSec = num("margin_sec", 1.f, 0.f, 5.f);
 			fireBandCfg.outranged = num("outranged", 0.7f, 0.3f, 0.9f);
 			fireBandCfg.isOwnThreat = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "own_threat", true);
@@ -2425,8 +2428,9 @@ void CMilitaryManager::LogFireBand()
 	for (int i = 0; i < fireband::CASE_COUNT; ++i) {
 		const SFireBandStats::STime& t = st.cases[i];
 		total += t.frames;
-		text += utils::string_format("%s%s %.0f s (%.0f%% in its range)", (i > 0) ? ", " : "", names[i],
-				static_cast<float>(t.frames) / FRAMES_PER_SEC, (t.frames > 0) ? 100.f * t.inside / t.frames : 0.f);
+		text += utils::string_format("%s%s %.0f s (%.0f%% in its range, %.0f%% in ours)", (i > 0) ? ", " : "", names[i],
+				static_cast<float>(t.frames) / FRAMES_PER_SEC, (t.frames > 0) ? 100.f * t.inside / t.frames : 0.f,
+				(t.near > 0) ? 100.f * t.frames / t.near : 0.f);
 	}
 	if (total > 0) {
 		std::vector<std::pair<const CCircuitDef*, SFireBandStats::STime>> types(st.types.begin(), st.types.end());

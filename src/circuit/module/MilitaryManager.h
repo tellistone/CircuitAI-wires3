@@ -649,6 +649,10 @@ public:
 	struct SFireBandCfg {
 		bool isOn = false;
 		bool isOwnThreat = false;  // the target's own threat left out where it can't fire (IFighterTask::GetOwnThreatAt)
+		// Which cases move the band (fireband::Case); one that is off keeps the usual band
+		bool isClear = true;
+		bool isNarrow = true;
+		bool isCloser = true;
 		float marginSec = 1.f;  // seconds of the target's speed added to its range
 		float outranged = 0.7f;  // x our range: where to stand against a mobile target that outranges us
 	};

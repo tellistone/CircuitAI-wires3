@@ -36,6 +36,7 @@ struct SFireBandStats {
 	struct STime {
 		int64_t frames = 0;
 		int64_t inside = 0;  // of them, with the unit in the target's range
+		int64_t near = 0;  // within 1.25x firing distance: frames / near is how much of it we could fire
 	};
 	STime cases[fireband::CASE_COUNT];
 	std::map<const CCircuitDef*, STime> types;  // against targets it outranges (CLEAR, NARROW)
