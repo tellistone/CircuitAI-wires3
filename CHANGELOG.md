@@ -31,7 +31,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
   without them. That was before a review fixed bugs in all three (and the window then at most doubled a target's
   distance), so they are worth testing again.
-  Since then, 200 such games on the fixed tie-break (weights 0, 0.1, 0.2, 0.4 and 0.8) showed no clear gain or loss.
+  Since then, 390 such games on the fixed tie-break (weights 0 to 1.4) showed no gain: it rarely changes the pick.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
