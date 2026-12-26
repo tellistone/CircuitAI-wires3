@@ -47,11 +47,9 @@ public:
 	};
 	struct SWindowConfig {
 		bool isOn = false;
-		bool isLogOnly = false;  // work it out and log it, rank as before
+		bool isLogOnly = false;  // work it out and log it, leave out no target
 		float delay = 2.f;  // seconds an enemy takes to react, on top of its walk
 		float fightSec = 10.f;  // an even fight's length
-		float floor = 0.5f;  // a target with no window ranks as if 1 / this as far
-		bool isSkip = false;  // ... or isn't taken at all
 	};
 
 	struct SEnemy {

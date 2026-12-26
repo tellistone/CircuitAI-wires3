@@ -21,14 +21,18 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   enemy gets to before them, they don't retreat to such ground while there is another place, and with nothing to attack
   they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each minute (debug_log).
 
-- **Attack groups prefer targets they can fight before the enemy's help arrives (behaviour.json `quota.attack_window`,
-  new, shipped false, missing = false).** For each target, the time between our arrival and the moment the enemy threat
-  that can get there matches ours, along both sides' real routes. A target with too little time for the fight ranks as up
-  to twice as far away; none ranks nearer than it did. Needs `quota.arrival_map`. Logged as `WINDOW` each minute
-  (debug_log), with metal lost and killed by the time the fight had.
+- **Attack groups leave out targets where the enemy's help arrives before the fight is over (behaviour.json
+  `quota.attack_window`, new, shipped false, missing = false).** For each target that passed the other checks, the time
+  between our arrival and the moment the enemy threat that can get there matches ours, along both sides' real routes. A
+  target with too little time for the fight isn't one of the up to 16 the group's route may go to. Needs
+  `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the fight had.
 
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
-  without them.
+  without them (the window then only ranked targets).
+
+- **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
+  the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
+  so on), units that die retreating by what they did before, and how much of it died outnumbered or to turrets.
 
 - **Scouts and raid groups flee sooner, and never past a known turret.** Every scout, raid and raid defence group now
   checks its danger every `quota.flee_reach` `poll_frames` (6), as only groups holding a flee_reach discount did: with

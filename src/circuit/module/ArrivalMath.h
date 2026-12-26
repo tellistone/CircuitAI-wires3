@@ -88,10 +88,10 @@ inline float GetFightTime(float fightSec, float enemy, float ours)
 	return fightSec * std::min(std::max(share, 0.25f), 1.f);
 }
 
-// How near a target ranks by its window: 1 with time for the fight, down to floor with none
-inline float GetWindowFactor(float window, float fightTime, float floor)
+// Is the window longer than the fight
+inline bool HasTime(float window, float fightTime)
 {
-	return (fightTime <= 0.f) ? 1.f : std::min(std::max(window / fightTime, floor), 1.f);
+	return window > fightTime;
 }
 
 } // namespace arrival

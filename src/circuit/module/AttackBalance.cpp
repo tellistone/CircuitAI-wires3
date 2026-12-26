@@ -401,9 +401,9 @@ void CAttackBalance::Log()
 		windowText += utils::string_format("%s%s: %i fights, metal lost %.0f, killed %.0f, %i fled", (i > 0) ? "; " : "",
 				windowNames[i], f.count, f.metalLost, f.metalKilled, f.flees);
 	}
-	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i targets judged, %i with no window, %i picks changed first place |"
+	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i targets judged, %i without time for the fight, %i picks left with none (%i with an objective) |"
 			" fights by window at engage: %s", !windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "",
-			st.windowPicks, st.windowJudged, st.windowClosed, st.windowChanged, windowText.c_str());
+			st.windowPicks, st.windowJudged, st.windowSkipped, st.windowNoneLeft, st.windowNoneObjective, windowText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
 	for (const auto& kv : st.blocked) {

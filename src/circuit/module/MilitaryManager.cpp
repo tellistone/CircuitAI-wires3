@@ -10,6 +10,7 @@
 #include "module/AATurretPicker.h"
 #include "module/AllyCover.h"
 #include "module/AttackBalance.h"
+#include "module/LossLog.h"
 #include "module/Protect.h"
 #include "module/SetPiece.h"
 #include "module/Strategy.h"
@@ -825,6 +826,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_balance", q, "log_only", true);
 		}
 		attackBalance = std::make_unique<CAttackBalance>(circuit, cfg);
+		lossLog = std::make_unique<CLossLog>(circuit);
 	}
 	{
 		// quota.protect: {enable, zone, keep_sec, respond_sec, go_ratio} (CProtect). Missing (or not an object): off; a
@@ -934,8 +936,6 @@ void CMilitaryManager::ReadConfig()
 			windowCfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "log_only", false);
 			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
 			windowCfg.fightSec = num("fight_sec", 10.f, 0.f, 60.f);
-			windowCfg.floor = num("floor", 0.5f, 0.05f, 1.f);
-			windowCfg.isSkip = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "skip", false);
 		}
 		const Json::Value& qb = getObject("fire_band");
 		if (!qb.isNull()) {
@@ -2146,6 +2146,8 @@ void CMilitaryManager::Init()
 		}
 		if (circuit->IsDebugLog()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CMilitaryManager::LogFireBand, this), FRAMES_PER_SEC * 60, offset + 4);
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CLossLog::Sample, lossLog.get()), CLossLog::SAMPLE_FRAMES, offset + 6);
+			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CLossLog::Log, lossLog.get()), FRAMES_PER_SEC * 60, offset + 5);
 		}
 		if (attackBalance->IsOn()) {
 			scheduler->RunTaskEvery(std::make_shared<CGameTask>(&CAttackBalance::Log, attackBalance.get()), FRAMES_PER_SEC * 60, offset + 4);
@@ -2249,6 +2251,7 @@ static bool CanFightBack(const CCircuitDef* tdef, const CCircuitDef* kdef)
 int CMilitaryManager::UnitDestroyed(CCircuitUnit* unit, CEnemyInfo* attacker)
 {
 	capturedUnits.erase(unit->GetId());  // also called when a unit is taken back from us
+	lossLog->OnUnitDestroyed(unit, attacker);  // first: the rest may change its task
 	raidDefence->OnUnitDestroyed(unit, attacker);
 	setPiece->OnUnitDestroyed(unit, attacker);  // quota.set_piece: a building its target killed (the log)
 	clusterPlanner->OnUnitDestroyed(unit);  // quota.cluster: its loan ends
@@ -5741,6 +5744,7 @@ void CMilitaryManager::ReactSuddenThreat(CEnemyInfo* enemy)
 void CMilitaryManager::NoteEnemyKilled(const CEnemyInfo* enemy, int attackerId)
 {
 	attackBalance->NoteKill(attackerId, enemy->GetCost());
+	lossLog->OnEnemyKilled(attackerId, enemy->GetCost());
 	raidDefence->OnEnemyKilled(enemy, attackerId);
 }
 

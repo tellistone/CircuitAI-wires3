@@ -121,13 +121,14 @@ public:
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)
 	void NoteKill(ICoreUnit::Id attackerId, float metal);  // one of our units killed an enemy
-	// quota.attack_window, for the WINDOW log: a pick's ranking, how many targets had a window worked out, how many of
-	// them none, and whether another target came first for it
-	void NoteWindowPick(int judged, int closed, bool isChanged) {
+	// quota.attack_window, for the WINDOW log: a pick, how many targets had a window worked out, how many of them were
+	// left out for it, whether that left none, and whether the group holds an objective (it then walks there)
+	void NoteWindowPick(int judged, int skipped, bool isNoneLeft, bool isObjective) {
 		++stats.windowPicks;
 		stats.windowJudged += judged;
-		stats.windowClosed += closed;
-		stats.windowChanged += isChanged ? 1 : 0;
+		stats.windowSkipped += skipped;
+		stats.windowNoneLeft += isNoneLeft ? 1 : 0;
+		stats.windowNoneObjective += (isNoneLeft && isObjective) ? 1 : 0;
 	}
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
@@ -200,8 +201,9 @@ private:
 		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
 		int windowPicks = 0;  // NoteWindowPick
 		int windowJudged = 0;
-		int windowClosed = 0;
-		int windowChanged = 0;
+		int windowSkipped = 0;
+		int windowNoneLeft = 0;
+		int windowNoneObjective = 0;
 		std::map<const CAttackTask*, SBlocked> blocked;  // only compared, never dereferenced
 		int rebuilds = 0;
 		float rebuildMs = 0.f;

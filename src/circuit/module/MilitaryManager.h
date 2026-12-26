@@ -48,6 +48,7 @@ class CSensorPlanner;
 class CCreepPlanner;
 class CAllyCover;
 class CAttackBalance;
+class CLossLog;
 class CProtect;
 class CRaidDefence;
 class CFleeChasers;
@@ -1138,6 +1139,7 @@ private:
 	float attackPathIgnoreThreat;  // quota.attack_path_ignore_threat
 	std::unique_ptr<CAllyCover> allyCover;  // quota.attack_ally_cover
 	std::unique_ptr<CAttackBalance> attackBalance;  // quota.attack_balance
+	std::unique_ptr<CLossLog> lossLog;  // the LOSSES log (debug_log)
 	std::unique_ptr<CProtect> protect;  // quota.protect
 	std::unique_ptr<CRaidDefence> raidDefence;  // quota.raid_defence
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach

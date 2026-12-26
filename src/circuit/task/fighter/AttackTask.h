@@ -82,6 +82,7 @@ public:
 	 */
 	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
 	bool HasObjective() const;
+	bool IsFightNew() const;  // the fight it opened last (the BALANCE log) is under CAttackBalance::FIGHT_FRAMES old
 	// Not the controller's: under the quota.attack floor (a small group reinforces an army instead), committed
 	// (protect, set piece), in the attack rally, units on loan to cluster attacks, a commander attack, or flagged as
 	// outnumbered by its own balance
