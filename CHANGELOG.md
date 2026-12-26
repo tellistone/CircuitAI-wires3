@@ -20,6 +20,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   anchor, and a mex steps `creep_step` x the longest land range of the `turret.light` defs available. With porc and
   preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
   counts the anchors (turrets, mexes).
+
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
   with our buildings in it, and goes back to scouting when it leaves it. Raiders that scout too (Glaives) aren't
