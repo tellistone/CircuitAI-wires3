@@ -797,8 +797,8 @@ private:
 	void Watchdog();
 	void UpdateIdle();
 	void UpdateFight();
-	// quota.flee_reach: every frame, raid, raid defence and scout groups holding a discount check their danger every
-	// poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
+	// quota.flee_reach: every frame; scouts, and raid and raid defence groups holding a discount, check their danger
+	// every poll_frames; when it turns on, they flee at once (IFighterTask::PollFlee)
 	void UpdateFleeReach();
 	void UpdateClusters();  // quota.cluster, every frame (CClusterPlanner::Update)
 	void UpdateCaptureHide();

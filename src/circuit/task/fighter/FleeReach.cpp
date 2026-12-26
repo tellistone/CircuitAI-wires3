@@ -65,9 +65,14 @@ CFleeChasers::CFleeChasers(CCircuitAI* circuit, const AIFloat3& pos, float speed
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* enemy = kv.second;
 		const CCircuitDef* edef = enemy->GetCircuitDef();
-		if ((edef != nullptr) && edef->IsMobile() && !enemy->IsHidden() && enemy->IsInRadarOrLOS()
-			&& (edef->GetGroundRange() > 0.f) && (pos.SqDistance2D(enemy->GetPos()) < SQUARE(SIGHT)))
+		if ((edef == nullptr) || enemy->IsHidden() || (edef->GetGroundRange() <= 0.f)
+			|| (pos.SqDistance2D(enemy->GetPos()) >= SQUARE(SIGHT)))
 		{
+			continue;
+		}
+		if (!edef->IsMobile()) {
+			turrets.push_back({enemy->GetPos(), edef->GetGroundRange() + DEFAULT_SLACK, 0.f});  // seen once: still there
+		} else if (enemy->IsInRadarOrLOS()) {
 			chasers.push_back({enemy->GetPos(), edef->GetGroundRange(), edef->GetSpeed() / std::max(speed, 1.f)});
 		}
 	}
@@ -81,6 +86,14 @@ float CFleeChasers::GetLead(const AIFloat3& p) const
 	float lead = std::numeric_limits<float>::max();
 	for (const SChaser& c : chasers) {
 		lead = std::min({lead, p.distance2D(c.pos) - c.range - run * c.pace, mid.distance2D(c.pos) - c.range - early * c.pace});
+	}
+	for (const SChaser& t : turrets) {
+		// The nearest the straight run comes to it: not into its range, and no nearer than now when we are in it
+		const AIFloat3 way = p - pos;
+		const AIFloat3 to = t.pos - pos;
+		const float share = utils::clamp((to.x * way.x + to.z * way.z) / std::max(SQUARE(run), 1.f), 0.f, 1.f);
+		const float now = pos.distance2D(t.pos);
+		lead = std::min(lead, AIFloat3(pos + way * share).distance2D(t.pos) - std::min(t.range, now - 1.f));
 	}
 	return lead;
 }

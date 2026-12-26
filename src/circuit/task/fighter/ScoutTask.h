@@ -33,8 +33,8 @@ public:
 	virtual void OnUnitIdle(CCircuitUnit* unit) override;
 
 	virtual void OnRearmStart(CCircuitUnit* unit) override;
-	// quota.flee_reach: a scout holding a discount checks its danger every poll_frames, and flees at once when it
-	// turns on (its own checks come only with the task's staggered update)
+	// quota.flee_reach: a scout checks its danger every poll_frames, and flees at once: its own checks come only with
+	// the task's staggered update, up to a second apart, which is all the warning a fast enemy's threat range gives
 	virtual bool PollFlee(int frame) override;
 	// quota.cluster: pass on this target until the frame (a cluster's HOLD near us, or an enemy our scout fled from)
 	void HoldTarget(ICoreUnit::Id id, int until) {
@@ -93,9 +93,7 @@ private:
 	bool CheckFlee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);  // true: fleeing, skip scouting
 	// quota.flee_reach: CheckFlee's danger, with the discount while the scout holds one (raw danger checked first)
 	bool IsFleeDanger(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
-	// isCapped: along a route no more dangerous than here; false: the second try, to the spots around through any danger
-	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame, bool isCapped = true);
-	void RunFleeQuery(CCircuitUnit* unit, const springai::AIFloat3& pos, const F3Vec& spots, bool isCapped);
+	void Flee(CCircuitUnit* unit, const springai::AIFloat3& pos, int frame);
 	bool IsFleeing(int frame) const { return frame < fleeUntil; }
 	void HoldScout(CCircuitUnit* unit, int frames = FRAMES_PER_SEC);  // nowhere safe to scout right now: circle nearby
 

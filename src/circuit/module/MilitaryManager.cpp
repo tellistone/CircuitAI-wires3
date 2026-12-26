@@ -5998,7 +5998,8 @@ void CMilitaryManager::UpdateFleeReach()
 	polled.clear();
 	auto poll = [this](IFighterTask* task) {
 		const SFleeState* fleeState = task->GetFleeState();
-		if ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)
+		if (((task->GetFightType() == IFighterTask::FightType::SCOUT)
+				|| ((fleeState != nullptr) && (fleeState->IsHolding() || fleeState->isForce)))
 			&& !clusterPlanner->IsPaused(task))  // quota.cluster: walking in to a cluster, the planner orders it
 		{
 			polled.push_back(task);

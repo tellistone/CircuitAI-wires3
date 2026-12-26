@@ -34,7 +34,8 @@ class CFootprintGrid;
 struct STerrainMapMobileType;
 
 /*
- * The mobile enemies in sight around a runner at pos that can fire at ground units, each heading for wherever it runs
+ * The enemies around a runner at pos that can fire at ground units: the mobile ones in sight, each heading for wherever
+ * it runs, and the turrets we know of
  */
 class CFleeChasers {
 public:
@@ -42,7 +43,8 @@ public:
 
 	static constexpr float MIN_RUN = 500.f;  // elmos: a run is at least this long, so it never stops short
 	// How far short of us the nearest weapon range is on a run to p, MIN_RUN into it (so never past a chaser on the way
-	// to a far p) and at its end, whichever is less (elmos; below 0: they get us)
+	// to a far p) and at its end, whichever is less (elmos; below 0: they get us). Below 0 too when the straight run
+	// goes into a turret's range, or nearer to one that has us in range already
 	float GetLead(const springai::AIFloat3& p) const;
 
 private:
@@ -53,6 +55,7 @@ private:
 	};
 	static constexpr float SIGHT = 1500.f;  // elmos: farther ones don't matter yet
 	std::vector<SChaser> chasers;
+	std::vector<SChaser> turrets;
 	springai::AIFloat3 pos;
 };
 
