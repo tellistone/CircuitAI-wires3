@@ -13,7 +13,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
   a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
   With `own_threat`, a spot out of the target's reach no longer counts the target's own threat, which the threat map
-  draws past its real range. The `FIRE_BAND` line each minute (debug_log) says how long units were in the target's range.
+  draws past its real range. Cluster attacks use it too; raid groups and scouts don't. The `FIRE_BAND` line each
+  minute (debug_log) says how long units were in the target's range.
 
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
   `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the

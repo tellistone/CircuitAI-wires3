@@ -506,9 +506,8 @@ void IFighterTask::NoteFireBand(int frame)
 	const int delta = std::min(frame - bandNoteFrame, FRAMES_PER_SEC);
 	bandNoteFrame = frame;
 	const CCircuitDef* edef = target->GetCircuitDef();
-	if (!circuit->IsDebugLog() || (GetFightType() != FightType::ATTACK) || (edef == nullptr) || edef->IsAbleToFly()
-		|| (delta <= 0))
-	{
+	const bool isAttack = (fightType == FightType::ATTACK) || ((fightType == FightType::CLUSTER) && !IsClusterRaid());
+	if (!circuit->IsDebugLog() || !isAttack || (edef == nullptr) || edef->IsAbleToFly() || (delta <= 0)) {
 		return;
 	}
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
