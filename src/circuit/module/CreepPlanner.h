@@ -41,6 +41,9 @@ class IBuilderTask;
  * - Rests: turret.creep_losses of our turrets lost in the outer region or a step of the end, or two failed steps
  *   within 2 minutes, rest a lane 2 minutes, doubling (up to 16 minutes) while it keeps failing within 10 minutes of
  *   its last rest. A step's end under threat (the picker's creep rule) only waits.
+ * - Plain steps: to the exit nearest the enemy, from a turret, as without turret.choke_shield and turret.creep_mex.
+ *   A lane takes one whenever its other steps (toward the shielded exit, or from a mex) can't be made, were refused
+ *   (nobody to build it, threat, no spot, dropped, untaken) or rest; each kind waits, fails and rests on its own.
  * - Orders: up to turret.creep_builders steps queued or under way at once, plus one per turret.creep_income metal/s,
  *   highest-ranked lane first. Each step is a job queued at HIGH (CBuilderManager::OrderCreepTurret) that any builder
  *   looking for work may take, as it ranks jobs by priority and walk (MakeBuilderTask): nobody building is pulled
@@ -75,17 +78,21 @@ private:
 		int choke;  // the exit's index, -1: the outer region's centre
 		int id;  // its graph id, -1 too
 	};
-	struct SMemo {  // a lane's, kept over seconds
+	struct SRecord {  // how a lane's steps of one kind went
 		int fails = 0;
 		int lastFail = 0;
 		int rests = 0;  // in a row: each doubles the next
 		int lastRest = -1;
 		int until = 0;  // resting until
+		int next = 0;  // no order before this frame
+	};
+	struct SMemo {  // a lane's, kept over seconds
+		SRecord plain;  // its plain steps'
+		SRecord extra;  // the others': what stops those never stops a plain one
 		int targetId = -1;  // the choke id last nearest the enemy
 		int shieldedId = -1;  // the one turret.choke_shield last favoured
-		int next = 0;  // no order on it before this frame
-		int plainUntil = 0;  // the plain step is tried first until
 		bool isPlainStep = true;  // its last order's
+		SRecord& Get(bool isPlain) { return isPlain ? plain : extra; }
 	};
 	struct SGun {
 		springai::AIFloat3 pos;
@@ -107,12 +114,10 @@ private:
 	// The outer region's exit nearest the enemy (keptId, last second's, kept until another is 20% nearer; with isShield
 	// one that shields a turret.choke_cap of our line as if half as far), else its centre
 	STarget ChooseTarget(int choke, int outer, int keptId, bool isShield) const;
-	// The lane's step to target. STEP: outLane's end, radius, isAtLine and isPlain (by its anchor) are filled; HELPED: a
-	// job of ours there was raised; else the Skip that stops it (RESTING: too many losses since lastRest)
-	int PlanStep(int choke, int inner, int outer, const STarget& target, bool isMexOk, int lastRest, SLane& outLane) const;
-	// A step the lane was refused (nobody to build it, under threat, no spot, dropped on arrival). If not a plain one:
-	// the plain step is tried first for a minute, and true, once a minute; else false
-	bool Refuse(SMemo& m, bool isPlain);
+	// The lane's step to target. STEP: outLane's end, radius, isAtLine and isPlain are filled; HELPED: a job of ours
+	// there was raised; else the Skip that stops it (RESTING: its kind of step rests, for its losses from now)
+	int PlanStep(int choke, int inner, int outer, const STarget& target, bool isNearest, bool isMexOk, SMemo& memo,
+			SLane& outLane);
 	// isMexOk false: turrets only (nullptr if none)
 	const SGun* ChooseAnchor(int inner, int outer, const springai::AIFloat3& target, bool isMexOk) const;
 	// From anchor toward aim, a full step pulled back out of the enemy's reach; false if none (at their line)
@@ -120,7 +125,7 @@ private:
 			float& outLen) const;
 	float EnemySqDist(const springai::AIFloat3& pos, int skipRegion) const;  // to the enemy's ground beyond skipRegion
 	bool IsInEnemyReach(const springai::AIFloat3& pos) const;
-	void Rest(SMemo& m);
+	void Rest(SRecord& r);
 
 	CCircuitAI* circuit;
 	std::vector<SLane> lanes;  // this second's, highest rank first

@@ -15,6 +15,7 @@
 #include "module/FactoryManager.h"
 #include "module/Frontline.h"
 #include "module/MexBoard.h"
+#include "module/SpotScorer.h"
 #include "module/TurretPicker.h"
 #include "map/InfluenceMap.h"
 #include "map/ThreatMap.h"
@@ -81,7 +82,7 @@ static constexpr int BUILDER_CORNER_TIMEOUT = FRAMES_PER_SEC * 30;  // an unstar
 static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered builder's next defence costs at most this x the first that can hit
 static constexpr int BUILDER_IDLE_WAIT = FRAMES_PER_SEC * 3;  // other builders idle in a flee zone with no safe job look again after this
 static constexpr int TURRET_ASK_FRAMES = FRAMES_PER_SEC * 10;  // an after-flee turret request lasts this long
-static constexpr int SHIELD_REFUSAL_FRAMES = FRAMES_PER_SEC * 60;  // turret.choke_shield: a choke an order found nothing at weighs none this long
+static constexpr int SHIELD_PAUSE_FRAMES = FRAMES_PER_SEC * 60;  // turret.choke_shield: a choke weighs none this long after an order there
 static constexpr float SIEGE_OFFSET = 48.f;  // quota.raid_defence: the factory's turret this far past its footprint
 static constexpr int SIEGE_STAND_FRAMES = FRAMES_PER_SEC * 10;  // ... a called commander's stand job, renewed while called
 // Commander attack (commander.json attack, TryCommAttack)
@@ -3895,32 +3896,45 @@ void CBuilderManager::UpdateTurrets()
 		}
 	}
 	// turret.choke_shield: the one in reach that shields the most of our line (an enemy line choke), else the nearest.
-	// One with a ground defence of ours or an ally's within defended_radius of its middle (finished, being built or
-	// queued) weighs no shield, nor one where an order just found nothing (threat, no site, out of the builder's
-	// reach), so builders aren't all drawn to it past open ones nearer them
-	for (auto it = shieldRefusals.begin(); it != shieldRefusals.end();) {
-		it = (it->second <= frame) ? shieldRefusals.erase(it) : std::next(it);
+	// One that a ground defence of ours or an ally's (finished, being built or queued) holds weighs no shield: within
+	// defended_radius of its middle, or with it in range and a clear line. Nor for a while after an order there: for
+	// all if it was placed (its builder may die on the way, its turret stand back from the gap), for the builder that
+	// asked if it found nothing. So builders aren't all drawn to it past open ones nearer them
+	for (auto it = shieldPauses.begin(); it != shieldPauses.end();) {
+		it = (it->second <= frame) ? shieldPauses.erase(it) : std::next(it);
 	}
-	auto isGroundDef = [](const CCircuitDef* d) { return d->HasAntiLand(); };
-	std::map<int, float> shieldAt;  // choke -> its weight this second
-	auto shieldOf = [&](int c) {
-		if (shieldRefusals.find(graph.GetChokes()[c].id) != shieldRefusals.end()) {
-			return 0.f;
+	auto isPaused = [&](int c, ICoreUnit::Id unitId) {
+		return shieldPauses.find({graph.GetChokes()[c].id, unitId}) != shieldPauses.end();
+	};
+	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
+	std::optional<std::vector<CSpotScorer::STower>> towers;
+	auto isHeld = [&](const AIFloat3& gapPos) {
+		AIFloat3 heldPos;
+		if (HasTurretDefence(gapPos, cfg.defendedRadius, [](const CCircuitDef* d) { return d->HasAntiLand(); }, heldPos)) {
+			return true;
 		}
+		if (!towers.has_value()) {
+			towers = spotScorer->GetTowers();
+		}
+		return std::any_of(towers->begin(), towers->end(), [&](const CSpotScorer::STower& t) {
+			return picker->IsGroundGun(t.def)
+				&& (t.pos.SqDistance2D(gapPos) <= SQUARE(t.def->GetMaxRange(CCircuitDef::RangeType::LAND)))
+				&& (t.isHighArc || spotScorer->IsClearLine(t.pos, t.emit, gapPos));
+		});
+	};
+	std::map<int, float> shieldAt;  // choke -> its weight this second
+	auto shieldOf = [&](int c, const CCircuitUnit* unit) {
 		auto it = shieldAt.find(c);
 		if (it == shieldAt.end()) {
 			float share = picker->GetShieldShare(c);
-			AIFloat3 heldPos;
-			if ((share > 0.f) && HasTurretDefence(chokeMap->GetCellPos(graph.GetChokes()[c].centre), cfg.defendedRadius,
-					isGroundDef, heldPos))
-			{
+			if ((share > 0.f) && isHeld(chokeMap->GetCellPos(graph.GetChokes()[c].centre))) {
 				share = 0.f;
 			}
 			it = shieldAt.emplace(c, share).first;
 		}
-		return it->second;
+		return ((it->second > 0.f) && !isPaused(c, -1) && !isPaused(c, unit->GetId())) ? it->second : 0.f;
 	};
-	auto nearChoke = [&](const std::vector<int>& list, const AIFloat3& pos, float reach) {
+	auto nearChoke = [&](const std::vector<int>& list, const CCircuitUnit* unit, const AIFloat3& pos, float reach) {
 		int best = -1;
 		float bestShield = 0.f, bestDist = reach;
 		for (int c : list) {
@@ -3928,7 +3942,7 @@ void CBuilderManager::UpdateTurrets()
 			if (dist > reach) {
 				continue;
 			}
-			const float shield = shieldOf(c);
+			const float shield = shieldOf(c, unit);
 			if ((best < 0) || (shield > bestShield) || ((shield == bestShield) && (dist < bestDist))) {
 				best = c;
 				bestShield = shield;
@@ -3945,8 +3959,8 @@ void CBuilderManager::UpdateTurrets()
 	const float lineBudget = utils::clamp(cfg.enemyLineBudget, 0.f, 1.f);  // x the balance the account must hold
 	// An enemy line choke's budget: lineBudget / (1 + its shield share of turret.choke_cap, at most 1), so a pass that
 	// shields a cap's worth of our line asks the account for half as much, and is charged half. Not one held already
-	auto lineBudgetAt = [&](int c) {
-		return lineBudget / (1.f + shieldOf(c));
+	auto lineBudgetAt = [&](int c, const CCircuitUnit* unit) {
+		return lineBudget / (1.f + shieldOf(c, unit));
 	};
 	// Artillery: ours shooting a target in range (an artillery unit; an engaged anti-heavy squad with a unit in range,
 	// not mines or aircraft), only a building in anti-heavy mode; centred on it (a squad: its leader), unless a turret
@@ -3991,13 +4005,14 @@ void CBuilderManager::UpdateTurrets()
 		}
 		auto tryLines = [&]() {
 			for (const auto& l : lines) {
-				const int c = nearChoke(l.chokes, pos, l.reach);
+				const int c = nearChoke(l.chokes, unit, pos, l.reach);
 				if (c >= 0) {
+					const bool wasOrdered = isOrdered;
 					bool isRefused = false;
 					TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false, l.caller, isOrdered,
-							isOnEnemyLine[c] ? lineBudgetAt(c) : 1.f, !isOnEnemyLine[c], &isRefused);  // on the enemy line: no A
-					if (isRefused && (shieldOf(c) > 0.f)) {
-						shieldRefusals[graph.GetChokes()[c].id] = frame + SHIELD_REFUSAL_FRAMES;
+							isOnEnemyLine[c] ? lineBudgetAt(c, unit) : 1.f, !isOnEnemyLine[c], &isRefused);  // on the enemy line: no A
+					if ((isRefused || (isOrdered && !wasOrdered)) && (shieldOf(c, unit) > 0.f)) {
+						shieldPauses[{graph.GetChokes()[c].id, isRefused ? unit->GetId() : -1}] = frame + SHIELD_PAUSE_FRAMES;
 					}
 					return true;
 				}

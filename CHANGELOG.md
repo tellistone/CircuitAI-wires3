@@ -14,11 +14,11 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   lanes rank by the frontline rank x (1 + their target's shield / `choke_cap`). The shield is worked out once a frame
   (`CTurretPicker::GetChokeWorths`, again after a graph rebuild) and shared with the picker's C. Its weight is the
   shield over `choke_cap` (1000 with no cap), at most 1. The enemy line caller weighs no shield, and cuts no budget, at
-  a choke with a ground defence within `defended_radius` (finished, being built or queued), nor for 60 s at one where an
-  order found nothing (threat, no site, out of reach). A creep lane that can't step toward the shielded exit steps
-  toward the nearest one, and one that can't step from a mex steps from a turret; after such a step is refused (nobody
-  to build it, threat, no spot, dropped on arrival), the step without either comes first for 60 s. Off with
-  `choke_shield` 0.
+  a choke a ground defence holds (finished, being built or queued: within `defended_radius`, or with the gap in range and
+  a clear line), nor for 60 s after an order there: for every constructor if a turret was placed, for the one that asked
+  if it found nothing. A creep lane that can't step toward the shielded exit steps toward the nearest one, and one that
+  can't step from a mex steps from a turret. The step without either key keeps its own waits, failures and rests, so a
+  shielded or mex step that is refused, dropped or rested never stops it. Off with `choke_shield` 0.
 
 - **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
   `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat
@@ -33,7 +33,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `creep_mex` our finished mexes are anchors too: the nearest of either (in the lane's two regions first) is the
   anchor, and a mex steps `creep_step` x the longest land range of the `turret.light` defs available. With porc and
   preventive towers off the creep no longer waits for a first turret from another caller. The minute `CREEP` line
-  counts the anchors (turrets, mexes).
+  counts the anchors (turrets, mexes) and the lanes whose step uses neither key (plain).
 
 - **Scouts can be kept to our ground in cluster attacks (behaviour.json `quota.cluster` `scouts_home`, new, shipped
   false, missing = false).** With it on, a scout joins a cluster only in the base, a region of ours, or a contested one
