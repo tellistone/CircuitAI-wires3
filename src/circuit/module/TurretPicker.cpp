@@ -48,6 +48,7 @@ using namespace springai;
 #define MAX_SHOWN		300  // candidates kept for the overlay
 #define SEEN_FRAMES		(FRAMES_PER_SEC * 180)  // an enemy building out of radar and sight longer is no target
 #define KEEP_SHARE		0.75f  // of the order's threshold, that a job keeps on arrival
+#define SHIELD_LOG_FRAMES	(FRAMES_PER_SEC * 60)
 
 CTurretPicker::CTurretPicker(CCircuitAI* circuit)
 		: circuit(circuit)
@@ -568,8 +569,13 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 	if ((config.chokeShield > 0.f) && !worth.empty()) {
 		const CRegionGraph& graph = chokeMap->GetGraph();
 		const std::vector<CRegionGraph::SRegion>& regions = graph.GetRegions();
+		// The sides' ground as the lines take it (CChokeMap::UpdateLines): our side of the map before we hold any
+		std::vector<bool> isOurs(regions.size(), false);
+		for (int r : chokeMap->GetOurRegions()) {
+			isOurs[r] = true;
+		}
 		auto isBetween = [&](int r) {
-			return (r >= 0) && !chokeMap->IsOurGround(r) && !chokeMap->IsEnemyGround(r);
+			return (r >= 0) && !isOurs[r] && !chokeMap->IsEnemyGround(r);
 		};
 		std::vector<int> stretchOf(regions.size(), -1);  // region -> its stretch, -1: held ground
 		int stretchCount = 0;
@@ -604,9 +610,10 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 				behind[st] += it->second.metal;
 			}
 		}
-		std::vector<std::vector<int>> gates(stretchCount);  // the live enemy line chokes onto each stretch
+		// The enemy line chokes onto each stretch, live or not: a shelled pass's part isn't moved onto the others
+		std::vector<std::vector<int>> gates(stretchCount);
 		for (int c : chokeMap->GetEnemyLine()) {
-			const int st = isLive(c) ? stretchAt(c) : -1;
+			const int st = isChoke(c) ? stretchAt(c) : -1;
 			if ((st >= 0) && (behind[st] > 0.f)) {
 				gates[st].push_back(c);
 			}
@@ -617,7 +624,20 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
 			}
 			const std::vector<float> parts = chokeMap->GetTrafficShares(gates[st]);
 			for (size_t i = 0; i < gates[st].size(); ++i) {
-				worth[gates[st][i]].shield = config.chokeShield * behind[st] * parts[i];
+				const auto it = worth.find(gates[st][i]);
+				if (it != worth.end()) {  // live
+					it->second.shield = config.chokeShield * behind[st] * parts[i];
+				}
+			}
+		}
+	}
+	if (circuit->IsDebugLog() && (frame >= shieldLogFrame)) {
+		shieldLogFrame = frame + SHIELD_LOG_FRAMES;
+		for (const auto& [c, w] : worth) {
+			if (w.shield > 0.f) {
+				const AIFloat3 pos = chokeMap->GetCellPos(chokes[c].centre);
+				circuit->DLOG("TURRET choke_shield: enemy line choke %i at (%.0f, %.0f) C %.0f + shield %.0f", chokes[c].id,
+						pos.x, pos.z, CapChoke(w.metal), CapChoke(w.shield));
 			}
 		}
 	}
@@ -737,10 +757,6 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 				const float base = CapChoke(w.metal);
 				const float extra = CapChoke(w.shield);
 				const float metal = base + extra;
-				if ((extra > 0.f) && circuit->IsDebugLog()) {
-					circuit->DLOG("TURRET choke_shield: enemy line choke %i at (%.0f, %.0f) C %.0f + shield %.0f",
-							chokes[c].id, pos.x, pos.z, base, extra);
-				}
 				g.raws.push_back({ground(pos), metal, CTurretValue::Kind::CHOKE, (base * w.econ / w.metal) / metal});
 			}
 		}

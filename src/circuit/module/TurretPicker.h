@@ -313,6 +313,7 @@ private:
 	mutable std::map<int, SChokeWorth> chokeWorths;  // GetChokeWorths, this frame's
 	mutable int chokeWorthFrame = -1;
 	mutable int chokeWorthVersion = -1;
+	mutable int shieldLogFrame = 0;
 };
 
 } // namespace circuit

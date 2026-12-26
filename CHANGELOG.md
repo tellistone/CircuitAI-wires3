@@ -13,18 +13,20 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   `choke_cap`). The creep's target exit counts as nearer the enemy by its shield (a cap's worth: half as far), and its
   lanes rank by the frontline rank x (1 + their target's shield / `choke_cap`). The shield is worked out once a frame
   (`CTurretPicker::GetChokeWorths`, again after a graph rebuild) and shared with the picker's C. Its weight is the
-  shield over `choke_cap` (1000 with no cap), at most 1. The enemy line caller weighs no shield at a choke a finished
-  ground defence already holds (within `defended_radius`). A creep lane whose shielded target is held already or no
-  nearer the enemy than its anchor falls back to the nearest exit (keeping last second's target hysteresis), and a mex
-  anchor that brings no progress, has no step out of enemy reach, or whose step a defence already claims falls back to
-  turrets only. A held choke gets no shield budget cut either. Off with `choke_shield` 0.
+  shield over `choke_cap` (1000 with no cap), at most 1. The enemy line caller weighs no shield, and cuts no budget, at
+  a choke with a ground defence within `defended_radius` (finished, being built or queued), nor for 60 s at one where an
+  order found nothing (threat, no site, out of reach). A creep lane that can't step toward the shielded exit steps
+  toward the nearest one, and one that can't step from a mex steps from a turret; after such a step is refused (nobody
+  to build it, threat, no spot, dropped on arrival), the step without either comes first for 60 s. Off with
+  `choke_shield` 0.
 
 - **The turret picker values an enemy line choke by the chokes of our line it shields (behaviour.json
   `turret.choke_shield`, new; shipped 0.5, default 0 = off).** C gave every enemy line choke the same flat
   `choke_enemy`. An enemy line choke now also adds `choke_shield` x the C of the current line chokes behind it (those
   onto the same stretch of ground between the lines), split among that stretch's enemy line chokes by the traffic
-  across each. The shield has its own `choke_cap`, so a choke already at the cap still ranks by what it shields.
-  `choke_overlay set choke_shield` changes it live; DLOG `TURRET choke_shield` lines show it per order.
+  across each (a pass under artillery keeps its part, so it isn't moved onto the others). The shield has its own
+  `choke_cap`, so a choke already at the cap still ranks by what it shields.
+  `choke_overlay set choke_shield` changes it live; DLOG `TURRET choke_shield` lines list the shields once a minute.
 
 - **The creep can step out from a mex as well as a turret (behaviour.json `turret.creep_mex`, new; shipped true,
   default false).** A creep step started from our finished ground turret nearest the lane's target. With

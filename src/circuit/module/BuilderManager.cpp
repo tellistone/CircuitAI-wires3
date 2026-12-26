@@ -81,6 +81,7 @@ static constexpr int BUILDER_CORNER_TIMEOUT = FRAMES_PER_SEC * 30;  // an unstar
 static constexpr float CORNER_COST_MAX = 2.f;  // turret.same_radius: a cornered builder's next defence costs at most this x the first that can hit
 static constexpr int BUILDER_IDLE_WAIT = FRAMES_PER_SEC * 3;  // other builders idle in a flee zone with no safe job look again after this
 static constexpr int TURRET_ASK_FRAMES = FRAMES_PER_SEC * 10;  // an after-flee turret request lasts this long
+static constexpr int SHIELD_REFUSAL_FRAMES = FRAMES_PER_SEC * 60;  // turret.choke_shield: a choke an order found nothing at weighs none this long
 static constexpr float SIEGE_OFFSET = 48.f;  // quota.raid_defence: the factory's turret this far past its footprint
 static constexpr int SIEGE_STAND_FRAMES = FRAMES_PER_SEC * 10;  // ... a called commander's stand job, renewed while called
 // Commander attack (commander.json attack, TryCommAttack)
@@ -3894,17 +3895,24 @@ void CBuilderManager::UpdateTurrets()
 		}
 	}
 	// turret.choke_shield: the one in reach that shields the most of our line (an enemy line choke), else the nearest.
-	// One a finished ground defence of ours or an ally's already stands at (within defended_radius of its middle)
-	// weighs no shield, so builders aren't all drawn to a pass that is held, or keeps refusing them, past an open one
+	// One with a ground defence of ours or an ally's within defended_radius of its middle (finished, being built or
+	// queued) weighs no shield, nor one where an order just found nothing (threat, no site, out of the builder's
+	// reach), so builders aren't all drawn to it past open ones nearer them
+	for (auto it = shieldRefusals.begin(); it != shieldRefusals.end();) {
+		it = (it->second <= frame) ? shieldRefusals.erase(it) : std::next(it);
+	}
 	auto isGroundDef = [](const CCircuitDef* d) { return d->HasAntiLand(); };
 	std::map<int, float> shieldAt;  // choke -> its weight this second
 	auto shieldOf = [&](int c) {
+		if (shieldRefusals.find(graph.GetChokes()[c].id) != shieldRefusals.end()) {
+			return 0.f;
+		}
 		auto it = shieldAt.find(c);
 		if (it == shieldAt.end()) {
 			float share = picker->GetShieldShare(c);
 			AIFloat3 heldPos;
-			if ((share > 0.f) && (FindTurretDefence(chokeMap->GetCellPos(graph.GetChokes()[c].centre), cfg.defendedRadius,
-					isGroundDef, heldPos) == DefenceFound::FINISHED))
+			if ((share > 0.f) && HasTurretDefence(chokeMap->GetCellPos(graph.GetChokes()[c].centre), cfg.defendedRadius,
+					isGroundDef, heldPos))
 			{
 				share = 0.f;
 			}
@@ -3985,8 +3993,12 @@ void CBuilderManager::UpdateTurrets()
 			for (const auto& l : lines) {
 				const int c = nearChoke(l.chokes, pos, l.reach);
 				if (c >= 0) {
+					bool isRefused = false;
 					TryTurret(unit, chokeMap->GetCellPos(graph.GetChokes()[c].centre), nullptr, false, l.caller, isOrdered,
-							isOnEnemyLine[c] ? lineBudgetAt(c) : 1.f, !isOnEnemyLine[c]);  // on the enemy line: no A
+							isOnEnemyLine[c] ? lineBudgetAt(c) : 1.f, !isOnEnemyLine[c], &isRefused);  // on the enemy line: no A
+					if (isRefused && (shieldOf(c) > 0.f)) {
+						shieldRefusals[graph.GetChokes()[c].id] = frame + SHIELD_REFUSAL_FRAMES;
+					}
 					return true;
 				}
 			}
@@ -4007,9 +4019,12 @@ void CBuilderManager::UpdateTurrets()
 
 bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		const std::function<bool (const CCircuitDef*)>& canHit, bool isAfterFlee, const char* caller, bool& isOrdered,
-		float budgetMod, bool isAlly)
+		float budgetMod, bool isAlly, bool* outRefused)
 {
 	const std::vector<CCircuitDef*> defs = GetTurretDefs(unit, centre, canHit);
+	if (outRefused != nullptr) {
+		*outRefused = defs.empty();
+	}
 	if (defs.empty() || AssistTurret(unit, centre, canHit, !isAfterFlee, caller)) {
 		return true;
 	}
@@ -4041,7 +4056,11 @@ bool CBuilderManager::TryTurret(CCircuitUnit* unit, const AIFloat3& centre,
 		return false;
 	}
 	isOrdered = true;
-	OrderTurret(unit, centre, defs, caller, isAlly, budgetMod);  // charged budgetMod x its cost too
+	// charged budgetMod x its cost too
+	const bool isPlaced = (OrderTurret(unit, centre, defs, caller, isAlly, budgetMod) != nullptr);
+	if (outRefused != nullptr) {
+		*outRefused = !isPlaced;
+	}
 	return true;
 }
 

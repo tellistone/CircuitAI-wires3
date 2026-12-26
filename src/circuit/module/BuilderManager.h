@@ -447,10 +447,10 @@ private:
 	// after a flee, no other defence that hits it within turret.defended_radius; the choke analysis (asked for now,
 	// waited for while an after-flee ask lasts); the budget; one order a second. true: done (ordered, helped, or
 	// nothing to have), false: try again next second. budgetMod: x the balance the budget asks for (the charge is
-	// the full cost). isAlly: STurretOrder::isAlly
+	// the full cost). isAlly: STurretOrder::isAlly. outRefused: no def for it there, or its order found no spot
 	bool TryTurret(CCircuitUnit* unit, const springai::AIFloat3& centre,
 			const std::function<bool (const CCircuitDef*)>& canHit, bool isAfterFlee, const char* caller,
-			bool& isOrdered, float budgetMod = 1.f, bool isAlly = true);
+			bool& isOrdered, float budgetMod = 1.f, bool isAlly = true, bool* outRefused = nullptr);
 	// The light defs and the tiers isTierOpen passes, given a tier's defs and whether our mex share unlocked it
 	// (nullptr: the unlocked ones)
 	std::vector<CCircuitDef*> GetTurretDefs(CCircuitUnit* unit, const springai::AIFloat3& centre,
@@ -466,6 +466,7 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
+	std::map<int, int> shieldRefusals;  // choke id -> frame it weighs its turret.choke_shield again, after a refused order
 public:
 
 	/*

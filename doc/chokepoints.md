@@ -87,7 +87,7 @@ Choke ids carry over either way. A new choke waits 20 s before anything acts on 
 | `turret.after_flee` | `true` | **Turret picker (G), after a flee.** A constructor whose flee from nearby enemies ends clear or covered orders a light turret where the flee started. |
 | `turret.near_enemy` | `true` | **Turret picker (G), near an enemy building.** A mobile ground constructor within `turret.enemy_reach` of a known enemy building, with no armed ally within `turret.ally_radius`, orders a light turret around itself. Its spot counts no A, so it goes for the enemy instead of being drawn back to cover our buildings. |
 | `turret.short_choke` | `true` | **Turret picker (G), at a short choke.** A mobile ground constructor within `turret.short_choke_reach` of a short choke of our current line (as C judges it, below) orders one centred on the choke's gap. Only defensible chokes, settled and with no enemy artillery on them, as for C. A short choke that is also on the enemy line counts no A, as for `turret.enemy_line`. |
-| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. With `turret.choke_shield`, of the chokes in reach it takes the one that shields the most of our line, else the nearest; one a finished ground defence (ours or an ally's) already stands within `turret.defended_radius` of weighs no shield, so constructors aren't all drawn to a held pass. |
+| `turret.enemy_line` | `true` | **Turret picker (G), near the enemy line.** A mobile ground constructor within `turret.enemy_line_reach` of a choke of the enemy line orders one centred on the choke's gap. The same chokes as `turret.short_choke`. Its spot counts no A, as for `turret.near_enemy`. With `turret.choke_shield`, of the chokes in reach it takes the one that shields the most of our line, else the nearest; one with a ground defence (ours or an ally's; finished, being built or queued) within `turret.defended_radius` weighs no shield, nor for 60 s one where an order found nothing, so constructors aren't all drawn to one pass. |
 | `turret.artillery` | `true` | **Turret picker (G), by our artillery.** A mobile ground constructor within `turret.artillery_reach` of our artillery shooting a target in its range, or of an engaged anti-heavy squad with a unit in range of its target (not mines or aircraft), with no ground-hitting turret within `turret.defended_radius` of it, orders one centred on the artillery (an anti-heavy squad: its leader). Anti-heavy squads and anti-heavy artillery count only against a building. |
 | `turret.creep` | `true` | **Turret picker (G), the creep.** Walks our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range, as HIGH jobs for any constructor looking for work; see [The creep](#the-creep-g). |
 
@@ -519,8 +519,9 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    Its target is the outer region's choke, with no enemy artillery on it, nearest the enemy's held ground beyond the
    outer region (its side of the map while it holds none we know of; the outer region itself if that is all there
    is), or the region's centre if it has no other choke or is all the enemy holds. An exit with a `turret.choke_shield`
-   shield counts as nearer: one that shields a `turret.choke_cap` of our line as if half as far. If the shielded exit
-   wins but is held already or no nearer the enemy than the step's anchor, the lane falls back to the nearest exit. A lane keeps its target until another is 20% nearer the
+   shield counts as nearer: one that shields a `turret.choke_cap` of our line as if half as far. If the lane has no
+   step toward the exit the shield favours (held already, no nearer the enemy than the anchor, in enemy reach, claimed),
+   it steps toward the nearest one. A lane keeps each of the two until another is 20% nearer the
    enemy. Enemy-held outer regions are no different: the step's pull-back stops the creep at their turrets' range
    (outranging them is for later work).
 2. **Claims.** A lane rests while a finished ground defence (ours or an ally's; not AA) stands within
@@ -528,8 +529,7 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    exits; the turret is the next lanes' anchor.
 3. **Steps.** From our finished turret that hits ground nearest the target (with `turret.creep_mex`, or our finished
    mex nearest it, stepping as the longest-ranged available light turret), in the lane's two regions (else
-   anywhere; if a mex anchor brings no progress, has no step out of enemy reach, or its step end is already claimed
-   by a defence, the step is made again from turrets only), and only if the target is nearer the enemy than that turret (no flanks or back doors):
+   anywhere; where the mex gives no step, from turrets only), and only if the target is nearer the enemy than that turret (no flanks or back doors):
    `turret.creep_step` x its land range toward the lane's gap until within `turret.creep_radius` of it, so steps go
    through the gap the graph found, then toward the target, landing on it once within a step. The end is pulled
    back, to a half and then a quarter, until it is outside every known enemy static's land range +
@@ -548,7 +548,9 @@ ms_pull 1 and 10 m/s it fills at 1 m/s: a Lotus about every 90 s if nothing else
    end since the lane's last rest (from the unit-destroyed event), or two failed steps within 2 minutes (no spot, or
    a creep job dropped on arrival), rest the lane 2 minutes. Each rest within 10 minutes of the last doubles, up to 16
    minutes. A step's end under threat by the picker's creep rule (point 7) isn't a failure: the lane waits while
-   other lanes go on.
+   other lanes go on. A step toward a shielded exit or from a mex that is refused (nobody to build it, threat, no spot,
+   dropped on arrival) isn't the lane's failure at first: for the next minute the lane tries the step it would make
+   without `turret.choke_shield` and `turret.creep_mex` before any other.
 5. **Steps at once.** Up to `turret.creep_builders` creep steps are queued or under way at once, plus one per
    `turret.creep_income` metal/s of income. A lane has one at a time: its job (which carries the lane) holds it
    until that turret is up and the next step starts from it, or until the job times out.
