@@ -17,20 +17,22 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   minute (debug_log) says how long units were in the target's range.
 
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
-  `quota.arrival_map`, new, shipped false, missing = false).** Attack groups' routes to a target cost more over ground the
-  enemy gets to before them, they retreat to such ground only when no other place is better, and with nothing to attack
-  they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each minute (debug_log).
+  `quota.arrival_map`, new, shipped on for the next entry with its own three rules off, missing = false).** With
+  `route_cost` 1, `retreat` and `wait` true (shipped 0, false, false), attack groups' routes to a target cost more over
+  ground the enemy gets to before them, they retreat to such ground only when no other place is better, and with
+  nothing to attack they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each
+  minute (debug_log).
 
 - **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
-  `quota.attack_window`, new, shipped false, missing = false).** For each target, the time between our arrival and the
+  `quota.attack_window`, new, shipped true, missing = false).** For each target, the time between our arrival and the
   moment the enemy threat that can get there matches ours, along both sides' real routes. The shorter it is under
   `full_sec` (8), the farther the target ranks, by up to `weight` (0.8) of its distance. No target is dropped for it.
   Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
   fight had.
 
-  Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
-  without them. That was before a review fixed bugs in all three (and the window then at most doubled a target's
-  distance), so they are worth testing again.
+  The other two parts are shipped off. In 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of the three
+  parts won more than playing without them. That was before a review fixed bugs in all three (and the window then at
+  most doubled a target's distance), so they are worth testing again.
   Since then, about 1,000 such games on the fixed tie-break (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear
   gain: it rarely changes the pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and
   15 and 20 s did worst of the ranges.
