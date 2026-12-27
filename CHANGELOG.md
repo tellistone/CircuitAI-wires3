@@ -8,20 +8,21 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 ### Changed
 
 - **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
-  shipped false, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
+  shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
   target, our units keep outside its range plus a second of its speed, and are moved out again within half a second when
   it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
   a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
   With `own_threat`, a spot out of the target's reach no longer counts the target's own threat, which the threat map
   draws past its real range. Cluster attacks use it too; raid groups and scouts don't. The `FIRE_BAND` line each
-  minute (debug_log) says how long units were in the target's range.
+  minute (debug_log) says how long units were in the target's range. Over 100 pairs of seeded 1v1 games
+  against ZKGBAI it won 75 against 69 (p = 0.34), with no clear change in losses or in the time in enemy range.
 
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
-  `quota.arrival_map`, new, shipped on for the next entry with its own three rules off, missing = false).** With
-  `route_cost` 1, `retreat` and `wait` true (shipped 0, false, false), attack groups' routes to a target cost more over
-  ground the enemy gets to before them, they retreat to such ground only when no other place is better, and with
-  nothing to attack they wait only at front points they reach first. Needs `quota.strategy`. Logged as `ARRIVAL` each
-  minute (debug_log).
+  `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the
+  enemy gets to before them (`route_cost`), they retreat to such ground only when no other place is better (`retreat`),
+  and with nothing to attack they wait only at front points they reach first (`wait`). Needs `quota.strategy`. Logged as
+  `ARRIVAL` each minute (debug_log). Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x): 26% less army
+  metal lost while retreating (95% range 10 to 38%), 76 wins against 68 (p = 0.20).
 
 - **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
   `quota.attack_window`, new, shipped true, missing = false).** For each target, the time between our arrival and the
@@ -30,14 +31,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
   fight had.
 
-  The other two parts are shipped off. In 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of the three
-  parts won more than playing without them, but that was before a review fixed bugs in all three. On the fixed build,
-  each over 100 pairs of such games: with the arrival map's three rules 76 wins against 68 (p = 0.20) and 26% less army
-  metal lost while retreating (95% range 10 to 38%); with `fire_band` 75 against 69 (p = 0.34) and no clear change in
-  losses.
-  Since then, about 1,000 such games on the fixed tie-break (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear
-  gain: it rarely changes the pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and
-  15 and 20 s did worst of the ranges.
+  About 1,000 seeded 1v1 games on it (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear gain: it rarely changes the
+  pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and 15 and 20 s did worst of the
+  ranges.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
