@@ -31,6 +31,7 @@ namespace springai {
 namespace circuit {
 
 class IGridLink;
+class CArrivalMap;
 class CMexBoard;
 class CQueryCostMap;
 class CRetreatTask;
@@ -574,6 +575,11 @@ private:
 	bool IsOpeningComm(const CCircuitUnit* unit) const;
 	bool IsMexInEnergyStall() const;  // builder_jobs.stall_mex_store
 	IBuilderTask* MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange);
+	// quota.arrival_map.comm_jobs: the arrival map for ranking a commander's jobs; nullptr: off, or no commander
+	const CArrivalMap* GetCommJobMap(CCircuitUnit* unit) const;
+	// x a job's rank: its walk counts as up to that share longer, by how far a matching enemy gets there first
+	// (GetLateness). A tie-break, no job is left out for it. Not for an urgent job
+	float GetCommLateMod(const CArrivalMap* map, CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 
 	struct SCommDanger {
 		springai::AIFloat3 pos;
@@ -777,6 +783,10 @@ private:
 		float cover = 0.f, threat = 0.f, walkSec = 0.f, killSec = 0.f, theirKillSec = 0.f;
 	} commCheck;
 	IBuilderTask* MakeBuilderTask(CCircuitUnit* unit, const CQueryCostMap* query);
+	// MakeBuilderTask's best queued job for unit; none it would take: ecoTask, else one beyond its travel cap.
+	// isByArrival: a commander's by GetCommLateMod. The threat type must be unit's
+	const IBuilderTask* PickBuilderJob(CCircuitUnit* unit, const CQueryCostMap* query, const IBuilderTask* ecoTask,
+			bool isByArrival);
 	IBuilderTask* CreateBuilderTask(const springai::AIFloat3& position, CCircuitUnit* unit);
 
 	void AddBuildList(CCircuitUnit* unit);

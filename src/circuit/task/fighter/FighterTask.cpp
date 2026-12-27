@@ -2171,32 +2171,14 @@ const springai::AIFloat3* IFighterTask::PickFleeSpot(const springai::AIFloat3& p
 AIFloat3 IFighterTask::PreferFirstEscape(CCircuitUnit* unit, const AIFloat3& dangerPos, const AIFloat3& goal,
 		const F3Vec& friends, const AIFloat3& run) const
 {
-	constexpr float KEEP_SEC = 2.f;
-	constexpr float SAME_DIST = 384.f;  // a route ends this near its goal, and the group there walks on meanwhile
 	CCircuitAI* circuit = manager->GetCircuit();
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const CArrivalMap* map = militaryMgr->GetStrategy()->GetRunnerMap(this);
 	if ((map == nullptr) || !map->GetConfig().isRearEscape) {
 		return goal;
 	}
-	auto isRun = [&run](const AIFloat3& p) { return utils::is_valid(run) && (p.SqDistance2D(run) < SQUARE(SAME_DIST)); };
-	// Back from another run only once it is that much ahead there
-	const float slack = isRun(goal) ? KEEP_SEC : (utils::is_valid(run) ? -KEEP_SEC : 0.f);
-	AIFloat3 best = goal;
-	if (map->GetSide(this, goal, slack) != CArrivalMap::Side::OURS) {
-		const AIFloat3& pos = unit->GetPos(circuit->GetLastFrame());
-		const float sqDangerDist = pos.SqDistance2D(dangerPos);
-		float minSqDist = pos.SqDistance2D(circuit->GetSetupManager()->GetBasePos());
-		for (const AIFloat3& p : friends) {
-			const float sqDist = pos.SqDistance2D(p);
-			if ((sqDist < minSqDist) && (p.SqDistance2D(dangerPos) > sqDangerDist)
-				&& (map->GetSide(this, p, isRun(p) ? KEEP_SEC : 0.f) == CArrivalMap::Side::OURS))
-			{
-				minSqDist = sqDist;
-				best = p;
-			}
-		}
-	}
+	const AIFloat3 best = map->PreferFirst(this, unit->GetPos(circuit->GetLastFrame()), dangerPos,
+			circuit->GetSetupManager()->GetBasePos(), goal, friends, run);
 	militaryMgr->NoteRearEscape((fightType == FightType::AH) || militaryMgr->IsAhArty(unit->GetCircuitDef()), best != goal);
 	return best;
 }

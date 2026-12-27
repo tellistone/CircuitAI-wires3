@@ -10,6 +10,8 @@
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
+#include "setup/SetupManager.h"
 #include "task/fighter/AttackTask.h"
 #include "task/fighter/DefendTask.h"
 #include "task/fighter/SquadTask.h"
@@ -887,7 +889,9 @@ bool CProtect::IsTurretSpotHeld(const SWard& w, const AIFloat3& spot) const
 void CProtect::UpdateTurretPoint(SWard& w)
 {
 	// Kept while it holds (IsTurretSpotHeld), replaced only when it fails: the spot behind the nearest turret group
-	// near the goal that passes IsTurretSpotValid, with the cover where the commander would stand
+	// near the goal that passes IsTurretSpotValid, with the cover where the commander would stand. If a matching enemy gets
+	// there first (quota.arrival_map.comm_escape), the nearest valid one nearer than our base that the commander gets to
+	// before one, if there is one
 	if (utils::is_valid(w.turretPos)) {
 		if (IsTurretSpotHeld(w, w.turretPos)) {
 			SetCover(w, w.turretPos);
@@ -917,13 +921,38 @@ void CProtect::UpdateTurretPoint(SWard& w)
 			}
 		}
 	}
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CArrivalMap* map = militaryMgr->GetStrategy()->GetRunnerMap(w.comm);
+	if ((map != nullptr) && !map->GetConfig().isCommEscape) {
+		map = nullptr;
+	}
+	const float sqHomeDist = goal.SqDistance2D(circuit->GetSetupManager()->GetBasePos());
+	AIFloat3 nearest = -RgtVector;
 	for (const AIFloat3& s : spots) {  // the nearest first
 		const AIFloat3 meet = GetBehind(w, s);
-		if (IsTurretSpotValid(w, meet)) {
-			w.turretPos = meet;
-			SetCover(w, meet);
-			return;
+		const float sqDist = goal.SqDistance2D(meet);
+		const bool isAlternative = utils::is_valid(nearest);
+		if ((isAlternative && (sqDist >= sqHomeDist)) || !IsTurretSpotValid(w, meet)) {
+			continue;
 		}
+		if (!isAlternative) {
+			nearest = meet;
+		}
+		// Where it stands already, it stays
+		if ((map == nullptr) || (!isAlternative && (sqDist < SQUARE(AT_SPOT_DIST))) || map->IsOurs(w.comm, meet)) {
+			w.turretPos = meet;
+			break;
+		}
+	}
+	if (!utils::is_valid(nearest)) {
+		return;
+	}
+	if (!utils::is_valid(w.turretPos)) {
+		w.turretPos = nearest;
+	}
+	SetCover(w, w.turretPos);
+	if (map != nullptr) {
+		militaryMgr->NoteCommMeet(w.turretPos != nearest);
 	}
 }
 

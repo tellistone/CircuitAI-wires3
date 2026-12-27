@@ -999,6 +999,9 @@ void CMilitaryManager::ReadConfig()
 		arrivalCfg.isRaiders = arrivalCfg.isRaidEscape || (raiderSpot.arrival > 0.f);
 		arrivalCfg.isScouts = scoutSpot.arrival > 0.f;
 		arrivalCfg.isRearEscape = qa.Flag("rear_escape", false);
+		arrivalCfg.isCommEscape = qa.Flag("comm_escape", false);
+		arrivalCfg.commJobs = qa.Num("comm_jobs", 0.f, 0.f, 1.f);
+		arrivalCfg.isComms = arrivalCfg.isCommEscape || (arrivalCfg.commJobs > 0.f);
 		arrivalCfg.isArty = arrivalCfg.isRearEscape || (artillery.arrival > 0.f);
 		const SQuota qw(circuit, cfgName, quotas, "attack_window");
 		windowCfg.isOn = qw.Flag("on", false);
@@ -4524,6 +4527,12 @@ void CMilitaryManager::LogRaidStats()
 			fireSpotCount[i] = rearEscapeCount[i] = SArrivalCount();
 		}
 	}
+	if (commEscapeCount.picks + commMeetCount.picks + commJobCount.picks > 0) {
+		circuit->DLOG("COMMANDER last 60 s: arrival changed %i of %i flee spots, %i of %i of the protect's meeting points"
+				" and %i of %i jobs", commEscapeCount.changes, commEscapeCount.picks, commMeetCount.changes,
+				commMeetCount.picks, commJobCount.changes, commJobCount.picks);
+		commEscapeCount = commMeetCount = commJobCount = SArrivalCount();
+	}
 
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
@@ -4696,10 +4705,10 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
 	AIFloat3 best = utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
 	const float sqHomeDist = pos.SqDistance2D(best);
-	// quota.arrival_map.raid_escape: a raid group's nearest of the friends it gets to before a matching enemy, else of those
-	// with no route known, else of the rest. The one it runs to stays till the enemy is KEEP_SEC ahead
+	// quota.arrival_map.raid_escape: a raid group's (or a cluster's run as one) nearest of the friends it gets to before a
+	// matching enemy, else of those with no route known, else of the rest. The one it runs to stays till the enemy is KEEP_SEC ahead
 	constexpr float KEEP_SEC = 2.f;
-	const CArrivalMap* map = (self->GetFightType() == IFighterTask::FightType::RAID) ? strategy->GetRunnerMap(self) : nullptr;
+	const CArrivalMap* map = self->IsRaidGroup() ? strategy->GetRunnerMap(self) : nullptr;
 	if ((map != nullptr) && !map->GetConfig().isRaidEscape) {
 		map = nullptr;
 	}

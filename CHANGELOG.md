@@ -36,12 +36,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   ranges.
 
 - **Raid groups and scouts use arrival too (behaviour.json `quota.raider_spot.arrival`, `quota.scout_spot.arrival` and
-  `quota.arrival_map.raid_escape`, new, shipped 0.5, 0.5 and true, missing = off).** The spot they head for next loses up to
-  `arrival` of its score, by how far an enemy that matches them gets there first along both sides' real routes; no spot
-  is ruled out for it. A fleeing raid group runs to the nearest friendly group or turret that it gets to before a
-  matching enemy, if there is one; else to the nearest one, as before. A raid group in a set piece steps back by arrival
-  as its attack groups do. Needs `quota.arrival_map`. The `RUNNERS` line each minute (debug_log) says how many choices it
-  changed. Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x) it won 70 against 56 (p = 0.03).
+  `quota.arrival_map.raid_escape`, new, shipped 0.5, 0.5 and true, missing = off).** The spot they head for next loses
+  up to `arrival` of its score, by how far an enemy that matches them gets there first along both sides' real routes; no
+  spot is ruled out for it. A fleeing raid group (a cluster attack's too) runs to the nearest friendly group or turret
+  that it gets to before a matching enemy, if there is one; else to the nearest one, as before. A raid group in a set
+  piece steps back by arrival as its attack groups do. Needs `quota.arrival_map`. The `RUNNERS` line each minute
+  (debug_log) says how many choices it changed. Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x) it won
+  70 against 56 (p = 0.03).
 
 - **Artillery and anti-heavies use arrival too (behaviour.json `artillery.arrival` and `quota.arrival_map.rear_escape`, new,
   shipped 0.5 and true, missing = off).** Between firing spots about as near, they walk to the one a matching enemy gets
@@ -50,6 +51,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   before one, if there is one nearer than the base. They can't hold a spot alone, so matching is judged by the army there,
   not by their own power; an anti-heavy leaves out the heavies it hunts. Anti-heavy squads (not `as_artillery`) use the
   escape only. Needs `quota.arrival_map`. The `REAR` line each minute (debug_log) says how many choices it changed.
+
+- **Commanders and their protect use arrival too (behaviour.json `quota.arrival_map.comm_escape` and `comm_jobs`, new,
+  shipped true and 0.5, missing = off).** When a commander flees and a matching enemy would be first where it runs to,
+  it runs to another safe spot (a group, defended mex cluster, raid defence post or factory) that it gets to before one,
+  if there is one nearer than the base. The turrets where `quota.protect` has it meet its defenders are picked in the
+  same way, among those that pass the protect's checks. Its own force and our attack groups on their way count. Between
+  jobs about as near, a commander takes the one a matching enemy gets to last: a job ranks as up to `comm_jobs` of its
+  walk farther, and none is ruled out for it; urgent jobs rank as before. Needs `quota.arrival_map`. The `COMMANDER`
+  line each minute (debug_log) says how many choices it changed.
 
 - **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
   piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy

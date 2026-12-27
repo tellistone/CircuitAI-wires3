@@ -11,6 +11,7 @@
 #include "module/RaidDefence.h"
 #include "module/Protect.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
 #include "module/SensorPlanner.h"
 #include "module/FactoryManager.h"
 #include "module/Frontline.h"
@@ -2309,11 +2310,24 @@ bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos)
 	return true;
 }
 
+const CArrivalMap* CBuilderManager::GetCommJobMap(CCircuitUnit* unit) const
+{
+	if (!unit->GetCircuitDef()->IsRoleComm()) {
+		return nullptr;
+	}
+	const CArrivalMap* map = circuit->GetMilitaryManager()->GetStrategy()->GetRunnerMap(unit);
+	return ((map != nullptr) && (map->GetConfig().commJobs > 0.f)) ? map : nullptr;
+}
+
+float CBuilderManager::GetCommLateMod(const CArrivalMap* map, CCircuitUnit* unit, const AIFloat3& pos) const
+{
+	return 1.f + map->GetConfig().commJobs * map->GetLateness(unit, pos);
+}
+
 IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange)
 {
 	CThreatMap* threatMap = circuit->GetThreatMap();
 	threatMap->SetThreatType(unit);
-	const IBuilderTask* task = nullptr;
 	const int frame = circuit->GetLastFrame();
 	AIFloat3 pos = unit->GetPos(frame);
 
@@ -2330,7 +2344,6 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	const float maxSpeed = cdef->GetSpeed() / pathfinder->GetSquareSize() * COST_BASE;
 	const int buildDistance = std::max<int>(cdef->GetBuildDistance(), pathfinder->GetSquareSize());
 	const AIFloat3& basePos = circuit->GetSetupManager()->GetBasePos();
-	float metric = std::numeric_limits<float>::max();
 	// Same cap as the pull: idle builders would otherwise all pick priority repairs (NOW outweighs everything)
 	const bool isPrioRepairFull = IsPrioRepairFull(unit);
 	const bool isEnergyStalling = IsMexEnergyLow();
@@ -2342,6 +2355,7 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	// Never send the commander into a flee zone, measured at the line the flee stops at; nullptr = flee off.
 	// Hide mode's territory test goes with the flee
 	const SCommState* commState = GetCommState(unit);
+	const CArrivalMap* arrivalMap = GetCommJobMap(unit);
 	// A job's metric (travel cost / priority weight) if hide mode allows it and it beats best, else -1
 	auto rateJob = [&](const IBuilderTask* candidate, float best) -> float {
 		const bool isNow = (candidate->GetPriority() == IBuilderTask::Priority::NOW);
@@ -2362,7 +2376,10 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 			return -1.f;
 		}
 		const SJobRank rank = GetJobRank(candidate, isEnergyStalling, nullptr, isOpeningComm);
-		const float jobMetric = distCost * rank.invWeight;
+		float jobMetric = distCost * rank.invWeight;
+		if ((arrivalMap != nullptr) && !isNow) {
+			jobMetric *= GetCommLateMod(arrivalMap, unit, buildPos);
+		}
 		CCircuitUnit* target = candidate->GetTarget();
 		if ((jobMetric >= best)
 			|| ((target == nullptr)  // no far fallback here: jobs beyond the travel caps are skipped
@@ -2397,14 +2414,25 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 
 		return ((target == nullptr) || IsWorthTrip(candidate, distCost, maxSpeed)) ? jobMetric : -1.f;
 	};
-	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
-		for (const IBuilderTask* candidate : tasks) {
-			const float jobMetric = rateJob(candidate, metric);
-			if (jobMetric >= 0.f) {
-				task = candidate;
-				metric = jobMetric;
+	auto pickJob = [&]() {
+		const IBuilderTask* pick = nullptr;
+		float metric = std::numeric_limits<float>::max();
+		for (const std::set<IBuilderTask*>& tasks : buildTasks) {
+			for (const IBuilderTask* candidate : tasks) {
+				const float jobMetric = rateJob(candidate, metric);
+				if (jobMetric >= 0.f) {
+					pick = candidate;
+					metric = jobMetric;
+				}
 			}
 		}
+		return pick;
+	};
+	const IBuilderTask* task = pickJob();
+	if ((arrivalMap != nullptr) && (task != nullptr) && circuit->IsDebugLog()) {  // for the log: the pick without it
+		const CArrivalMap* map = std::exchange(arrivalMap, nullptr);
+		circuit->GetMilitaryManager()->NoteCommJob(pickJob() != task);
+		arrivalMap = map;
 	}
 
 	if ((task == nullptr) &&
@@ -2432,19 +2460,15 @@ IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCost
 	return const_cast<IBuilderTask*>(task);
 }
 
-IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryCostMap* query)
+const IBuilderTask* CBuilderManager::PickBuilderJob(CCircuitUnit* unit, const CQueryCostMap* query, const IBuilderTask* ecoTask,
+		bool isByArrival)
 {
 	CThreatMap* threatMap = circuit->GetThreatMap();
-	threatMap->SetThreatType(unit);
-	const IBuilderTask* task = nullptr;
+	const IBuilderTask* task = ecoTask;
 	const int frame = circuit->GetLastFrame();
-	AIFloat3 pos = unit->GetPos(frame);
+	const AIFloat3 pos = unit->GetPos(frame);
 
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
-	task = economyMgr->MakeEconomyTasks(pos, unit);
-//	if (task != nullptr) {
-//		return task;
-//	}
 	const bool isNotReady = !economyMgr->IsExcessed();  // rarely true with excess -1 (economy.json); stalls are below
 	// While metal or energy stalls, no new spending (urgent jobs included): more build power only spreads the stall
 	const bool isStalling = economyMgr->IsStalling();
@@ -2471,6 +2495,7 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	const bool isOpeningComm = IsOpeningComm(unit);  // builder_jobs.opening.comm_energy
 	// Never send the commander into a flee zone, measured at the line the flee stops at; nullptr = flee off
 	const SCommState* commState = GetCommState(unit);
+	const CArrivalMap* arrivalMap = isByArrival ? GetCommJobMap(unit) : nullptr;
 	// Escalation jobs: up to escalation.builder_share of our build power (the rest keeps the economy going), no
 	// commander unless escalation.comm. One already on such a job (hidden from its power now) may stay
 	const bool isEscalationFree = escalationTasks.empty() || (unit->GetTask()->GetType() == IUnitTask::Type::BUILDER
@@ -2507,7 +2532,10 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 				continue;
 			}
 			const SJobRank rank = GetJobRank(candidate, isEnergyStalling, nearMexPos, isOpeningComm);
-			const float jobMetric = distCost * rank.invWeight;
+			float jobMetric = distCost * rank.invWeight;
+			if ((arrivalMap != nullptr) && !isNow) {
+				jobMetric *= GetCommLateMod(arrivalMap, unit, buildPos);
+			}
 			const bool isFar = !isNow && (distCost >= rank.travelSec * maxSpeed);
 			if (jobMetric >= (isFar ? farMetric : metric)) {
 				continue;  // can't beat the best job so far
@@ -2557,6 +2585,22 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	if (task == nullptr) {
 		task = farTask;
 	}
+	return task;
+}
+
+IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryCostMap* query)
+{
+	circuit->GetThreatMap()->SetThreatType(unit);
+	const AIFloat3 pos = unit->GetPos(circuit->GetLastFrame());
+	CEconomyManager* economyMgr = circuit->GetEconomyManager();
+	const IBuilderTask* ecoTask = economyMgr->MakeEconomyTasks(pos, unit);
+	const IBuilderTask* task = PickBuilderJob(unit, query, ecoTask, true);
+	if (circuit->IsDebugLog() && (task != nullptr) && (GetCommJobMap(unit) != nullptr)) {  // the pick without it
+		circuit->GetMilitaryManager()->NoteCommJob(PickBuilderJob(unit, query, ecoTask, false) != task);
+	}
+	const bool isNotReady = !economyMgr->IsExcessed();
+	const bool isStalling = economyMgr->IsStalling();
+	const SCommState* commState = GetCommState(unit);
 	// choke.radar.enable: a builder between jobs builds a radar nearby first, unless a NOW job waits for it
 	if ((unit->GetTask() == idleTask) && ((task == nullptr) || (task->GetPriority() != IBuilderTask::Priority::NOW))) {
 		IBuilderTask* radar = circuit->GetMilitaryManager()->GetSensorPlanner()->MakeRadarTask(unit,
@@ -3653,6 +3697,14 @@ bool CBuilderManager::FindCommFleeGoal(CCircuitUnit* unit, const AIFloat3& dange
 		return false;
 	}
 	outGoal = *goal;
+	// quota.arrival_map.comm_escape: a commander's, if a matching enemy gets there first, the nearest of the others that it
+	// gets to before one. All of them are farther than goal, so none is at its feet
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CArrivalMap* map = unit->GetCircuitDef()->IsRoleComm() ? militaryMgr->GetStrategy()->GetRunnerMap(unit) : nullptr;
+	if ((map != nullptr) && map->GetConfig().isCommEscape) {
+		outGoal = map->PreferFirst(unit, pos, dangerPos, circuit->GetSetupManager()->GetBasePos(), *goal, commFleeSpots);
+		militaryMgr->NoteCommEscape(outGoal != *goal);
+	}
 	return true;
 }
 

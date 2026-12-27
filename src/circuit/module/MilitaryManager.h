@@ -315,6 +315,10 @@ public:
 	// IFighterTask::PreferFirstEscape)
 	void NoteFireSpot(bool isAntiHeavy, bool isChanged) { Note(fireSpotCount[isAntiHeavy], isChanged); }
 	void NoteRearEscape(bool isAntiHeavy, bool isChanged) { Note(rearEscapeCount[isAntiHeavy], isChanged); }
+	// For the COMMANDER log: a commander's flee spot, job (CBuilderManager) or meeting point (CProtect) judged by arrival
+	void NoteCommEscape(bool isChanged) { Note(commEscapeCount, isChanged); }
+	void NoteCommMeet(bool isChanged) { Note(commMeetCount, isChanged); }
+	void NoteCommJob(bool isChanged) { Note(commJobCount, isChanged); }
 	// Gave up on this spot (danger at it or no safe route): nobody of that kind picks it for a while
 	void BlockScoutSpot(const springai::AIFloat3& spot, int frames) { BlockSpot(scoutClaims, spot, frames); }
 	void BlockRaidSpot(const springai::AIFloat3& spot, int frames) { BlockSpot(raidClaims, spot, frames); }
@@ -1137,6 +1141,7 @@ private:
 	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
 	SArrivalCount raidSpotCount, scoutSpotCount, refugeCount;
 	SArrivalCount fireSpotCount[2], rearEscapeCount[2];  // [isAntiHeavy]
+	SArrivalCount commEscapeCount, commMeetCount, commJobCount;
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold
