@@ -93,6 +93,23 @@ void CArrivalMap::Build(int squareCount)
 		}
 		const bool isAmph = onGrid.front()->isAmph;  // one movement type: they all are, or none is
 		const auto git = grounds.find(grid);
+		// What each blob brings to a fight on land and on water: its members that hit there, by their average range
+		struct SForce {
+			float power = 0.f;
+			float range = 0.f;
+		};
+		std::vector<SForce> forces[2];
+		for (int isWater = 0; isWater < 2; ++isWater) {
+			forces[isWater].resize(blobs.size());
+			for (const SEnemy& e : enemies) {
+				const float range = e.reach.At(isWater != 0, isAmph);
+				if (range > 0.f) {
+					SForce& f = forces[isWater][e.blob];
+					f.power += e.power;
+					f.range += e.power * (range - f.range) / std::max(f.power, 1e-6f);
+				}
+			}
+		}
 		for (int n = 0; n < grid->GetNodeCount(); ++n) {
 			if (std::none_of(onGrid.begin(), onGrid.end(), [n](const SGroup* g) { return g->lengths[n] != NO_LENGTH; })) {
 				continue;  // none of them gets here
@@ -103,10 +120,10 @@ void CArrivalMap::Build(int squareCount)
 			for (size_t b = 0; b < blobs.size(); ++b) {
 				const int node = (*blobNodes[b])[n];
 				const float length = (node < 0) ? NO_LENGTH : blobLengths[b][node];
-				const float range = blobs[b].reach.At(isWater, isAmph);
-				if ((length != NO_LENGTH) && (range > 0.f)) {
-					steps.push_back({arrival::GetFireTime(blobs[b].pos.distance2D(pos), length, range, blobs[b].speed, delay),
-							blobs[b].power, 0.f, -1});
+				const SForce& f = forces[isWater][b];
+				if ((length != NO_LENGTH) && (f.power > 0.f)) {
+					steps.push_back({arrival::GetFireTime(blobs[b].pos.distance2D(pos), length, f.range, blobs[b].speed, delay),
+							f.power, 0.f, -1});
 				}
 			}
 			const bool isEnemy = !steps.empty();

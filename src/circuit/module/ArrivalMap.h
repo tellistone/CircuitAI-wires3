@@ -73,9 +73,7 @@ public:
 		springai::AIFloat3 pos;
 		std::shared_ptr<const CStrategyGrid> grid;
 		CStrategyGrid::SSparse map;
-		float power;
-		float speed;
-		SReach reach;  // its members' averages
+		float speed;  // its members' average
 	};
 	struct SGroup {
 		const IFighterTask* task;  // only compared: it may be gone

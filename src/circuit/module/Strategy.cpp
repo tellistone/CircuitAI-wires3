@@ -147,7 +147,6 @@ struct CStrategy::SCycle {
 		float seen = 0.f;
 		float speed = 0.f;
 		float range = 0.f;
-		CArrivalMap::SReach reach = {0.f, 0.f};  // range by what it is against, for the arrival map
 		int mobileId;
 		const CStrategyGrid* grid = nullptr;
 		int count = 0;
@@ -651,8 +650,6 @@ void CStrategy::RunClusters(SCycle& c)
 				blob.seen += a.threat * a.seen;
 				blob.speed += a.threat * a.speed;
 				blob.range += a.threat * a.range;
-				blob.reach.land += a.threat * a.reach.land;
-				blob.reach.water += a.threat * a.reach.water;
 				++blob.count;
 			}
 			CStrategyGrid::SPrice price;
@@ -663,8 +660,6 @@ void CStrategy::RunClusters(SCycle& c)
 					blob.seen /= blob.strength;
 					blob.speed = std::max(blob.speed / blob.strength, 1.f);
 					blob.range /= blob.strength;
-					blob.reach.land /= blob.strength;
-					blob.reach.water /= blob.strength;
 				}
 				if (isLeftOut) {
 					continue;
@@ -837,7 +832,7 @@ void CStrategy::RunArrival(SCycle& c)
 	const float reachSec = GROUP_MAP_HORIZONS * c.cfg.horizon + c.cfg.arrival.look;
 	for (const std::vector<SCycle::SBlob>* blobs : {&c.blobs, &c.leftBlobs}) {
 		for (const SCycle::SBlob& b : *blobs) {
-			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.strength * b.seen, b.speed, b.reach});
+			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.speed});
 			CStrategyGrid::SPrice price;
 			price.threat = &c.defend.at(b.mobileId);
 			price.maxLength = b.range + b.speed * reachSec;

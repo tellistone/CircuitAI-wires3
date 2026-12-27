@@ -1911,8 +1911,8 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 	}
 	cands.push_back({haven, haven.distance2D(j.centre), nullptr, true});
 	// quota.arrival_map.retreat: among our groups and turrets, one where a matching enemy gets before us only if there is
-	// no other, as an attack group's escape. The haven gains nothing by it: it may be far, and a cluster faster enemies
-	// catch on the way is cornered (IsCornered). With none of the others ours, the score alone decides
+	// no other, as an attack group's escape. The haven neither gains nor loses by it (far, and a cluster that faster
+	// enemies catch on the way there is cornered: IsCornered): it comes last, and its score decides
 	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const CArrivalMap* map = (militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
 			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
@@ -1955,8 +1955,8 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 	for (SCand& c : cands) {
 		AIFloat3 p = c.pos;
 		pushOut(p);
-		const bool isTheirs = (map != nullptr) && (c.isHaven
-				|| IsTheirs(*map, p, p.distance2D(j.centre) / std::max(slowest, MIN_SPEED), own, ownPower, j.excluded));
+		const bool isTheirs = c.isHaven ? isBestTheirs : (map != nullptr)
+				&& IsTheirs(*map, p, p.distance2D(j.centre) / std::max(slowest, MIN_SPEED), own, ownPower, j.excluded);
 		if ((best != nullptr) && isTheirs && !isBestTheirs) {
 			continue;
 		}

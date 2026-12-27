@@ -2054,15 +2054,15 @@ AIFloat3 CAttackTask::FindFleeDest(int frame) const
 	// The nearest stronger attack group (fight beside it, then merge), if the two groups together can stand there:
 	// it may be in this same fight, or past the enemy. Not the rally host by preference: it may be far away
 	// Not with shields low (quota.attack_shield_flee): that group is often on its way to a fight
-	// quota.arrival_map.retreat: one a matching enemy gets to before us, or we don't get to, only if every point below is
-	// such too
+	// quota.arrival_map.retreat: one a matching enemy gets to before us only if every point below is such too, or out of
+	// our reach. A group our route map stops short of is as good: its spot is too hot for us alone, not for both
 	const CArrivalMap* map = militaryMgr->GetArrivalCfg().isRetreat ? GetArrivalMap() : nullptr;
 	AIFloat3 theirsSquadPos = -RgtVector;
 	CAttackTask* squad = isShieldLow ? nullptr : militaryMgr->FindReinforceSquad(leader, attackPower, this, false);
 	if (squad != nullptr) {
 		const AIFloat3& squadPos = squad->GetLeaderPos(frame);
 		if (!IsDangerAt(leader, squadPos, GetJointStrength(squad), scaleRefSqDist)) {
-			if ((map == nullptr) || map->IsOurs(this, squadPos)) {
+			if ((map == nullptr) || !map->IsTheirs(this, squadPos)) {
 				return squadPos;
 			}
 			theirsSquadPos = squadPos;
@@ -3155,12 +3155,16 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 	// none, those too far to tell (or behind the enemy); if none of these either, those nearer our base than we are
 	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isWait ? GetArrivalMap() : nullptr;
 	if ((map != nullptr) && !urgentPositions.empty()) {
-		// One that waits on such a point stays with them till the enemy is WAIT_KEEP_SEC ahead: near even, a point doesn't
-		// come and go from one map to the next
-		const float slack = isFrontOurs ? WAIT_KEEP_SEC : 0.f;
+		float slack = 0.f;
 		auto isOurs = [&](const AIFloat3& p) { return map->IsOurs(this, p, slack); };
 		auto isUnknown = [&](const AIFloat3& p) { return !map->IsTheirs(this, p); };
-		const bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(), isOurs);
+		bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(), isOurs);
+		if (!isAnyOurs && isFrontOurs) {
+			// It had one: that one stays till the enemy is WAIT_KEEP_SEC ahead, so near even it doesn't come and go from
+			// one map to the next
+			slack = WAIT_KEEP_SEC;
+			isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(), isOurs);
+		}
 		isFrontOurs = isAnyOurs;
 		const bool isAnyUnknown = !isAnyOurs && std::any_of(urgentPositions.begin(), urgentPositions.end(), isUnknown);
 		urgentPositions.erase(std::remove_if(urgentPositions.begin(), urgentPositions.end(), [&](const AIFloat3& p) {
