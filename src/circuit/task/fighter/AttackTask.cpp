@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "AISCommands.h"
 
@@ -2051,14 +2052,15 @@ AIFloat3 CAttackTask::FindFleeDest(int frame) const
 	// The nearest stronger attack group (fight beside it, then merge), if the two groups together can stand there:
 	// it may be in this same fight, or past the enemy. Not the rally host by preference: it may be far away
 	// Not with shields low (quota.attack_shield_flee): that group is often on its way to a fight
-	// quota.arrival_map.retreat: one where a matching enemy gets to before us only if every point below is such too
+	// quota.arrival_map.retreat: one a matching enemy gets to before us, or we don't get to, only if every point below is
+	// such too
 	const CArrivalMap* map = militaryMgr->GetArrivalCfg().isRetreat ? GetArrivalMap() : nullptr;
 	AIFloat3 theirsSquadPos = -RgtVector;
 	CAttackTask* squad = isShieldLow ? nullptr : militaryMgr->FindReinforceSquad(leader, attackPower, this, false);
 	if (squad != nullptr) {
 		const AIFloat3& squadPos = squad->GetLeaderPos(frame);
 		if (!IsDangerAt(leader, squadPos, GetJointStrength(squad), scaleRefSqDist)) {
-			if ((map == nullptr) || !map->IsTheirs(this, squadPos)) {
+			if ((map == nullptr) || map->IsOurs(this, squadPos)) {
 				return squadPos;
 			}
 			theirsSquadPos = squadPos;
@@ -2082,7 +2084,7 @@ AIFloat3 CAttackTask::FindFleeDest(int frame) const
 		if ((sqDist < SQUARE(FLEE_ARRIVE_DIST)) || (p.SqDistance2D(basePos) > sqBaseDist)) {
 			continue;
 		}
-		const bool isTheirs = (map != nullptr) && map->IsTheirs(this, p);
+		const bool isTheirs = (map != nullptr) && !map->IsOurs(this, p);
 		if (((isTheirs != isDestTheirs) ? isDestTheirs : (sqDist < minSqDist)) && !IsDangerAt(leader, p, strength, 0.f)) {
 			minSqDist = sqDist;
 			dest = p;
@@ -2586,13 +2588,15 @@ bool CAttackTask::FindTarget()
 	// target_dist_mod, bonuses) grows by up to weight (a share of it) as the window falls short of full_sec: how long
 	// we'd have there from our arrival until enemies that match us can fire. No target is dropped for it. The same targets
 	// as the force balance judges: not in contact, nor by our base core, nor in a committed fight. One with no route
-	// known, or past the first MAX_WINDOW_CHECKS, counts as one with no window: it never gains on those worked out
+	// known, or past the first MAX_WINDOW_CHECKS, counts as one with no window: it never gains on those worked out. The
+	// pushes are measured from the smallest one, so when all judged targets get the same, those not judged don't gain
 	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
 	if (arrivalMap != nullptr) {
 		const ICoreUnit::Id firstId = candidates.front().enemy->GetId();
 		CAttackBalance::SWindowPick pick;
 		float minWindow = windowCfg.fullSec, maxWindow = 0.f;
+		float minFactor = std::numeric_limits<float>::max();
 		for (SCandidate& c : candidates) {
 			if (c.isContact || c.isZone || IsInBaseCore(c.rangePos)) {
 				continue;
@@ -2620,7 +2624,12 @@ bool CAttackTask::FindTarget()
 				maxWindow = std::max(maxWindow, std::min(window, windowCfg.fullSec));
 			}
 			c.window = window;
-			c.key *= SQUARE(arrival::GetWindowFactor(window, windowCfg.fullSec, windowCfg.weight));
+			minFactor = std::min(minFactor, arrival::GetWindowFactor(window, windowCfg.fullSec, windowCfg.weight));
+		}
+		for (SCandidate& c : candidates) {
+			if (c.window >= 0.f) {
+				c.key *= SQUARE(arrival::GetWindowFactor(c.window, windowCfg.fullSec, windowCfg.weight) / minFactor);
+			}
 		}
 		const SCandidate& first = *std::min_element(candidates.begin(), candidates.end(), isBefore);
 		pick.isAlike = maxWindow - minWindow < 1.f;
@@ -2761,9 +2770,14 @@ bool CAttackTask::FindTarget()
 	const bool isSticky = (prev != nullptr) && (!isFight || prev->isContact || !best->isContact)
 			&& (best->key >= prev->key * sqSticky);
 	// The current target was kept above although really nearer than the best; if stickiness won't keep it
-	// either, leave it out too (all of its goals), or it would take the route
+	// either, leave it out too (all of its goals), or it would take the route. Behind only by quota.attack_window: the
+	// next route's, as above
 	if ((prev != nullptr) && !isSticky && (prev != best) && (prev->rawKey < best->rawKey)) {
 		const ICoreUnit::Id prevId = prev->enemy->GetId();
+		if (prev->plainKey < best->plainKey) {
+			std::copy_if(routeGoals.begin(), routeGoals.end(), std::back_inserter(windowGoals),
+					[prevId](const STargetGoal& g) { return g.id == prevId; });
+		}
 		routeGoals.erase(std::remove_if(routeGoals.begin(), routeGoals.end(),
 				[prevId](const STargetGoal& g) { return g.id == prevId; }), routeGoals.end());
 	}
@@ -3136,13 +3150,15 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 		}), urgentPositions.end());
 	}
 	// quota.arrival_map.wait: on our side of the front, only the points we get to before a matching enemy; if there are
-	// none, those nearer our base than we are
+	// none, those too far to tell (or behind the enemy); if none of these either, those nearer our base than we are
 	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isWait ? GetArrivalMap() : nullptr;
 	if ((map != nullptr) && !urgentPositions.empty()) {
-		const bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(),
-				[&](const AIFloat3& p) { return !map->IsTheirs(this, p); });
+		auto isOurs = [&](const AIFloat3& p) { return map->IsOurs(this, p); };
+		auto isUnknown = [&](const AIFloat3& p) { return !map->IsTheirs(this, p); };
+		const bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(), isOurs);
+		const bool isAnyUnknown = !isAnyOurs && std::any_of(urgentPositions.begin(), urgentPositions.end(), isUnknown);
 		urgentPositions.erase(std::remove_if(urgentPositions.begin(), urgentPositions.end(), [&](const AIFloat3& p) {
-			return isAnyOurs ? map->IsTheirs(this, p) : (p.SqDistance2D(basePos) >= sqOwnDist);
+			return isAnyOurs ? !isOurs(p) : isAnyUnknown ? !isUnknown(p) : (p.SqDistance2D(basePos) >= sqOwnDist);
 		}), urgentPositions.end());
 	}
 	if (urgentPositions.empty()) {  // no front, or none of it we may walk to: hold here
@@ -3621,16 +3637,18 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 		return isAvoidHit && (p.SqDistance2D(hitPos) < SQUARE(hitRadius));
 	};
 
-	// quota.arrival_map.retreat: to a spot a matching enemy gets to before us only if none of the others beats staying
+	// quota.arrival_map.retreat: to a spot a matching enemy gets to before us, or we don't get to, only if none of the
+	// others is worth moving to (HOLD_SWITCH_SHARE, as the callers ask) and it is
 	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isRetreat ? GetArrivalMap() : nullptr;
 	AIFloat3 theirsPos = pos;
 	float theirsThreat = std::numeric_limits<float>::max();
 	float theirsSqDist = 0.f;
 
 	AIFloat3 bestPos = pos;
-	float bestThreat = isHitZone(pos) ? std::numeric_limits<float>::max() : GetTaskThreatAt(leader, pos);
+	const float hereThreat = isHitZone(pos) ? std::numeric_limits<float>::max() : GetTaskThreatAt(leader, pos);
+	float bestThreat = hereThreat;
 	if (outHereThreat != nullptr) {
-		*outHereThreat = bestThreat;  // max: we stand where we were hit, any spot outside it beats here
+		*outHereThreat = hereThreat;  // max: we stand where we were hit, any spot outside it beats here
 	}
 	float bestSqDist = 0.f;
 	const float maxDist = std::max(highestRange * 2.f, 400.f);
@@ -3645,7 +3663,7 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 			}
 			const float threat = GetTaskThreatAt(leader, p);
 			const float sqDist = p.SqDistance2D(pos);
-			if ((map != nullptr) && map->IsTheirs(this, p)) {
+			if ((map != nullptr) && !map->IsOurs(this, p)) {
 				if ((threat < theirsThreat - THREAT_MIN * 0.1f)
 					|| ((threat < theirsThreat + THREAT_MIN * 0.1f) && (sqDist < theirsSqDist)))
 				{
@@ -3665,7 +3683,10 @@ float CAttackTask::FindQuietSpot(const AIFloat3& pos, AIFloat3& outPos, float* o
 			}
 		}
 	}
-	if ((bestSqDist <= 0.f) && (theirsThreat < bestThreat - THREAT_MIN * 0.1f)) {  // none of ours beats staying
+	const float switchThreat = hereThreat * HOLD_SWITCH_SHARE;
+	if ((bestSqDist <= 0.f) ? (theirsThreat < bestThreat - THREAT_MIN * 0.1f)
+		: ((bestThreat >= switchThreat) && (theirsThreat < switchThreat)))
+	{
 		bestPos = theirsPos;
 		bestThreat = theirsThreat;
 	}

@@ -9,7 +9,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
   shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
-  target, our units keep outside its range plus a second of its speed, and are moved out again within half a second when
+  target, our units keep outside its range plus a second of its speed, and are moved out again at the next decision when
   it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
   a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
   With `own_threat`, a spot out of the target's reach no longer counts the target's own threat, which the threat map
@@ -20,7 +20,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
   `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the
   enemy gets to before them (`route_cost`), they retreat to such ground only when no other place is better (`retreat`),
-  and with nothing to attack they wait only at front points they reach first (`wait`). Needs `quota.strategy`. Logged as
+  and with nothing to attack they wait at front points they reach first, if there are any (`wait`). Needs `quota.strategy`. Logged as
   `ARRIVAL` each minute (debug_log). Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x): 26% less army
   metal lost while retreating (95% range 10 to 38%), 76 wins against 68 (p = 0.20).
 

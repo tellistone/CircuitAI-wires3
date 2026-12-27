@@ -13,7 +13,6 @@
 #include "util/Utils.h"
 
 #include <algorithm>
-#include <chrono>
 
 namespace circuit {
 
@@ -37,7 +36,6 @@ CArrivalMap::~CArrivalMap()
 
 void CArrivalMap::Build(int squareCount)
 {
-	const auto startTime = std::chrono::steady_clock::now();
 	// Every grid's nodes on every other's, for reading a route map made on another movement type's
 	std::map<std::pair<const CStrategyGrid*, const CStrategyGrid*>, std::vector<int>> nodeOn;
 	auto getNodes = [&nodeOn](const CStrategyGrid* from, const CStrategyGrid* to) -> const std::vector<int>& {
@@ -156,7 +154,6 @@ void CArrivalMap::Build(int squareCount)
 			g.cost = cost;
 		}
 	}
-	ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
 }
 
 void CArrivalMap::Refresh(CCircuitAI* circuit, int nowFrame)
@@ -181,6 +178,7 @@ void CArrivalMap::OnTaskEnd(const IFighterTask* task)
 	for (SGroup& g : groups) {
 		if (g.task == task) {
 			g.task = nullptr;
+			g.isCounted = false;  // no help for the others: gone, or its units are in the group it merged into
 		}
 	}
 }
@@ -268,6 +266,11 @@ float CArrivalMap::GetLead(const IFighterTask* task, const AIFloat3& pos) const
 	const SGroup* g = FindGroup(task);
 	const int node = (g != nullptr) ? g->grid->FindNode(pos) : -1;
 	return ((node >= 0) && !g->lead.empty()) ? g->lead[node] : NO_LEAD;
+}
+
+bool CArrivalMap::IsReached(const IFighterTask* task, const AIFloat3& pos) const
+{
+	return (FindGroup(task) == nullptr) || (GetLead(task, pos) != NO_LEAD);
 }
 
 std::shared_ptr<const std::vector<float>> CArrivalMap::GetRouteCost(const IFighterTask* task) const

@@ -422,7 +422,7 @@ bool IFighterTask::IsKiteRespot(CCircuitUnit* unit, int frame) const
 
 bool IFighterTask::IsReachRespot(CCircuitUnit* unit, const CEnemyInfo* enemy, int frame) const
 {
-	if (!IsFireBandOn() || IsCloseSpot(unit, enemy)) {
+	if (!IsFireBandOn() || IsCloseSpot(unit, enemy) || unit->IsPlanted()) {
 		return false;
 	}
 	const fireband::SBand band = GetFireBand(unit, enemy);
@@ -434,6 +434,10 @@ bool IFighterTask::IsReachRespot(CCircuitUnit* unit, const CEnemyInfo* enemy, in
 	auto it = fireSpots.find(unit);
 	if ((it == fireSpots.end()) || (frame < it->second.frame + REACH_RESPOT)) {
 		return false;
+	}
+	AIFloat3 cell;
+	if (GetPlannedFireCell(enemy, cell) && (it->second.pos.SqDistance2D(cell) < SQUARE(PLANNED_CELL_BAND))) {
+		return false;  // an inner ring cell: chosen in its reach
 	}
 	const AIFloat3& tPos = enemy->GetFightPos();
 	const float sqReach = SQUARE(GetEnemyReach(unit, enemy));
@@ -447,13 +451,21 @@ float IFighterTask::GetEnemyReach(CCircuitUnit* unit, const CEnemyInfo* enemy) c
 		return 0.f;
 	}
 	CCircuitAI* circuit = manager->GetCircuit();
-	const CCircuitDef::RangeType type = CCircuitDef::GetRangeType(unit->GetCircuitDef(),
-			unit->GetPos(circuit->GetLastFrame()));
+	const AIFloat3& uPos = unit->GetPos(circuit->GetLastFrame());
+	const CCircuitDef::RangeType type = CCircuitDef::GetRangeType(unit->GetCircuitDef(), uPos);
+	const CCircuitDef::SCommWeapons* cw = nullptr;
 	if (edef->IsDynamicComm()) {  // its fitted weapons, once seen
-		const CCircuitDef::SCommWeapons* cw = enemy->GetData()->GetCommWeapons(circuit);
-		return (cw != nullptr) ? cw->range[static_cast<CCircuitDef::RangeT>(type)] : 0.f;
+		cw = enemy->GetData()->GetCommWeapons(circuit);
+		if (cw == nullptr) {
+			return 0.f;
+		}
 	}
-	return edef->GetMaxRange(type);
+	auto getRange = [&](CCircuitDef::RangeType t) {
+		return (cw != nullptr) ? cw->range[static_cast<CCircuitDef::RangeT>(t)] : edef->GetMaxRange(t);
+	};
+	// Afloat: torpedoes too, as the force balance counts them (CAttackBalance::GetRangeAt)
+	return ((type == CCircuitDef::RangeType::LAND) && circuit->GetThreatMap()->IsWaterAt(uPos))
+			? std::max(getRange(type), getRange(CCircuitDef::RangeType::WATER)) : getRange(type);
 }
 
 float IFighterTask::GetReachMargin(const CEnemyInfo* enemy) const

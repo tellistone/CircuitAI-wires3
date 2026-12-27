@@ -40,7 +40,7 @@ class CArrivalMap {
 public:
 	struct SConfig {
 		bool isOn = false;
-		float look = 20.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
+		float look = 10.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 		bool isRetreat = true;  // escapes and holding spots keep to our side
 		bool isWait = true;  // a group with nothing to attack waits on our side
@@ -94,7 +94,7 @@ public:
 	std::vector<SGroup> groups;
 	std::vector<SAlly> allies;
 	std::map<const CStrategyGrid*, std::vector<float>> cover;  // per grid and node: allied turrets' cover there
-	float ms = 0.f;  // Build's time
+	float ms = 0.f;  // the work thread's time: the blobs' and groups' route maps, and Build
 
 	CArrivalMap(const SConfig& cfg, float delay, float line);
 	~CArrivalMap();
@@ -120,7 +120,14 @@ public:
 
 	// The lead at pos for task; NO_LEAD: it doesn't get there, or isn't on the map
 	float GetLead(const IFighterTask* task, const springai::AIFloat3& pos) const;
-	// The enemy matches the group there before it arrives. Unknown ground is not theirs
+	// Does the group's route map get to pos: within its reach, and not only across threat it takes for a wall? A group
+	// that isn't on the map knows no better: true
+	bool IsReached(const IFighterTask* task, const springai::AIFloat3& pos) const;
+	// The group gets there, and before a matching enemy. Of a group that isn't on the map: any spot
+	bool IsOurs(const IFighterTask* task, const springai::AIFloat3& pos) const {
+		return !IsTheirs(task, pos) && IsReached(task, pos);
+	}
+	// The enemy matches the group there before it arrives (false where the group doesn't get to: IsReached)
 	bool IsTheirs(const IFighterTask* task, const springai::AIFloat3& pos) const {
 		const float lead = GetLead(task, pos);
 		return (lead != NO_LEAD) && (lead <= 0.f);

@@ -607,9 +607,7 @@ void CStrategy::RunClusters(SCycle& c)
 	}
 
 	// Enemy blobs, per movement type: speed and range are their members' threat-weighted averages. Those left out here
-	// make blobs of their own, for the arrival map
-	// (enemies that come up to look seconds after our group maps end)
-	const float reachSec = (c.arrival != nullptr) ? GROUP_MAP_HORIZONS * horizon + c.cfg.arrival.look : horizon;
+	// make blobs of their own, for the arrival map (its longer route maps: RunArrival)
 	CStrategyGrid::SScratch scratch;
 	auto addBlobs = [&](bool isLeftOut, std::vector<SCycle::SBlob>& blobs) {
 		std::map<int, std::vector<CEnemyManager::SBlobMember>> byType;
@@ -654,9 +652,11 @@ void CStrategy::RunClusters(SCycle& c)
 					blob.speed = std::max(blob.speed / blob.strength, 1.f);
 					blob.range /= blob.strength;
 				}
-				// Its map stops where it can't come within range within the horizon (the arrival map's, if longer: the
-				// controller's weights are 0 past its own)
-				price.maxLength = blob.range + blob.speed * reachSec;
+				if (isLeftOut) {
+					continue;
+				}
+				// Its map stops where it can't come within range within the horizon
+				price.maxLength = blob.range + blob.speed * horizon;
 				blob.grid->Run(blob.grid->FindNode(blob.pos), price, scratch, blob.map);
 			}
 		}
@@ -789,7 +789,10 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 				if (s == serial) {
 					if (c->arrival != nullptr) {
 						for (size_t i = 0; i < c->groups.size(); ++i) {
-							c->arrival->groups[i].task = c->groups[i].task;  // ended meanwhile: nullptr
+							c->arrival->groups[i].task = c->groups[i].task;
+							if (c->groups[i].task == nullptr) {  // ended meanwhile: no help for the others
+								c->arrival->groups[i].isCounted = false;
+							}
 						}
 						arrivalMap = c->arrival;
 						++stats.arrivals;
@@ -808,10 +811,20 @@ void CStrategy::RunArrival(SCycle& c)
 	if (c.arrival == nullptr) {
 		return;
 	}
+	const auto t0 = std::chrono::steady_clock::now();
 	CArrivalMap& map = *c.arrival;
+	CStrategyGrid::SScratch scratch;
+	// The blobs' maps again, but as far as an enemy walks that comes up to look seconds after our group maps end. Not
+	// the controller's own (GetBlobArrivals): with a longer limit the cheapest way to a node may be a long detour round
+	// our turrets, and a cluster the blob reaches through them would no longer count as threatened
+	const float reachSec = GROUP_MAP_HORIZONS * c.cfg.horizon + c.cfg.arrival.look;
 	for (const std::vector<SCycle::SBlob>* blobs : {&c.blobs, &c.leftBlobs}) {
 		for (const SCycle::SBlob& b : *blobs) {
-			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), b.map, b.strength * b.seen, b.speed, b.range});
+			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.strength * b.seen, b.speed, b.range});
+			CStrategyGrid::SPrice price;
+			price.threat = &c.defend.at(b.mobileId);
+			price.maxLength = b.range + b.speed * reachSec;
+			b.grid->Run(b.grid->FindNode(b.pos), price, scratch, map.blobs.back().map);
 		}
 	}
 	for (const SCycle::SArmed& a : c.enemyArmed) {
@@ -827,7 +840,6 @@ void CStrategy::RunArrival(SCycle& c)
 			}
 		}
 	}
-	CStrategyGrid::SScratch scratch;
 	for (const SCycle::SGroup& g : c.groups) {
 		map.groups.emplace_back();
 		CArrivalMap::SGroup& m = map.groups.back();
@@ -849,6 +861,7 @@ void CStrategy::RunArrival(SCycle& c)
 		m.grid->Run(m.grid->FindNode(g.pos), price, scratch, m.lengths);
 	}
 	map.Build(c.squareCount);
+	map.ms = MsSince(t0);
 }
 
 const CArrivalMap* CStrategy::GetArrivalMap()

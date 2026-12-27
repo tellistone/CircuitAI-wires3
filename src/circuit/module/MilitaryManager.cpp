@@ -906,7 +906,7 @@ void CMilitaryManager::ReadConfig()
 	}
 	{
 		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, log_only, delay_sec,
-		// full_sec, weight} (CArrivalMap) and quota.fire_band: {on, margin_sec, outranged, own_threat}
+		// full_sec, weight} (CArrivalMap) and quota.fire_band: {on, clear, narrow, closer, margin_sec, outranged, own_threat}
 		// (IFighterTask::GetFireBand). Missing (or not an object): off; keys as quota.set_piece's. The strategic
 		// controller makes the map, and the window reads it
 		auto getObject = [&](const char* key) -> const Json::Value& {
@@ -922,7 +922,7 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaNum(circuit, cfgName, "arrival_map", qa, key, def, lo, hi);
 			};
 			arrivalCfg.isOn = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "on", false);
-			arrivalCfg.look = num("look_sec", 20.f, 5.f, 60.f);
+			arrivalCfg.look = num("look_sec", 10.f, 5.f, 60.f);
 			arrivalCfg.routeCost = num("route_cost", 1.f, 0.f, 20.f);
 			arrivalCfg.isRetreat = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "retreat", true);
 			arrivalCfg.isWait = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "wait", true);
@@ -1000,14 +1000,14 @@ void CMilitaryManager::ReadConfig()
 			circuit->LOG("CONFIG %s: quota.arrival_map needs quota.strategy (its route maps), it is off", cfgName.c_str());
 			arrivalCfg.isOn = false;
 		}
+		if (windowCfg.isOn && !arrivalCfg.isOn) {
+			circuit->LOG("CONFIG %s: quota.attack_window needs quota.arrival_map, it is off", cfgName.c_str());
+			windowCfg.isOn = false;
+		}
 		if (windowCfg.isOn && (windowCfg.fullSec > arrivalCfg.look)) {
 			circuit->LOG("CONFIG %s: quota.attack_window.full_sec can't be over quota.arrival_map.look_sec, it is %.0f",
 					cfgName.c_str(), arrivalCfg.look);
 			windowCfg.fullSec = arrivalCfg.look;
-		}
-		if (windowCfg.isOn && !arrivalCfg.isOn) {
-			circuit->LOG("CONFIG %s: quota.attack_window needs quota.arrival_map, it is off", cfgName.c_str());
-			windowCfg.isOn = false;
 		}
 		cfg.arrival = arrivalCfg;
 		cfg.arrivalDelay = windowCfg.delay;
