@@ -3703,11 +3703,12 @@ bool CBuilderManager::FindCommFleeGoal(CCircuitUnit* unit, const AIFloat3& dange
 	}
 	outGoal = *goal;
 	// quota.arrival_map.comm_escape: a commander's, if a matching enemy gets there first, the nearest of the others that it
-	// gets to before one. All of them are farther than goal, so none is at its feet
+	// gets to before one, the base last. All of them are farther than goal, so none is at its feet
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const CArrivalMap* map = unit->GetCircuitDef()->IsRoleComm() ? militaryMgr->GetStrategy()->GetRunnerMap(unit) : nullptr;
 	if ((map != nullptr) && map->GetConfig().isCommEscape) {
-		outGoal = map->PreferFirst(unit, pos, dangerPos, circuit->GetSetupManager()->GetBasePos(), *goal, commFleeSpots);
+		outGoal = map->PreferFirst(unit, pos, dangerPos, circuit->GetSetupManager()->GetBasePos(), *goal, commFleeSpots,
+				true);
 		militaryMgr->NoteCommEscape(outGoal != *goal);
 	}
 	return true;

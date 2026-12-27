@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <limits>
 
 namespace circuit {
 
@@ -389,7 +391,7 @@ CArrivalMap::Side CArrivalMap::GetSide(const SWho& who, const AIFloat3& pos, flo
 }
 
 AIFloat3 CArrivalMap::PreferFirst(const SWho& who, const AIFloat3& pos, const AIFloat3& dangerPos, const AIFloat3& home,
-		const AIFloat3& goal, const std::vector<AIFloat3>& friends, const AIFloat3& run) const
+		const AIFloat3& goal, const std::vector<AIFloat3>& friends, bool isHome, const AIFloat3& run) const
 {
 	constexpr float KEEP_SEC = 2.f;
 	constexpr float SAME_DIST = 384.f;  // a route ends this near its goal, and the group there walks on meanwhile
@@ -401,7 +403,8 @@ AIFloat3 CArrivalMap::PreferFirst(const SWho& who, const AIFloat3& pos, const AI
 		return best;
 	}
 	const float sqDangerDist = pos.SqDistance2D(dangerPos);
-	float minSqDist = pos.SqDistance2D(home);
+	const float sqHomeDist = pos.SqDistance2D(home);
+	float minSqDist = isHome ? std::nextafter(sqHomeDist, std::numeric_limits<float>::max()) : sqHomeDist;
 	for (const AIFloat3& p : friends) {
 		const float sqDist = pos.SqDistance2D(p);
 		if ((sqDist < minSqDist) && (p.SqDistance2D(dangerPos) > sqDangerDist)

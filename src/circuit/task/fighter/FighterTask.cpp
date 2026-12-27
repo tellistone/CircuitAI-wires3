@@ -2178,7 +2178,7 @@ AIFloat3 IFighterTask::PreferFirstEscape(CCircuitUnit* unit, const AIFloat3& dan
 		return goal;
 	}
 	const AIFloat3 best = map->PreferFirst(this, unit->GetPos(circuit->GetLastFrame()), dangerPos,
-			circuit->GetSetupManager()->GetBasePos(), goal, friends, run);
+			circuit->GetSetupManager()->GetBasePos(), goal, friends, false, run);
 	militaryMgr->NoteRearEscape((fightType == FightType::AH) || militaryMgr->IsAhArty(unit->GetCircuitDef()), best != goal);
 	return best;
 }

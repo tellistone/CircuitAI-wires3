@@ -54,8 +54,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 - **Commanders and their protect use arrival too (behaviour.json `quota.arrival_map.comm_escape` and `comm_jobs`, new,
   shipped true and 0.5, missing = off).** When a commander flees and a matching enemy would be first where it runs to,
-  it runs to another safe spot (a group, defended mex cluster, raid defence post or factory) that it gets to before one,
-  if there is one nearer than the base. The turrets where `quota.protect` has it meet its defenders are picked in the
+  it runs to the nearest other safe spot (a group, defended mex cluster, raid defence post or factory, at last the base)
+  that it gets to before one, if there is one. The turrets where `quota.protect` has it meet its defenders are picked in the
   same way, among those that pass the protect's checks. Its own force and our attack groups on their way count. Between
   jobs about as near, a commander takes the one a matching enemy gets to last: a job ranks as up to `comm_jobs` of its
   walk farther, and none is ruled out for it; urgent jobs rank as before. Needs `quota.arrival_map`. The `COMMANDER`

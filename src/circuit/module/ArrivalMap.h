@@ -162,11 +162,11 @@ public:
 	Side GetSide(const SWho& who, const springai::AIFloat3& pos, float slack = 0.f) const;
 	bool IsOurs(const SWho& who, const springai::AIFloat3& pos) const { return GetSide(who, pos) == Side::OURS; }
 	// Where a runner at pos flees to: goal, or if it isn't first there, the nearest of friends further from the danger and
-	// nearer than home that it is first at; goal if there is none. run: where it runs to now, if it does: kept till the
-	// enemy is 2 s ahead there
+	// nearer than home that it is first at; goal if there is none. isHome: home itself too, if it is among friends.
+	// run: where it runs to now, if it does: kept till the enemy is 2 s ahead there
 	springai::AIFloat3 PreferFirst(const SWho& who, const springai::AIFloat3& pos, const springai::AIFloat3& dangerPos,
 			const springai::AIFloat3& home, const springai::AIFloat3& goal, const std::vector<springai::AIFloat3>& friends,
-			const springai::AIFloat3& run = -RgtVector) const;
+			bool isHome, const springai::AIFloat3& run = -RgtVector) const;
 	// The lead at pos; NO_LEAD: it doesn't get there, or isn't on the map
 	static constexpr float NO_LEAD = -std::numeric_limits<float>::max();
 	float GetLead(const SWho& who, const springai::AIFloat3& pos) const;
