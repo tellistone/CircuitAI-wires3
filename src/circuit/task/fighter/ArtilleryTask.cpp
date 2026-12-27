@@ -11,6 +11,7 @@
 #include "map/ThreatMap.h"
 #include "module/MilitaryManager.h"
 #include "module/SetPiece.h"
+#include "module/Strategy.h"
 #include "setup/SetupManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -294,6 +295,7 @@ void CArtilleryTask::Execute(CCircuitUnit* unit, bool isUpdating)
 		FallbackNoSpot(unit, isUpdating);
 		return;
 	}
+	PreferLateSpots(unit, TARGET);
 	RunFireQuery(unit, goalRange, firePositions, TARGET, isUpdating);
 }
 
@@ -473,6 +475,7 @@ CArtilleryTask::Spot CArtilleryTask::FindFireSpot(CCircuitUnit* unit, float rang
 		searchFrame[goal] = frame + FRAMES_PER_SEC * 6;
 		return Spot::NONE;
 	}
+	PreferLateSpots(unit, goal);
 	return Spot::WALK;
 }
 
@@ -716,6 +719,11 @@ void CArtilleryTask::ApplyTargetPath(const CQueryPathMulti* query, bool isUpdati
 		firePath = pPath;
 		routeGoal = goal;
 		replanFrame = manager->GetCircuit()->GetLastFrame() + FRAMES_PER_SEC * 6;
+	} else if (isLateOnly) {
+		// None to the spots kept: decide again now, among all of them
+		const int frame = manager->GetCircuit()->GetLastFrame();
+		allSpotsFrame = frame + FRAMES_PER_SEC * 6;
+		unit->ForceUpdate(frame);
 	} else if (isAntiHeavy || (goal == SET_PIECE)) {
 		// No route under the cap: not that kind of goal for 6 s, decide again now (a set piece's: it leaves it)
 		const int frame = manager->GetCircuit()->GetLastFrame();
@@ -964,6 +972,51 @@ float CArtilleryTask::FillCoveredSpots(CCircuitUnit* unit, float range, const F3
 	return goalRange;
 }
 
+void CArtilleryTask::PreferLateSpots(CCircuitUnit* unit, Goal goal)
+{
+	isLateOnly = false;
+	CCircuitAI* circuit = manager->GetCircuit();
+	const int frame = circuit->GetLastFrame();
+	const float weight = GetCfg().arrival;
+	if ((weight <= 0.f) || (goal == SET_PIECE) || (frame < allSpotsFrame)) {
+		return;
+	}
+	const CArrivalMap* map = circuit->GetMilitaryManager()->GetStrategy()->GetRunnerMap(this);
+	if (map == nullptr) {
+		return;
+	}
+	const AIFloat3& pos = unit->GetPos(frame);
+	static std::vector<float> lates;  // NOTE: micro-opt
+	lates.clear();
+	float minWalk = std::numeric_limits<float>::max();
+	float minScore = std::numeric_limits<float>::max();
+	float nearLate = 0.f;  // of the nearest: the choice without this
+	float bestLate = 0.f;
+	for (const AIFloat3& spot : firePositions) {
+		const float late = map->GetLateness(this, spot);
+		const float walk = map->GetWalk(this, pos, spot);
+		const float score = walk * (1.f + weight * late);
+		lates.push_back(late);
+		if (walk < minWalk) {
+			minWalk = walk;
+			nearLate = late;
+		}
+		if (score < minScore) {
+			minScore = score;
+			bestLate = late;
+		}
+	}
+	size_t count = 0;
+	for (size_t i = 0; i < firePositions.size(); ++i) {
+		if (lates[i] <= bestLate) {
+			firePositions[count++] = firePositions[i];
+		}
+	}
+	isLateOnly = count < firePositions.size();
+	firePositions.resize(count);
+	circuit->GetMilitaryManager()->NoteFireSpot(isAntiHeavy, nearLate > bestLate);
+}
+
 /*
  * Nothing to shoot or walk to
  */
@@ -1079,9 +1132,6 @@ void CArtilleryTask::ApplyPathOrHold(CCircuitUnit* unit, const std::shared_ptr<P
 
 void CArtilleryTask::FillSafeSpots(CCircuitUnit* unit)
 {
-	CCircuitAI* circuit = manager->GetCircuit();
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-
 	// Anti-heavy: its slot behind the army (GetArmySpot). Else: attack/defend group leaders, else a defended mex
 	// cluster, else the base
 	if (isAntiHeavy) {
@@ -1091,6 +1141,13 @@ void CArtilleryTask::FillSafeSpots(CCircuitUnit* unit)
 			return;
 		}
 	}
+	FillGroupSpots(unit);
+}
+
+void CArtilleryTask::FillGroupSpots(CCircuitUnit* unit)
+{
+	CCircuitAI* circuit = manager->GetCircuit();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	circuit->GetMilitaryManager()->FillSafePos(unit, safePositions);
 
 	// Stand behind the leader, on the side towards our base
@@ -1367,10 +1424,11 @@ bool CArtilleryTask::CheckFlee(CCircuitUnit* unit)
 	if (!isFleeing && !isAntiHeavy) {
 		unit->ForgetHeldTarget();  // ZK may drop a set-target unseen while no Execute runs: send the next one whatever it says
 	}
+	const AIFloat3 run = isFleeing ? position : AIFloat3(-RgtVector);
 	isFleeing = true;
 	fleeFrame = frame + FRAMES_PER_SEC * 2;  // re-plan the flee every 2 s while the danger stays
 	const AIFloat3 dangerPos = danger->pos;
-	Flee(unit, dangerPos);
+	Flee(unit, dangerPos, run);
 	return true;
 }
 
@@ -1413,7 +1471,7 @@ const CArtilleryTask::SDanger* CArtilleryTask::FindDanger(const AIFloat3& pos, f
 	return nearest;
 }
 
-void CArtilleryTask::Flee(CCircuitUnit* unit, const AIFloat3& dangerPos)
+void CArtilleryTask::Flee(CCircuitUnit* unit, const AIFloat3& dangerPos, const AIFloat3& run)
 {
 	CCircuitAI* circuit = manager->GetCircuit();
 	const int frame = circuit->GetLastFrame();
@@ -1431,6 +1489,10 @@ void CArtilleryTask::Flee(CCircuitUnit* unit, const AIFloat3& dangerPos)
 		return;
 	}
 	position = *best;
+	if (isAntiHeavy) {
+		FillGroupSpots(unit);  // so far only its army slot: there may be another group
+	}
+	position = PreferFirstEscape(unit, dangerPos, position, safePositions, run);
 
 	CPathFinder* pathfinder = circuit->GetPathfinder();
 	std::shared_ptr<IPathQuery> query = pathfinder->CreatePathSingleQuery(

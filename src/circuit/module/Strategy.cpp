@@ -17,6 +17,7 @@
 #include "map/ThreatMap.h"
 #include "resource/MetalManager.h"
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/ArtilleryTask.h"
 #include "task/fighter/RaidTask.h"
 #include "task/fighter/ScoutTask.h"
 #include "terrain/ChokeMap.h"
@@ -310,23 +311,36 @@ void CStrategy::Update()
 
 int CStrategy::MakeRunner(const IFighterTask* task, CArrivalMap::SGroup& outGroup) const
 {
+	using FT = IFighterTask::FightType;
 	CCircuitUnit* unit = nullptr;
 	float speed = 0.f;
-	float power = 0.f;
+	float power = 0.f;  // artillery's and anti-heavies': they don't hold a spot themselves, the army there does
+	bool isAntiHeavy = false;
 	if (task->IsDead()) {
 		return -1;
 	}
-	if (cfg.arrival.isRaiders && (task->GetFightType() == IFighterTask::FightType::RAID)) {
+	const FT type = task->GetFightType();
+	if (cfg.arrival.isRaiders && (type == FT::RAID)) {
 		const CRaidTask* raid = static_cast<const CRaidTask*>(task);
 		unit = raid->GetLeader();
 		speed = raid->GetLowestSpeed();
 		power = raid->GetSafeThreat() / raid->GetCountPowerMod();  // without its count bonus, as the enemy's threat here
-	} else if (cfg.arrival.isScouts && (task->GetFightType() == IFighterTask::FightType::SCOUT)
-		&& !task->GetAssignees().empty())
-	{
+	} else if (cfg.arrival.isScouts && (type == FT::SCOUT) && !task->GetAssignees().empty()) {
 		unit = *task->GetAssignees().begin();  // a scout task has one
 		speed = unit->GetCircuitDef()->GetSpeed();
 		power = IFighterTask::GetCoverPower(unit) * task->GetPowerMod();
+	} else if (cfg.arrival.isArty && (type == FT::ARTY) && !task->GetAssignees().empty()) {
+		unit = *task->GetAssignees().begin();  // so has artillery's
+		speed = unit->GetCircuitDef()->GetSpeed();
+		isAntiHeavy = static_cast<const CArtilleryTask*>(task)->IsAntiHeavy();
+	} else if (cfg.arrival.isRearEscape && (type == FT::AH)) {
+		const ISquadTask* squad = static_cast<const ISquadTask*>(task);
+		unit = squad->GetLeader();
+		speed = squad->GetLowestSpeed();
+		isAntiHeavy = true;
+		if ((unit != nullptr) && unit->GetCircuitDef()->IsRoleMine()) {
+			return -1;  // it hides, it never flees
+		}
 	}
 	if ((unit == nullptr) || unit->GetCircuitDef()->IsAbleToFly()) {
 		return -1;
@@ -342,8 +356,18 @@ int CStrategy::MakeRunner(const IFighterTask* task, CArrivalMap::SGroup& outGrou
 	g.isCounted = false;
 	g.wall = -1.f;  // it goes round threat, and its picks judge the danger at a spot themselves
 	g.isRunner = true;
+	g.isRaidView = (type == FT::RAID) || (type == FT::SCOUT);
+	g.own.isNoArty = !g.isRaidView;
 	for (CCircuitUnit* u : task->GetAssignees()) {
 		g.own.units.insert(u->GetId());
+	}
+	if (isAntiHeavy) {  // the heavies it hunts are no reason to stay away: their escorts and reinforcements are
+		for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
+			const CCircuitDef* edef = kv.second->GetCircuitDef();
+			if ((edef != nullptr) && cdef->IsQuarry(edef)) {
+				g.leftOut.insert(kv.first);
+			}
+		}
 	}
 	return cdef->GetMobileId();
 }
@@ -362,7 +386,8 @@ const CArrivalMap* CStrategy::GetRunnerMap(const IFighterTask* task)
 	}
 	g.ground = arrivalMap->AddGround(it->second);
 	auto threat = std::make_shared<std::vector<float>>();
-	SCycle::FillThreat(circuit->GetThreatMap(), *it->second, SCycle::LayerOf(g.isAmph, task->IsSquadThreat(), true), *threat);
+	SCycle::FillThreat(circuit->GetThreatMap(), *it->second,
+			SCycle::LayerOf(g.isAmph, task->IsSquadThreat(), g.isRaidView), *threat);
 	g.threat = threat;
 	arrivalMap->AddLate(std::move(g));
 	++stats.lates;
@@ -465,13 +490,16 @@ bool CStrategy::Snapshot(SCycle& c)
 			[](const SCycle::SGroup& g) { return g.isMoved; });
 	c.isRecruit = isAnyMoved || !commits.empty();
 	// The arrival map: for attack groups, and what ranks its targets by it with no route map of its own there: cluster
-	// attacks (any fighter may be in one), and a set piece's wave (raid groups alone may make one); and for raid groups
-	// and scouts
+	// attacks (any fighter may be in one), and a set piece's wave (raid groups alone may make one); and for raid groups,
+	// scouts, artillery and anti-heavies
 	const std::set<IFighterTask*>& raids = militaryMgr->GetTasks(IFighterTask::FightType::RAID);
 	const std::set<IFighterTask*>& scouts = militaryMgr->GetTasks(IFighterTask::FightType::SCOUT);
+	const std::set<IFighterTask*>& artys = militaryMgr->GetTasks(IFighterTask::FightType::ARTY);
+	const std::set<IFighterTask*>& antiHeavies = militaryMgr->GetTasks(IFighterTask::FightType::AH);
 	if (cfg.arrival.isOn && (!c.groups.empty() || !militaryMgr->GetTasks(IFighterTask::FightType::CLUSTER).empty()
 			|| ((militaryMgr->GetSetPiece()->IsLive() || cfg.arrival.isRaiders) && !raids.empty())
-			|| (cfg.arrival.isScouts && !scouts.empty())))
+			|| (cfg.arrival.isScouts && !scouts.empty()) || (cfg.arrival.isArty && !artys.empty())
+			|| (cfg.arrival.isRearEscape && !antiHeavies.empty())))
 	{
 		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame);
 		std::map<std::pair<int, int>, std::shared_ptr<std::vector<float>>> threats;  // by movement type and layer
@@ -488,13 +516,13 @@ bool CStrategy::Snapshot(SCycle& c)
 					g.task->GetStrategyRange(), (g.layer & 2) != 0, !g.task->IsFleeing(frame) && !g.task->IsOutnumbered(),
 					getThreat(g.mobileId, g.layer), g.wall});
 		}
-		for (const std::set<IFighterTask*>* tasks : {&raids, &scouts}) {
+		for (const std::set<IFighterTask*>* tasks : {&raids, &scouts, &artys, &antiHeavies}) {
 			for (const IFighterTask* t : *tasks) {
 				CArrivalMap::SGroup g;
 				const int mobileId = MakeRunner(t, g);
 				if (ensureGrid(mobileId)) {
 					g.ground = c.arrival->AddGround(c.grids[mobileId]);
-					g.threat = getThreat(mobileId, SCycle::LayerOf(g.isAmph, t->IsSquadThreat(), true));
+					g.threat = getThreat(mobileId, SCycle::LayerOf(g.isAmph, t->IsSquadThreat(), g.isRaidView));
 					c.arrival->groups.push_back(std::move(g));
 				}
 			}
@@ -648,7 +676,8 @@ bool CStrategy::Snapshot(SCycle& c)
 			c.allies.push_back({kv.second, adef->GetPower(), reach.GetMax()});
 		}
 		if ((c.arrival != nullptr) && !isGroup) {
-			c.arrival->allies.push_back({kv.first, kv.second, adef->GetPower(), reach});
+			c.arrival->allies.push_back({kv.first, kv.second, adef->GetPower(), reach,
+					(adef->GetMainRole() == ROLE_TYPE(ARTY)) || militaryMgr->IsAhArty(adef)});
 		}
 	}
 

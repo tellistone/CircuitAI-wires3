@@ -606,6 +606,16 @@ void CMilitaryManager::ReadConfig()
 		circuit->DLOG("RESPONSE: %s has its own response", key.c_str());
 	}
 
+	const Json::Value& artyCfg = root["artillery"];
+	artillery.allyThreat = artyCfg.get("ally_threat", -1.f).asFloat();
+	artillery.allyRadius = std::max(0.f, artyCfg.get("ally_radius", 500.f).asFloat());
+	artillery.maxPathThreat = artyCfg.get("max_path_threat", -1.f).asFloat();
+	artillery.followDist = std::max(0.f, artyCfg.get("follow_dist", 0.f).asFloat());
+	artillery.isNoScout = artyCfg.get("no_scout", false).asBool();
+	artillery.isShieldTargets = artyCfg.get("shield_targets", false).asBool();
+	artillery.fleeMargin = artyCfg.get("artillery_flee_margin", -1.f).asFloat();
+	artillery.arrival = std::max(0.f, artyCfg.get("arrival", 0.f).asFloat());
+
 	const Json::Value& quotas = root["quota"];
 	{
 		// Scout and raider quotas (quota.scout / raider, *_per_mex, *_max, *_map_size) and spot scoring
@@ -988,6 +998,8 @@ void CMilitaryManager::ReadConfig()
 		arrivalCfg.isRaidEscape = qa.Flag("raid_escape", false);
 		arrivalCfg.isRaiders = arrivalCfg.isRaidEscape || (raiderSpot.arrival > 0.f);
 		arrivalCfg.isScouts = scoutSpot.arrival > 0.f;
+		arrivalCfg.isRearEscape = qa.Flag("rear_escape", false);
+		arrivalCfg.isArty = arrivalCfg.isRearEscape || (artillery.arrival > 0.f);
 		const SQuota qw(circuit, cfgName, quotas, "attack_window");
 		windowCfg.isOn = qw.Flag("on", false);
 		windowCfg.delay = qw.Num("delay_sec", 2.f, 0.f, 30.f);
@@ -1625,15 +1637,6 @@ void CMilitaryManager::ReadConfig()
 		}
 	}
 	defenceMod = readThrMod("defence", defaultMod);
-
-	const Json::Value& artyCfg = root["artillery"];
-	artillery.allyThreat = artyCfg.get("ally_threat", -1.f).asFloat();
-	artillery.allyRadius = std::max(0.f, artyCfg.get("ally_radius", 500.f).asFloat());
-	artillery.maxPathThreat = artyCfg.get("max_path_threat", -1.f).asFloat();
-	artillery.followDist = std::max(0.f, artyCfg.get("follow_dist", 0.f).asFloat());
-	artillery.isNoScout = artyCfg.get("no_scout", false).asBool();
-	artillery.isShieldTargets = artyCfg.get("shield_targets", false).asBool();
-	artillery.fleeMargin = artyCfg.get("artillery_flee_margin", -1.f).asFloat();
 
 	const Json::Value& formCfg = root["formation"];
 	formation.isEnable = formCfg.get("enable", false).asBool();
@@ -4138,10 +4141,6 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 	const IFighterTask* task = IFighterTask::IsOnFightTask(unit, type) ? static_cast<const IFighterTask*>(unit->GetTask())
 			: nullptr;
 	const CArrivalMap* map = ((cfg.arrival > 0.f) && (task != nullptr)) ? strategy->GetRunnerMap(task) : nullptr;
-	auto getArrivalTerm = [map, task](const AIFloat3& spot) {
-		const float lead = map->GetLead(task, spot);
-		return (lead == CArrivalMap::NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / map->GetConfig().look, 0.f, 1.f);
-	};
 	// Best unclaimed spot, else the best claimed one (every safe spot is taken: share it)
 	int bestIdx[2] = {-1, -1};  // [isClaimed]
 	float bestScore[2] = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
@@ -4200,7 +4199,7 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 				plainIdx[c] = i;
 			}
 			if ((map != nullptr) && (score > bestScore[c])) {
-				score -= cfg.arrival * getArrivalTerm(spot);
+				score -= cfg.arrival * map->GetLateness(task, spot);
 			}
 			if (score <= bestScore[c]) {
 				continue;
@@ -4515,6 +4514,15 @@ void CMilitaryManager::LogRaidStats()
 				" raid group's refuge", raidSpotCount.changes, raidSpotCount.picks, scoutSpotCount.changes,
 				scoutSpotCount.picks, refugeCount.changes, refugeCount.picks);
 		raidSpotCount = scoutSpotCount = refugeCount = SArrivalCount();
+	}
+	if (fireSpotCount[0].picks + fireSpotCount[1].picks + rearEscapeCount[0].picks + rearEscapeCount[1].picks > 0) {
+		circuit->DLOG("REAR last 60 s: arrival changed %i of %i firing spots and %i of %i escapes of artillery, %i of %i and"
+				" %i of %i of anti-heavies", fireSpotCount[0].changes, fireSpotCount[0].picks, rearEscapeCount[0].changes,
+				rearEscapeCount[0].picks, fireSpotCount[1].changes, fireSpotCount[1].picks, rearEscapeCount[1].changes,
+				rearEscapeCount[1].picks);
+		for (int i = 0; i < 2; ++i) {
+			fireSpotCount[i] = rearEscapeCount[i] = SArrivalCount();
+		}
 	}
 
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid

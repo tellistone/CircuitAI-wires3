@@ -98,6 +98,10 @@ private:
 	// returns goal range. Anti-heavy: not within CROWD_RADIUS of another anti-heavy group (crowd: GetAhClaims), nor
 	// within GetCrowdRadius of one while any other cell is left
 	float FillCoveredSpots(CCircuitUnit* unit, float range, const F3Vec& goals);
+	// artillery.arrival: of firePositions, keeps those a matching enemy gets to as late as the best one by walk and that,
+	// so the route goes to the nearest of them. All of them with it off, for a set piece, and for 6 s after no route to
+	// those kept
+	void PreferLateSpots(CCircuitUnit* unit, Goal goal);
 	static constexpr float CROWD_RADIUS = 96.f;
 	float GetCrowdRadius() const;  // antiheavy.group_spacing, at least CROWD_RADIUS
 
@@ -108,7 +112,8 @@ private:
 	void FallbackStay(CCircuitUnit* unit, bool isUpdating);
 	void HoldHere(CCircuitUnit* unit);  // stop walking (incl. queued engine waypoints) and wait
 	void ApplyPathOrHold(CCircuitUnit* unit, const std::shared_ptr<PathInfo>& pPath);  // walk, or hold if already there
-	void FillSafeSpots(CCircuitUnit* unit);  // safePositions: anti-heavy GetArmySpot, else FillSafePos pulled back by follow_dist
+	void FillSafeSpots(CCircuitUnit* unit);  // safePositions: anti-heavy GetArmySpot, else FillGroupSpots
+	void FillGroupSpots(CCircuitUnit* unit);  // safePositions: FillSafePos pulled back by follow_dist
 	// Anti-heavy: one attack group to follow (armyGroup), the strongest (GetCoverDisc power) over walking time, not
 	// fleeing, outside our base defence range; outPos: this unit's side slot behind it. false: none
 	bool GetArmySpot(CCircuitUnit* unit, springai::AIFloat3& outPos);
@@ -137,7 +142,7 @@ private:
 			const springai::AIFloat3& maxPos) const;
 	// The nearest flee zone in dangers that reaches pos, nullptr if none; outThreat: all of them that reach it
 	static const SDanger* FindDanger(const springai::AIFloat3& pos, float& outThreat);
-	void Flee(CCircuitUnit* unit, const springai::AIFloat3& dangerPos);
+	void Flee(CCircuitUnit* unit, const springai::AIFloat3& dangerPos, const springai::AIFloat3& run);  // run: PreferFirstEscape's
 	void ApplyFleePath(const CQueryPathSingle* query);
 
 	float GetWalkRange(CCircuitUnit* unit) const;  // weapon range for firing spots, at least a threat square
@@ -194,6 +199,8 @@ private:
 	Goal routeGoal = TARGET;  // what firePath is for
 	const IFighterTask* armyGroup = nullptr;  // anti-heavy: the attack group followed (only compared)
 	int searchFrame[3] = {0, 0, 0};  // anti-heavy, a set piece's: no firing-spot search for that Goal before this frame
+	bool isLateOnly = false;  // PreferLateSpots left some out of the last search
+	int allSpotsFrame = 0;  // PreferLateSpots leaves none out before this frame
 	int replanFrame = 0;  // re-plan that route in full after this frame
 	bool isFleeing = false;
 	int fleeFrame = 0;  // re-plan the flee after this frame
