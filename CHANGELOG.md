@@ -24,14 +24,16 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
   `quota.attack_window`, new, shipped false, missing = false).** For each target, the time between our arrival and the
   moment the enemy threat that can get there matches ours, along both sides' real routes. The shorter it is under
-  `full_sec` (20), the farther the target ranks, by up to `weight` (0.8) of its distance. No target is dropped for it.
+  `full_sec` (8), the farther the target ranks, by up to `weight` (0.8) of its distance. No target is dropped for it.
   Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
   fight had.
 
   Shipped off, all three: in 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of them won more than playing
   without them. That was before a review fixed bugs in all three (and the window then at most doubled a target's
   distance), so they are worth testing again.
-  Since then, 390 such games on the fixed tie-break (weights 0 to 1.4) showed no gain: it rarely changes the pick.
+  Since then, about 1,000 such games on the fixed tie-break (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear
+  gain: it rarely changes the pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and
+  15 and 20 s did worst of the ranges.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
