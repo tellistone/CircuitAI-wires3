@@ -988,7 +988,7 @@ void CMilitaryManager::ReadConfig()
 				cfg.isEnabled = false;
 			}
 		}
-		// quota.arrival_map: {on, look_sec, route_cost} and quota.attack_window: {on, delay_sec, full_sec, weight}
+		// quota.arrival_map: {on, look_sec, route_cost, raid_escape, rear_escape, attack_escape} and quota.attack_window: {on, delay_sec, full_sec, weight}
 		// (CArrivalMap). Missing (or not an object): off
 		const SQuota qa(circuit, cfgName, quotas, "arrival_map");
 		CArrivalMap::SConfig& arrivalCfg = cfg.arrival;
@@ -999,6 +999,7 @@ void CMilitaryManager::ReadConfig()
 		arrivalCfg.isRaiders = arrivalCfg.isRaidEscape || (raiderSpot.arrival > 0.f);
 		arrivalCfg.isScouts = scoutSpot.arrival > 0.f;
 		arrivalCfg.isRearEscape = qa.Flag("rear_escape", false);
+		arrivalCfg.attackEscape = qa.Num("attack_escape", 0.f, 0.f, 10.f);
 		arrivalCfg.isArty = arrivalCfg.isRearEscape || (artillery.arrival > 0.f);
 		const SQuota qw(circuit, cfgName, quotas, "attack_window");
 		windowCfg.isOn = qw.Flag("on", false);

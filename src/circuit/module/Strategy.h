@@ -98,6 +98,8 @@ public:
 	CStrategy(CCircuitAI* circuit, const SConfig& cfg);
 	~CStrategy();
 
+	const SConfig& GetConfig() const { return cfg; }
+
 	bool IsEnabled() const { return cfg.isEnabled; }
 	bool IsLive() const { return cfg.isEnabled && !cfg.isLogOnly; }  // groups get objectives
 	// FindTarget's range for a group holding an objective (0: uncapped); groups with none are never capped

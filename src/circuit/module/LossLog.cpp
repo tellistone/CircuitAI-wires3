@@ -51,9 +51,11 @@ CLossLog::Doing CLossLog::GetDoing(const CCircuitUnit* unit) const
 	switch (fight->GetFightType()) {
 		case FightType::ATTACK: {
 			const CAttackTask* attack = static_cast<const CAttackTask*>(fight);
+			if (attack->IsFleeing(circuit->GetLastFrame())) {
+				return Doing::ATTACK_FLEE;
+			}
 			switch (attack->GetState()) {
 				case IUnitTask::State::ENGAGE: return attack->IsFightNew() ? Doing::ATTACK_NEW : Doing::ATTACK_LATE;
-				case IUnitTask::State::DISENGAGE: return Doing::ATTACK_FLEE;
 				default: return (attack->GetTarget() != nullptr) ? Doing::ATTACK_WALK : Doing::ATTACK_IDLE;
 			}
 		}

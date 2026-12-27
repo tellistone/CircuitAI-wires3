@@ -7,6 +7,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Attack groups flee before a stronger enemy is in range (behaviour.json `quota.arrival_map.attack_escape`, new, shipped
+  4 s, missing = 0 = off).** The danger check counted enemies only where the threat map draws them, so a group ran once it
+  could already be shot. Now the arrival map's mobile enemies count that many seconds of their walk before they can fire,
+  whichever way they head, and so do those that came into view since the map was made; the line is the same. Not for groups in a protect or a set piece. Logged as
+  `ESCAPE early` (debug_log). The `LOSSES` log now lists what fleeing attack groups lose as "attack flee", not as "attack idle".
+
 - **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
   shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
   target, our units keep outside its range plus a second of its speed, and are moved out again at the next decision when

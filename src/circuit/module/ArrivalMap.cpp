@@ -302,12 +302,10 @@ float CArrivalMap::GetWindow(const IFighterTask* task, const AIFloat3& pos, cons
 			own);
 }
 
-float CArrivalMap::GetWindowAt(const AIFloat3& F, float arrive, const SForce& force, bool isHeld, const SOwn& own,
-		const std::vector<ICoreUnit::Id>* leftOut) const
+void CArrivalMap::AddEnemies(const AIFloat3& F, float until, float wait, const SOwn& own,
+		const std::vector<ICoreUnit::Id>* leftOut, std::vector<arrival::SEvent>& outEvents) const
 {
-	static std::vector<arrival::SEvent> events;  // NOTE: micro-opt
-	static std::vector<float> detours;
-	events.clear();
+	static std::vector<float> detours;  // NOTE: micro-opt
 	detours.clear();
 	for (const SBlob& b : blobs) {  // < 0: no route within the look-ahead
 		const float route = b.map.Get(b.ground->grid->FindNode(F));
@@ -322,25 +320,75 @@ float CArrivalMap::GetWindowAt(const AIFloat3& F, float arrive, const SForce& fo
 		{
 			continue;
 		}
-		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), range, e.speed, delay);
-		if (t <= arrive + cfg.look) {
-			events.push_back({t, e.power, 0.f});
+		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), range, e.speed, wait);
+		if (t <= until) {
+			outEvents.push_back({t, e.power, 0.f});
 		}
 	}
-	const float allied = force.cover + GetAlliesAt(F, isWater, own.isAmph, &own);
+}
+
+void CArrivalMap::AddHelpers(const AIFloat3& F, const SOwn& own, std::vector<arrival::SEvent>& outEvents) const
+{
 	for (const SGroup& g : groups) {
 		const bool isOwn = own.tasks.find(g.task) != own.tasks.end();
 		const float length = (isOwn || !g.isCounted) ? NO_LENGTH : GetLengthAt(g, F);
 		if (length != NO_LENGTH) {
-			events.push_back({arrival::GetFireTime(g.pos.distance2D(F), length, g.range, g.speed, 0.f), 0.f,
+			outEvents.push_back({arrival::GetFireTime(g.pos.distance2D(F), length, g.range, g.speed, 0.f), 0.f,
 					CAttackBalance::ALLY_SHARE * g.power});
 		}
 	}
+}
+
+float CArrivalMap::GetWindowAt(const AIFloat3& F, float arrive, const SForce& force, bool isHeld, const SOwn& own,
+		const std::vector<ICoreUnit::Id>* leftOut) const
+{
+	static std::vector<arrival::SEvent> events;  // NOTE: micro-opt
+	events.clear();
+	AddEnemies(F, arrive + cfg.look, delay, own, leftOut, events);
+	AddHelpers(F, own, events);
 	std::sort(events.begin(), events.end(), [](const arrival::SEvent& a, const arrival::SEvent& b) { return a.t < b.t; });
+	const float allied = force.cover + GetAlliesAt(F, circuit->GetThreatMap()->IsWaterAt(F), own.isAmph, &own);
 	const float time = arrival::FindMatch(events, force.statics + force.air, force.own + CAttackBalance::ALLY_SHARE * allied,
 			arrive, circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(
 			isHeld ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK));
 	return (time == arrival::NEVER) ? time : time - arrive;
+}
+
+float CArrivalMap::GetComing(const AIFloat3& F, float sec, bool isAmph, float& outNow) const
+{
+	static std::vector<arrival::SEvent> events;  // NOTE: micro-opt
+	events.clear();
+	SOwn own;
+	own.isAmph = isAmph;
+	AddEnemies(F, sec, 0.f, own, nullptr, events);  // no time to react: they may be on their way
+	// Those seen since the snapshot, up to a few seconds of the head start: with no route, they come straight
+	const bool isWater = circuit->GetThreatMap()->IsWaterAt(F);
+	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
+		const CEnemyUnit* u = kv.second;
+		const CCircuitDef* edef = u->GetCircuitDef();
+		if ((edef == nullptr) || !edef->IsMobile() || edef->IsAbleToFly() || u->IsHidden() || u->IsBeingBuilt()
+			|| !u->IsInRadarOrLOS() || (u->GetThreat() <= 0.f))
+		{
+			continue;
+		}
+		const float range = CAttackBalance::GetReach(edef).GetAt(isWater, isAmph);
+		if ((range <= 0.f)
+			|| std::any_of(enemies.begin(), enemies.end(), [&kv](const SEnemy& e) { return e.id == kv.first; }))
+		{
+			continue;
+		}
+		const float dist = u->GetPos().distance2D(F);
+		const float t = arrival::GetFireTime(dist, dist, range, edef->GetSpeed(), 0.f);
+		if (t <= sec) {
+			events.push_back({t, u->GetThreat(), 0.f});
+		}
+	}
+	outNow = 0.f;
+	float coming = 0.f;
+	for (const arrival::SEvent& e : events) {
+		((e.t <= 0.f) ? outNow : coming) += e.enemy;
+	}
+	return coming;
 }
 
 float CArrivalMap::GetAlliesAt(const AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own) const

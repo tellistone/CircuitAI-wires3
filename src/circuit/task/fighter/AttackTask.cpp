@@ -1872,6 +1872,19 @@ bool CAttackTask::UpdateEscape(int frame)
 	}
 	const bool isHoldGround = IsHoldingGround(frame) || (isDanger && isCorneredHold);
 	isAtFleeDest = false;
+	if (!isDanger) {
+		// Not in danger yet, but about to be by more than we can fight: run while there is still a head start. Once in
+		// their range most of what runs is shot on the way
+		const bool isCaught = !isHoldGround && !isCorneredHold && IsCaughtSoon(frame);
+		if (isCaught && Flee(frame)) {
+			isEarlyFlee = true;
+			approachPath = nullptr;  // a walk-in to a target ends
+			corneredPos = -RgtVector;
+			return true;
+		}
+	} else if (!IsEarlyFlee(frame)) {
+		isEarlyFlee = false;
+	}
 	// The escape would flee from a fight the pick still accepts (it judges the target's spot, the escape each unit's).
 	// For a turret just seen, the flee grace (quota.attack_flee_grace) re-spots first. If the group flees anyway from a
 	// target standing still, it passes on it (6, 12, 24 s), or the next pick sends it straight back (a moving one may
@@ -1977,6 +1990,37 @@ bool CAttackTask::IsFightOn(int frame) const
 	// As FindTarget judges the current target (no raid factor: an engaged target is mostly in contact, exempt)
 	const AIFloat3 rangePos = GetRangePos(target, frame);
 	return !IsDangerAt(leader, rangePos, GetKeepStrength(rangePos, GetPickStrength(frame)), scaleRefSqDist);
+}
+
+bool CAttackTask::IsCaughtSoon(int frame)
+{
+	// Not a cluster attack, nor a group committed to a fight (protect, set piece: judged centrally)
+	const float sec = GetMilitaryMgr()->GetStrategy()->GetConfig().arrival.attackEscape;
+	if ((sec <= 0.f) || (GetFightType() != FightType::ATTACK) || IsCommitted()) {
+		return false;
+	}
+	const CArrivalMap* map = GetArrivalMap();
+	if (map == nullptr) {
+		return false;
+	}
+	// The escape's own line at the leader, with those a few seconds from it counted as if they were in range
+	const AIFloat3& pos = leader->GetPos(frame);
+	float now;
+	const float coming = map->GetComing(pos, sec, leader->GetCircuitDef()->IsAmphibious(), now);
+	const float threat = now + coming;
+	if ((threat <= 0.f) || ((coming <= 0.f) && !IsEarlyFlee(frame))) {
+		return false;  // none, or all in range: the usual check judges them, unless we run from them already
+	}
+	const float allowed = GetAllowedThreatAt(pos, GetEscapeSafeThreat(), scaleRefSqDist, threat);
+	if (threat < allowed) {
+		return false;
+	}
+	if (frame >= fleeFrame + FRAMES_PER_SEC) {
+		manager->GetCircuit()->DLOG("ESCAPE early: #%i (%i units) at (%.0f, %.0f), %s: threat in range %.1f, coming %.1f, allowed %.1f",
+				leader->GetId(), static_cast<int>(units.size()), pos.x, pos.z,
+				(State::ENGAGE == state) ? "fighting" : (target != nullptr) ? "walking to a target" : "no target", now, coming, allowed);
+	}
+	return true;
 }
 
 bool CAttackTask::Flee(int frame)

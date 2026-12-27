@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_ARRIVALMAP_H_
 #define SRC_CIRCUIT_MODULE_ARRIVALMAP_H_
 
+#include "module/ArrivalMath.h"
 #include "module/AttackBalance.h"
 #include "module/StrategyGrid.h"
 #include "unit/CoreUnit.h"
@@ -35,6 +36,7 @@ class IFighterTask;
  *
  * - GetWindow (quota.attack_window): how long a group could fight at a spot before the enemy there matches it. A cluster
  *   attack or a set piece's wave, which have no route map here, give their own arrival (GetWindowAt).
+ * - GetComing (attack_escape): the enemies that could soon fire at a group where it stands.
  * - The lead, per group and node: when a matching enemy gets there less when the group does. Positive: our side, it is
  *   there first; else theirs (GetSide). Target routes pay for walking theirs (GetRouteCost), escapes and waiting spots
  *   keep off it. A runner's is worked out in the same way, by the enemies' threat on the raid view; it helps no one else
@@ -50,6 +52,7 @@ public:
 		float look = 10.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 		bool isRaidEscape = false;  // raid groups flee to a friend a matching enemy gets to first only if there is no other
+		float attackEscape = 0.f;  // attack groups count enemies this many seconds of their walk before they can fire; 0: off
 		bool isRearEscape = false;  // artillery and anti-heavies flee to one they get to before a matching enemy, if there is one
 		bool isRaiders = false;  // raid groups are on the map (their escapes or their spots read it)
 		bool isScouts = false;  // scouts are
@@ -142,6 +145,10 @@ public:
 	float GetWindowAt(const springai::AIFloat3& F, float arrive, const SForce& force, bool isHeld, const SOwn& own,
 			const std::vector<ICoreUnit::Id>* leftOut = nullptr) const;
 
+	// The threat of the mobile enemies that can fire at F now (outNow), and of the others that could within sec if they went
+	// for it now. Enemies in radar or LOS that came since the snapshot are counted too
+	float GetComing(const springai::AIFloat3& F, float sec, bool isAmph, float& outNow) const;
+
 	// Who is first at pos, the group or an enemy that matches it (by more than slack seconds, if above 0)? UNKNOWN: the
 	// group's routes don't get there (too far, or only across threat it takes for a wall). OURS too for a group that isn't
 	// on the map: it knows no better
@@ -168,6 +175,11 @@ private:
 	void MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch);
 	static void RunRoutes(SGroup& g, float groupSec, CStrategyGrid::SScratch& scratch);
 	void FillLeads(size_t first);  // the leads and route costs of the groups from this one on
+	// The enemies that can fire at F by until, seconds from now: those not in range yet after wait more seconds to react.
+	void AddEnemies(const springai::AIFloat3& F, float until, float wait, const SOwn& own,
+			const std::vector<ICoreUnit::Id>* leftOut, std::vector<arrival::SEvent>& outEvents) const;
+	// Our other groups that count, when they can fire at F
+	void AddHelpers(const springai::AIFloat3& F, const SOwn& own, std::vector<arrival::SEvent>& outEvents) const;
 	// The allies that reach pos from where they stand, but for own
 	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
 	const SGroup* FindGroup(const IFighterTask* task) const;

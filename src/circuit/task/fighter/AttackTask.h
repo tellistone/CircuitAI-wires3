@@ -377,6 +377,10 @@ protected:  // CClusterAttackTask builds on these
 	// Engaged, and the target still passes FindTarget's own check at its spot (the keep allowance): the flee grace
 	// (quota.attack_flee_grace) re-spots instead of fleeing
 	bool IsFightOn(int frame) const;
+	// quota.arrival_map.attack_escape: with the enemies that will be able to fire at us within that many seconds, the threat
+	// where we stand reaches the escape's line. Once they are all in range the usual check judges, unless we run already
+	bool IsCaughtSoon(int frame);
+	bool IsEarlyFlee(int frame) const { return isEarlyFlee && (frame < fleeFrame + FRAMES_PER_SEC); }
 	bool Flee(int frame);  // false: nowhere better to go, fight instead
 	// quota.attack_shield_flee [<flee>, <resume>]: most units shielded and their average charge below <flee> of full,
 	// until it is back above <resume>. Sets isShieldLow
@@ -703,6 +707,7 @@ protected:  // CClusterAttackTask builds on these
 
 	// Escape
 	int fleeFrame;  // keep running until this frame (IsFleeing)
+	bool isEarlyFlee = false;  // the last escape began before we were in danger (IsCaughtSoon)
 	int fleePathFrame;  // last escape path request
 	int fleeQueryId;  // id of the escape path query still in flight, -1 = none
 	springai::AIFloat3 fleeDest;  // where the current escape runs to (straight-move fallback when no path)

@@ -44,7 +44,7 @@ private:
 		ATTACK_LATE,  // engaged for longer
 		ATTACK_WALK,  // on its way to a target
 		ATTACK_IDLE,  // no target: to an objective, the front or another group, or holding
-		ATTACK_FLEE,  // escaping
+		ATTACK_FLEE,  // escaping, or recharging low shields
 		SET_PIECE,
 		CLUSTER,
 		GUNSHIP,
