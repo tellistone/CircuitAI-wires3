@@ -905,7 +905,7 @@ void CMilitaryManager::ReadConfig()
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
 	}
 	{
-		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, log_only, delay_sec,
+		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, delay_sec,
 		// full_sec, weight} (CArrivalMap) and quota.fire_band: {on, clear, narrow, closer, margin_sec, outranged, own_threat}
 		// (IFighterTask::GetFireBand). Missing (or not an object): off; keys as quota.set_piece's. The strategic
 		// controller makes the map, and the window reads it
@@ -933,7 +933,6 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaNum(circuit, cfgName, "attack_window", qw, key, def, lo, hi);
 			};
 			windowCfg.isOn = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "on", false);
-			windowCfg.isLogOnly = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "log_only", false);
 			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
 			windowCfg.fullSec = num("full_sec", 8.f, 0.f, 45.f);
 			windowCfg.weight = num("weight", 0.8f, 0.f, 5.f);

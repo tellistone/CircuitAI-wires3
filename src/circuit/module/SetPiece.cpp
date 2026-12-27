@@ -776,35 +776,9 @@ void CSetPiece::RankPicks(std::vector<SPick>& picks, const std::vector<SJoiner>&
 	if (map == nullptr) {
 		return;
 	}
-	std::vector<float> windows, pushes;
-	CAttackBalance::SWindowPick note;
-	float least = windowCfg.fullSec, most = 0.f;
-	for (const SPick& p : picks) {
-		const float window = GetWindow(*map, p, ours);
-		windows.push_back(window);
-		++note.judged;
-		note.none += (window <= 0.f) ? 1 : 0;
-		note.shorts += ((window > 0.f) && (window < windowCfg.fullSec)) ? 1 : 0;
-		least = std::min(least, window);
-		most = std::max(most, std::min(window, windowCfg.fullSec));
-	}
-	arrival::SetPushes(windows, windowCfg.fullSec, windowCfg.weight, pushes);
-	std::vector<size_t> order(picks.size());
-	std::iota(order.begin(), order.end(), 0);
-	for (size_t i = 0; i < picks.size(); ++i) {
-		picks[i].push = pushes[i];
-	}
-	const size_t first = *std::min_element(order.begin(), order.end(), [&](size_t a, size_t b) {
-		return isBefore(picks[a], picks[b]);
-	});
-	note.isAlike = most - least < 1.f;
-	note.isChanged = first != 0;
-	note.before = windows[0];
-	note.after = windows[first];
-	militaryMgr->GetAttackBalance()->NoteWindowPick(note, CAttackBalance::WindowUser::SET_PIECE);
-	if (!windowCfg.isLogOnly) {
-		std::sort(picks.begin(), picks.end(), isBefore);
-	}
+	militaryMgr->GetAttackBalance()->NoteWindowPick(arrival::RankByWindow(picks, windowCfg.fullSec, windowCfg.weight, isBefore,
+			[](const SPick&) { return true; }, [&](const SPick& p) { return GetWindow(*map, p, ours); }),
+			CAttackBalance::WindowUser::SET_PIECE);
 }
 
 float CSetPiece::GetWindow(const CArrivalMap& map, const SPick& pick, const std::vector<SJoiner>& ours) const

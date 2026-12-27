@@ -87,18 +87,58 @@ inline float GetWindowFactor(float window, float fullSec, float weight)
 	return (fullSec <= 0.f) ? 1.f : 1.f + weight * std::max(1.f - std::max(window, 0.f) / fullSec, 0.f);
 }
 
-// A target's push among those ranked together, measured from the smallest one: 1 for the target we have longest
-inline void SetPushes(const std::vector<float>& windows, float fullSec, float weight, std::vector<float>& outPushes)
+// For the WINDOW log: a pick's ranking by window
+struct SRanking {
+	int judged = 0;  // targets looked at, by window:
+	int none = 0;  // the enemy matches us on arrival, or no route known
+	int shorts = 0;  // ... within fullSec of it
+	bool isAlike = true;  // all judged got about the same push: their order can't change
+	bool isChanged = false;  // another target came first for it
+	float before = -1.f;  // window of the one that would have come first, seconds; < 0: not judged
+	float after = -1.f;  // ... of the one that did
+};
+
+constexpr int MAX_JUDGED = 32;
+
+// Arrival breaks the tie between targets ranked about alike. items: best first by isBefore, which counts each one's push
+// (how many times farther it ranks: 1 before). Each that isJudged gets its window (seconds until a match; none is dropped
+// for it), and by that its push. Past the first MAX_JUDGED: as one with no window, so it never gains on those worked out.
+// The pushes are measured from the smallest, so when all judged get the same, those not judged don't gain either
+template<typename T, typename B, typename J, typename W>
+SRanking RankByWindow(std::vector<T>& items, float fullSec, float weight, B&& isBefore, J&& isJudged, W&& getWindow)
 {
-	outPushes.clear();
-	float least = NEVER;
-	for (float window : windows) {
-		outPushes.push_back(GetWindowFactor(window, fullSec, weight));
-		least = std::min(least, outPushes.back());
+	SRanking r;
+	float minWindow = fullSec, maxWindow = 0.f;
+	float leastPush = NEVER;
+	for (T& item : items) {
+		if (!isJudged(item)) {
+			continue;
+		}
+		item.window = 0.f;
+		if (r.judged < MAX_JUDGED) {
+			item.window = std::max(getWindow(item), 0.f);
+			++r.judged;
+			r.none += (item.window <= 0.f) ? 1 : 0;
+			r.shorts += ((item.window > 0.f) && (item.window < fullSec)) ? 1 : 0;
+			minWindow = std::min(minWindow, item.window);
+			maxWindow = std::max(maxWindow, std::min(item.window, fullSec));
+		}
+		item.push = GetWindowFactor(item.window, fullSec, weight);
+		leastPush = std::min(leastPush, item.push);
 	}
-	for (float& push : outPushes) {
-		push /= least;
+	if (r.judged == 0) {
+		return r;
 	}
+	for (T& item : items) {
+		item.push = (item.window < 0.f) ? 1.f : item.push / leastPush;
+	}
+	const auto first = std::min_element(items.begin(), items.end(), isBefore);
+	r.isAlike = maxWindow - minWindow < 1.f;
+	r.isChanged = first != items.begin();
+	r.before = items.front().window;
+	r.after = first->window;
+	std::stable_sort(items.begin(), items.end(), isBefore);
+	return r;
 }
 
 } // namespace arrival

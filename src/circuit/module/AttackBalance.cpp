@@ -365,12 +365,11 @@ void CAttackBalance::CloseFights()
 	}
 }
 
-void CAttackBalance::NoteWindowPick(const SWindowPick& pick, WindowUser user)
+void CAttackBalance::NoteWindowPick(const arrival::SRanking& pick, WindowUser user)
 {
 	SStats::SWindows& w = stats.picks[static_cast<size_t>(user)];
 	++w.picks;
 	w.sum.judged += pick.judged;
-	w.sum.unknown += pick.unknown;
 	w.sum.none += pick.none;
 	w.sum.shorts += pick.shorts;
 	w.alike += pick.isAlike ? 1 : 0;
@@ -433,13 +432,13 @@ void CAttackBalance::Log()
 		if ((w.picks == 0) && (i > 0)) {
 			continue;
 		}
-		pickText += utils::string_format("%s%s: %i picks, %i with every target pushed alike, %i targets judged (%i no known"
-				" route, %i matched on arrival, %i within full_sec, the rest later or never), %i picks changed first place"
-				" (window %.1f to %.1f s)", (i > 0) ? "; " : "", userNames[i], w.picks, w.alike, w.sum.judged, w.sum.unknown,
+		pickText += utils::string_format("%s%s: %i picks, %i with every target pushed alike, %i targets judged (%i matched"
+				" on arrival or no known route, %i within full_sec, the rest later or never), %i picks changed first place"
+				" (window %.1f to %.1f s)", (i > 0) ? "; " : "", userNames[i], w.picks, w.alike, w.sum.judged,
 				w.sum.none, w.sum.shorts, w.changed, w.before / std::max(w.compared, 1), w.after / std::max(w.compared, 1));
 	}
 	circuit->DLOG("WINDOW last 60 s%s: %s | fights by window at engage: %s",
-			!windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "", pickText.c_str(), windowText.c_str());
+			windowCfg.isOn ? "" : " (off)", pickText.c_str(), windowText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
 	for (const auto& kv : st.blocked) {

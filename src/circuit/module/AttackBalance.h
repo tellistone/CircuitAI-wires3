@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_ATTACKBALANCE_H_
 #define SRC_CIRCUIT_MODULE_ATTACKBALANCE_H_
 
+#include "module/ArrivalMath.h"
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
 
@@ -121,20 +122,10 @@ public:
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)
 	void NoteKill(ICoreUnit::Id attackerId, float metal);  // one of our units killed an enemy
-	// quota.attack_window, for the WINDOW log: a pick's ranking
-	struct SWindowPick {
-		int judged = 0;  // targets looked at, by window:
-		int unknown = 0;  // no route known (ranked as with none)
-		int none = 0;  // the enemy matches us on arrival
-		int shorts = 0;  // ... within full_sec of it
-		bool isAlike = true;  // all judged got the same push: their order can't change
-		bool isChanged = false;  // another target came first for it
-		float before = -1.f;  // window of the one that would have come first, seconds; < 0: not judged
-		float after = -1.f;  // ... of the one that did
-	};
+	// quota.attack_window, for the WINDOW log
 	// Who picked: an attack group, a cluster attack or the set piece's scan (its target)
 	enum class WindowUser: char {GROUP = 0, CLUSTER, SET_PIECE, _SIZE_};
-	void NoteWindowPick(const SWindowPick& pick, WindowUser user = WindowUser::GROUP);
+	void NoteWindowPick(const arrival::SRanking& pick, WindowUser user);
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
 	void Log();
@@ -206,7 +197,7 @@ private:
 		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
 		struct SWindows {  // NoteWindowPick
 			int picks = 0;
-			SWindowPick sum;  // of its counts
+			arrival::SRanking sum;  // of its counts
 			int alike = 0;
 			int changed = 0;
 			float before = 0.f;  // over the changed picks with both windows judged: sums, each up to full_sec

@@ -397,7 +397,8 @@ private:
 	struct SPick {  // a target the scan may start on
 		Members list;
 		SShape shape;
-		float push = 1.f;  // RankPicks
+		float push = 1.f;  // quota.attack_window (arrival::RankByWindow)
+		float window = -1.f;
 	};
 
 	// The target

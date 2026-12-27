@@ -119,16 +119,17 @@ private:
 	// hold most of the enemy strength, target_dist_mod and the siege bonus. Only one most of the fighters can go after,
 	// reach and hit at its depth; out of contact, not a runner (the attack group's rules)
 	CEnemyInfo* PickTarget(int frame, bool isContactOnly = false);
-	// quota.attack_window: arrival breaks the tie between targets as near, as an attack group's pick (FindTarget). The
-	// pushes for those out of contact in found; empty: off, or nothing to tell
 	struct SPickTarget {
 		CEnemyInfo* enemy;
 		float value;
 		float dist;
 		float speed;  // of the strength that would go after it
+		float push = 1.f;  // quota.attack_window (arrival::RankByWindow)
+		float window = -1.f;
+		float GetScore() const;
 	};
-	void GetWindowPushes(std::vector<SPickTarget>& found, int frame, std::vector<float>& outPushes);
-	static float GetScore(const SPickTarget& t, bool isTarget, float push);
+	// quota.attack_window: arrival breaks the tie between targets as near, as an attack group's pick (FindTarget)
+	void RankByWindow(std::vector<SPickTarget>& found, int frame);
 	struct SPickFighter {
 		CCircuitUnit* unit;
 		float power;

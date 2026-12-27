@@ -96,8 +96,6 @@ static constexpr float BALANCE_BASE_CORE = 0.5f;
 // Candidates the balance checks per decision (plus the own spot); past it the rest are skipped unchecked: at least
 // MAX_TARGET_GOALS + 1 of the nearest failed, the ground ahead is the enemy's
 static constexpr int MAX_BALANCE_CHECKS = 32;
-// quota.attack_window: the targets whose window is worked out, best ranked first; the rest rank as if they had none
-static constexpr int MAX_WINDOW_CHECKS = 32;
 static constexpr float WAIT_KEEP_SEC = 2.f;  // quota.arrival_map.wait: FallbackFrontPos
 // A candidate is skipped while the line from the leader to its F passes this near a holding avoid zone's spot
 static constexpr float AVOID_ZONE_RADIUS = 600.f;
@@ -2454,8 +2452,9 @@ bool CAttackTask::FindTarget()
 		bool isInRange;  // IsInLeaderRange, or in contact: engaged at once, no route
 		int coverSource;  // the cover log: passed its own spot or approach line only with cover, by source (-1: not)
 		bool isZone;  // quota.protect: a zone enemy while committed (CProtect::IsZoneEnemy)
-		float plainKey = 0.f;  // the key without quota.attack_window's part
-		float window = -1.f;  // quota.attack_window: seconds until a match, 0 if not known; < 0: not judged
+		float push = 1.f;  // quota.attack_window (arrival::RankByWindow): how many times farther it ranks for its window
+		float window = -1.f;  // ... seconds until a match, 0 if not known; < 0: not judged
+		float GetRankKey() const { return key * SQUARE(push); }
 	};
 	static std::vector<SCandidate> candidates;  // NOTE: micro-opt
 	// quota.attack_own_ground_time: early on, a target we'd walk to must be on our ground (in the loop).
@@ -2579,72 +2578,23 @@ bool CAttackTask::FindTarget()
 	// mid-fight. Roaming, target_dist_mod ranks them as any other (a scout poking the front row doesn't pull the group
 	// off its walk; one that runs is dropped as a runner, walking in too)
 	auto isBefore = [isFight](const SCandidate& a, const SCandidate& b) {
-		return (isFight && (a.isContact != b.isContact)) ? a.isContact : (a.key < b.key);
+		return (isFight && (a.isContact != b.isContact)) ? a.isContact : (a.GetRankKey() < b.GetRankKey());
 	};
 	std::sort(candidates.begin(), candidates.end(), isBefore);
 	const bool isBalanceOn = IsBalanceOn();
-	for (SCandidate& c : candidates) {
-		c.plainKey = c.key;
-	}
-	// quota.attack_window: arrival breaks the tie between similarly near targets. The key's distance (near-base scale,
-	// target_dist_mod, bonuses) grows by up to weight (a share of it) as the window falls short of full_sec: how long
-	// we'd have there from our arrival until enemies that match us can fire. No target is dropped for it. The same targets
-	// as the force balance judges: not in contact, nor by our base core, nor in a committed fight. One with no route
-	// known, or past the first MAX_WINDOW_CHECKS, counts as one with no window: it never gains on those worked out. The
-	// pushes are measured from the smallest one, so when all judged targets get the same, those not judged don't gain
+	// quota.attack_window: arrival breaks the tie between similarly near targets, by how long we'd have there from our
+	// arrival until enemies that match us can fire. The same targets as the force balance judges: not in contact, nor by our
+	// base core, nor in a committed fight
 	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
 	if (arrivalMap != nullptr) {
-		const ICoreUnit::Id firstId = candidates.front().enemy->GetId();
-		CAttackBalance::SWindowPick pick;
-		float minWindow = windowCfg.fullSec, maxWindow = 0.f;
-		float minFactor = std::numeric_limits<float>::max();
-		for (SCandidate& c : candidates) {
-			if (c.isContact || c.isZone || IsInBaseCore(c.rangePos)) {
-				continue;
-			}
-			float window = 0.f;
-			if (pick.judged < MAX_WINDOW_CHECKS) {
-				const bool isHeld = (c.enemy->GetId() == heldTargetId);
-				const AIFloat3 F = (isHeld && hasPlanned) ? plannedCell : GetFirePos(c.rangePos, frame);
-				const CArrivalMap::SWindow w = GetWindow(*arrivalMap, F, isHeld, frame);
-				if (w.IsKnown()) {
-					window = w.window;
-				}
-				++pick.judged;
-				if (!w.IsKnown()) {
-					++pick.unknown;
-				} else if (window <= 0.f) {
-					++pick.none;
-				} else if (window < windowCfg.fullSec) {
-					++pick.shorts;
-				}
-				if (c.enemy->GetId() == firstId) {
-					pick.before = window;
-				}
-				minWindow = std::min(minWindow, window);
-				maxWindow = std::max(maxWindow, std::min(window, windowCfg.fullSec));
-			}
-			c.window = window;
-			minFactor = std::min(minFactor, arrival::GetWindowFactor(window, windowCfg.fullSec, windowCfg.weight));
-		}
-		for (SCandidate& c : candidates) {
-			if (c.window >= 0.f) {
-				c.key *= SQUARE(arrival::GetWindowFactor(c.window, windowCfg.fullSec, windowCfg.weight) / minFactor);
-			}
-		}
-		const SCandidate& first = *std::min_element(candidates.begin(), candidates.end(), isBefore);
-		pick.isAlike = maxWindow - minWindow < 1.f;
-		pick.isChanged = first.enemy->GetId() != firstId;
-		pick.after = first.window;
-		GetBalance()->NoteWindowPick(pick);
-		if (windowCfg.isLogOnly) {
-			for (SCandidate& c : candidates) {
-				c.key = c.plainKey;
-			}
-		} else {
-			std::sort(candidates.begin(), candidates.end(), isBefore);
-		}
+		GetBalance()->NoteWindowPick(arrival::RankByWindow(candidates, windowCfg.fullSec, windowCfg.weight, isBefore,
+				[this](const SCandidate& c) { return !c.isContact && !c.isZone && !IsInBaseCore(c.rangePos); },
+				[&](const SCandidate& c) {
+			const bool isHeld = (c.enemy->GetId() == heldTargetId);
+			const AIFloat3 F = (isHeld && hasPlanned) ? plannedCell : GetFirePos(c.rangePos, frame);
+			return GetWindow(*arrivalMap, F, isHeld, frame).window;  // 0: no route known
+		}), CAttackBalance::WindowUser::GROUP);
 	}
 	routeGoals.clear();
 	windowGoals.clear();
@@ -2712,7 +2662,7 @@ bool CAttackTask::FindTarget()
 		// take the route (kept if it is our current target, for stickiness). Behind it only by quota.attack_window: left
 		// out of this route, but the next one goes to it if this one fails (windowGoals)
 		const bool isWindowLate = (best != nullptr) && (c.rawKey < best->rawKey) && !isPrev;
-		if (isWindowLate && ((arrivalMap == nullptr) || (c.plainKey >= best->plainKey))) {
+		if (isWindowLate && ((arrivalMap == nullptr) || (c.key >= best->key))) {
 			continue;
 		}
 		// Cell target beyond range (quota.attack_static_cells): its firing cells, one goal each. Only in addition to
@@ -2754,10 +2704,10 @@ bool CAttackTask::FindTarget()
 		}
 		std::vector<STargetGoal>& goals = isWindowLate ? windowGoals : routeGoals;
 		if (cells.empty()) {
-			goals.push_back({id, rangePos, c.key});
+			goals.push_back({id, rangePos, c.GetRankKey()});
 		}
 		for (const SFiringCell& cell : cells) {
-			goals.push_back({id, c.anchor, c.key, cell.pos, cell.sector, c.epoch, cell.isInner});
+			goals.push_back({id, c.anchor, c.GetRankKey(), cell.pos, cell.sector, c.epoch, cell.isInner});
 		}
 		if (++targetCount >= MAX_TARGET_GOALS) {
 			break;
@@ -2770,13 +2720,13 @@ bool CAttackTask::FindTarget()
 	// Roaming, as any other target
 	const float sqSticky = SQUARE(STICKY_DIST);
 	const bool isSticky = (prev != nullptr) && (!isFight || prev->isContact || !best->isContact)
-			&& (best->key >= prev->key * sqSticky);
+			&& (best->GetRankKey() >= prev->GetRankKey() * sqSticky);
 	// The current target was kept above although really nearer than the best; if stickiness won't keep it
 	// either, leave it out too (all of its goals), or it would take the route. Behind only by quota.attack_window: the
 	// next route's, as above
 	if ((prev != nullptr) && !isSticky && (prev != best) && (prev->rawKey < best->rawKey)) {
 		const ICoreUnit::Id prevId = prev->enemy->GetId();
-		if (prev->plainKey < best->plainKey) {
+		if (prev->key < best->key) {
 			std::copy_if(routeGoals.begin(), routeGoals.end(), std::back_inserter(windowGoals),
 					[prevId](const STargetGoal& g) { return g.id == prevId; });
 		}
@@ -2816,7 +2766,7 @@ bool CAttackTask::FindTarget()
 	}
 	SetTarget(best->enemy);
 	position = best->rangePos;  // GetRangePos
-	targetSqKey = best->plainKey;  // SeekMerge weighs it against a plain distance
+	targetSqKey = best->key;  // SeekMerge weighs it against a plain distance
 	SetScaleAnchor(best->enemy, refFor(best->enemy));
 	return best->isInRange;  // target, startPos=leader->pos, endPos=position
 }

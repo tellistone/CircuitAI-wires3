@@ -48,7 +48,6 @@ const float PICK_STICK        = 1.25f;  // the current target's score counts thi
 const float PICK_DIST         = 400.f;  // a target's score halves at this distance from the centre
 const float PICK_HIT_SHARE    = 0.5f;   // a target: one the units holding this share of the strength can go after
 const float PICK_CONTACT      = 1.25f;  // x a fighter's range: an enemy this near one is in contact (runners are shot)
-const size_t PICK_WINDOWS     = 32;     // quota.attack_window: only the best this many targets are judged (FindTarget's cap)
 const float PICK_KEEP         = 1.25f;  // x that for the current target (no flip at the edge)
 }  // namespace
 
@@ -593,35 +592,26 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 			isFoundContact = true;
 		}
 		if (isContact == isFoundContact) {
-			found.push_back({enemy, value, dist, chaseSpeed});
+			found.push_back({enemy, value * ((enemy == target) ? PICK_STICK : 1.f), dist, chaseSpeed});
 		}
 	}
 	if (found.empty() || (isContactOnly && !isFoundContact)) {
 		return nullptr;
 	}
-	static std::vector<float> pushes;  // NOTE: micro-opt
-	pushes.clear();
 	if (!isFoundContact) {
-		GetWindowPushes(found, frame, pushes);
+		RankByWindow(found, frame);
 	}
-	CEnemyInfo* best = nullptr;
-	float bestScore = 0.f;
-	for (size_t i = 0; i < found.size(); ++i) {
-		const float score = GetScore(found[i], found[i].enemy == target, pushes.empty() ? 1.f : pushes[i]);
-		if ((best == nullptr) || (score > bestScore)) {
-			bestScore = score;
-			best = found[i].enemy;
-		}
-	}
-	return best;
+	return std::min_element(found.begin(), found.end(), [](const SPickTarget& a, const SPickTarget& b) {
+		return a.GetScore() > b.GetScore();
+	})->enemy;
 }
 
-float CClusterAttackTask::GetScore(const SPickTarget& t, bool isTarget, float push)
+float CClusterAttackTask::SPickTarget::GetScore() const
 {
-	return t.value / (1.f + t.dist * push / PICK_DIST) * (isTarget ? PICK_STICK : 1.f);
+	return value / (1.f + dist * push / PICK_DIST);
 }
 
-void CClusterAttackTask::GetWindowPushes(std::vector<SPickTarget>& found, int frame, std::vector<float>& outPushes)
+void CClusterAttackTask::RankByWindow(std::vector<SPickTarget>& found, int frame)
 {
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
 	const CArrivalMap::SWindowConfig& cfg = militaryMgr->GetWindowCfg();
@@ -636,66 +626,18 @@ void CClusterAttackTask::GetWindowPushes(std::vector<SPickTarget>& found, int fr
 	militaryMgr->GetClusterPlanner()->FillOwn(units, *map, own);
 	CAttackBalance* balance = GetBalance();
 	const CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
-	// The best first. Those by our base core get no push and aren't judged, as in FindTarget; past the cap: no window
-	std::stable_sort(found.begin(), found.end(), [this](const SPickTarget& a, const SPickTarget& b) {
-		return GetScore(a, a.enemy == target, 1.f) > GetScore(b, b.enemy == target, 1.f);
-	});
-	std::vector<size_t> judged;
-	std::vector<float> windows;
-	CAttackBalance::SWindowPick pick;
-	float least = cfg.fullSec, most = 0.f;
-	for (size_t i = 0; i < found.size(); ++i) {
-		const SPickTarget& t = found[i];
-		if (IsInBaseCore(t.enemy->GetPos())) {
-			continue;
-		}
-		judged.push_back(i);
-		if (judged.size() > PICK_WINDOWS) {
-			windows.push_back(0.f);
-			continue;
-		}
+	auto isBefore = [](const SPickTarget& a, const SPickTarget& b) { return a.GetScore() > b.GetScore(); };
+	std::stable_sort(found.begin(), found.end(), isBefore);
+	balance->NoteWindowPick(arrival::RankByWindow(found, cfg.fullSec, cfg.weight, isBefore,
+			[this](const SPickTarget& t) { return !IsInBaseCore(t.enemy->GetPos()); },
+			[&](const SPickTarget& t) {
 		const AIFloat3 F = GetFirePos(t.enemy->GetPos(), frame);
 		CAttackBalance::SForce force;
 		GetForceAt(F, force);  // the turrets and aircraft that reach F, and our own force
-		const CArrivalMap::SWindow w = map->GetWindowAt(F, threatMap->IsWaterAt(F), centre.distance2D(F) / std::max(t.speed, 1.f), force.own,
+		return map->GetWindowAt(F, threatMap->IsWaterAt(F), centre.distance2D(F) / std::max(t.speed, 1.f), force.own,
 				force.statics + force.air, force.cover,
-				balance->GetLine((t.enemy == target) ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK), own);
-		windows.push_back(w.window);
-		++pick.judged;
-		pick.none += (w.window <= 0.f) ? 1 : 0;
-		pick.shorts += ((w.window > 0.f) && (w.window < cfg.fullSec)) ? 1 : 0;
-		least = std::min(least, w.window);
-		most = std::max(most, std::min(w.window, cfg.fullSec));
-	}
-	if (judged.empty()) {
-		return;
-	}
-	std::vector<float> pushes;
-	arrival::SetPushes(windows, cfg.fullSec, cfg.weight, pushes);
-	outPushes.assign(found.size(), 1.f);
-	for (size_t k = 0; k < judged.size(); ++k) {
-		outPushes[judged[k]] = pushes[k];
-	}
-	size_t after = 0;
-	for (size_t i = 1; i < found.size(); ++i) {
-		if (GetScore(found[i], found[i].enemy == target, outPushes[i])
-			> GetScore(found[after], found[after].enemy == target, outPushes[after]))
-		{
-			after = i;
-		}
-	}
-	pick.isAlike = most - least < 1.f;
-	pick.isChanged = after != 0;
-	auto windowOf = [&judged, &windows](size_t i) {
-		const auto it = std::find(judged.begin(), judged.end(), i);
-		return (it != judged.end()) ? windows[it - judged.begin()] : -1.f;
-	};
-	pick.before = windowOf(0);
-	pick.after = windowOf(after);
-	balance->NoteWindowPick(pick, CAttackBalance::WindowUser::CLUSTER);
-	if (cfg.isLogOnly) {
-		outPushes.clear();
-	}
+				balance->GetLine((t.enemy == target) ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK), own).window;
+	}), CAttackBalance::WindowUser::CLUSTER);
 }
 
 bool CClusterAttackTask::IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const AIFloat3& ePos)
