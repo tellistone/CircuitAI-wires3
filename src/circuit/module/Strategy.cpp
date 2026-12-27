@@ -1545,8 +1545,8 @@ void CStrategy::ClearLabels()
 void CStrategy::Log()
 {
 	if (stats.arrivals > 0) {
-		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | %i raid groups and scouts"
-				" added in between | last: %i groups (them too), %i enemies",
+		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | %i runners (raid"
+				" groups, scouts, artillery, anti-heavies) added in between | last: %i groups (them too), %i enemies",
 				stats.arrivals, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
 				int(arrivalMap->enemies.size()));
 	}

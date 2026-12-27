@@ -171,7 +171,7 @@ private:
 		float latencyMs = 0.f;  // from the snapshot to the recruitment
 		int arrivals = 0;  // arrival maps made
 		float arrivalMs = 0.f;
-		int lates = 0;  // raid groups and scouts added to one after it was made
+		int lates = 0;  // runners (GetRunnerMap) added to one after it was made
 	} stats;
 };
 
