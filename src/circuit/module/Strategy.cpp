@@ -308,6 +308,67 @@ void CStrategy::Update()
 			}));
 }
 
+int CStrategy::MakeRunner(const IFighterTask* task, CArrivalMap::SGroup& outGroup) const
+{
+	CCircuitUnit* unit = nullptr;
+	float speed = 0.f;
+	float power = 0.f;
+	if (task->IsDead()) {
+		return -1;
+	}
+	if (cfg.arrival.isRaiders && (task->GetFightType() == IFighterTask::FightType::RAID)) {
+		const CRaidTask* raid = static_cast<const CRaidTask*>(task);
+		unit = raid->GetLeader();
+		speed = raid->GetLowestSpeed();
+		power = raid->GetSafeThreat() / raid->GetCountPowerMod();  // without its count bonus, as the enemy's threat here
+	} else if (cfg.arrival.isScouts && (task->GetFightType() == IFighterTask::FightType::SCOUT)
+		&& !task->GetAssignees().empty())
+	{
+		unit = *task->GetAssignees().begin();  // a scout task has one
+		speed = unit->GetCircuitDef()->GetSpeed();
+		power = IFighterTask::GetCoverPower(unit) * task->GetPowerMod();
+	}
+	if ((unit == nullptr) || unit->GetCircuitDef()->IsAbleToFly()) {
+		return -1;
+	}
+	const CCircuitDef* cdef = unit->GetCircuitDef();
+	CArrivalMap::SGroup& g = outGroup;
+	g.task = task;
+	g.pos = unit->GetPos(circuit->GetLastFrame());
+	g.speed = std::max(speed, 1.f);
+	g.power = power;
+	g.range = cdef->GetMaxRange();
+	g.isAmph = cdef->IsAmphibious();
+	g.isCounted = false;
+	g.wall = -1.f;  // it goes round threat, and its picks judge the danger at a spot themselves
+	g.isRunner = true;
+	for (CCircuitUnit* u : task->GetAssignees()) {
+		g.own.units.insert(u->GetId());
+	}
+	return cdef->GetMobileId();
+}
+
+const CArrivalMap* CStrategy::GetRunnerMap(const IFighterTask* task)
+{
+	const CArrivalMap* map = GetArrivalMap();
+	if ((map == nullptr) || map->Has(task)) {
+		return map;
+	}
+	CArrivalMap::SGroup g;
+	const auto& grids = circuit->GetAllyTeam()->GetStrategyGrids();
+	const auto it = grids.find(MakeRunner(task, g));
+	if (it == grids.end()) {
+		return nullptr;
+	}
+	g.ground = arrivalMap->AddGround(it->second);
+	auto threat = std::make_shared<std::vector<float>>();
+	SCycle::FillThreat(circuit->GetThreatMap(), *it->second, SCycle::LayerOf(g.isAmph, task->IsSquadThreat(), true), *threat);
+	g.threat = threat;
+	arrivalMap->AddLate(std::move(g));
+	++stats.lates;
+	return map;
+}
+
 bool CStrategy::Snapshot(SCycle& c)
 {
 	const auto t0 = std::chrono::steady_clock::now();
@@ -427,36 +488,14 @@ bool CStrategy::Snapshot(SCycle& c)
 					g.task->GetStrategyRange(), (g.layer & 2) != 0, !g.task->IsFleeing(frame) && !g.task->IsOutnumbered(),
 					getThreat(g.mobileId, g.layer), g.wall});
 		}
-		// Raid groups and scouts, on their threat layers. No wall: they go round threat, and their picks judge the danger
-		// at a spot themselves
-		auto addRunner = [&](const IFighterTask* task, CCircuitUnit* unit, float speed, float power) {
-			const CCircuitDef* cdef = unit->GetCircuitDef();
-			if (cdef->IsAbleToFly() || !ensureGrid(cdef->GetMobileId())) {
-				return;
-			}
-			CArrivalMap::SGroup g{task, unit->GetPos(frame), c.arrival->AddGround(c.grids[cdef->GetMobileId()]),
-					std::max(speed, 1.f), power, cdef->GetMaxRange(), cdef->IsAmphibious(), false, getThreat(
-					cdef->GetMobileId(), SCycle::LayerOf(cdef->IsAmphibious(), task->IsSquadThreat(), true)), -1.f};
-			g.isRunner = true;
-			for (CCircuitUnit* u : task->GetAssignees()) {
-				g.own.units.insert(u->GetId());
-			}
-			c.arrival->groups.push_back(std::move(g));
-		};
-		if (cfg.arrival.isRaiders) {
-			for (const IFighterTask* t : raids) {
-				const CRaidTask* raid = static_cast<const CRaidTask*>(t);
-				if (!raid->IsDead() && (raid->GetLeader() != nullptr)) {
-					// Without its count bonus, as the enemy's threat here
-					addRunner(raid, raid->GetLeader(), raid->GetLowestSpeed(), raid->GetSafeThreat() / raid->GetCountPowerMod());
-				}
-			}
-		}
-		if (cfg.arrival.isScouts) {
-			for (const IFighterTask* t : scouts) {
-				if (!t->IsDead() && !t->GetAssignees().empty()) {
-					CCircuitUnit* unit = *t->GetAssignees().begin();  // a scout task has one
-					addRunner(t, unit, unit->GetCircuitDef()->GetSpeed(), IFighterTask::GetCoverPower(unit) * t->GetPowerMod());
+		for (const std::set<IFighterTask*>* tasks : {&raids, &scouts}) {
+			for (const IFighterTask* t : *tasks) {
+				CArrivalMap::SGroup g;
+				const int mobileId = MakeRunner(t, g);
+				if (ensureGrid(mobileId)) {
+					g.ground = c.arrival->AddGround(c.grids[mobileId]);
+					g.threat = getThreat(mobileId, SCycle::LayerOf(g.isAmph, t->IsSquadThreat(), true));
+					c.arrival->groups.push_back(std::move(g));
 				}
 			}
 		}
@@ -1477,9 +1516,9 @@ void CStrategy::ClearLabels()
 void CStrategy::Log()
 {
 	if (stats.arrivals > 0) {
-		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | last: %i groups (raid groups and scouts too),"
-				" %i enemies",
-				stats.arrivals, stats.arrivalMs / stats.arrivals, int(arrivalMap->groups.size()),
+		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | %i raid groups and scouts"
+				" added in between | last: %i groups (them too), %i enemies",
+				stats.arrivals, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
 				int(arrivalMap->enemies.size()));
 	}
 	if (stats.cycles == 0) {

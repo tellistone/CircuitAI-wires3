@@ -112,6 +112,8 @@ public:
 	// Work thread: the blobs' and the groups' routes, every group's lead and route cost. groupSec: how far the attack
 	// groups' go, seconds of their walk
 	void Build(float groupSec);
+	// Main thread, once published: a runner that came since the snapshot (a new task's first pick)
+	void AddLate(SGroup&& g);
 
 	// The enemies' places now, once a frame; those gone or no longer known are left out
 	void Refresh(int nowFrame);
@@ -150,6 +152,8 @@ private:
 		float speed;  // its members' average
 	};
 	void MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch);
+	static void RunRoutes(SGroup& g, float groupSec, CStrategyGrid::SScratch& scratch);
+	void FillLeads(size_t first);  // the leads and route costs of the groups from this one on
 	// The allies that reach pos from where they stand, but for own
 	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
 	const SGroup* FindGroup(const IFighterTask* task) const;

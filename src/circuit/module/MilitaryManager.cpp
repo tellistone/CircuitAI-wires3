@@ -4134,13 +4134,10 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 		isZoneOnly = (scoutSeen[i] < 0) && IsInEnemyZone(spots[i], cfg.zone);
 	}
 	// <kind>_spot.arrival: none of it where the picker is there look_sec before a matching enemy, all of it where it comes
-	// that long after, and in between by the lead (half: level, or no route known). Its task isn't on the map: no difference
+	// that long after, and in between by the lead (half: level, or no route known)
 	const IFighterTask* task = IFighterTask::IsOnFightTask(unit, type) ? static_cast<const IFighterTask*>(unit->GetTask())
 			: nullptr;
-	const CArrivalMap* map = ((cfg.arrival > 0.f) && (task != nullptr)) ? strategy->GetArrivalMap() : nullptr;
-	if ((map != nullptr) && !map->Has(task)) {
-		map = nullptr;
-	}
+	const CArrivalMap* map = ((cfg.arrival > 0.f) && (task != nullptr)) ? strategy->GetRunnerMap(task) : nullptr;
 	auto getArrivalTerm = [map, task](const AIFloat3& spot) {
 		const float lead = map->GetLead(task, spot);
 		return (lead == CArrivalMap::NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / map->GetConfig().look, 0.f, 1.f);
@@ -4694,8 +4691,8 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	// quota.arrival_map.raid_escape: a raid group's nearest of the friends it gets to before a matching enemy, else of those
 	// with no route known, else of the rest. The one it runs to stays till the enemy is KEEP_SEC ahead
 	constexpr float KEEP_SEC = 2.f;
-	const CArrivalMap* map = (self->GetFightType() == IFighterTask::FightType::RAID) ? strategy->GetArrivalMap() : nullptr;
-	if ((map != nullptr) && (!map->GetConfig().isRaidEscape || !map->Has(self))) {
+	const CArrivalMap* map = (self->GetFightType() == IFighterTask::FightType::RAID) ? strategy->GetRunnerMap(self) : nullptr;
+	if ((map != nullptr) && !map->GetConfig().isRaidEscape) {
 		map = nullptr;
 	}
 	auto getRank = [&](const AIFloat3& p, float sqDist) {
