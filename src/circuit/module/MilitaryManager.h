@@ -306,10 +306,10 @@ public:
 	// -RgtVector if none. Scouts (quota.scout_spot) and raid groups (quota.raider_spot) score the same spots but
 	// keep their own claims; a raid group's claim is held by its leader at pick time
 	springai::AIFloat3 PickScoutSpot(CCircuitUnit* unit, float safeThreat) {
-		return PickSpot(unit, safeThreat, scoutSpot, IFighterTask::FightType::SCOUT, scoutClaims);
+		return PickSpot(unit, safeThreat, scoutSpot, IFighterTask::FightType::SCOUT, scoutClaims, scoutSpotCount);
 	}
 	springai::AIFloat3 PickRaidSpot(CCircuitUnit* leader, float safeThreat) {
-		return PickSpot(leader, safeThreat, raiderSpot, IFighterTask::FightType::RAID, raidClaims);
+		return PickSpot(leader, safeThreat, raiderSpot, IFighterTask::FightType::RAID, raidClaims, raidSpotCount);
 	}
 	// Gave up on this spot (danger at it or no safe route): nobody of that kind picks it for a while
 	void BlockScoutSpot(const springai::AIFloat3& spot, int frames) { BlockSpot(scoutClaims, spot, frames); }
@@ -327,8 +327,10 @@ public:
 	springai::AIFloat3 GetRaidPosition(CCircuitUnit* unit);
 	// Where a fleeing scout or raid group runs: the nearest of our raid and attack groups (not self, not escaping) and
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
-	// nearer than the closest haven (FactoryManager); else that haven, else our base
-	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self);
+	// nearer than the closest haven (FactoryManager); else that haven, else our base. A raid group: one a matching enemy
+	// gets to first only if there is no other (quota.arrival_map.raid_escape); run: where it runs to already, if it does
+	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self,
+			const springai::AIFloat3& run = -RgtVector);
 	// quota.flee_to_mex: where a fleeing scout or raid group runs before any refuge: the nearest known enemy mex, not the
 	// one it is at, with no threat on it, that it can move to and that none of its chasers can cover first. run: where the
 	// current run ends; that mex is kept down to half MIN_RUN, so a run never turns between two mexes. None: -RgtVector
@@ -964,6 +966,10 @@ private:
 		void Clear() { frame.clear(); unitId.clear(); blocked.clear(); }
 		void Resize(size_t n) { frame.resize(n, -1); unitId.resize(n, -1); blocked.resize(n, -1); }
 	} scoutClaims, raidClaims;
+	struct SArrivalCount {  // the RUNNERS log: choices judged by quota.arrival_map since the last one, and those it changed
+		int picks = 0;
+		int changes = 0;
+	};
 	// quota.scout_spot / raider_spot: spot scoring
 	struct SSpotCfg {
 		float enemy;      // weight: closeness to enemy
@@ -975,13 +981,14 @@ private:
 		float homeRatio;  // skip spots nearer to our base than this fraction of their distance to the enemy
 		float mex;        // bonus x stale term: a known enemy mex no known defence covers, in a cluster nobody else of
 		                  // this kind is heading to; only for pickers that can hit land targets (0 = off)
+		float arrival;    // weight (penalty): how far a matching enemy gets there before the picker (quota.arrival_map)
 		float zone;       // enemy_zone: until every metal spot of the enemy's zone has been seen once, pick only among
 		                  // those (unclaimed, when one passes the checks). In the zone: its distance to the enemy
 		                  // start is at most zone x its distance to ours (1 = the enemy's half; 0 = off)
 	} scoutSpot, raiderSpot;
 	bool isRaiderSpot = false;  // quota.raider_spot given
 	springai::AIFloat3 PickSpot(CCircuitUnit* unit, float safeThreat, const SSpotCfg& cfg, IFighterTask::FightType type,
-			SSpotClaims& claims);
+			SSpotClaims& claims, SArrivalCount& count);
 	void ReleaseSpot(SSpotClaims& claims, int unitId);  // the picker's claim, if any
 	int FindSpot(const SSpotClaims& claims, const springai::AIFloat3& spot) const;  // -1 = not a spot
 	void BlockSpot(SSpotClaims& claims, const springai::AIFloat3& spot, int frames);
@@ -1118,6 +1125,7 @@ private:
 	int raidTurretPicks = 0;  // AddRaidTurretPick since the last log
 	int raidRouteCuts = 0;  // AddRaidRouteCut since the last log
 	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
+	SArrivalCount raidSpotCount, scoutSpotCount, refugeCount;
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold

@@ -35,6 +35,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and 15 and 20 s did worst of the
   ranges.
 
+- **Raid groups and scouts use arrival too (behaviour.json `quota.raider_spot.arrival`, `quota.scout_spot.arrival` and
+  `quota.arrival_map.raid_escape`, new, shipped 0.5, 0.5 and true, missing = off).** The spot they head for next loses up to
+  `arrival` of its score, by how far an enemy that matches them gets there first along both sides' real routes; no spot
+  is ruled out for it. A fleeing raid group runs to the nearest friend, turret or haven that it gets to before a matching
+  enemy, if there is one. A raid group in a set piece steps back by arrival as its attack groups do. Needs
+  `quota.arrival_map`. The `RUNNERS` line each minute (debug_log) says how many choices it changed.
+
 - **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
   piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy
   gets to before it only when there is no other, and a set piece's attack groups step back on the side where they have the most

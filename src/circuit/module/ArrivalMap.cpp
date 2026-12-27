@@ -148,8 +148,9 @@ void CArrivalMap::Build(float groupSec)
 				const float range = e.reach.GetAt(isWater != 0, g.isAmph);
 				if (range > 0.f) {
 					SPart& p = parts[isWater][e.blob];
-					p.power += e.power;
-					p.range += e.power * (range - p.range) / std::max(p.power, 1e-6f);
+					const float power = g.isRunner ? e.power * e.raidMod : e.power;
+					p.power += power;
+					p.range += power * (range - p.range) / std::max(p.power, 1e-6f);
 				}
 			}
 		}
@@ -187,7 +188,8 @@ void CArrivalMap::Build(float groupSec)
 				}
 			}
 			std::sort(events.begin(), events.end(), [](const arrival::SEvent& a, const arrival::SEvent& b) { return a.t < b.t; });
-			const float ours = g.power + CAttackBalance::ALLY_SHARE * (g.ground->cover[n] + GetAlliesAt(node.pos, isWater, g.isAmph));
+			const float ours = g.power + CAttackBalance::ALLY_SHARE * (g.ground->cover[n]
+					+ GetAlliesAt(node.pos, isWater, g.isAmph, &g.own));
 			// Matched as it arrives: how long the enemy has been there by then (since it first held that much)
 			const float t = g.lengths[n] / g.speed;
 			float match = arrival::FindMatch(events, 0.f, ours, t, line);
@@ -195,7 +197,7 @@ void CArrivalMap::Build(float groupSec)
 				match = arrival::FindMatch(events, 0.f, ours, 0.f, line);
 			}
 			g.lead[n] = std::min(match - t, cfg.look);
-			if ((g.lead[n] < 0.f) && (cfg.routeCost > 0.f)) {
+			if ((g.lead[n] < 0.f) && (cfg.routeCost > 0.f) && !g.isRunner) {
 				if (cost == nullptr) {
 					cost = std::make_shared<std::vector<float>>(grid.GetSquareCount(), 0.f);
 				}

@@ -27,16 +27,18 @@ class IFighterTask;
 
 /*
  * quota.arrival_map: who can bring matching threat to a spot first, by real routes: every enemy blob's, and every ground
- * attack group's of ours. The strategic controller (CStrategy) makes one per cycle: it adds the forces of its snapshot on
- * the main thread, and Build works out the routes on the work thread. Read-only once published, but for the enemies'
- * positions (Refresh); each reader takes the detour of a route (its length less the straight distance) and adds it to
- * where the unit is now, so a map a few seconds old is still right about units that walked on since.
+ * attack group's of ours, and the raid groups' and scouts' (runners). The strategic controller (CStrategy) makes one per
+ * cycle: it adds the forces of its snapshot on the main thread, and Build works out the routes on the work thread.
+ * Read-only once published, but for the enemies' positions (Refresh); each reader takes the detour of a route (its length
+ * less the straight distance) and adds it to where the unit is now, so a map a few seconds old is still right about units
+ * that walked on since.
  *
  * - GetWindow (quota.attack_window): how long a group could fight at a spot before the enemy there matches it. A cluster
  *   attack or a set piece's wave, which have no route map here, give their own arrival (GetWindowAt).
  * - The lead, per group and node: when a matching enemy gets there less when the group does. Positive: our side, it is
  *   there first; else theirs (GetSide). Target routes pay for walking theirs (GetRouteCost), escapes and waiting spots
- *   keep off it.
+ *   keep off it. A runner's is worked out in the same way, by the enemies' threat on the raid view; it helps no one else
+ *   by its route (allies has it where it stands). Its mex picks and escapes read it (CMilitaryManager).
  */
 class CArrivalMap {
 public:
@@ -44,6 +46,9 @@ public:
 		bool isOn = false;
 		float look = 10.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
+		bool isRaidEscape = false;  // raid groups flee to a friend a matching enemy gets to first only if there is no other
+		bool isRaiders = false;  // raid groups are on the map (their escapes or their spots read it)
+		bool isScouts = false;  // scouts are
 	};
 	using SReach = CAttackBalance::SReach;
 	using SForce = CAttackBalance::SForce;
@@ -58,10 +63,17 @@ public:
 		ICoreUnit::Id id;
 		springai::AIFloat3 pos;
 		float power;  // threat, faded out of sight
+		float raidMod;  // x power: on the raid view (raid_thr_mod)
 		float speed;
 		SReach reach;
 		const SGround* ground;
 		int blob = -1;  // whose route it takes
+	};
+	// Those of ours whose arrival and power a caller of GetWindowAt gives itself: not counted again as help
+	struct SOwn {
+		std::set<const IFighterTask*> tasks;
+		std::set<ICoreUnit::Id> units;
+		bool isAmph = false;  // as SGroup's
 	};
 	struct SGroup {
 		const IFighterTask* task;  // only compared: it may be gone
@@ -73,7 +85,9 @@ public:
 		bool isAmph;  // it walks under water: weapons against land don't reach it there
 		bool isCounted;  // for the other groups (not one that is fleeing or outnumbered)
 		std::shared_ptr<const std::vector<float>> threat;  // per node, the price of its route
-		float wall;  // threat it doesn't walk through
+		float wall;  // threat it doesn't walk through; < 0: none
+		bool isRunner = false;  // a raid group or a scout
+		SOwn own;  // a runner's units, which are among the allies too
 		std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached
 		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there
 		std::shared_ptr<const std::vector<float>> cost;  // per path square; nullptr: none
@@ -83,12 +97,6 @@ public:
 		springai::AIFloat3 pos;
 		float power;
 		SReach reach;
-	};
-	// Those of ours whose arrival and power a caller of GetWindowAt gives itself: not counted again as help
-	struct SOwn {
-		std::set<const IFighterTask*> tasks;
-		std::set<ICoreUnit::Id> units;
-		bool isAmph = false;  // as SGroup's
 	};
 
 	int frame;  // of the snapshot
@@ -109,6 +117,9 @@ public:
 	void Refresh(int nowFrame);
 
 	void OnTaskEnd(const IFighterTask* task);  // no pointer outlives its task
+
+	const SConfig& GetConfig() const { return cfg; }
+	bool Has(const IFighterTask* task) const { return FindGroup(task) != nullptr; }
 
 	// From arrival on (seconds from now), how long until the enemy matches us; NEVER: not within look seconds. 0: at once,
 	// or no route of ours known
