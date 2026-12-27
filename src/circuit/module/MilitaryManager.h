@@ -327,8 +327,9 @@ public:
 	springai::AIFloat3 GetRaidPosition(CCircuitUnit* unit);
 	// Where a fleeing scout or raid group runs: the nearest of our raid and attack groups (not self, not escaping) and
 	// finished land turrets whose strength beats pursuit (the threat where the unit stands) that it can move to, if
-	// nearer than the closest haven (FactoryManager); else that haven, else our base. A raid group: one a matching enemy
-	// gets to first only if there is no other (quota.arrival_map.raid_escape); run: where it runs to already, if it does
+	// nearer than the closest haven (FactoryManager); else that haven, else our base. A raid group: one of those a
+	// matching enemy gets to first only if there is no other of them (quota.arrival_map.raid_escape); run: where it runs
+	// to already, if it does
 	springai::AIFloat3 GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self,
 			const springai::AIFloat3& run = -RgtVector);
 	// quota.flee_to_mex: where a fleeing scout or raid group runs before any refuge: the nearest known enemy mex, not the
@@ -1126,7 +1127,6 @@ private:
 	int raidRouteCuts = 0;  // AddRaidRouteCut since the last log
 	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
 	SArrivalCount raidSpotCount, scoutSpotCount, refugeCount;
-	int refugeToHome = 0;  // of refugeCount.changes, those to home
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold
