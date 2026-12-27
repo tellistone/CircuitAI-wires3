@@ -85,6 +85,16 @@ void IPathQuery::SetThreatAllowance(std::vector<float>&& allowByDist, float step
 	};
 }
 
+void IPathQuery::SetMoveExtra(const std::shared_ptr<const FloatVec>& extra)
+{
+	if (extra == nullptr) {
+		return;
+	}
+	moveFun = [fun = std::move(moveFun), extra](int index) {
+		return fun(index) + (*extra)[index];
+	};
+}
+
 void IPathQuery::SetThreatFloor(float value)
 {
 	threatFloor = std::max(value, 0.f);

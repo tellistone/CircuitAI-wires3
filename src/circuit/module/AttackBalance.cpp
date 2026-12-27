@@ -67,43 +67,27 @@ float CAttackBalance::GetMobileWeight(float dist, float range, float speed) cons
 	return GetFade(std::max(dist - range, 0.f) / std::max(speed, 1.f), cfg.horizon);
 }
 
-float CAttackBalance::GetRangeAt(float rangeLand, float rangeWater, bool isWater, bool isAmph)
+CAttackBalance::SReach CAttackBalance::GetReach(const CCircuitDef* cdef)
 {
-	// As the threat map draws it: the land range on land, and on the surface layer over water too; the water range on
-	// water. The amphibious layer has no land range under water
-	return std::max((isWater && isAmph) ? 0.f : rangeLand, isWater ? rangeWater : 0.f);
-}
-
-void CAttackBalance::GetRanges(const CCircuitDef* cdef, float& outLand, float& outWater)
-{
-	outLand = cdef->HasAntiLand() ? cdef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
-	outWater = cdef->HasAntiWater() ? cdef->GetMaxRange(CCircuitDef::RangeType::WATER) : 0.f;
-}
-
-float CAttackBalance::GetRangeAt(const CCircuitDef* cdef, bool isWater, bool isAmph)
-{
-	float rangeLand, rangeWater;
-	GetRanges(cdef, rangeLand, rangeWater);
-	return GetRangeAt(rangeLand, rangeWater, isWater, isAmph);
+	return {cdef->HasAntiLand() ? cdef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f,
+			cdef->HasAntiWater() ? cdef->GetMaxRange(CCircuitDef::RangeType::WATER) : 0.f};
 }
 
 void CAttackBalance::AddEntry(std::vector<SEntry>& entries, const CCircuitDef* cdef, const AIFloat3& pos, float power,
 		const IFighterTask* task)
 {
-	float rangeLand, rangeWater;
-	GetRanges(cdef, rangeLand, rangeWater);
+	SReach ranges = GetReach(cdef);
 	const Kind kind = !cdef->IsMobile() ? Kind::STATIC : cdef->IsAbleToFly() ? Kind::AIR : Kind::MOBILE;
 	if (kind == Kind::STATIC) {  // the defences layer's reach (cover falloff, as our statics)
-		rangeLand = CThreatMap::GetCoverRange(cdef, rangeLand);
-		rangeWater = CThreatMap::GetCoverRange(cdef, rangeWater);
+		ranges = {CThreatMap::GetCoverRange(cdef, ranges.land), CThreatMap::GetCoverRange(cdef, ranges.water)};
 	}
-	const float range = std::max(rangeLand, rangeWater);
+	const float range = ranges.GetMax();
 	if ((range <= 0.f) || (power <= 0.f) || !utils::is_valid(pos)) {
 		return;
 	}
 	const float speed = cdef->GetSpeed();
 	const float reach = (kind == Kind::MOBILE) ? range + cfg.horizon * speed : range;
-	entries.push_back({pos, power, rangeLand, rangeWater, speed, SQUARE(reach), kind, task});
+	entries.push_back({pos, power, ranges, speed, SQUARE(reach), kind, task});
 }
 
 void CAttackBalance::Update()
@@ -145,7 +129,7 @@ void CAttackBalance::Update()
 		if ((enemies.size() > count) && (enemies.back().kind == Kind::MOBILE)) {
 			powers.push_back(enemies.back().power);
 			speeds.push_back(enemies.back().speed);
-			ranges.push_back(std::max(enemies.back().rangeLand, enemies.back().rangeWater));
+			ranges.push_back(enemies.back().range.GetMax());
 		}
 	}
 	auto median = [](std::vector<float>& v) {
@@ -203,7 +187,7 @@ float CAttackBalance::GetWeight(const SEntry& e, float sqDist, bool isWater, boo
 	if (sqDist >= e.sqReach) {
 		return 0.f;  // most entries: one compare
 	}
-	const float range = GetRangeAt(e.rangeLand, e.rangeWater, isWater, isAmph);
+	const float range = e.range.GetAt(isWater, isAmph);
 	if (range <= 0.f) {
 		return 0.f;
 	}
@@ -279,13 +263,14 @@ void CAttackBalance::NoteCheck(Line line, bool isSkip, ICoreUnit::Id targetId)
 	}
 }
 
-int CAttackBalance::OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare)
+int CAttackBalance::OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window)
 {
 	const int id = nextFightId++;
 	SFight& f = fights[id];
 	f.endFrame = circuit->GetLastFrame() + FIGHT_FRAMES;
 	f.ratio = ratio;
 	f.blipShare = blipShare;
+	f.window = window;
 	f.unitIds.reserve(units.size());
 	for (const CCircuitUnit* unit : units) {
 		f.unitIds.push_back(unit->GetId());
@@ -344,12 +329,16 @@ void CAttackBalance::CloseFights()
 			++it;
 			continue;
 		}
-		SFights& b = stats.bands[(f.ratio < 1.f) ? 0 : (f.ratio < 1.5f) ? 1 : (f.ratio < 2.f) ? 2 : 3];
-		++b.count;
-		b.metalLost += f.metalLost;
-		b.metalKilled += f.metalKilled;
-		b.flees += f.isFled ? 1 : 0;
-		b.blipShare += f.blipShare;
+		SFights& byRatio = stats.bands[(f.ratio < 1.f) ? 0 : (f.ratio < 1.5f) ? 1 : (f.ratio < 2.f) ? 2 : 3];
+		SFights& byWindow = stats.windows[(f.window < 0.f) ? 4 : (f.window == arrival::NEVER) ? 3 : (f.window >= 5.f) ? 2
+				: (f.window > 0.f) ? 1 : 0];
+		for (SFights* b : {&byRatio, &byWindow}) {
+			++b->count;
+			b->metalLost += f.metalLost;
+			b->metalKilled += f.metalKilled;
+			b->flees += f.isFled ? 1 : 0;
+			b->blipShare += f.blipShare;
+		}
 		for (ICoreUnit::Id unitId : f.unitIds) {
 			auto itu = fightOfUnit.find(unitId);
 			if ((itu != fightOfUnit.end()) && (itu->second == it->first)) {
@@ -357,6 +346,26 @@ void CAttackBalance::CloseFights()
 			}
 		}
 		it = fights.erase(it);
+	}
+}
+
+void CAttackBalance::NoteWindowPick(const arrival::SRanking& pick, WindowUser user)
+{
+	SStats::SWindows& w = stats.picks[static_cast<size_t>(user)];
+	++w.picks;
+	w.sum.judged += pick.judged;
+	w.sum.none += pick.none;
+	w.sum.shorts += pick.shorts;
+	w.alike += pick.isAlike ? 1 : 0;
+	if (!pick.isChanged) {
+		return;
+	}
+	++w.changed;
+	if ((pick.before >= 0.f) && (pick.after >= 0.f)) {
+		const float full = circuit->GetMilitaryManager()->GetWindowCfg().fullSec;
+		w.before += std::min(pick.before, full);
+		w.after += std::min(pick.after, full);
+		++w.compared;
 	}
 }
 
@@ -372,6 +381,10 @@ void CAttackBalance::Log()
 	// For tuning quota.attack_balance: how often each line skipped, the fights by the E/A they were engaged at and how
 	// they ended (the ratio belongs where losses outgrow kills), how long groups were held back, and the cost
 	CloseFights();
+	if (!circuit->IsDebugLog()) {
+		stats = SStats();
+		return;
+	}
 	SStats& st = stats;
 	circuit->DLOG("BALANCE last 60 s%s: checks pick %i, keep %i, own spot %i, zone %i; skips pick %i, keep %i, own spot %i,"
 			" zone %i (%i targets); outnumbered on %i, off %i; zones set %i, lifted %i",
@@ -388,6 +401,28 @@ void CAttackBalance::Log()
 	}
 	circuit->DLOG("BALANCE fights last 60 s by E/A at engage (lost and killed in the 20 s after, by unit): %s",
 			bandText.c_str());
+	const arrival::SWindowConfig& windowCfg = circuit->GetMilitaryManager()->GetWindowCfg();
+	std::string windowText;
+	static const char* const windowNames[] = {"none", "under 5 s", "5 s+", "never matched", "not known"};
+	for (int i = 0; i < 5; ++i) {
+		const SFights& f = st.windows[i];
+		windowText += utils::string_format("%s%s: %i fights, metal lost %.0f, killed %.0f, %i fled", (i > 0) ? "; " : "",
+				windowNames[i], f.count, f.metalLost, f.metalKilled, f.flees);
+	}
+	static const char* const userNames[] = {"attack groups", "cluster attacks", "set piece scans"};
+	std::string pickText;
+	for (size_t i = 0; i < static_cast<size_t>(WindowUser::_SIZE_); ++i) {
+		const SStats::SWindows& w = st.picks[i];
+		if ((w.picks == 0) && (i > 0)) {
+			continue;
+		}
+		pickText += utils::string_format("%s%s: %i picks, %i with every target pushed alike, %i targets judged (%i matched"
+				" on arrival or no known route, %i within full_sec, the rest later or never), %i picks changed first place"
+				" (window %.1f to %.1f s)", (i > 0) ? "; " : "", userNames[i], w.picks, w.alike, w.sum.judged,
+				w.sum.none, w.sum.shorts, w.changed, w.before / std::max(w.compared, 1), w.after / std::max(w.compared, 1));
+	}
+	circuit->DLOG("WINDOW last 60 s%s: %s | fights by window at engage: %s",
+			windowCfg.isOn ? "" : " (off)", pickText.c_str(), windowText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
 	for (const auto& kv : st.blocked) {

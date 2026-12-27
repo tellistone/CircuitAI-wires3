@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_ATTACKBALANCE_H_
 #define SRC_CIRCUIT_MODULE_ATTACKBALANCE_H_
 
+#include "module/ArrivalMath.h"
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
 
@@ -89,11 +90,18 @@ public:
 	float GetMobileWeight(float dist, float range, float speed) const;
 	// The weight by arrival at any horizon: max(0, 1 - t / horizon), t in seconds (GetMobileWeight's; CStrategy's)
 	static float GetFade(float t, float horizon) { return std::max(1.f - t / horizon, 0.f); }
-	// A unit's weapon ranges against land and water (0 where it can't hit that layer)
-	static void GetRanges(const CCircuitDef* cdef, float& outLand, float& outWater);
-	// A unit's own range against a spot, as the threat map draws it (header)
-	static float GetRangeAt(float rangeLand, float rangeWater, bool isWater, bool isAmph);
-	static float GetRangeAt(const CCircuitDef* cdef, bool isWater, bool isAmph);
+	// A unit's own ranges, as the threat map draws them (header)
+	struct SReach {  // weapon ranges, 0: can't hit there
+		float land;
+		float water;  // against what is under water, or afloat
+		float GetMax() const { return std::max(land, water); }
+		// At a spot, against an amphibious group or another: the land range on land, and on the surface over water too; the
+		// water range on water. Nothing against land reaches an amphibious group under water
+		float GetAt(bool isWater, bool isAmph) const {
+			return std::max((isWater && isAmph) ? 0.f : land, isWater ? water : 0.f);
+		}
+	};
+	static SReach GetReach(const CCircuitDef* cdef);
 
 	// Enemy force at F, the allied mobiles (the judging group's units left out: self, only compared; and those of the
 	// tasks isLeftOut picks, CProtect's own groups) and the allied statics there; isAmph: the judging group is
@@ -115,11 +123,16 @@ public:
 	 * wherever they are by then: a damaged unit leaves its group to retreat and usually dies after, so the group's
 	 * own death events miss most losses. A fight that ran its time is counted at the next Log
 	 */
-	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare);  // its id
+	// window: its arrival window at engage (quota.attack_window), seconds; < 0: not known
+	int OpenFight(const std::set<CCircuitUnit*>& units, float ratio, float blipShare, float window = -1.f);  // its id
 	bool IsFightOpen(int fightId) const;
 	void NoteFled(int fightId);
 	void NoteUnitLost(ICoreUnit::Id unitId, float metal);  // any of our units died (CMilitaryManager::UnitDestroyed)
 	void NoteKill(ICoreUnit::Id attackerId, float metal);  // one of our units killed an enemy
+	// quota.attack_window, for the WINDOW log
+	// Who picked: an attack group, a cluster attack or the set piece's scan (its target)
+	enum class WindowUser: char {GROUP = 0, CLUSTER, SET_PIECE, _SIZE_};
+	void NoteWindowPick(const arrival::SRanking& pick, WindowUser user);
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
 	void Log();
@@ -129,8 +142,7 @@ private:
 	struct SEntry {
 		springai::AIFloat3 pos;
 		float power;
-		float rangeLand;
-		float rangeWater;
+		SReach range;
 		float speed;
 		float sqReach;  // beyond this from F it can't count: range + horizon x speed (aircraft, statics: range)
 		Kind kind;
@@ -158,6 +170,7 @@ private:
 		int endFrame;
 		float ratio;  // E/A at engage
 		float blipShare;
+		float window;
 		float metalLost = 0.f;
 		float metalKilled = 0.f;
 		bool isFled = false;
@@ -187,6 +200,16 @@ private:
 		int zonesSet = 0;
 		int zonesLifted = 0;
 		SFights bands[4];  // fights by E/A at engage: under 1, 1 to 1.5, 1.5 to 2, 2 or more
+		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
+		struct SWindows {  // NoteWindowPick
+			int picks = 0;
+			arrival::SRanking sum;  // of its counts
+			int alike = 0;
+			int changed = 0;
+			float before = 0.f;  // over the changed picks with both windows judged: sums, each up to full_sec
+			float after = 0.f;
+			int compared = 0;
+		} picks[static_cast<size_t>(WindowUser::_SIZE_)];
 		std::map<const CAttackTask*, SBlocked> blocked;  // only compared, never dereferenced
 		int rebuilds = 0;
 		float rebuildMs = 0.f;

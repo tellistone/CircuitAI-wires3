@@ -21,6 +21,7 @@ namespace circuit {
 class CMilitaryManager;
 enum class AttackRoute: int;  // module/MilitaryManager.h
 class CAllyCover;
+class CArrivalMap;
 
 // Why a commander attack ended (CAttackTask::EndComm, CBuilderManager::OnCommAttackEnd logs it by name)
 // SET_PIECE: its set piece released it (quota.set_piece)
@@ -81,6 +82,7 @@ public:
 	 */
 	void SetObjective(const springai::AIFloat3& pos) { objective = pos; }
 	bool HasObjective() const;
+	bool IsFightNew() const;  // the fight it opened last (the BALANCE log) is under CAttackBalance::FIGHT_FRAMES old
 	// Not the controller's: under the quota.attack floor (a small group reinforces an army instead), committed
 	// (protect, set piece), in the attack rally, units on loan to cluster attacks, a commander attack, or flagged as
 	// outnumbered by its own balance
@@ -89,6 +91,7 @@ public:
 	// within 1.25 x cap of the leader (any target with cap 0, uncapped)
 	bool IsStrategyBusy(float cap, int frame);
 	float GetStrategyForce(int frame) { return GetOwnForce(frame); }  // its own force, as the balance counts it
+	float GetStrategyRange() const { return GetGroundFireRange(); }
 	// Its pick allowance at the leader: the threat its strategic map treats as a wall
 	float GetStrategyWall(int frame) const;
 	// The spot check: pos on our ground while FindTarget is restricted to it (isOwnGroundOnly), no recent empty route
@@ -126,6 +129,7 @@ protected:
 	virtual bool GetFireFrontCentre(springai::AIFloat3& outPos) const override;
 	// The planned firing cell of the current target while it is on an inner ring and valid (GetPlannedCell)
 	virtual bool GetPlannedFireCell(const CEnemyInfo* enemy, springai::AIFloat3& outPos) const override;
+	virtual bool IsFireBandOn() const override;  // quota.fire_band
 
 	/*
 	 * Escorts (quota.escort). Support units (role or "support" attribute) are members like any other: they walk the
@@ -441,6 +445,13 @@ protected:  // CClusterAttackTask builds on these
 	// The outcome log: on a move to ENGAGE on a new target, a fight opens (CAttackBalance::OpenFight) with its E/A at
 	// F; one at a time. Flee marks it
 	void NoteBalanceEngage(int frame);
+	/*
+	 * quota.arrival_map, quota.attack_window (CArrivalMap): who brings matching threat to a spot first, by real routes
+	 */
+	// nullptr: off, none fresh, or a group it doesn't judge (a commander's attack, fliers, cloaked)
+	const CArrivalMap* GetArrivalMap() const;
+	// Seconds we could fight at F before the enemy there matches us; isHeld: the target we hold, at the keep line
+	float GetWindow(const CArrivalMap& map, const springai::AIFloat3& F, bool isHeld, int frame);
 	// Blocked time: from this decision to the next (outnumbered, or every candidate skipped by the balance)
 	void NoteBlocked(int frame) { blockSince = (blockSince < 0) ? frame : blockSince; }
 
@@ -551,6 +562,9 @@ protected:  // CClusterAttackTask builds on these
 	bool IsOnEnemyGround() const;  // influence at the leader < 0
 	// One capped route to all candidate targets
 	void RequestTargetPath(const std::vector<STargetGoal>& goals);
+	// The route or its approach failed: route again to the other screened targets, minus rejected (targets and sides) and
+	// dead, up to MAX_TARGET_ROUTES routes per decision; false: none left
+	bool RetryTargetRoute(int frame);
 	void ApplyTargetPath(const CQueryPathMulti* query, const std::vector<STargetGoal>& goals);
 	// The goal a route ended at (a copy; false: none alive): a firing cell whose wedge holds the end (its cell nearest
 	// the end), else the first disc in range of the end, else (moved, corrected) the goal it ends nearest to, as a
@@ -702,7 +716,8 @@ protected:  // CClusterAttackTask builds on these
 
 	// Targets and routes
 	std::vector<STargetGoal> routeGoals;  // FindTarget: goals of the next target route, nearest first (max 16)
-	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets before stickiness trims them (retry goals)
+	bool isFrontOurs = false;  // quota.arrival_map: its last front points were ours (FallbackFrontPos)
+	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets, whatever the route leaves out (RetryTargetRoute)
 	// (target, sector; -1: the whole target) dropped for an unsafe route approach -> skip until frame
 	std::map<std::pair<ICoreUnit::Id, int>, SRejection> rejectedUntil;
 	Bans cellBans;  // cell targets with no safe firing cell or no line of fire (beyond LOS range only)

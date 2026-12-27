@@ -852,7 +852,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 }
 
 float CFleeReach::GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, const AIFloat3& pos,
-		bool isTargetPick) const
+		bool isTargetPick, ICoreUnit::Id skipId) const
 {
 	if (state.excluded.empty()) {
 		return 0.f;
@@ -861,7 +861,7 @@ float CFleeReach::GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, c
 	const CRaidDefence* raidDefence = circuit->GetMilitaryManager()->GetRaidDefence();
 	float threat = 0.f;
 	for (const SFleeState::SExcl& e : state.excluded) {
-		if (raidDefence->IsRiotFreeEnemy(unit, e.id) || (isTargetPick && raidDefence->IsFreeEnemy(e.id))) {
+		if ((e.id == skipId) || raidDefence->IsRiotFreeEnemy(unit, e.id) || (isTargetPick && raidDefence->IsFreeEnemy(e.id))) {
 			continue;  // already left out there: not twice
 		}
 		threat += threatMap->GetDrawnThreatAt(unit, e.id, pos);
@@ -870,7 +870,7 @@ float CFleeReach::GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, c
 }
 
 float CFleeReach::GetExclThreatAtSpot(const SFleeState& state, CCircuitUnit* unit, const AIFloat3& cellPos,
-		const AIFloat3& spot, float sec, bool isTargetPick) const
+		const AIFloat3& spot, float sec, bool isTargetPick, ICoreUnit::Id skipId) const
 {
 	if (state.excluded.empty()) {
 		return 0.f;
@@ -881,7 +881,7 @@ float CFleeReach::GetExclThreatAtSpot(const SFleeState& state, CCircuitUnit* uni
 	const float elapsed = (float)(circuit->GetLastFrame() - state.evalFrame) / FRAMES_PER_SEC;
 	float threat = 0.f;
 	for (const SFleeState::SExcl& e : state.excluded) {
-		if (raidDefence->IsRiotFreeEnemy(unit, e.id) || (isTargetPick && raidDefence->IsFreeEnemy(e.id))) {
+		if ((e.id == skipId) || raidDefence->IsRiotFreeEnemy(unit, e.id) || (isTargetPick && raidDefence->IsFreeEnemy(e.id))) {
 			continue;
 		}
 		const float t = fleemath::TimeToFire(e.pos.distance2D(spot), e.reach, e.margin, e.speed) - elapsed - STALE_SEC;

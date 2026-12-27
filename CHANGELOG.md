@@ -7,6 +7,44 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
+  shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
+  target, our units keep outside its range plus a second of its speed, and are moved out again at the next decision when
+  it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
+  a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
+  A spot out of the target's reach no longer counts the target's own threat, which the threat map
+  draws past its real range. Cluster attacks use it too; raid groups and scouts don't. The `FIRE_BAND` line each
+  minute (debug_log) says how long units were in the target's range. Over 100 pairs of seeded 1v1 games
+  against ZKGBAI it won 75 against 69 (p = 0.34), with no clear change in losses or in the time in enemy range.
+
+- **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
+  `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the
+  enemy gets to before them (`route_cost`), they retreat to such ground only when no other place is better,
+  and with nothing to attack they wait at front points they reach first, if there are any. Needs `quota.strategy`. Logged as
+  `ARRIVAL` each minute (debug_log). Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x): 26% less army
+  metal lost while retreating (95% range 10 to 38%), 76 wins against 68 (p = 0.20).
+
+- **Between similarly near targets, attack groups prefer the one the enemy reinforces later (behaviour.json
+  `quota.attack_window`, new, shipped true, missing = false).** For each target, the time between our arrival and the
+  moment the enemy threat that can get there matches ours, along both sides' real routes. The shorter it is under
+  `full_sec` (8), the farther the target ranks, by up to `weight` (0.8) of its distance. No target is dropped for it.
+  Needs `quota.arrival_map`. Logged as `WINDOW` each minute (debug_log), with metal lost and killed by the time the
+  fight had.
+
+  About 1,000 seeded 1v1 games on it (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear gain: it rarely changes the
+  pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and 15 and 20 s did worst of the
+  ranges.
+
+- **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
+  piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy
+  gets to before it only when there is no other, and a set piece's attack groups step back on the side where they have the most
+  time (`quota.arrival_map`). `route_cost` no longer applies to a group in a set piece, whose walks are
+  timed without it. The `WINDOW` line counts the picks of all three.
+
+- **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
+  the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
+  so on), units that die retreating by what they did before, and how much of it died outnumbered or to turrets.
+
 - **Scorchers retreat at 50% health and drive straight home (behaviour.json `vehraid`).** `retreat` is 0.5 (was 0.1) and
   the `ret_fight` attribute is gone, so they no longer stop to fight on the way. At 10% most died before they were
   repaired: 6% of their retreats on Comet Catcher Redux ended in a repair.

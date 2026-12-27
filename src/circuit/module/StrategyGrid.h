@@ -79,6 +79,7 @@ public:
 	int GetNodeCount() const { return static_cast<int>(nodes.size()); }
 	const SNode& GetNode(int node) const { return nodes[node]; }
 	const SEdge& GetEdge(int edge) const { return edges[edge]; }  // SNode::edgeBegin .. edgeEnd
+	int GetSquareCount() const { return static_cast<int>(sectorNode.size()); }  // path squares on the map
 	int GetCellXSize() const { return cellXSize; }
 	int GetCellZSize() const { return cellZSize; }
 	int GetCellBegin(int cell) const { return cellBegin[cell]; }  // a cell's nodes: its begin .. the next cell's

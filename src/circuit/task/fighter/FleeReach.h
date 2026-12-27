@@ -155,13 +155,13 @@ public:
 	void Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& units, const springai::AIFloat3& moveGoal,
 			const springai::AIFloat3& haven, int gapFrames, int frame);
 	// The left-out enemies' threat at pos as drawn on the unit's layer (CThreatMap::GetDrawnThreatAt), but for those
-	// already left out for the unit by raid defence (riot_ignore_raiders; isTargetPick: also siege_zero_dist)
+	// already left out for the unit by raid defence (riot_ignore_raiders; isTargetPick: also siege_zero_dist), and skipId
 	float GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, const springai::AIFloat3& pos,
-			bool isTargetPick) const;
+			bool isTargetPick, ICoreUnit::Id skipId = -1) const;
 	// The same, of those that can't fire on spot within sec (straight line): a path point we reach later, or a firing
 	// spot we hold until the target dies
 	float GetExclThreatAtSpot(const SFleeState& state, CCircuitUnit* unit, const springai::AIFloat3& cellPos,
-			const springai::AIFloat3& spot, float sec, bool isTargetPick) const;
+			const springai::AIFloat3& spot, float sec, bool isTargetPick, ICoreUnit::Id skipId = -1) const;
 
 	// A danger check of the group: raw (everything counts) and with the discount. Counts and the log's episodes
 	void OnDangerCheck(SFleeState& state, const std::set<CCircuitUnit*>& units, bool isRawDanger, bool isDanger,

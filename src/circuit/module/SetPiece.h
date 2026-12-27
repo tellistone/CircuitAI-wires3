@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_SETPIECE_H_
 #define SRC_CIRCUIT_MODULE_SETPIECE_H_
 
+#include "module/ArrivalMap.h"
 #include "terrain/path/TravelMap.h"
 #include "unit/CoreUnit.h"
 #include "util/Defines.h"
@@ -46,6 +47,9 @@ class IUnitTask;
  *    on: our raiders defend, and a rush on our ground comes first), the most valuable first (GetValue: the metal cost
  *    of the unarmed finished buildings and the raid targets but commanders within 800 elmos of its centre: constructors
  *    and mobiles with the raid_target attribute), the most dangerous first among equals.
+ *    With quota.attack_window on, arrival breaks the tie between targets worth as much (GetWindow): what one is worth
+ *    (T at home, the value away) counts for less, up to 1 / (1 + weight), as the time from the wave's arrival till
+ *    enemies that match it are there falls short of full_sec. None is dropped for it.
  *    Skipped: one sharing half its threat with a target on cooldown, or half its members in a raid
  *    quota.raid_defence tracks (not a rush, see 2), or one a group would take alone (its allowance, ally cover
  *    included) that is on it or has no pick yet (one busy elsewhere joins instead), or one that any group of ours is
@@ -382,6 +386,8 @@ private:
 	};
 	// A joiner that adds to P (no anti-heavy squad), as the scan's cheap bound sees it
 	struct SJoiner {
+		const ISquadTask* task;  // nullptr: a commander or a scout
+		CCircuitUnit* lead;
 		springai::AIFloat3 pos;  // its leader's
 		float base;  // GetJoinerBase
 		size_t count;
@@ -391,6 +397,8 @@ private:
 	struct SPick {  // a target the scan may start on
 		Members list;
 		SShape shape;
+		float push = 1.f;  // quota.attack_window (arrival::RankByWindow)
+		float window = -1.f;
 	};
 
 	// The target
@@ -436,6 +444,10 @@ private:
 	float GetMinThreat(int frame) const;  // min_threat at this game time
 	// Within reach of s's edge (a commander: comm_reach, and only on our ground)
 	bool IsInReach(const SShape& s, const springai::AIFloat3& pos, bool isComm) const;
+	// The scan's targets in the order isBefore gives, each one's worth over its push (quota.attack_window)
+	template<typename F> void RankPicks(std::vector<SPick>& picks, const std::vector<SJoiner>& ours, F&& isBefore) const;
+	// How long the wave could fight at the target from its arrival until enemies that match it are there
+	float GetWindow(const CArrivalMap& map, const SPick& pick, const std::vector<SJoiner>& ours) const;
 	// The joiners in reach of s (IsInReach; solo hunters a rush only) together, one count bonus: P never passes it
 	float GetReachPower(const std::vector<SJoiner>& ours, const SShape& s) const;
 	bool IsSkipped(const Members& list, float threat, int frame) const;  // on cooldown, or a tracked raid (not a rush)

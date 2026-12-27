@@ -8,6 +8,7 @@
 #include "task/fighter/ClusterAttackTask.h"
 #include "task/fighter/ClusterRaidTask.h"
 #include "module/ClusterPlanner.h"
+#include "module/AttackBalance.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
 #include "task/TaskManager.h"
@@ -500,9 +501,9 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 	const float contactCap = GetContactCap();
 	const float siegeBonus = militaryMgr->GetAttackCells().siegeBonus;
 	const CProtect* protect = militaryMgr->GetProtect();
-	CEnemyInfo* best = nullptr;
-	float bestScore = 0.f;
-	bool isBestContact = false;
+	static std::vector<SPickTarget> found;  // the best kind so far (in contact, or none is), NOTE: micro-opt
+	found.clear();
+	bool isFoundContact = false;
 	for (ICoreUnit::Id id : view.reach) {
 		CEnemyInfo* enemy = circuit->GetEnemyInfo(id);
 		if ((enemy == nullptr) || enemy->IsHidden() || IsBanned(heldBans, id, frame)) {
@@ -583,19 +584,55 @@ CEnemyInfo* CClusterAttackTask::PickTarget(int frame, bool isContactOnly)
 		if (protect->IsRecentAttacker(id, frame)) {
 			dist /= PICK_COMM_ATTACKER;  // quota.protect: the commander's attackers first, as a committed attack group
 		}
-		float score = value / (1.f + dist / PICK_DIST);
-		if (enemy == target) {
-			score *= PICK_STICK;
-		}
 		// The attack group's rule while engaged: enemies in contact come first, so the cluster finishes the fight it is
 		// in before it walks off to another target (the current one too, once out of contact)
-		if ((isContact && !isBestContact) || ((isContact == isBestContact) && (score > bestScore))) {
-			bestScore = score;
-			best = enemy;
-			isBestContact = isContact;
+		if (isContact && !isFoundContact) {
+			found.clear();
+			isFoundContact = true;
+		}
+		if (isContact == isFoundContact) {
+			found.push_back({enemy, value * ((enemy == target) ? PICK_STICK : 1.f), dist, chaseSpeed});
 		}
 	}
-	return (isContactOnly && !isBestContact) ? nullptr : best;
+	if (found.empty() || (isContactOnly && !isFoundContact)) {
+		return nullptr;
+	}
+	if (!isFoundContact) {
+		RankByWindow(found, frame);
+	}
+	return std::min_element(found.begin(), found.end(), [](const SPickTarget& a, const SPickTarget& b) {
+		return a.GetScore() > b.GetScore();
+	})->enemy;
+}
+
+float CClusterAttackTask::SPickTarget::GetScore() const
+{
+	return value / (1.f + dist * push / PICK_DIST);
+}
+
+void CClusterAttackTask::RankByWindow(std::vector<SPickTarget>& found, int frame)
+{
+	CMilitaryManager* militaryMgr = GetMilitaryMgr();
+	const arrival::SWindowConfig& cfg = militaryMgr->GetWindowCfg();
+	const CArrivalMap* map = (cfg.isOn && IsBalanceOn() && (found.size() > 1)) ? GetArrivalMap() : nullptr;
+	if (map == nullptr) {
+		return;
+	}
+	// The cluster has no route map on the arrival map, but its targets are a few seconds off: its own arrival is timed
+	// on the straight line, from its centre, at the speed of the units that go after the target
+	const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
+	CArrivalMap::SOwn own;
+	militaryMgr->GetClusterPlanner()->FillOwn(units, *map, own);
+	auto isBefore = [](const SPickTarget& a, const SPickTarget& b) { return a.GetScore() > b.GetScore(); };
+	std::stable_sort(found.begin(), found.end(), isBefore);
+	GetBalance()->NoteWindowPick(arrival::RankByWindow(found, cfg, isBefore,
+			[this](const SPickTarget& t) { return !IsInBaseCore(t.enemy->GetPos()); },
+			[&](const SPickTarget& t) {
+		const AIFloat3 F = GetFirePos(t.enemy->GetPos(), frame);
+		CAttackBalance::SForce force;
+		GetForceAt(F, force);  // the turrets and aircraft that reach F, and our own force
+		return map->GetWindowAt(F, centre.distance2D(F) / std::max(t.speed, 1.f), force, t.enemy == target, own);
+	}), CAttackBalance::WindowUser::CLUSTER);
 }
 
 bool CClusterAttackTask::IsYReachable(const CCircuitDef* cdef, CCircuitDef* edef, float elevation, const AIFloat3& ePos)
