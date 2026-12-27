@@ -728,8 +728,8 @@ private:
 	// builder_jobs.near_mex: after the opening, while energy isn't short
 	bool IsNearMexOn() const;
 	// True when unit (between jobs) ranks mex jobs within nearMexRange of pos above all but NOW (MakeBuilderTask).
-	// Queues one on the nearest open spot there if none it would take is queued
-	bool PrepareNearMex(CCircuitUnit* unit, const springai::AIFloat3& pos);
+	// isQueue: queues one on the nearest open spot there if none it would take is queued
+	bool PrepareNearMex(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isQueue);
 	// Hide mode: allied strength (the commander's own left out) at pos at least matches the enemy's, on our ground
 	bool IsCommTerritory(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// A flee spot outside every seen flee zone, not at its feet; false = none (cornered)
@@ -784,7 +784,8 @@ private:
 	} commCheck;
 	IBuilderTask* MakeBuilderTask(CCircuitUnit* unit, const CQueryCostMap* query);
 	// MakeBuilderTask's best queued job for unit; none it would take: ecoTask, else one beyond its travel cap.
-	// isByArrival: a commander's by GetCommLateMod. The threat type must be unit's
+	// isByArrival: a commander's by GetCommLateMod; false: for the log, what it would pick without (it queues nothing).
+	// The threat type must be unit's
 	const IBuilderTask* PickBuilderJob(CCircuitUnit* unit, const CQueryCostMap* query, const IBuilderTask* ecoTask,
 			bool isByArrival);
 	IBuilderTask* CreateBuilderTask(const springai::AIFloat3& position, CCircuitUnit* unit);

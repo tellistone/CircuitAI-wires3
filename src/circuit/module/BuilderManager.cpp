@@ -2276,7 +2276,7 @@ bool CBuilderManager::IsNearMexOn() const
 	return (nearMexRange > 0.f) && !economyMgr->IsOpening() && !economyMgr->IsEnergyShort();  // energy first
 }
 
-bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos)
+bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos, bool isQueue)
 {
 	// Between jobs only: a walker's job keeps the near rank by MakeSwitchTask's rules
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
@@ -2286,6 +2286,9 @@ bool CBuilderManager::PrepareNearMex(CCircuitUnit* unit, const AIFloat3& pos)
 	const std::function<bool (const AIFloat3& pos)> isJobOk = GetMexJobTest(unit);  // sets its threat type
 	if (!isJobOk) {
 		return false;  // commander.json jobs: no mex
+	}
+	if (!isQueue) {
+		return true;
 	}
 	const float sqRange = SQUARE(nearMexRange);
 	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::MEX)) {
@@ -2321,7 +2324,9 @@ const CArrivalMap* CBuilderManager::GetCommJobMap(CCircuitUnit* unit) const
 
 float CBuilderManager::GetCommLateMod(const CArrivalMap* map, CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	return 1.f + map->GetConfig().commJobs * map->GetLateness(unit, pos);
+	// No route to it on the map (a spot on a cliff it builds at from below): nothing known against it
+	return (map->GetLead(unit, pos) == CArrivalMap::NO_LEAD) ? 1.f
+			: 1.f + map->GetConfig().commJobs * map->GetLateness(unit, pos);
 }
 
 IBuilderTask* CBuilderManager::MakeCommTask(CCircuitUnit* unit, const CQueryCostMap* query, float sqMaxBaseRange)
@@ -2505,7 +2510,7 @@ const IBuilderTask* CBuilderManager::PickBuilderJob(CCircuitUnit* unit, const CQ
 	// Singus within singu_share of that: they sit closer to base workers and would fill the share first
 	const bool isEscSinguOff = !isEscalationFree && !isEscalationOff && IsEscalationFull(unit, true);
 	// builder_jobs.near_mex: a mex job this near outranks all but NOW jobs
-	const AIFloat3* nearMexPos = PrepareNearMex(unit, pos) ? &pos : nullptr;
+	const AIFloat3* nearMexPos = PrepareNearMex(unit, pos, isByArrival) ? &pos : nullptr;
 	for (const std::set<IBuilderTask*>& tasks : buildTasks) {
 		for (const IBuilderTask* candidate : tasks) {
 			const bool isNow = (candidate->GetPriority() == IBuilderTask::Priority::NOW);
@@ -2594,12 +2599,12 @@ IBuilderTask* CBuilderManager::MakeBuilderTask(CCircuitUnit* unit, const CQueryC
 	const AIFloat3 pos = unit->GetPos(circuit->GetLastFrame());
 	CEconomyManager* economyMgr = circuit->GetEconomyManager();
 	const IBuilderTask* ecoTask = economyMgr->MakeEconomyTasks(pos, unit);
+	const bool isNotReady = !economyMgr->IsExcessed();
+	const bool isStalling = economyMgr->IsStalling();
 	const IBuilderTask* task = PickBuilderJob(unit, query, ecoTask, true);
 	if (circuit->IsDebugLog() && (task != nullptr) && (GetCommJobMap(unit) != nullptr)) {  // the pick without it
 		circuit->GetMilitaryManager()->NoteCommJob(PickBuilderJob(unit, query, ecoTask, false) != task);
 	}
-	const bool isNotReady = !economyMgr->IsExcessed();
-	const bool isStalling = economyMgr->IsStalling();
 	const SCommState* commState = GetCommState(unit);
 	// choke.radar.enable: a builder between jobs builds a radar nearby first, unless a NOW job waits for it
 	if ((unit->GetTask() == idleTask) && ((task == nullptr) || (task->GetPriority() != IBuilderTask::Priority::NOW))) {
