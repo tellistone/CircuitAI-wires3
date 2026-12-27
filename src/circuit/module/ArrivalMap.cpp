@@ -100,15 +100,35 @@ void CArrivalMap::Build(float groupSec)
 	// As far as an enemy walks that comes up to look seconds after our groups' routes end
 	MakeBlobs(groupSec + cfg.look, scratch);
 	for (SGroup& g : groups) {
-		const CStrategyGrid& grid = *g.ground->grid;
-		CStrategyGrid::SPrice price;
-		price.threat = g.threat.get();
-		price.wall = g.wall;
-		price.maxLength = groupSec * g.speed;
-		grid.Run(grid.FindNode(g.pos), price, scratch, g.lengths);
-		g.lead.assign(grid.GetNodeCount(), NO_LEAD);
+		RunRoutes(g, groupSec, scratch);
 	}
+	FillLeads(0);
+	ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
+}
 
+void CArrivalMap::AddLate(SGroup&& g)
+{
+	CStrategyGrid::SScratch scratch;
+	RunRoutes(g, 0.f, scratch);
+	groups.push_back(std::move(g));
+	FillLeads(groups.size() - 1);
+}
+
+void CArrivalMap::RunRoutes(SGroup& g, float groupSec, CStrategyGrid::SScratch& scratch)
+{
+	const CStrategyGrid& grid = *g.ground->grid;
+	CStrategyGrid::SPrice price;
+	price.threat = g.threat.get();
+	price.wall = g.wall;
+	if (!g.isRunner) {  // a runner's go everywhere: its spots and home may be across the map
+		price.maxLength = groupSec * g.speed;
+	}
+	grid.Run(grid.FindNode(g.pos), price, scratch, g.lengths);
+	g.lead.assign(grid.GetNodeCount(), NO_LEAD);
+}
+
+void CArrivalMap::FillLeads(size_t first)
+{
 	// Every grid's nodes on every other's, for reading a route map made on another movement type's
 	std::map<std::pair<const CStrategyGrid*, const CStrategyGrid*>, std::vector<int>> nodeOn;
 	auto getNodes = [&nodeOn](const CStrategyGrid* from, const CStrategyGrid* to) -> const std::vector<int>& {
@@ -130,7 +150,8 @@ void CArrivalMap::Build(float groupSec)
 	}
 
 	std::vector<arrival::SEvent> events;
-	for (SGroup& g : groups) {
+	for (size_t i = first; i < groups.size(); ++i) {
+		SGroup& g = groups[i];
 		const CStrategyGrid& grid = *g.ground->grid;
 		// What each blob brings to a fight with it on land and on water: its members that hit there, and their average range
 		struct SPart {
@@ -148,8 +169,9 @@ void CArrivalMap::Build(float groupSec)
 				const float range = e.reach.GetAt(isWater != 0, g.isAmph);
 				if (range > 0.f) {
 					SPart& p = parts[isWater][e.blob];
-					p.power += e.power;
-					p.range += e.power * (range - p.range) / std::max(p.power, 1e-6f);
+					const float power = g.isRunner ? e.power * e.raidMod : e.power;
+					p.power += power;
+					p.range += power * (range - p.range) / std::max(p.power, 1e-6f);
 				}
 			}
 		}
@@ -187,7 +209,8 @@ void CArrivalMap::Build(float groupSec)
 				}
 			}
 			std::sort(events.begin(), events.end(), [](const arrival::SEvent& a, const arrival::SEvent& b) { return a.t < b.t; });
-			const float ours = g.power + CAttackBalance::ALLY_SHARE * (g.ground->cover[n] + GetAlliesAt(node.pos, isWater, g.isAmph));
+			const float ours = g.power + CAttackBalance::ALLY_SHARE * (g.ground->cover[n]
+					+ GetAlliesAt(node.pos, isWater, g.isAmph, &g.own));
 			// Matched as it arrives: how long the enemy has been there by then (since it first held that much)
 			const float t = g.lengths[n] / g.speed;
 			float match = arrival::FindMatch(events, 0.f, ours, t, line);
@@ -195,18 +218,17 @@ void CArrivalMap::Build(float groupSec)
 				match = arrival::FindMatch(events, 0.f, ours, 0.f, line);
 			}
 			g.lead[n] = std::min(match - t, cfg.look);
-			if ((g.lead[n] < 0.f) && (cfg.routeCost > 0.f)) {
+			if ((g.lead[n] < 0.f) && (cfg.routeCost > 0.f) && !g.isRunner) {
 				if (cost == nullptr) {
 					cost = std::make_shared<std::vector<float>>(grid.GetSquareCount(), 0.f);
 				}
-				for (int i = 0; i < node.sectorCount; ++i) {
-					(*cost)[node.sectors[i]] = cfg.routeCost * std::min(-g.lead[n] / COST_FULL_SEC, 1.f);
+				for (int k = 0; k < node.sectorCount; ++k) {
+					(*cost)[node.sectors[k]] = cfg.routeCost * std::min(-g.lead[n] / COST_FULL_SEC, 1.f);
 				}
 			}
 		}
 		g.cost = cost;
 	}
-	ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
 }
 
 void CArrivalMap::Refresh(int nowFrame)

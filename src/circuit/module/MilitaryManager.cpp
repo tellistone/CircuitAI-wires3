@@ -677,6 +677,7 @@ void CMilitaryManager::ReadConfig()
 			cfg.rangeMult = get("static_range_mult", 1.f);
 			cfg.homeRatio = get("home_ratio", 0.5f);
 			cfg.mex = std::max(get("mex", 0.f), 0.f);
+			cfg.arrival = std::max(get("arrival", 0.f), 0.f);
 			cfg.zone = std::max(get("enemy_zone", 0.f), 0.f);
 			return isObject;
 		};
@@ -984,6 +985,9 @@ void CMilitaryManager::ReadConfig()
 		arrivalCfg.isOn = qa.Flag("on", false);
 		arrivalCfg.look = qa.Num("look_sec", 10.f, 5.f, 60.f);
 		arrivalCfg.routeCost = qa.Num("route_cost", 1.f, 0.f, 20.f);
+		arrivalCfg.isRaidEscape = qa.Flag("raid_escape", false);
+		arrivalCfg.isRaiders = arrivalCfg.isRaidEscape || (raiderSpot.arrival > 0.f);
+		arrivalCfg.isScouts = scoutSpot.arrival > 0.f;
 		const SQuota qw(circuit, cfgName, quotas, "attack_window");
 		windowCfg.isOn = qw.Flag("on", false);
 		windowCfg.delay = qw.Num("delay_sec", 2.f, 0.f, 30.f);
@@ -4013,7 +4017,7 @@ bool CMilitaryManager::IsScoutSpotOurs(unsigned idx) const
 }
 
 AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const SSpotCfg& cfg, IFighterTask::FightType type,
-		SSpotClaims& claims)
+		SSpotClaims& claims, SArrivalCount& count)
 {
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CMapManager* mapMgr = circuit->GetMapManager();
@@ -4129,9 +4133,20 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 	for (unsigned i = 0; (cfg.zone > 0.f) && !isZoneOnly && (i < scoutMetalCount); ++i) {
 		isZoneOnly = (scoutSeen[i] < 0) && IsInEnemyZone(spots[i], cfg.zone);
 	}
+	// <kind>_spot.arrival: none of it where the picker is there look_sec before a matching enemy, all of it where it comes
+	// that long after, and in between by the lead (half: level, or no route known)
+	const IFighterTask* task = IFighterTask::IsOnFightTask(unit, type) ? static_cast<const IFighterTask*>(unit->GetTask())
+			: nullptr;
+	const CArrivalMap* map = ((cfg.arrival > 0.f) && (task != nullptr)) ? strategy->GetRunnerMap(task) : nullptr;
+	auto getArrivalTerm = [map, task](const AIFloat3& spot) {
+		const float lead = map->GetLead(task, spot);
+		return (lead == CArrivalMap::NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / map->GetConfig().look, 0.f, 1.f);
+	};
 	// Best unclaimed spot, else the best claimed one (every safe spot is taken: share it)
 	int bestIdx[2] = {-1, -1};  // [isClaimed]
 	float bestScore[2] = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+	int plainIdx[2] = {-1, -1};  // without the arrival term, for the log
+	float plainScore[2] = {bestScore[0], bestScore[1]};
 	// The zone's pass first; if no unclaimed spot of it passes, all spots
 	for (int pass = isZoneOnly ? 0 : 1; (pass < 2) && (bestIdx[0] < 0) && (bestIdx[1] < 0); ++pass) {
 		const bool isZonePass = (pass == 0);
@@ -4180,6 +4195,13 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 			if (danger <= 0.f) {
 				score += mexBonus;  // no bonus for a mex any known enemy defence covers
 			}
+			if (score > plainScore[c]) {
+				plainScore[c] = score;
+				plainIdx[c] = i;
+			}
+			if ((map != nullptr) && (score > bestScore[c])) {
+				score -= cfg.arrival * getArrivalTerm(spot);
+			}
 			if (score <= bestScore[c]) {
 				continue;
 			}
@@ -4190,6 +4212,10 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 	const int idx = (bestIdx[0] >= 0) ? bestIdx[0] : bestIdx[1];
 	if (idx < 0) {
 		return -RgtVector;
+	}
+	if (map != nullptr) {
+		++count.picks;
+		count.changes += (idx != ((plainIdx[0] >= 0) ? plainIdx[0] : plainIdx[1])) ? 1 : 0;
 	}
 	claims.frame[idx] = frame;
 	claims.unitId[idx] = unitId;
@@ -4484,6 +4510,12 @@ void CMilitaryManager::AddRaidDamage(CCircuitUnit* unit, CCircuitDef::Id attacke
 void CMilitaryManager::LogRaidStats()
 {
 	fleeReach->Log();  // FLEE_REACH beside it (debug log only)
+	if (raidSpotCount.picks + scoutSpotCount.picks + refugeCount.picks > 0) {
+		circuit->DLOG("RUNNERS last 60 s: arrival changed %i of %i raid spots, %i of %i scout spots, %i of %i looks for a"
+				" raid group's refuge", raidSpotCount.changes, raidSpotCount.picks, scoutSpotCount.changes,
+				scoutSpotCount.picks, refugeCount.changes, refugeCount.picks);
+		raidSpotCount = scoutSpotCount = refugeCount = SArrivalCount();
+	}
 
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
 	// view, and how often raid groups run (the multipliers put more fights near the engage/escape line)
@@ -4647,7 +4679,7 @@ AIFloat3 CMilitaryManager::GetRaidPosition(CCircuitUnit* unit)
 //	return (bestIndex != -1) ? clusters[bestIndex].position : AIFloat3(-RgtVector);
 }
 
-AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self)
+AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, const IFighterTask* self, const AIFloat3& run)
 {
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3& pos = unit->GetPos(frame);
@@ -4655,12 +4687,32 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	// A friend no nearer than home is no refuge: home is
 	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
 	AIFloat3 best = utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
-	float minSqDist = pos.SqDistance2D(best);
+	const float sqHomeDist = pos.SqDistance2D(best);
+	// quota.arrival_map.raid_escape: a raid group's nearest of the friends it gets to before a matching enemy, else of those
+	// with no route known, else of the rest. The one it runs to stays till the enemy is KEEP_SEC ahead
+	constexpr float KEEP_SEC = 2.f;
+	const CArrivalMap* map = (self->GetFightType() == IFighterTask::FightType::RAID) ? strategy->GetRunnerMap(self) : nullptr;
+	if ((map != nullptr) && !map->GetConfig().isRaidEscape) {
+		map = nullptr;
+	}
+	auto getRank = [&](const AIFloat3& p, float sqDist) {
+		const bool isRun = utils::is_valid(run) && (p.SqDistance2D(run) < SQUARE(SQUARE_SIZE * 16));
+		return std::make_pair((map == nullptr) ? CArrivalMap::Side::OURS : map->GetSide(self, p, isRun ? KEEP_SEC : 0.f), sqDist);
+	};
+	auto bestRank = std::make_pair(CArrivalMap::Side::THEIRS, sqHomeDist);
+	float minSqDist = sqHomeDist;  // the nearest of all, for the log
 	auto consider = [&](const AIFloat3& p, float strength) {
 		const float sqDist = pos.SqDistance2D(p);
-		if ((strength > pursuit) && (sqDist < minSqDist) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
-			minSqDist = sqDist;
-			best = p;
+		if ((strength <= pursuit) || (sqDist >= sqHomeDist)) {
+			return;
+		}
+		const auto rank = getRank(p, sqDist);
+		if (((rank < bestRank) || (sqDist < minSqDist)) && terrainMgr->CanMoveToPos(unit->GetArea(), p)) {
+			minSqDist = std::min(minSqDist, sqDist);
+			if (rank < bestRank) {
+				bestRank = rank;
+				best = p;
+			}
 		}
 	};
 	using FT = IFighterTask::FightType;
@@ -4679,6 +4731,10 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 			// CThreatMap::GetUnitThreat at full health, by its type: a turret not yet handed to a manager has none
 			consider(u->GetPos(frame), cdef->GetPwrDamage() * sqrtf(cdef->GetHealth()));
 		}
+	}
+	if (map != nullptr) {
+		++refugeCount.picks;
+		refugeCount.changes += (bestRank.second > minSqDist) ? 1 : 0;
 	}
 	return best;
 }

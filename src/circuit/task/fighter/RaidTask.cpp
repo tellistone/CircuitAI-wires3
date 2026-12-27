@@ -1507,11 +1507,11 @@ AIFloat3 CRaidTask::GetFleeHaven() const
 {
 	const int frame = manager->GetCircuit()->GetLastFrame();
 	const AIFloat3& pos = leader->GetPos(frame);
-	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this);
+	const AIFloat3 run = (frame < fleeFrame + FRAMES_PER_SEC) ? fleeDest : AIFloat3(-RgtVector);  // as wasFleeing in Flee
+	const AIFloat3 refuge = GetMilitaryMgr()->GetFleeRefuge(leader, GetTaskThreatAt(leader, pos), this, run);
 	if (pos.SqDistance2D(refuge) < SQUARE(FLEE_HOME_DIST)) {
 		return refuge;  // beside it already: stand there (Flee)
 	}
-	const AIFloat3 run = (frame < fleeFrame + FRAMES_PER_SEC) ? fleeDest : AIFloat3(-RgtVector);  // as wasFleeing in Flee
 	const AIFloat3 mexPos = GetMilitaryMgr()->GetFleeMex(leader,
 			CFleeChasers(manager->GetCircuit(), pos, lowestSpeed), run);
 	return utils::is_valid(mexPos) ? mexPos : refuge;  // the best run is the next raid
