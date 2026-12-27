@@ -98,6 +98,7 @@ static constexpr float BALANCE_BASE_CORE = 0.5f;
 static constexpr int MAX_BALANCE_CHECKS = 32;
 // quota.attack_window: the targets whose window is worked out, best ranked first; the rest rank as if they had none
 static constexpr int MAX_WINDOW_CHECKS = 32;
+static constexpr float WAIT_KEEP_SEC = 2.f;  // quota.arrival_map.wait: FallbackFrontPos
 // A candidate is skipped while the line from the leader to its F passes this near a holding avoid zone's spot
 static constexpr float AVOID_ZONE_RADIUS = 600.f;
 // The skip line: at most one per group this often (flag and zone events always log)
@@ -3154,9 +3155,13 @@ void CAttackTask::FallbackFrontPos(bool isReuse)
 	// none, those too far to tell (or behind the enemy); if none of these either, those nearer our base than we are
 	const CArrivalMap* map = GetMilitaryMgr()->GetArrivalCfg().isWait ? GetArrivalMap() : nullptr;
 	if ((map != nullptr) && !urgentPositions.empty()) {
-		auto isOurs = [&](const AIFloat3& p) { return map->IsOurs(this, p); };
+		// One that waits on such a point stays with them till the enemy is WAIT_KEEP_SEC ahead: near even, a point doesn't
+		// come and go from one map to the next
+		const float slack = isFrontOurs ? WAIT_KEEP_SEC : 0.f;
+		auto isOurs = [&](const AIFloat3& p) { return map->IsOurs(this, p, slack); };
 		auto isUnknown = [&](const AIFloat3& p) { return !map->IsTheirs(this, p); };
 		const bool isAnyOurs = std::any_of(urgentPositions.begin(), urgentPositions.end(), isOurs);
+		isFrontOurs = isAnyOurs;
 		const bool isAnyUnknown = !isAnyOurs && std::any_of(urgentPositions.begin(), urgentPositions.end(), isUnknown);
 		urgentPositions.erase(std::remove_if(urgentPositions.begin(), urgentPositions.end(), [&](const AIFloat3& p) {
 			return isAnyOurs ? !isOurs(p) : isAnyUnknown ? !isUnknown(p) : (p.SqDistance2D(basePos) >= sqOwnDist);

@@ -1270,15 +1270,19 @@ AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, floa
 	const float dx = (from.x - shape.centre.x) / fromDist;
 	const float dz = (from.z - shape.centre.z) / fromDist;
 	const bool isComm = IsCommAttack(task);
-	// quota.arrival_map.retreat, stepping back (isWide): of these, the one where it is there longest before a matching
-	// enemy (or the least time after), if by LEAD_GAIN over the ones before it. The ring's shifts are short and many: a
-	// turned point would be a longer walk than the shift. A group that isn't on the map: the first
+	// quota.arrival_map.retreat, stepping back (isWide): of the first three, the one where it is there longest before a
+	// matching enemy (or the least time after), if by LEAD_GAIN over the ones before it. Not of the ~60 degree ones: the
+	// walk there stays in the target's reach. The ring's shifts are short and many: a turned point would be a longer walk
+	// than the shift. A group that isn't on the map: the first
 	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const CArrivalMap* map = (isWide && militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
 			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
 	AIFloat3 best = -RgtVector;
 	float bestLead = 0.f;
 	for (size_t i = 0; i < (isWide ? 5u : 3u); ++i) {
+		if (utils::is_valid(best) && ((map == nullptr) || (i >= 3))) {
+			break;
+		}
 		const float cs = cosf(ANGLES[i]);
 		const float sn = sinf(ANGLES[i]);
 		AIFloat3 p(shape.centre.x + (dx * cs - dz * sn) * dist, shape.centre.y, shape.centre.z + (dx * sn + dz * cs) * dist);

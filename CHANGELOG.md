@@ -36,8 +36,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   ranges.
 
 - **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
-  piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a point a matching enemy gets to
-  before it only when there is no other, and a set piece's attack groups step back on the side where they have the most
+  piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy
+  gets to before it only when there is no other, and a set piece's attack groups step back on the side where they have the most
   time (`quota.arrival_map.retreat`). `route_cost` no longer applies to a group in a set piece, whose walks are
   timed without it. The `WINDOW` line counts the picks of all three.
 

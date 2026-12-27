@@ -150,13 +150,13 @@ public:
 	// that isn't on the map knows no better: true
 	bool IsReached(const IFighterTask* task, const springai::AIFloat3& pos) const;
 	// The group gets there, and before a matching enemy. Of a group that isn't on the map: any spot
-	bool IsOurs(const IFighterTask* task, const springai::AIFloat3& pos) const {
-		return !IsTheirs(task, pos) && IsReached(task, pos);
+	bool IsOurs(const IFighterTask* task, const springai::AIFloat3& pos, float slack = 0.f) const {
+		return !IsTheirs(task, pos, slack) && IsReached(task, pos);
 	}
-	// The enemy matches the group there before it arrives (false where the group doesn't get to: IsReached)
-	bool IsTheirs(const IFighterTask* task, const springai::AIFloat3& pos) const {
+	// The enemy matches the group there before it arrives, by more than slack seconds if that is above 0 (false where the group doesn't get to: IsReached)
+	bool IsTheirs(const IFighterTask* task, const springai::AIFloat3& pos, float slack = 0.f) const {
 		const float lead = GetLead(task, pos);
-		return (lead != NO_LEAD) && (lead <= 0.f);
+		return (lead != NO_LEAD) && (lead <= -slack);
 	}
 	std::shared_ptr<const std::vector<float>> GetRouteCost(const IFighterTask* task) const;
 
