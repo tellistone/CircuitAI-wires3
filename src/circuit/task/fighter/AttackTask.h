@@ -9,7 +9,6 @@
 #define SRC_CIRCUIT_TASK_FIGHTER_ATTACKTASK_H_
 
 #include "task/fighter/SquadTask.h"
-#include "module/ArrivalMap.h"
 #include "module/AttackBalance.h"
 #include "unit/CoreUnit.h"
 
@@ -22,6 +21,7 @@ namespace circuit {
 class CMilitaryManager;
 enum class AttackRoute: int;  // module/MilitaryManager.h
 class CAllyCover;
+class CArrivalMap;
 
 // Why a commander attack ended (CAttackTask::EndComm, CBuilderManager::OnCommAttackEnd logs it by name)
 // SET_PIECE: its set piece released it (quota.set_piece)

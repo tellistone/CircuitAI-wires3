@@ -2570,10 +2570,10 @@ bool CAttackTask::FindTarget()
 	// quota.attack_window: arrival breaks the tie between similarly near targets, by how long we'd have there from our
 	// arrival until enemies that match us can fire. The same targets as the force balance judges: not in contact, nor by our
 	// base core, nor in a committed fight
-	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
+	const arrival::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* arrivalMap = (windowCfg.isOn && isBalanceOn && !candidates.empty()) ? GetArrivalMap() : nullptr;
 	if (arrivalMap != nullptr) {
-		GetBalance()->NoteWindowPick(arrival::RankByWindow(candidates, windowCfg.fullSec, windowCfg.weight, isBefore,
+		GetBalance()->NoteWindowPick(arrival::RankByWindow(candidates, windowCfg, isBefore,
 				[this](const SCandidate& c) { return !c.isContact && !c.isZone && !IsInBaseCore(c.rangePos); },
 				[&](const SCandidate& c) {
 			const bool isHeld = (c.enemy->GetId() == heldTargetId);

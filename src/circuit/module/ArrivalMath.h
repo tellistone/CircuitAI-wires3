@@ -61,6 +61,13 @@ inline float FindMatch(const std::vector<SEvent>& events, float enemy, float our
 	}
 }
 
+struct SWindowConfig {  // quota.attack_window
+	bool isOn = false;
+	float delay = 2.f;  // seconds an enemy takes to react, on top of its walk
+	float fullSec = 8.f;  // a window this long is as good as any
+	float weight = 0.8f;  // a target with no window ranks this share of its distance farther
+};
+
 // How much farther a target ranks by its window: 1 from fullSec on, up to 1 + weight with none
 inline float GetWindowFactor(float window, float fullSec, float weight)
 {
@@ -85,10 +92,10 @@ constexpr int MAX_JUDGED = 32;
 // for it), and by that its push. Past the first MAX_JUDGED: as one with no window, so it never gains on those worked out.
 // The pushes are measured from the smallest, so when all judged get the same, those not judged don't gain either
 template<typename T, typename B, typename J, typename W>
-SRanking RankByWindow(std::vector<T>& items, float fullSec, float weight, B&& isBefore, J&& isJudged, W&& getWindow)
+SRanking RankByWindow(std::vector<T>& items, const SWindowConfig& cfg, B&& isBefore, J&& isJudged, W&& getWindow)
 {
 	SRanking r;
-	float minWindow = fullSec, maxWindow = 0.f;
+	float minWindow = cfg.fullSec, maxWindow = 0.f;
 	float leastPush = NEVER;
 	for (T& item : items) {
 		if (!isJudged(item)) {
@@ -99,11 +106,11 @@ SRanking RankByWindow(std::vector<T>& items, float fullSec, float weight, B&& is
 			item.window = std::max(getWindow(item), 0.f);
 			++r.judged;
 			r.none += (item.window <= 0.f) ? 1 : 0;
-			r.shorts += ((item.window > 0.f) && (item.window < fullSec)) ? 1 : 0;
+			r.shorts += ((item.window > 0.f) && (item.window < cfg.fullSec)) ? 1 : 0;
 			minWindow = std::min(minWindow, item.window);
-			maxWindow = std::max(maxWindow, std::min(item.window, fullSec));
+			maxWindow = std::max(maxWindow, std::min(item.window, cfg.fullSec));
 		}
-		item.push = GetWindowFactor(item.window, fullSec, weight);
+		item.push = GetWindowFactor(item.window, cfg.fullSec, cfg.weight);
 		leastPush = std::min(leastPush, item.push);
 	}
 	if (r.judged == 0) {

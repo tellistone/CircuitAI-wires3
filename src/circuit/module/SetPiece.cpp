@@ -770,13 +770,13 @@ void CSetPiece::RankPicks(std::vector<SPick>& picks, const std::vector<SJoiner>&
 	// quota.attack_window: arrival breaks the tie between targets worth as much, as in an attack group's pick: what one
 	// is worth falls by up to weight as the wave's time there falls short of full_sec. None is dropped for it
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
+	const arrival::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* map = (windowCfg.isOn && (picks.size() > 1))
 			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
 	if (map == nullptr) {
 		return;
 	}
-	militaryMgr->GetAttackBalance()->NoteWindowPick(arrival::RankByWindow(picks, windowCfg.fullSec, windowCfg.weight, isBefore,
+	militaryMgr->GetAttackBalance()->NoteWindowPick(arrival::RankByWindow(picks, windowCfg, isBefore,
 			[](const SPick&) { return true; }, [&](const SPick& p) { return GetWindow(*map, p, ours); }),
 			CAttackBalance::WindowUser::SET_PIECE);
 }

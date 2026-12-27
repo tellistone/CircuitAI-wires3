@@ -45,12 +45,6 @@ public:
 		float look = 10.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 	};
-	struct SWindowConfig {
-		bool isOn = false;
-		float delay = 2.f;  // seconds an enemy takes to react, on top of its walk
-		float fullSec = 8.f;  // a window this long is as good as any
-		float weight = 0.8f;  // a target with no window ranks this share of its distance farther
-	};
 	using SReach = CAttackBalance::SReach;
 	using SForce = CAttackBalance::SForce;
 
@@ -145,6 +139,8 @@ private:
 		float speed;  // its members' average
 	};
 	void MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch);
+	// The allies that reach pos from where they stand, but for own
+	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
 	const SGroup* FindGroup(const IFighterTask* task) const;
 	// The route length from the group's spot at the snapshot to pos: its node's, or the nearest reached one's beside it
 	static float GetLengthAt(const SGroup& g, const springai::AIFloat3& pos);

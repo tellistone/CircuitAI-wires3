@@ -401,7 +401,7 @@ void CAttackBalance::Log()
 	}
 	circuit->DLOG("BALANCE fights last 60 s by E/A at engage (lost and killed in the 20 s after, by unit): %s",
 			bandText.c_str());
-	const CArrivalMap::SWindowConfig& windowCfg = circuit->GetMilitaryManager()->GetWindowCfg();
+	const arrival::SWindowConfig& windowCfg = circuit->GetMilitaryManager()->GetWindowCfg();
 	std::string windowText;
 	static const char* const windowNames[] = {"none", "under 5 s", "5 s+", "never matched", "not known"};
 	for (int i = 0; i < 5; ++i) {

@@ -144,7 +144,7 @@ static void TestWindow()
 		const int before = plain.front().id;
 		std::stable_sort(plain.begin(), plain.end(), isBefore);
 		int calls = 0;
-		const arrival::SRanking note = arrival::RankByWindow(items, 8.f, 0.8f, isBefore,
+		const arrival::SRanking note = arrival::RankByWindow(items, arrival::SWindowConfig(), isBefore,
 				[](const SItem& a) { return a.isJudged; }, [&calls](const SItem& a) { ++calls; return a.real; });
 		bool isSame = (calls == std::min(judged, arrival::MAX_JUDGED)) && (note.judged == calls)
 				&& (note.isChanged == (plain.front().id != before));

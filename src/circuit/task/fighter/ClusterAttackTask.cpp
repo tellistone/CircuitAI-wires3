@@ -613,7 +613,7 @@ float CClusterAttackTask::SPickTarget::GetScore() const
 void CClusterAttackTask::RankByWindow(std::vector<SPickTarget>& found, int frame)
 {
 	CMilitaryManager* militaryMgr = GetMilitaryMgr();
-	const CArrivalMap::SWindowConfig& cfg = militaryMgr->GetWindowCfg();
+	const arrival::SWindowConfig& cfg = militaryMgr->GetWindowCfg();
 	const CArrivalMap* map = (cfg.isOn && IsBalanceOn() && (found.size() > 1)) ? GetArrivalMap() : nullptr;
 	if (map == nullptr) {
 		return;
@@ -625,7 +625,7 @@ void CClusterAttackTask::RankByWindow(std::vector<SPickTarget>& found, int frame
 	militaryMgr->GetClusterPlanner()->FillOwn(units, *map, own);
 	auto isBefore = [](const SPickTarget& a, const SPickTarget& b) { return a.GetScore() > b.GetScore(); };
 	std::stable_sort(found.begin(), found.end(), isBefore);
-	GetBalance()->NoteWindowPick(arrival::RankByWindow(found, cfg.fullSec, cfg.weight, isBefore,
+	GetBalance()->NoteWindowPick(arrival::RankByWindow(found, cfg, isBefore,
 			[this](const SPickTarget& t) { return !IsInBaseCore(t.enemy->GetPos()); },
 			[&](const SPickTarget& t) {
 		const AIFloat3 F = GetFirePos(t.enemy->GetPos(), frame);

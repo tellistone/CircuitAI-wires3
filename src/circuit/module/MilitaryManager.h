@@ -8,7 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_MILITARYMANAGER_H_
 #define SRC_CIRCUIT_MODULE_MILITARYMANAGER_H_
 
-#include "module/ArrivalMap.h"
+#include "module/ArrivalMath.h"
 #include "module/SpotScorer.h"
 #include "module/TurretPicker.h"
 #include "module/UnitModule.h"
@@ -643,7 +643,7 @@ public:
 	// quota.strategy: objectives for ground attack groups with nothing within its cap (CStrategy)
 	CStrategy* GetStrategy() const { return strategy.get(); }
 	// quota.attack_window: a target ranks farther the sooner a matching enemy joins the fight there
-	const CArrivalMap::SWindowConfig& GetWindowCfg() const { return windowCfg; }
+	const arrival::SWindowConfig& GetWindowCfg() const { return windowCfg; }
 	// quota.fire_band: attack groups' distance from a target by both sides' ranges (IFighterTask::GetFireBand)
 	struct SFireBandCfg {
 		bool isOn = false;
@@ -1138,7 +1138,7 @@ private:
 	std::unique_ptr<CFleeReach> fleeReach;  // quota.flee_reach
 	std::unique_ptr<CSetPiece> setPiece;  // quota.set_piece
 	std::unique_ptr<CStrategy> strategy;  // quota.strategy
-	CArrivalMap::SWindowConfig windowCfg;  // quota.attack_window
+	arrival::SWindowConfig windowCfg;  // quota.attack_window
 	SFireBandCfg fireBandCfg;  // quota.fire_band
 	SFireBandStats fireBandStats;
 	std::unique_ptr<CClusterPlanner> clusterPlanner;  // quota.cluster
