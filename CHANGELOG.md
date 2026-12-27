@@ -31,8 +31,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   fight had.
 
   The other two parts are shipped off. In 40 seeded 1v1 games each against ZKGBAI (Red Comet, 5x), none of the three
-  parts won more than playing without them. That was before a review fixed bugs in all three (and the window then at
-  most doubled a target's distance), so they are worth testing again.
+  parts won more than playing without them, but that was before a review fixed bugs in all three. On the fixed build,
+  each over 100 pairs of such games: with the arrival map's three rules 76 wins against 68 (p = 0.20) and 26% less army
+  metal lost while retreating (95% range 10 to 38%); with `fire_band` 75 against 69 (p = 0.34) and no clear change in
+  losses.
   Since then, about 1,000 such games on the fixed tie-break (weights 0 to 1.4, `full_sec` 2 to 20) showed no clear
   gain: it rarely changes the pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and
   15 and 20 s did worst of the ranges.
