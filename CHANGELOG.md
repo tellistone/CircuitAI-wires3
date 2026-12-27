@@ -43,6 +43,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   as its attack groups do. Needs `quota.arrival_map`. The `RUNNERS` line each minute (debug_log) says how many choices it
   changed. Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x) it won 70 against 56 (p = 0.03).
 
+- **Artillery and anti-heavies use arrival too (behaviour.json `artillery.arrival` and `quota.arrival_map.rear_escape`, new,
+  shipped 0.5 and true, missing = off).** Between firing spots about as near, they walk to the one a matching enemy gets
+  to last: a spot ranks as up to `arrival` of its walk farther, and none is ruled out for it. When they flee and a
+  matching enemy would be first where they run to, they run to another group or defended mex cluster that they get to
+  before one, if there is one nearer than the base. They can't hold a spot alone, so matching is judged by the army there,
+  not by their own power; an anti-heavy leaves out the heavies it hunts. Anti-heavy squads (not `as_artillery`) use the
+  escape only. Needs `quota.arrival_map`. The `REAR` line each minute (debug_log) says how many choices it changed.
+
 - **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
   piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy
   gets to before it only when there is no other, and a set piece's attack groups step back on the side where they have the most

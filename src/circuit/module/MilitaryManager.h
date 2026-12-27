@@ -311,6 +311,10 @@ public:
 	springai::AIFloat3 PickRaidSpot(CCircuitUnit* leader, float safeThreat) {
 		return PickSpot(leader, safeThreat, raiderSpot, IFighterTask::FightType::RAID, raidClaims, raidSpotCount);
 	}
+	// For the REAR log: a firing spot or an escape judged by arrival (CArtilleryTask::PreferLateSpots,
+	// IFighterTask::PreferFirstEscape)
+	void NoteFireSpot(bool isAntiHeavy, bool isChanged) { Note(fireSpotCount[isAntiHeavy], isChanged); }
+	void NoteRearEscape(bool isAntiHeavy, bool isChanged) { Note(rearEscapeCount[isAntiHeavy], isChanged); }
 	// Gave up on this spot (danger at it or no safe route): nobody of that kind picks it for a while
 	void BlockScoutSpot(const springai::AIFloat3& spot, int frames) { BlockSpot(scoutClaims, spot, frames); }
 	void BlockRaidSpot(const springai::AIFloat3& spot, int frames) { BlockSpot(raidClaims, spot, frames); }
@@ -351,6 +355,7 @@ public:
 		float followDist;  // with a group, stand this far behind its leader (towards base)
 		float fleeMargin;  // flee when an armed mobile enemy is within its range + this; < 0 = off
 		bool isNoScout;  // nothing to shoot or walk to: join the nearest group instead of scouting enemy mexes
+		float arrival;  // a firing spot a matching enemy gets to long before the unit ranks this x its walk farther; 0 = off
 		bool isShieldTargets;  // armed mobile enemies with a shield (Thug, Felon, Funnelweb) are targets too, in LOS only
 	};
 	const SArtilleryCfg& GetArtilleryCfg() const { return artillery; }
@@ -971,6 +976,10 @@ private:
 		int picks = 0;
 		int changes = 0;
 	};
+	static void Note(SArrivalCount& count, bool isChanged) {
+		++count.picks;
+		count.changes += isChanged ? 1 : 0;
+	}
 	// quota.scout_spot / raider_spot: spot scoring
 	struct SSpotCfg {
 		float enemy;      // weight: closeness to enemy
@@ -1127,6 +1136,7 @@ private:
 	int raidRouteCuts = 0;  // AddRaidRouteCut since the last log
 	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
 	SArrivalCount raidSpotCount, scoutSpotCount, refugeCount;
+	SArrivalCount fireSpotCount[2], rearEscapeCount[2];  // [isAntiHeavy]
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold

@@ -590,7 +590,9 @@ void CAntiHeavyTask::FleeFrom(const AIFloat3& dangerPos)
 		FallbackBasePos(true);
 		return;
 	}
-	QueryPath(leader, *goal, FALLBACK_PATH_RANGE, true, [this](const CQueryPathSingle* query) { ApplyFleePath(query); });
+	const AIFloat3 run = (State::DISENGAGE == state) ? position : AIFloat3(-RgtVector);
+	QueryPath(leader, PreferFirstEscape(leader, dangerPos, *goal, fleeSpots, run), FALLBACK_PATH_RANGE, true,
+			[this](const CQueryPathSingle* query) { ApplyFleePath(query); });
 }
 
 void CAntiHeavyTask::ApplyFleePath(const CQueryPathSingle* query)

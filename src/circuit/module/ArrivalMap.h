@@ -39,6 +39,9 @@ class IFighterTask;
  *   there first; else theirs (GetSide). Target routes pay for walking theirs (GetRouteCost), escapes and waiting spots
  *   keep off it. A runner's is worked out in the same way, by the enemies' threat on the raid view; it helps no one else
  *   by its route (allies has it where it stands). Its mex picks and escapes read it (CMilitaryManager).
+ * - Artillery and anti-heavy tasks are runners too, but on the plain view and with no power of their own: they can't hold a
+ *   spot alone, so what counts is the army's there. Their firing spots and escapes read the lead (CArtilleryTask,
+ *   IFighterTask::PreferFirstEscape).
  */
 class CArrivalMap {
 public:
@@ -47,8 +50,10 @@ public:
 		float look = 10.f;  // seconds after our arrival at a spot: enemies that come later aren't looked for
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 		bool isRaidEscape = false;  // raid groups flee to a friend a matching enemy gets to first only if there is no other
+		bool isRearEscape = false;  // artillery and anti-heavies flee to one they get to before a matching enemy, if there is one
 		bool isRaiders = false;  // raid groups are on the map (their escapes or their spots read it)
 		bool isScouts = false;  // scouts are
+		bool isArty = false;  // artillery is, and anti-heavies with its behaviour
 	};
 	using SReach = CAttackBalance::SReach;
 	using SForce = CAttackBalance::SForce;
@@ -74,6 +79,7 @@ public:
 		std::set<const IFighterTask*> tasks;
 		std::set<ICoreUnit::Id> units;
 		bool isAmph = false;  // as SGroup's
+		bool isNoArty = false;  // nor any of our artillery's (SAlly::isArty): it covers no other artillery
 	};
 	struct SGroup {
 		const IFighterTask* task;  // only compared: it may be gone
@@ -86,8 +92,10 @@ public:
 		bool isCounted;  // for the other groups (not one that is fleeing or outnumbered)
 		std::shared_ptr<const std::vector<float>> threat;  // per node, the price of its route
 		float wall;  // threat it doesn't walk through; < 0: none
-		bool isRunner = false;  // a raid group or a scout
+		bool isRunner = false;  // a raid group, a scout, artillery or an anti-heavy
+		bool isRaidView = false;  // the enemies' threat to it is the raid view's
 		SOwn own;  // a runner's units, which are among the allies too
+		std::set<ICoreUnit::Id> leftOut;  // enemies not counted: an anti-heavy's quarries
 		std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached
 		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there
 		std::shared_ptr<const std::vector<float>> cost;  // per path square; nullptr: none
@@ -97,6 +105,7 @@ public:
 		springai::AIFloat3 pos;
 		float power;
 		SReach reach;
+		bool isArty;  // artillery, or an anti-heavy with its behaviour
 	};
 
 	int frame;  // of the snapshot
@@ -142,6 +151,11 @@ public:
 	// The lead at pos for task; NO_LEAD: it doesn't get there, or isn't on the map
 	static constexpr float NO_LEAD = -std::numeric_limits<float>::max();
 	float GetLead(const IFighterTask* task, const springai::AIFloat3& pos) const;
+	// How late task is at pos, for ranking spots: 0 when it is there look seconds before a matching enemy, 1 when that long
+	// after, in between by the lead. Half: level, or NO_LEAD
+	float GetLateness(const IFighterTask* task, const springai::AIFloat3& pos) const;
+	// Its walk from where it stands now (from) to pos: the straight distance and its route's detour, if one is known
+	float GetWalk(const IFighterTask* task, const springai::AIFloat3& from, const springai::AIFloat3& pos) const;
 	std::shared_ptr<const std::vector<float>> GetRouteCost(const IFighterTask* task) const;
 
 private:

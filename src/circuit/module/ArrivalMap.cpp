@@ -167,9 +167,9 @@ void CArrivalMap::FillLeads(size_t first)
 			}
 			for (const SEnemy& e : enemies) {
 				const float range = e.reach.GetAt(isWater != 0, g.isAmph);
-				if (range > 0.f) {
+				if ((range > 0.f) && (g.leftOut.find(e.id) == g.leftOut.end())) {
 					SPart& p = parts[isWater][e.blob];
-					const float power = g.isRunner ? e.power * e.raidMod : e.power;
+					const float power = g.isRaidView ? e.power * e.raidMod : e.power;
 					p.power += power;
 					p.range += power * (range - p.range) / std::max(p.power, 1e-6f);
 				}
@@ -348,7 +348,7 @@ float CArrivalMap::GetAlliesAt(const AIFloat3& pos, bool isWater, bool isAmph, c
 	float power = 0.f;
 	for (const SAlly& a : allies) {
 		if ((a.pos.SqDistance2D(pos) < SQUARE(a.reach.GetAt(isWater, isAmph)))
-			&& ((own == nullptr) || (own->units.find(a.id) == own->units.end())))
+			&& ((own == nullptr) || ((own->units.find(a.id) == own->units.end()) && !(own->isNoArty && a.isArty))))
 		{
 			power += a.power;
 		}
@@ -361,6 +361,20 @@ float CArrivalMap::GetLead(const IFighterTask* task, const AIFloat3& pos) const
 	const SGroup* g = FindGroup(task);
 	const int node = (g != nullptr) ? g->ground->grid->FindNode(pos) : -1;
 	return ((node >= 0) && !g->lead.empty()) ? g->lead[node] : NO_LEAD;
+}
+
+float CArrivalMap::GetLateness(const IFighterTask* task, const AIFloat3& pos) const
+{
+	const float lead = GetLead(task, pos);
+	return (lead == NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / cfg.look, 0.f, 1.f);
+}
+
+float CArrivalMap::GetWalk(const IFighterTask* task, const AIFloat3& from, const AIFloat3& pos) const
+{
+	const SGroup* g = FindGroup(task);
+	const float length = (g != nullptr) ? GetLengthAt(*g, pos) : NO_LENGTH;
+	const float dist = from.distance2D(pos);
+	return (length == NO_LENGTH) ? dist : arrival::GetRouteLength(dist, length, g->pos.distance2D(pos));
 }
 
 CArrivalMap::Side CArrivalMap::GetSide(const IFighterTask* task, const AIFloat3& pos, float slack) const

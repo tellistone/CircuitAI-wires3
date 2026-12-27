@@ -592,6 +592,11 @@ public:  // flee helpers, also used by the commander flee (CBuilderManager::Upda
 	// Flee: the nearest spot further from the danger than pos is, else the one furthest from it; nullptr if none
 	static const springai::AIFloat3* PickFleeSpot(const springai::AIFloat3& pos, const springai::AIFloat3& dangerPos,
 			const F3Vec& spots);
+	// quota.arrival_map.rear_escape: where unit (artillery, an anti-heavy squad's leader) flees to. goal (PickFleeSpot's), or
+	// if a matching enemy gets there first, the nearest of friends further from the danger and nearer than our base that it
+	// gets to before one; goal if there is none. run: where it runs to now, if it does: kept till the enemy is 2 s ahead
+	springai::AIFloat3 PreferFirstEscape(CCircuitUnit* unit, const springai::AIFloat3& dangerPos,
+			const springai::AIFloat3& goal, const F3Vec& friends, const springai::AIFloat3& run) const;
 
 	void MarkStrengthStale() const { strengthFrame = STALE_FRAME; }  // a unit's health changed: GetUnitStrengths reads again
 
