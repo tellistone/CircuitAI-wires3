@@ -37,6 +37,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
   so on), units that die retreating by what they did before, and how much of it died outnumbered or to turrets.
 
+- **Scorchers retreat at 50% health and drive straight home (behaviour.json `vehraid`).** `retreat` is 0.5 (was 0.1) and
+  the `ret_fight` attribute is gone, so they no longer stop to fight on the way. At 10% most died before they were
+  repaired: 6% of their retreats on Comet Catcher Redux ended in a repair.
+
 - **The enemy line caller goes before the short choke caller (behaviour.json `turret.enemy_line_first`, new; shipped
   true, default false).** A constructor in reach of a short choke of our line never got to the enemy line, and with both
   reaches at 2000 one nearly always was. Now an open enemy line choke comes first: one no ground defence holds, and

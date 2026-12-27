@@ -1335,8 +1335,8 @@
 	"vehraid": {
 		// threat 4.13 at full health (raw, before pwr_mod/thr_mod)
 		"role": ["raider"],
-		"attribute": ["melee", "ret_fight"],
-		"retreat": 0.1,
+		"attribute": ["melee"],
+		"retreat": 0.5,
 		"pwr_mod": 1.0,
 		"thr_mod": 0.8,
 		"batch_curve": [[24, 2], [120, 14]]  // income < 24: one at a time; 60+: batches of 10
