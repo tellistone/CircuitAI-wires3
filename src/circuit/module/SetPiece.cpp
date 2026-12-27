@@ -6,6 +6,8 @@
  */
 
 #include "module/SetPiece.h"
+#include "module/AttackBalance.h"
+#include "module/Strategy.h"
 #include "module/BuilderManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
@@ -51,6 +53,7 @@ static constexpr float SHARE = 0.5f;  // the same target as a cooldown (or a tra
                                       // T; this share of the start's threat killed clears it
 static constexpr float BACK_CLEAR = 250.f;  // a step back's point: its front this far past every member's range (an
                                             // idle enemy on manoeuvre chases to its range + 200)
+static constexpr float LEAD_GAIN = 2.f;  // a point off the straight line: this many seconds more ahead of a matching enemy
 static constexpr float TURRET_MARGIN = 200.f;  // points out of the outside turrets' range + this ...
 static constexpr float TURRET_REACH = 2000.f;  // ... those within this past the target's reach
 static constexpr int CHAT_LEN = 127;  // the engine cuts a chat message there (ChatMessage's MAX_MSG_SIZE)
@@ -741,9 +744,10 @@ void CSetPiece::Scan(int frame)
 	// the most dangerous first
 	std::vector<SPick> picks;
 	AddTargets(true, ours, frame, picks);
-	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
-		return a.shape.danger > b.shape.danger;
-	});
+	auto isMoreDangerous = [](const SPick& a, const SPick& b) {
+		return a.shape.danger * b.push > b.shape.danger * a.push;
+	};
+	RankPicks(picks, ours, isMoreDangerous);
 	// Then away (none while quota.raid_defence is on: our raiders defend, and a rush on our ground comes first), the
 	// most valuable first (among equals, the most dangerous)
 	if (tryFirst(picks) || circuit->GetMilitaryManager()->GetRaidDefence()->IsOn()) {
@@ -751,10 +755,102 @@ void CSetPiece::Scan(int frame)
 	}
 	picks.clear();
 	AddTargets(false, ours, frame, picks);
-	std::sort(picks.begin(), picks.end(), [](const SPick& a, const SPick& b) {
-		return (a.shape.value != b.shape.value) ? (a.shape.value > b.shape.value) : (a.shape.danger > b.shape.danger);
+	RankPicks(picks, ours, [&isMoreDangerous](const SPick& a, const SPick& b) {
+		const float va = a.shape.value * b.push;
+		const float vb = b.shape.value * a.push;
+		return (va != vb) ? (va > vb) : isMoreDangerous(a, b);
 	});
 	tryFirst(picks);
+}
+
+template<typename F>
+void CSetPiece::RankPicks(std::vector<SPick>& picks, const std::vector<SJoiner>& ours, F&& isBefore) const
+{
+	std::sort(picks.begin(), picks.end(), isBefore);
+	// quota.attack_window: arrival breaks the tie between targets worth as much, as in an attack group's pick: what one
+	// is worth falls by up to weight as the wave's time there falls short of full_sec. None is dropped for it
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
+	const CArrivalMap* map = (windowCfg.isOn && militaryMgr->GetArrivalCfg().isOn && (picks.size() > 1))
+			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
+	if (map == nullptr) {
+		return;
+	}
+	std::vector<float> windows, pushes;
+	CAttackBalance::SWindowPick note;
+	float least = windowCfg.fullSec, most = 0.f;
+	for (const SPick& p : picks) {
+		const float window = GetWindow(*map, p, ours);
+		windows.push_back(window);
+		++note.judged;
+		note.none += (window <= 0.f) ? 1 : 0;
+		note.shorts += ((window > 0.f) && (window < windowCfg.fullSec)) ? 1 : 0;
+		least = std::min(least, window);
+		most = std::max(most, std::min(window, windowCfg.fullSec));
+	}
+	arrival::SetPushes(windows, windowCfg.fullSec, windowCfg.weight, pushes);
+	std::vector<size_t> order(picks.size());
+	std::iota(order.begin(), order.end(), 0);
+	for (size_t i = 0; i < picks.size(); ++i) {
+		picks[i].push = pushes[i];
+	}
+	const size_t first = *std::min_element(order.begin(), order.end(), [&](size_t a, size_t b) {
+		return isBefore(picks[a], picks[b]);
+	});
+	note.isAlike = most - least < 1.f;
+	note.isChanged = first != 0;
+	note.before = windows[0];
+	note.after = windows[first];
+	militaryMgr->GetAttackBalance()->NoteWindowPick(note, CAttackBalance::WindowUser::SET_PIECE);
+	if (!windowCfg.isLogOnly) {
+		std::sort(picks.begin(), picks.end(), isBefore);
+	}
+}
+
+float CSetPiece::GetWindow(const CArrivalMap& map, const SPick& pick, const std::vector<SJoiner>& ours) const
+{
+	const SShape& s = pick.shape;
+	if (!utils::is_valid(s.centre)) {
+		return 0.f;
+	}
+	// The wave as it would start: the nearest in reach (by walk) till they pass the start ratio, there when the last is
+	const bool isRush = IsRush(s);
+	std::vector<std::pair<float, const SJoiner*>> byWalk;
+	for (const SJoiner& o : ours) {
+		if ((isRush || !o.isSolo) && IsInReach(s, o.pos, o.isComm)) {
+			const float speed = (o.task != nullptr) ? GetPace(o.task) : std::max(o.lead->GetCircuitDef()->GetSpeed(), 1.f);
+			byWalk.emplace_back(GetContactSec(s, o.lead, o.pos, speed), &o);
+		}
+	}
+	std::stable_sort(byWalk.begin(), byWalk.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	const float enough = GetStartRatio(s) * s.danger;
+	const CThreatMap* threatMap = circuit->GetThreatMap();
+	SPower p;
+	float sec = 0.f;
+	CArrivalMap::SOwn own;
+	for (const auto& n : byWalk) {
+		const SJoiner& o = *n.second;
+		p.Add(o.base, o.count);
+		sec = n.first;
+		own.units.insert(o.lead->GetId());
+		if (o.task != nullptr) {
+			own.tasks.insert(o.task);
+			for (const CCircuitUnit* unit : o.task->GetAssignees()) {
+				own.units.insert(unit->GetId());
+			}
+		}
+		if (p.Get(threatMap) > enough) {
+			break;
+		}
+	}
+	// Its turrets are there from the start; its mobile members come from where they are, as the enemies around it
+	float statics = 0.f;
+	for (const auto& kv : pick.list) {
+		statics += kv.second.isTurret ? kv.second.threat : 0.f;
+	}
+	// Both sides without the count bonus, as the map's
+	return map.GetWindowAt(s.centre, threatMap->IsWaterAt(s.centre), sec, p.base, statics, threatMap->GetDefenceCoverAt(s.centre),
+			circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(CAttackBalance::Line::PICK), own).window;
 }
 
 void CSetPiece::PruneCaches(int frame)
@@ -777,7 +873,7 @@ std::vector<CSetPiece::SJoiner> CSetPiece::GetOurs(int frame) const
 	std::vector<SJoiner> ours;
 	ForEachJoiner(frame, [&ours, frame](ISquadTask* task, CCircuitUnit* lead, CScoutTask* scout) {
 		if ((task == nullptr) || (task->GetFightType() != IFighterTask::FightType::AH)) {
-			ours.push_back({lead->GetPos(frame), GetJoinerBase(task, lead, scout),
+			ours.push_back({task, lead, lead->GetPos(frame), GetJoinerBase(task, lead, scout),
 					(task != nullptr) ? task->GetAssignees().size() : 1, (task == nullptr) && (scout == nullptr),
 					IsSoloHunter(task)});
 		}
@@ -1174,6 +1270,14 @@ AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, floa
 	const float dx = (from.x - shape.centre.x) / fromDist;
 	const float dz = (from.z - shape.centre.z) / fromDist;
 	const bool isComm = IsCommAttack(task);
+	// quota.arrival_map.retreat, stepping back (isWide): of these, the one where it is there longest before a matching
+	// enemy (or the least time after), if by LEAD_GAIN over the ones before it. The ring's shifts are short and many: a
+	// turned point would be a longer walk than the shift. A group that isn't on the map: the first
+	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CArrivalMap* map = (isWide && militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
+			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
+	AIFloat3 best = -RgtVector;
+	float bestLead = 0.f;
 	for (size_t i = 0; i < (isWide ? 5u : 3u); ++i) {
 		const float cs = cosf(ANGLES[i]);
 		const float sn = sinf(ANGLES[i]);
@@ -1182,10 +1286,14 @@ AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, floa
 		if (!IsInMemberReach(shape, p, CONTACT_SLACK + radius) && IsSafePoint(task, p)
 			&& (!isComm || (shape.GetEdgeDist(p) <= cfg.commReach)))
 		{
-			return p;
+			const float lead = (map != nullptr) ? map->GetLead(task, p) : CArrivalMap::NO_LEAD;
+			if (!utils::is_valid(best) || (lead > bestLead + LEAD_GAIN)) {
+				best = p;
+				bestLead = lead;
+			}
 		}
 	}
-	return -RgtVector;
+	return best;
 }
 
 const CTravelMap* CSetPiece::GetMap(const AIFloat3& centre, const CCircuitUnit* lead, bool isNear) const

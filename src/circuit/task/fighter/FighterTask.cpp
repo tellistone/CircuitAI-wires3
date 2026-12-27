@@ -2010,10 +2010,11 @@ float IFighterTask::GetTaskThreatAt(CCircuitUnit* unit, const AIFloat3& pos) con
 	return IsSquadThreat() ? threatMap->GetSquadThreatAt(unit, pos) : threatMap->GetThreatAt(unit, pos);
 }
 
-float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
+float IFighterTask::GetIgnoredThreatAt(CCircuitUnit* unit, const AIFloat3& pos, bool isTargetPick) const
 {
-	return manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence()->GetRiotFreeThreatAt(unit, pos)
-			+ GetOwnThreatAt(unit, pos);
+	const CRaidDefence* raidDefence = manager->GetCircuit()->GetMilitaryManager()->GetRaidDefence();
+	const bool isTaken = isTargetPick && (target != nullptr) && raidDefence->IsFreeEnemy(target->GetId());
+	return raidDefence->GetRiotFreeThreatAt(unit, pos) + (isTaken ? 0.f : GetOwnThreatAt(unit, pos));
 }
 
 bool IFighterTask::IsMeleeUnit(CCircuitUnit* unit) const

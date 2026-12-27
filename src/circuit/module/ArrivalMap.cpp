@@ -23,6 +23,11 @@ static constexpr float NO_LENGTH = CStrategyGrid::NO_LENGTH;
 static constexpr float COST_FULL_SEC = 10.f;
 static constexpr float NEAR_NODE = 192.f;  // a spot whose own node wasn't reached takes one this near
 
+float CArrivalMap::SReach::At(bool isWater, bool isAmph) const
+{
+	return CAttackBalance::GetRangeAt(land, water, isWater, isAmph);
+}
+
 CArrivalMap::CArrivalMap(const SConfig& cfg, float delay, float line)
 		: cfg(cfg)
 		, delay(delay)
@@ -80,15 +85,27 @@ void CArrivalMap::Build(int squareCount)
 		for (const SGroup& g : groups) {
 			groupNodes.push_back(&getNodes(grid, g.grid.get()));
 		}
-		const auto cit = cover.find(grid);
+		std::vector<const SGroup*> onGrid;
+		for (const SGroup& g : groups) {
+			if (g.grid.get() == grid) {
+				onGrid.push_back(&g);
+			}
+		}
+		const bool isAmph = onGrid.front()->isAmph;  // one movement type: they all are, or none is
+		const auto git = grounds.find(grid);
 		for (int n = 0; n < grid->GetNodeCount(); ++n) {
+			if (std::none_of(onGrid.begin(), onGrid.end(), [n](const SGroup* g) { return g->lengths[n] != NO_LENGTH; })) {
+				continue;  // none of them gets here
+			}
 			const AIFloat3& pos = grid->GetNode(n).pos;
+			const bool isWater = (git != grounds.end()) && (git->second.isWater[n] != 0);
 			steps.clear();
 			for (size_t b = 0; b < blobs.size(); ++b) {
 				const int node = (*blobNodes[b])[n];
 				const float length = (node < 0) ? NO_LENGTH : blobLengths[b][node];
-				if (length != NO_LENGTH) {
-					steps.push_back({arrival::GetFireTime(blobs[b].pos.distance2D(pos), length, blobs[b].range, blobs[b].speed, delay),
+				const float range = blobs[b].reach.At(isWater, isAmph);
+				if ((length != NO_LENGTH) && (range > 0.f)) {
+					steps.push_back({arrival::GetFireTime(blobs[b].pos.distance2D(pos), length, range, blobs[b].speed, delay),
 							blobs[b].power, 0.f, -1});
 				}
 			}
@@ -103,10 +120,12 @@ void CArrivalMap::Build(int squareCount)
 				}
 			}
 			std::sort(steps.begin(), steps.end(), [](const SStep& a, const SStep& b) { return a.t < b.t; });
-			float allied = (cit != cover.end()) ? cit->second[n] : 0.f;
-			for (const SAlly& a : allies) {  // where they stand, as in GetWindow
-				if (isEnemy && (a.pos.SqDistance2D(pos) <= SQUARE(a.range))) {
-					allied += a.power;
+			float allied = (git != grounds.end()) ? git->second.cover[n] : 0.f;
+			if (isEnemy) {
+				for (const SAlly& a : allies) {  // where they stand, as in GetWindow
+					if (a.pos.SqDistance2D(pos) < SQUARE(a.reach.At(isWater, isAmph))) {
+						allied += a.power;
+					}
 				}
 			}
 			const float covered = CAttackBalance::ALLY_SHARE * allied;
@@ -211,16 +230,26 @@ float CArrivalMap::GetLengthAt(const SGroup& g, const AIFloat3& pos)
 	return best;
 }
 
-CArrivalMap::SWindow CArrivalMap::GetWindow(const IFighterTask* task, const AIFloat3& pos, const AIFloat3& F, float power,
-		float enemy0, float cover0, float line) const
+CArrivalMap::SWindow CArrivalMap::GetWindow(const IFighterTask* task, const AIFloat3& pos, const AIFloat3& F, bool isWater,
+		float power, float enemy0, float cover0, float line) const
 {
-	SWindow w;
 	const SGroup* own = FindGroup(task);
 	const float length = (own != nullptr) ? GetLengthAt(*own, F) : NO_LENGTH;
 	if (length == NO_LENGTH) {
-		return w;
+		return SWindow();
 	}
-	w.arrive = arrival::GetRouteLength(pos.distance2D(F), length, own->pos.distance2D(F)) / own->speed;
+	static SOwn self;  // NOTE: micro-opt
+	self.tasks = {task};
+	self.isAmph = own->isAmph;
+	return GetWindowAt(F, isWater, arrival::GetRouteLength(pos.distance2D(F), length, own->pos.distance2D(F)) / own->speed, power,
+			enemy0, cover0, line, self);
+}
+
+CArrivalMap::SWindow CArrivalMap::GetWindowAt(const AIFloat3& F, bool isWater, float arrive, float power, float enemy0,
+		float cover0, float line, const SOwn& own, const std::vector<ICoreUnit::Id>* leftOut) const
+{
+	SWindow w;
+	w.arrive = arrive;
 
 	static std::vector<arrival::SEvent> events;  // NOTE: micro-opt
 	static std::vector<float> detours;
@@ -232,22 +261,26 @@ CArrivalMap::SWindow CArrivalMap::GetWindow(const IFighterTask* task, const AIFl
 	}
 	for (const SEnemy& e : enemies) {
 		const float dist = e.pos.distance2D(F);
-		if ((dist > e.range) && (detours[e.blob] < 0.f)) {
+		const float range = e.reach.At(isWater, own.isAmph);
+		if ((range <= 0.f) || ((dist > range) && (detours[e.blob] < 0.f))
+			|| ((leftOut != nullptr) && (std::find(leftOut->begin(), leftOut->end(), e.id) != leftOut->end())))
+		{
 			continue;
 		}
-		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), e.range, e.speed, delay);
+		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), range, e.speed, delay);
 		if (t <= w.arrive + cfg.look) {
 			events.push_back({t, e.power, 0.f});
 		}
 	}
 	float allied = cover0;
 	for (const SAlly& a : allies) {
-		if (a.pos.SqDistance2D(F) <= SQUARE(a.range)) {
+		if ((a.pos.SqDistance2D(F) < SQUARE(a.reach.At(isWater, own.isAmph))) && (own.units.find(a.id) == own.units.end())) {
 			allied += a.power;
 		}
 	}
 	for (const SGroup& g : groups) {
-		const float l = ((&g == own) || !g.isCounted) ? NO_LENGTH : GetLengthAt(g, F);
+		const bool isOwn = own.tasks.find(g.task) != own.tasks.end();
+		const float l = (isOwn || !g.isCounted) ? NO_LENGTH : GetLengthAt(g, F);
 		if (l != NO_LENGTH) {
 			events.push_back({arrival::GetFireTime(g.pos.distance2D(F), l, g.range, g.speed, 0.f), 0.f,
 					CAttackBalance::ALLY_SHARE * g.power});

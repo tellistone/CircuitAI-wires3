@@ -1279,7 +1279,8 @@ CArrivalMap::SWindow CAttackTask::GetWindow(const CArrivalMap& map, const AIFloa
 {
 	CAttackBalance::SForce force;
 	GetForceAt(F, force);  // the turrets and aircraft that reach F, and our own force
-	return map.GetWindow(this, leader->GetPos(frame), F, force.own, force.statics + force.air, force.cover,
+	return map.GetWindow(this, leader->GetPos(frame), F, manager->GetCircuit()->GetThreatMap()->IsWaterAt(F), force.own,
+			force.statics + force.air, force.cover,
 			GetBalance()->GetLine(isHeld ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK));
 }
 
@@ -2710,7 +2711,7 @@ bool CAttackTask::FindTarget()
 		// take the route (kept if it is our current target, for stickiness). Behind it only by quota.attack_window: left
 		// out of this route, but the next one goes to it if this one fails (windowGoals)
 		const bool isWindowLate = (best != nullptr) && (c.rawKey < best->rawKey) && !isPrev;
-		if (isWindowLate && (c.plainKey >= best->plainKey)) {
+		if (isWindowLate && ((arrivalMap == nullptr) || (c.plainKey >= best->plainKey))) {
 			continue;
 		}
 		// Cell target beyond range (quota.attack_static_cells): its firing cells, one goal each. Only in addition to
@@ -3380,8 +3381,11 @@ void CAttackTask::SetRouteThreat(IPathQuery* query, AttackRoute route, const CAt
 	}
 
 	// quota.arrival_map.route_cost: a target's route pays for ground where a matching enemy gets before us. Not with an
-	// objective: the controller's race already sent us there
-	if ((route == AttackRoute::TARGET) && (partner == nullptr) && !HasObjective()) {
+	// objective: the controller's race already sent us there; nor in a set piece: the map judges this group alone there,
+	// not the wave, and a way round would miss the wave's time (its walks are timed without this cost)
+	if ((route == AttackRoute::TARGET) && (partner == nullptr) && !HasObjective()
+		&& !GetMilitaryMgr()->GetSetPiece()->Has(this))
+	{
 		const CArrivalMap* map = GetArrivalMap();
 		const std::shared_ptr<const FloatVec> cost = (map != nullptr) ? map->GetRouteCost(this) : nullptr;
 		CTerrainManager* terrainMgr = manager->GetCircuit()->GetTerrainManager();

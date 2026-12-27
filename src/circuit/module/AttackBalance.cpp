@@ -365,23 +365,24 @@ void CAttackBalance::CloseFights()
 	}
 }
 
-void CAttackBalance::NoteWindowPick(const SWindowPick& pick)
+void CAttackBalance::NoteWindowPick(const SWindowPick& pick, WindowUser user)
 {
-	++stats.windowPicks;
-	stats.window.judged += pick.judged;
-	stats.window.unknown += pick.unknown;
-	stats.window.none += pick.none;
-	stats.window.shorts += pick.shorts;
-	stats.windowAlike += pick.isAlike ? 1 : 0;
+	SStats::SWindows& w = stats.picks[static_cast<size_t>(user)];
+	++w.picks;
+	w.sum.judged += pick.judged;
+	w.sum.unknown += pick.unknown;
+	w.sum.none += pick.none;
+	w.sum.shorts += pick.shorts;
+	w.alike += pick.isAlike ? 1 : 0;
 	if (!pick.isChanged) {
 		return;
 	}
-	++stats.windowChanged;
+	++w.changed;
 	if ((pick.before >= 0.f) && (pick.after >= 0.f)) {
 		const float full = circuit->GetMilitaryManager()->GetWindowCfg().fullSec;
-		stats.windowBefore += std::min(pick.before, full);
-		stats.windowAfter += std::min(pick.after, full);
-		++stats.windowCompared;
+		w.before += std::min(pick.before, full);
+		w.after += std::min(pick.after, full);
+		++w.compared;
 	}
 }
 
@@ -425,14 +426,20 @@ void CAttackBalance::Log()
 		windowText += utils::string_format("%s%s: %i fights, metal lost %.0f, killed %.0f, %i fled", (i > 0) ? "; " : "",
 				windowNames[i], f.count, f.metalLost, f.metalKilled, f.flees);
 	}
-	circuit->DLOG("WINDOW last 60 s%s: %i picks, %i with every target pushed alike, %i targets judged (%i no known"
-			" route, %i matched on arrival, %i within full_sec, the rest later or never), %i picks changed first place"
-			" (window %.1f to %.1f s) |"
-			" fights by window at engage: %s", !windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "",
-			st.windowPicks, st.windowAlike, st.window.judged, st.window.unknown, st.window.none, st.window.shorts,
-			st.windowChanged,
-			st.windowBefore / std::max(st.windowCompared, 1), st.windowAfter / std::max(st.windowCompared, 1),
-			windowText.c_str());
+	static const char* const userNames[] = {"attack groups", "cluster attacks", "set piece scans"};
+	std::string pickText;
+	for (size_t i = 0; i < static_cast<size_t>(WindowUser::_SIZE_); ++i) {
+		const SStats::SWindows& w = st.picks[i];
+		if ((w.picks == 0) && (i > 0)) {
+			continue;
+		}
+		pickText += utils::string_format("%s%s: %i picks, %i with every target pushed alike, %i targets judged (%i no known"
+				" route, %i matched on arrival, %i within full_sec, the rest later or never), %i picks changed first place"
+				" (window %.1f to %.1f s)", (i > 0) ? "; " : "", userNames[i], w.picks, w.alike, w.sum.judged, w.sum.unknown,
+				w.sum.none, w.sum.shorts, w.changed, w.before / std::max(w.compared, 1), w.after / std::max(w.compared, 1));
+	}
+	circuit->DLOG("WINDOW last 60 s%s: %s | fights by window at engage: %s",
+			!windowCfg.isOn ? " (off)" : windowCfg.isLogOnly ? " (log only)" : "", pickText.c_str(), windowText.c_str());
 	std::vector<SBlocked> blocked;
 	int frames = 0;
 	for (const auto& kv : st.blocked) {

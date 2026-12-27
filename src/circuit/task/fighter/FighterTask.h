@@ -132,7 +132,7 @@ public:
 	float GetFreeThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	// A target pick's GetTaskThreatAt: without the enemies by our factory
 	float GetTargetThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const {
-		return GetTaskThreatExcl(unit, pos, GetFreeThreatAt(unit, pos) + GetIgnoredThreatAt(unit, pos));
+		return GetTaskThreatExcl(unit, pos, GetFreeThreatAt(unit, pos) + GetIgnoredThreatAt(unit, pos, true));
 	}
 	// The same without one enemy's threat there (CThreatMap::GetSquadThreatExcl), never below 0
 	float GetTaskThreatExcl(CCircuitUnit* unit, const springai::AIFloat3& pos, float exclThreat) const;
@@ -445,8 +445,8 @@ protected:
 	virtual float GetEscapeSafeThreat() const { return -1.f; }
 	// Threat at pos left out wherever the task weighs threat (GetTaskThreatAt, target picks): none, but an anchored
 	// riot's enemy raiders (quota.raid_defence.riot_ignore_raiders), and the target's own out of its reach
-	// (GetOwnThreatAt)
-	float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
+	// (GetOwnThreatAt). isTargetPick: taken off next to GetFreeThreatAt's, so not the target's when that has it already
+	float GetIgnoredThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos, bool isTargetPick = false) const;
 	// Closes in on its target as a melee unit does (close spots, no kiting): the melee attribute, or an anchored riot
 	// (quota.raid_defence.riot_melee)
 	bool IsMeleeUnit(CCircuitUnit* unit) const;

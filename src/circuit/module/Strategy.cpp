@@ -97,6 +97,7 @@ struct CStrategy::SCycle {
 		float range;
 		int mobileId;
 		int id;
+		CArrivalMap::SReach reach;  // range by what it is against
 		bool isLeftOut;  // a higher-priority system answers it (below): only the arrival map counts it
 		int blob = -1;  // its blob, in blobs or leftBlobs
 	};
@@ -106,6 +107,8 @@ struct CStrategy::SCycle {
 		float power;
 		float range;
 		bool isGroup;  // in one of our attack groups (the arrival map has the group)
+		int id;
+		CArrivalMap::SReach reach;
 	};
 	std::vector<SAlly> allies;  // allied armed mobiles no controller on our team moves
 	std::vector<SAlly> boardAllies;  // those an allied CircuitAI's controller moves: only the arrival map counts them
@@ -144,6 +147,7 @@ struct CStrategy::SCycle {
 		float seen = 0.f;
 		float speed = 0.f;
 		float range = 0.f;
+		CArrivalMap::SReach reach = {0.f, 0.f};  // range by what it is against, for the arrival map
 		int mobileId;
 		const CStrategyGrid* grid = nullptr;
 		int count = 0;
@@ -398,7 +402,11 @@ bool CStrategy::Snapshot(SCycle& c)
 	const bool isAnyMoved = std::any_of(c.groups.begin(), c.groups.end(),
 			[](const SCycle::SGroup& g) { return g.isMoved; });
 	c.isRecruit = isAnyMoved || !commits.empty();
-	const bool isArrival = cfg.arrival.isOn && !c.groups.empty();
+	// The arrival map: for attack groups, and what ranks its targets by it with no route map of its own there: cluster
+	// attacks (any fighter may be in one), and a set piece's wave (raid groups alone may make one)
+	const bool isArrival = cfg.arrival.isOn && (!c.groups.empty()
+			|| !militaryMgr->GetTasks(IFighterTask::FightType::CLUSTER).empty()
+			|| (militaryMgr->GetSetPiece()->IsLive() && !militaryMgr->GetTasks(IFighterTask::FightType::RAID).empty()));
 	if (!c.isRecruit && !isArrival) {
 		return false;  // nothing to move: the rest of the snapshot isn't needed
 	}
@@ -477,7 +485,8 @@ bool CStrategy::Snapshot(SCycle& c)
 			float rangeLand, rangeWater;
 			CAttackBalance::GetRanges(edef, rangeLand, rangeWater);
 			c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, std::max(edef->GetSpeed(), 1.f),
-					std::max(rangeLand, rangeWater), edef->GetMobileId(), kv.first, isLeftOut});
+					std::max(rangeLand, rangeWater), edef->GetMobileId(), kv.first, {rangeLand, rangeWater},
+					isLeftOut});
 		}
 	}
 
@@ -549,7 +558,8 @@ bool CStrategy::Snapshot(SCycle& c)
 		}
 		float rangeLand, rangeWater;
 		CAttackBalance::GetRanges(adef, rangeLand, rangeWater);
-		(isMoved ? c.boardAllies : c.allies).push_back({kv.second, adef->GetPower(), std::max(rangeLand, rangeWater), isGroup});
+		(isMoved ? c.boardAllies : c.allies).push_back({kv.second, adef->GetPower(), std::max(rangeLand, rangeWater), isGroup,
+				kv.first, {rangeLand, rangeWater}});
 	}
 
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
@@ -641,6 +651,8 @@ void CStrategy::RunClusters(SCycle& c)
 				blob.seen += a.threat * a.seen;
 				blob.speed += a.threat * a.speed;
 				blob.range += a.threat * a.range;
+				blob.reach.land += a.threat * a.reach.land;
+				blob.reach.water += a.threat * a.reach.water;
 				++blob.count;
 			}
 			CStrategyGrid::SPrice price;
@@ -651,6 +663,8 @@ void CStrategy::RunClusters(SCycle& c)
 					blob.seen /= blob.strength;
 					blob.speed = std::max(blob.speed / blob.strength, 1.f);
 					blob.range /= blob.strength;
+					blob.reach.land /= blob.strength;
+					blob.reach.water /= blob.strength;
 				}
 				if (isLeftOut) {
 					continue;
@@ -767,11 +781,14 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 					}
 				}
 			}
-			std::vector<float>& cover = c->arrival->cover[&grid];
-			if (cover.empty()) {
-				cover.resize(grid.GetNodeCount());
+			CArrivalMap::SGround& ground = c->arrival->grounds[&grid];
+			if (ground.cover.empty()) {
+				ground.cover.resize(grid.GetNodeCount());
+				ground.isWater.resize(grid.GetNodeCount());
 				for (int n = 0; n < grid.GetNodeCount(); ++n) {
-					cover[n] = threatMap->GetDefenceCoverAt(grid.GetNode(n).pos);
+					const AIFloat3& pos = grid.GetNode(n).pos;
+					ground.cover[n] = threatMap->GetDefenceCoverAt(pos);
+					ground.isWater[n] = threatMap->IsWaterAt(pos) ? 1 : 0;
 				}
 			}
 		}
@@ -820,7 +837,7 @@ void CStrategy::RunArrival(SCycle& c)
 	const float reachSec = GROUP_MAP_HORIZONS * c.cfg.horizon + c.cfg.arrival.look;
 	for (const std::vector<SCycle::SBlob>* blobs : {&c.blobs, &c.leftBlobs}) {
 		for (const SCycle::SBlob& b : *blobs) {
-			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.strength * b.seen, b.speed, b.range});
+			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.strength * b.seen, b.speed, b.reach});
 			CStrategyGrid::SPrice price;
 			price.threat = &c.defend.at(b.mobileId);
 			price.maxLength = b.range + b.speed * reachSec;
@@ -829,14 +846,14 @@ void CStrategy::RunArrival(SCycle& c)
 	}
 	for (const SCycle::SArmed& a : c.enemyArmed) {
 		if (a.blob >= 0) {
-			map.enemies.push_back({a.id, a.pos, a.threat * a.seen, a.speed, a.range,
+			map.enemies.push_back({a.id, a.pos, a.threat * a.seen, a.speed, a.reach,
 					a.blob + (a.isLeftOut ? static_cast<int>(c.blobs.size()) : 0)});
 		}
 	}
 	for (const std::vector<SCycle::SAlly>* allies : {&c.allies, &c.boardAllies}) {
 		for (const SCycle::SAlly& a : *allies) {
 			if (!a.isGroup) {
-				map.allies.push_back({a.pos, a.power, a.range});
+				map.allies.push_back({a.id, a.pos, a.power, a.reach});
 			}
 		}
 	}
@@ -849,6 +866,7 @@ void CStrategy::RunArrival(SCycle& c)
 		m.speed = g.speed;
 		m.power = g.strength;
 		m.range = g.range;
+		m.isAmph = (g.layer & 2) != 0;
 		m.isCounted = g.isCounted;
 		if (g.classIdx >= 0) {
 			m.lengths = c.classes[g.classIdx].groupMaps[g.mapIdx];  // a copy: recruitment reads it too

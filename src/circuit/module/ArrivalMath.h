@@ -87,6 +87,20 @@ inline float GetWindowFactor(float window, float fullSec, float weight)
 	return (fullSec <= 0.f) ? 1.f : 1.f + weight * std::max(1.f - std::max(window, 0.f) / fullSec, 0.f);
 }
 
+// A target's push among those ranked together, measured from the smallest one: 1 for the target we have longest
+inline void SetPushes(const std::vector<float>& windows, float fullSec, float weight, std::vector<float>& outPushes)
+{
+	outPushes.clear();
+	float least = NEVER;
+	for (float window : windows) {
+		outPushes.push_back(GetWindowFactor(window, fullSec, weight));
+		least = std::min(least, outPushes.back());
+	}
+	for (float& push : outPushes) {
+		push /= least;
+	}
+}
+
 } // namespace arrival
 
 } // namespace circuit

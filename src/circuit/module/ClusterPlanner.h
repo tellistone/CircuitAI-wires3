@@ -8,6 +8,7 @@
 #ifndef SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
 #define SRC_CIRCUIT_MODULE_CLUSTERPLANNER_H_
 
+#include "module/ArrivalMap.h"
 #include "task/fighter/Cluster.h"
 #include "task/fighter/FighterTask.h"
 #include "task/fighter/FleeReach.h"
@@ -145,6 +146,10 @@ public:
 		}
 	}
 
+	// Its units, not to count as help for a cluster on the arrival map next to its own strength; and the squads that map
+	// has with them (lent since it was made, or not yet): what is left of a squad helps from the next map on
+	void FillOwn(const std::set<CCircuitUnit*>& units, const CArrivalMap& map, CArrivalMap::SOwn& outOwn) const;
+
 	static constexpr int PASS_FRAMES = 6;  // the pass and every verdict: 0.2 s
 
 private:
@@ -279,6 +284,10 @@ private:
 			const SJudge& j, Verdict prev, int frame, std::vector<ICoreUnit::Id>& outCatchers);
 	void PickFallbackPos(CCluster::SView& view, CCluster* cluster, const std::vector<size_t>& members,
 			const SJudge& j, int frame);
+	// quota.arrival_map.retreat: could the cluster fight at pos sec seconds from now, or does an enemy that matches it
+	// get there first? The units the map judges by are its members (own, ownPower)
+	bool IsTheirs(const CArrivalMap& map, const springai::AIFloat3& pos, float sec, const CArrivalMap::SOwn& own,
+			float ownPower, const std::vector<ICoreUnit::Id>& excluded) const;
 	bool IsCornered(const CCluster::SView& view, const std::vector<size_t>& members, const SJudge& j,
 			std::vector<ICoreUnit::Id>& outCatchers) const;
 	// Its units ignore these enemies as near sources for NO_TARGET_FRAMES (SIgnore); isStrict: even within weapon range

@@ -132,7 +132,9 @@ public:
 		float before = -1.f;  // window of the one that would have come first, seconds; < 0: not judged
 		float after = -1.f;  // ... of the one that did
 	};
-	void NoteWindowPick(const SWindowPick& pick);
+	// Who picked: an attack group, a cluster attack or the set piece's scan (its target)
+	enum class WindowUser: char {GROUP = 0, CLUSTER, SET_PIECE, _SIZE_};
+	void NoteWindowPick(const SWindowPick& pick, WindowUser user = WindowUser::GROUP);
 	// A group's blocked time (frames): outnumbered, or a decision whose candidates the balance all skipped
 	void NoteBlocked(const CAttackTask* task, ICoreUnit::Id leaderId, int frames);
 	void Log();
@@ -202,13 +204,15 @@ private:
 		int zonesLifted = 0;
 		SFights bands[4];  // fights by E/A at engage: under 1, 1 to 1.5, 1.5 to 2, 2 or more
 		SFights windows[5];  // ... by window at engage: none, under 5 s, 5 s or more, never matched, not known
-		int windowPicks = 0;  // NoteWindowPick
-		SWindowPick window;  // the sums of its counts
-		int windowAlike = 0;
-		int windowChanged = 0;
-		float windowBefore = 0.f;  // over the changed picks with both windows judged: sums, each up to full_sec
-		float windowAfter = 0.f;
-		int windowCompared = 0;
+		struct SWindows {  // NoteWindowPick
+			int picks = 0;
+			SWindowPick sum;  // of its counts
+			int alike = 0;
+			int changed = 0;
+			float before = 0.f;  // over the changed picks with both windows judged: sums, each up to full_sec
+			float after = 0.f;
+			int compared = 0;
+		} picks[static_cast<size_t>(WindowUser::_SIZE_)];
 		std::map<const CAttackTask*, SBlocked> blocked;  // only compared, never dereferenced
 		int rebuilds = 0;
 		float rebuildMs = 0.f;

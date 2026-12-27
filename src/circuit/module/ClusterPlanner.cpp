@@ -6,11 +6,14 @@
  */
 
 #include "module/ClusterPlanner.h"
+#include "module/AttackBalance.h"
+#include "module/Strategy.h"
 #include "module/BuilderManager.h"
 #include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
 #include "module/SetPiece.h"
+#include "map/ThreatMap.h"
 #include "task/fighter/AttackTask.h"
 #include "task/fighter/ClusterAttackTask.h"
 #include "task/fighter/ClusterRaidTask.h"
@@ -1907,6 +1910,21 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 		cands.resize(FALLBACK_CANDS);
 	}
 	cands.push_back({haven, haven.distance2D(j.centre), nullptr, true});
+	// quota.arrival_map.retreat: a point where a matching enemy gets before us only if there is no other, as an attack
+	// group's escape
+	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	const CArrivalMap* map = (militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
+			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
+	CArrivalMap::SOwn own;
+	float ownPower = 0.f;
+	if (map != nullptr) {
+		std::set<CCircuitUnit*> units;
+		for (size_t i : members) {
+			units.insert(mates[i].unit);
+			ownPower += (mates[i].isEscort || mates[i].isAA) ? 0.f : mates[i].power;
+		}
+		FillOwn(units, *map, own);
+	}
 	// Outside every known enemy turret's range + TURRET_MARGIN: moved back along the way from the turret
 	auto pushOut = [&](AIFloat3& p) {
 		for (int pass = 0; pass < 2; ++pass) {
@@ -1931,17 +1949,25 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 	float bestScore = -1.f;
 	float bestDist = std::numeric_limits<float>::max();
 	const SCand* best = nullptr;
+	bool isBestTheirs = false;
 	AIFloat3 bestPos;
 	for (SCand& c : cands) {
 		AIFloat3 p = c.pos;
 		pushOut(p);
+		const bool isTheirs = (map != nullptr)
+				&& IsTheirs(*map, p, p.distance2D(j.centre) / std::max(slowest, MIN_SPEED), own, ownPower, j.excluded);
+		if ((best != nullptr) && isTheirs && !isBestTheirs) {
+			continue;
+		}
 		float theirsAir;
 		const float theirs = GetTheirsAt(p, j.excluded, nullptr, &theirsAir);
 		const float ours = GetOursAt(p, members, cluster, j.isRaidHeavy, true, theirsAir);
 		const float score = (theirs > NO_THEIRS) ? ours / theirs : NO_THEIRS_RATIO;
 		const bool isTie = fabsf(score - bestScore) <= FALLBACK_TIE * std::max(bestScore, 1e-3f);
-		if ((best == nullptr) || (isTie ? (c.dist < bestDist) : (score > bestScore))) {
-			bestScore = isTie ? std::max(score, bestScore) : score;
+		const bool isOnlyOurs = isBestTheirs && !isTheirs;
+		if ((best == nullptr) || isOnlyOurs || (isTie ? (c.dist < bestDist) : (score > bestScore))) {
+			bestScore = (isTie && !isOnlyOurs) ? std::max(score, bestScore) : score;
+			isBestTheirs = isTheirs;
 			bestDist = c.dist;
 			best = &c;
 			bestPos = p;
@@ -1949,6 +1975,39 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 	}
 	view.fallbackPos = bestPos;
 	view.fallbackTo = best->owner;
+}
+
+bool CClusterPlanner::IsTheirs(const CArrivalMap& map, const AIFloat3& pos, float sec, const CArrivalMap::SOwn& own,
+		float ownPower, const std::vector<ICoreUnit::Id>& excluded) const
+{
+	float cover = 0.f;
+	for (const SOwn& t : turrets) {
+		cover += (t.pos.SqDistance2D(pos) <= SQUARE(t.range)) ? t.power : 0.f;
+	}
+	const float line = circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(CAttackBalance::Line::PICK);
+	return map.GetWindowAt(pos, circuit->GetThreatMap()->IsWaterAt(pos), sec, ownPower, 0.f, cover, line, own,
+			&excluded).window <= 0.f;
+}
+
+void CClusterPlanner::FillOwn(const std::set<CCircuitUnit*>& units, const CArrivalMap& map,
+		CArrivalMap::SOwn& outOwn) const
+{
+	outOwn.tasks.clear();
+	outOwn.units.clear();
+	outOwn.isAmph = !units.empty();
+	for (CCircuitUnit* unit : units) {
+		outOwn.units.insert(unit->GetId());
+		outOwn.isAmph = outOwn.isAmph && unit->GetCircuitDef()->IsAmphibious();
+		auto it = loans.find(unit);
+		if ((it != loans.end()) && (it->second.frame < map.frame)) {
+			continue;
+		}
+		// Not lent yet (a new contact): its own task is its squad
+		const IUnitTask* task = (it != loans.end()) ? it->second.prior : unit->GetTask();
+		if ((task != nullptr) && (task->GetType() == IUnitTask::Type::FIGHTER)) {
+			outOwn.tasks.insert(static_cast<const IFighterTask*>(task));
+		}
+	}
 }
 
 bool CClusterPlanner::IsCornered(const CCluster::SView& view, const std::vector<size_t>& members,

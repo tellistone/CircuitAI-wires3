@@ -35,6 +35,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   pick. At 8 s it won 166 of 239 against 159 without it on the same seeds (p = 0.49), and 15 and 20 s did worst of the
   ranges.
 
+- **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
+  piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a point a matching enemy gets to
+  before it only when there is no other, and a set piece's attack groups step back on the side where they have the most
+  time (`quota.arrival_map.retreat`). `route_cost` no longer applies to a group in a set piece, whose walks are
+  timed without it. The `WINDOW` line counts the picks of all three.
+
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and
   so on), units that die retreating by what they did before, and how much of it died outnumbered or to turrets.
