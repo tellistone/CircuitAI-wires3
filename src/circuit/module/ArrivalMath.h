@@ -42,43 +42,23 @@ inline float GetFireTime(float distNow, float route, float range, float speed, f
 	return (distNow <= range) ? 0.f : std::max(route - range, 0.f) / std::max(speed, 1.f) + delay;
 }
 
-struct SMatch {
-	float time = NEVER;  // the first moment from the start on at which the enemy there matches us
-	float enemy = 0.f;  // the forces there at the start
-	float ours = 0.f;
-};
-
-// The arrival sweep: the enemy matches us at the first event from tStart on at which it holds line x ours. enemy0, ours0:
-// there from the beginning (ours0: the group that gets there at tStart, too). events: sorted by time
-inline SMatch FindMatch(const std::vector<SEvent>& events, float enemy0, float ours0, float tStart, float line)
+// The arrival sweep: the first moment from tStart on at which the enemy there matches us (holds line x ours); NEVER: at no
+// event. enemy, ours: there from the beginning (ours: the group that gets there at tStart, too). events: sorted by time
+inline float FindMatch(const std::vector<SEvent>& events, float enemy, float ours, float tStart, float line)
 {
-	SMatch m;
-	float enemy = enemy0;
-	float ours = ours0;
-	size_t i = 0;
-	for (; (i < events.size()) && (events[i].t <= tStart); ++i) {
-		enemy += events[i].enemy;
-		ours += events[i].ours;
-	}
-	m.enemy = enemy;
-	m.ours = ours;
-	auto isMatch = [&]() { return (enemy > 0.f) && (enemy >= line * ours); };
-	if (isMatch()) {
-		m.time = tStart;
-		return m;
-	}
-	while (i < events.size()) {
-		const float t = events[i].t;
-		for (; (i < events.size()) && (events[i].t == t); ++i) {  // those that come together count together
+	float t = tStart;
+	for (size_t i = 0; ; t = events[i].t) {
+		for (; (i < events.size()) && (events[i].t <= t); ++i) {  // those that come together count together
 			enemy += events[i].enemy;
 			ours += events[i].ours;
 		}
-		if (isMatch()) {
-			m.time = t;
-			return m;
+		if ((enemy > 0.f) && (enemy >= line * ours)) {
+			return t;
+		}
+		if (i >= events.size()) {
+			return NEVER;
 		}
 	}
-	return m;
 }
 
 // How much farther a target ranks by its window: 1 from fullSec on, up to 1 + weight with none

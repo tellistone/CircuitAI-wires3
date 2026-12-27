@@ -117,6 +117,27 @@ static bool ReadQuotaFlag(CCircuitAI* circuit, const std::string& cfgName, const
 	return v.isBool() ? v.asBool() : def;
 }
 
+// A quota object's keys. Not an object: logged, and every key is missing (so its feature is off)
+struct SQuota {
+	SQuota(CCircuitAI* circuit, const std::string& cfgName, const Json::Value& quotas, const char* name)
+			: circuit(circuit), cfgName(cfgName), name(name)
+			, q(quotas[name].isObject() ? quotas[name] : Json::Value::nullSingleton())
+	{
+		if (!quotas[name].isNull() && !quotas[name].isObject()) {
+			circuit->LOG("CONFIG %s: quota.%s must be an object, it is off", cfgName.c_str(), name);
+		}
+	}
+	float Num(const char* key, float def, float lo, float hi) const {
+		return ReadQuotaNum(circuit, cfgName, name, q, key, def, lo, hi);
+	}
+	bool Flag(const char* key, bool def) const { return ReadQuotaFlag(circuit, cfgName, name, q, key, def); }
+
+	CCircuitAI* circuit;
+	const std::string& cfgName;
+	const char* name;
+	const Json::Value& q;
+};
+
 CMilitaryManager::CMilitaryManager(CCircuitAI* circuit)
 		: IUnitModule(circuit)
 		, fightIterator(0)
@@ -905,51 +926,12 @@ void CMilitaryManager::ReadConfig()
 		setPiece = std::make_unique<CSetPiece>(circuit, cfg);
 	}
 	{
-		// quota.arrival_map: {on, look_sec, route_cost, retreat, wait}, quota.attack_window: {on, delay_sec,
-		// full_sec, weight} (CArrivalMap) and quota.fire_band: {on, clear, narrow, closer, margin_sec, outranged, own_threat}
-		// (IFighterTask::GetFireBand). Missing (or not an object): off; keys as quota.set_piece's. The strategic
-		// controller makes the map, and the window reads it
-		auto getObject = [&](const char* key) -> const Json::Value& {
-			const Json::Value& q = quotas[key];
-			if (!q.isNull() && !q.isObject()) {
-				circuit->LOG("CONFIG %s: quota.%s must be an object, it is off", cfgName.c_str(), key);
-			}
-			return q.isObject() ? q : Json::Value::nullSingleton();
-		};
-		const Json::Value& qa = getObject("arrival_map");
-		if (!qa.isNull()) {
-			auto num = [&](const char* key, float def, float lo, float hi) {
-				return ReadQuotaNum(circuit, cfgName, "arrival_map", qa, key, def, lo, hi);
-			};
-			arrivalCfg.isOn = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "on", false);
-			arrivalCfg.look = num("look_sec", 10.f, 5.f, 60.f);
-			arrivalCfg.routeCost = num("route_cost", 1.f, 0.f, 20.f);
-			arrivalCfg.isRetreat = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "retreat", true);
-			arrivalCfg.isWait = ReadQuotaFlag(circuit, cfgName, "arrival_map", qa, "wait", true);
-		}
-		const Json::Value& qw = getObject("attack_window");
-		if (!qw.isNull()) {
-			auto num = [&](const char* key, float def, float lo, float hi) {
-				return ReadQuotaNum(circuit, cfgName, "attack_window", qw, key, def, lo, hi);
-			};
-			windowCfg.isOn = ReadQuotaFlag(circuit, cfgName, "attack_window", qw, "on", false);
-			windowCfg.delay = num("delay_sec", 2.f, 0.f, 30.f);
-			windowCfg.fullSec = num("full_sec", 8.f, 0.f, 45.f);
-			windowCfg.weight = num("weight", 0.8f, 0.f, 5.f);
-		}
-		const Json::Value& qb = getObject("fire_band");
-		if (!qb.isNull()) {
-			auto num = [&](const char* key, float def, float lo, float hi) {
-				return ReadQuotaNum(circuit, cfgName, "fire_band", qb, key, def, lo, hi);
-			};
-			fireBandCfg.isOn = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "on", false);
-			fireBandCfg.isClear = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "clear", true);
-			fireBandCfg.isNarrow = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "narrow", true);
-			fireBandCfg.isCloser = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "closer", true);
-			fireBandCfg.marginSec = num("margin_sec", 1.f, 0.f, 5.f);
-			fireBandCfg.outranged = num("outranged", 0.7f, 0.3f, 0.9f);
-			fireBandCfg.isOwnThreat = ReadQuotaFlag(circuit, cfgName, "fire_band", qb, "own_threat", true);
-		}
+		// quota.fire_band: {on, margin_sec, outranged} (IFighterTask::GetFireBand). Missing (or not an object): off; keys as
+		// quota.set_piece's
+		const SQuota q(circuit, cfgName, quotas, "fire_band");
+		fireBandCfg.isOn = q.Flag("on", false);
+		fireBandCfg.marginSec = q.Num("margin_sec", 1.f, 0.f, 5.f);
+		fireBandCfg.outranged = q.Num("outranged", 0.7f, 0.3f, 0.9f);
 	}
 	{
 		// quota.strategy: {enable, log_only, ally_share, label, interval_sec, cap, horizon_sec, delay_sec, peak_radius,
@@ -995,6 +977,18 @@ void CMilitaryManager::ReadConfig()
 				cfg.isEnabled = false;
 			}
 		}
+		// quota.arrival_map: {on, look_sec, route_cost} and quota.attack_window: {on, delay_sec, full_sec, weight}
+		// (CArrivalMap). Missing (or not an object): off
+		const SQuota qa(circuit, cfgName, quotas, "arrival_map");
+		CArrivalMap::SConfig& arrivalCfg = cfg.arrival;
+		arrivalCfg.isOn = qa.Flag("on", false);
+		arrivalCfg.look = qa.Num("look_sec", 10.f, 5.f, 60.f);
+		arrivalCfg.routeCost = qa.Num("route_cost", 1.f, 0.f, 20.f);
+		const SQuota qw(circuit, cfgName, quotas, "attack_window");
+		windowCfg.isOn = qw.Flag("on", false);
+		windowCfg.delay = qw.Num("delay_sec", 2.f, 0.f, 30.f);
+		windowCfg.fullSec = qw.Num("full_sec", 8.f, 0.f, 45.f);
+		windowCfg.weight = qw.Num("weight", 0.8f, 0.f, 5.f);
 		if (arrivalCfg.isOn && !cfg.isEnabled) {
 			circuit->LOG("CONFIG %s: quota.arrival_map needs quota.strategy (its route maps), it is off", cfgName.c_str());
 			arrivalCfg.isOn = false;
@@ -1008,7 +1002,6 @@ void CMilitaryManager::ReadConfig()
 					cfgName.c_str(), arrivalCfg.look);
 			windowCfg.fullSec = arrivalCfg.look;
 		}
-		cfg.arrival = arrivalCfg;
 		cfg.arrivalDelay = windowCfg.delay;
 		strategy = std::make_unique<CStrategy>(circuit, cfg);
 	}

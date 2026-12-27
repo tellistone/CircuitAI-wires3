@@ -196,7 +196,7 @@ protected:
 	float GetReachMargin(const CEnemyInfo* enemy) const;
 	// Re-spot it now, not at the repeat: a target we outrange has it in range, and where it is heading too
 	bool IsReachRespot(CCircuitUnit* unit, const CEnemyInfo* enemy, int frame) const;
-	// quota.fire_band.own_threat: the target's own threat as drawn at pos, where pos is outside its reach (+ margin): the
+	// quota.fire_band: the target's own threat as drawn at pos, where pos is outside its reach (+ margin): the
 	// threat map draws every enemy past its range, so a spot it can't fire at reads as under fire. 0: in reach, or off
 	float GetOwnThreatAt(CCircuitUnit* unit, const springai::AIFloat3& pos) const;
 	void NoteFireBand(int frame);  // the FIRE_BAND log (debug_log), from Attack

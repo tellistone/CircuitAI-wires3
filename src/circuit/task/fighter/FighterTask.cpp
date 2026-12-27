@@ -463,7 +463,7 @@ float IFighterTask::GetEnemyReach(CCircuitUnit* unit, const CEnemyInfo* enemy) c
 	auto getRange = [&](CCircuitDef::RangeType t) {
 		return (cw != nullptr) ? cw->range[static_cast<CCircuitDef::RangeT>(t)] : edef->GetMaxRange(t);
 	};
-	// Afloat: torpedoes too, as the force balance counts them (CAttackBalance::GetRangeAt)
+	// Afloat: torpedoes too, as the force balance counts them (CAttackBalance::SReach)
 	return ((type == CCircuitDef::RangeType::LAND) && circuit->GetThreatMap()->IsWaterAt(uPos))
 			? std::max(getRange(type), getRange(CCircuitDef::RangeType::WATER)) : getRange(type);
 }
@@ -482,21 +482,15 @@ fireband::SBand IFighterTask::GetFireBand(CCircuitUnit* unit, const CEnemyInfo* 
 	}
 	const CCircuitDef* edef = enemy->GetCircuitDef();
 	if (!IsFireBandOn() || (edef == nullptr) || edef->IsAbleToFly() || IsMeleeUnit(unit)) {
-		return fireband::Get(0.f, 0.f, 0.f, false, 0.f);  // the usual one
+		return fireband::USUAL;
 	}
-	const auto& cfg = manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg();
-	const fireband::SBand band = fireband::Get(GetFireRange(unit, enemy), GetEnemyReach(unit, enemy), GetReachMargin(enemy),
-			edef->IsMobile(), cfg.outranged);
-	const bool isCaseOn = (band.kind == fireband::Case::CLEAR) ? cfg.isClear
-			: (band.kind == fireband::Case::NARROW) ? cfg.isNarrow : (band.kind != fireband::Case::CLOSER) || cfg.isCloser;
-	return isCaseOn ? band : fireband::Get(0.f, 0.f, 0.f, false, 0.f);
+	return fireband::Get(GetFireRange(unit, enemy), GetEnemyReach(unit, enemy), GetReachMargin(enemy), edef->IsMobile(),
+			manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().outranged);
 }
 
 float IFighterTask::GetOwnThreatAt(CCircuitUnit* unit, const AIFloat3& pos) const
 {
-	if ((target == nullptr) || !IsFireBandOn()
-		|| !manager->GetCircuit()->GetMilitaryManager()->GetFireBandCfg().isOwnThreat)
-	{
+	if ((target == nullptr) || !IsFireBandOn()) {
 		return 0.f;
 	}
 	const CCircuitDef* edef = target->GetCircuitDef();
@@ -1038,17 +1032,14 @@ bool IFighterTask::GetKeptFireSpot(CCircuitUnit* unit, bool isClose, const CEnem
 		const fireband::SBand* band) const
 {
 	auto it = fireSpots.find(unit);
-	if ((it == fireSpots.end()) || (manager->GetCircuit()->GetLastFrame() > it->second.frame + SPOT_KEEP)) {
+	if ((it == fireSpots.end())
+		|| (manager->GetCircuit()->GetLastFrame() > it->second.frame + SPOT_KEEP)
+		|| (!IsInFireBand(unit, it->second.pos, isClose, enemy, band)
+			// Outranged (CLOSER) and no safe spot farther in: it was sent to the usual ring (FindFireSpot)
+			&& (isClose || (band != nullptr) || (GetFireBand(unit, enemy).kind != fireband::Case::CLOSER)
+				|| !IsInFireBand(unit, it->second.pos, false, enemy, &fireband::USUAL))))
+	{
 		return false;
-	}
-	if (!IsInFireBand(unit, it->second.pos, isClose, enemy, band)) {
-		// Outranged (CLOSER) and no safe spot farther in: it was sent to the usual ring (FindFireSpot)
-		const fireband::SBand usual = fireband::Get(0.f, 0.f, 0.f, false, 0.f);
-		if (isClose || (band != nullptr) || (GetFireBand(unit, enemy).kind != fireband::Case::CLOSER)
-			|| !IsInFireBand(unit, it->second.pos, false, enemy, &usual))
-		{
-			return false;
-		}
 	}
 	outPos = it->second.pos;
 	return true;
@@ -1181,16 +1172,10 @@ IFighterTask::FireSpot IFighterTask::FindFireSpot(const std::vector<SFireClaim>&
 		std::vector<SSpotCand>* outCands) const
 {
 	const fireband::SBand band = GetFireBand(claims[self].unit, enemy);
-	if (!isClose && (band.kind == fireband::Case::CLOSER)) {
-		// Outranged by a mobile target: well inside our range if any spot there is safe, else on the usual ring
-		const FireSpot spot = FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, band, outPos, outCands);
-		if (spot == FireSpot::SPOT) {
-			return spot;
-		}
-		return FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, fireband::Get(0.f, 0.f, 0.f, false, 0.f),
-				outPos, outCands);
-	}
-	return FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, band, outPos, outCands);
+	const FireSpot spot = FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, band, outPos, outCands);
+	// Outranged by a mobile target: well inside our range if any spot there is safe, else on the usual ring
+	return (isClose || (band.kind != fireband::Case::CLOSER) || (spot == FireSpot::SPOT)) ? spot
+			: FindBandSpot(claims, self, safeThreat, arcBearing, isClose, enemy, fireband::USUAL, outPos, outCands);
 }
 
 IFighterTask::FireSpot IFighterTask::FindBandSpot(const std::vector<SFireClaim>& claims, size_t self, float safeThreat,
@@ -2060,7 +2045,7 @@ bool IFighterTask::IsFleeDangerAt(CCircuitUnit* unit, const AIFloat3& p, float s
 		return IsDangerAt(unit, p, strength);
 	}
 	const CFleeReach* fleeReach = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach();
-	// Not the target's twice: GetIgnoredThreatAt leaves it out where it can't reach (quota.fire_band.own_threat)
+	// Not the target's twice: GetIgnoredThreatAt leaves it out where it can't reach (quota.fire_band)
 	const ICoreUnit::Id skipId = (GetOwnThreatAt(unit, p) > 0.f) ? target->GetId() : -1;
 	const float excl = (arriveSec < 0.f) ? fleeReach->GetExclThreatAt(*fleeState, unit, p, false, skipId)
 			: fleeReach->GetExclThreatAtSpot(*fleeState, unit, p, p, arriveSec + fleeState->tau, false, skipId);

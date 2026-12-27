@@ -6,14 +6,12 @@
  */
 
 #include "module/ClusterPlanner.h"
-#include "module/AttackBalance.h"
 #include "module/Strategy.h"
 #include "module/BuilderManager.h"
 #include "module/FactoryManager.h"
 #include "module/MilitaryManager.h"
 #include "module/RaidDefence.h"
 #include "module/SetPiece.h"
-#include "map/ThreatMap.h"
 #include "task/fighter/AttackTask.h"
 #include "task/fighter/ClusterAttackTask.h"
 #include "task/fighter/ClusterRaidTask.h"
@@ -1910,12 +1908,10 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 		cands.resize(FALLBACK_CANDS);
 	}
 	cands.push_back({haven, haven.distance2D(j.centre), nullptr, true});
-	// quota.arrival_map.retreat: among our groups and turrets, one where a matching enemy gets before us only if there is
+	// quota.arrival_map: among our groups and turrets, one where a matching enemy gets before us only if there is
 	// no other, as an attack group's escape. The haven neither gains nor loses by it (far, and a cluster that faster
 	// enemies catch on the way there is cornered: IsCornered): it comes last, and its score decides
-	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const CArrivalMap* map = (militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
-			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
+	const CArrivalMap* map = circuit->GetMilitaryManager()->GetStrategy()->GetArrivalMap();
 	CArrivalMap::SOwn own;
 	float ownPower = 0.f;
 	if (map != nullptr) {
@@ -1957,17 +1953,14 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 		pushOut(p);
 		const bool isTheirs = c.isHaven ? isBestTheirs : (map != nullptr)
 				&& IsTheirs(*map, p, p.distance2D(j.centre) / std::max(slowest, MIN_SPEED), own, ownPower, j.excluded);
-		if ((best != nullptr) && isTheirs && !isBestTheirs) {
-			continue;
-		}
 		float theirsAir;
 		const float theirs = GetTheirsAt(p, j.excluded, nullptr, &theirsAir);
 		const float ours = GetOursAt(p, members, cluster, j.isRaidHeavy, true, theirsAir);
 		const float score = (theirs > NO_THEIRS) ? ours / theirs : NO_THEIRS_RATIO;
 		const bool isTie = fabsf(score - bestScore) <= FALLBACK_TIE * std::max(bestScore, 1e-3f);
-		const bool isOnlyOurs = isBestTheirs && !isTheirs;
-		if ((best == nullptr) || isOnlyOurs || (isTie ? (c.dist < bestDist) : (score > bestScore))) {
-			bestScore = (isTie && !isOnlyOurs) ? std::max(score, bestScore) : score;
+		const bool isAlike = (isTheirs == isBestTheirs);
+		if ((best == nullptr) || (!isAlike ? isBestTheirs : isTie ? (c.dist < bestDist) : (score > bestScore))) {
+			bestScore = (isTie && isAlike) ? std::max(score, bestScore) : score;
 			isBestTheirs = isTheirs;
 			bestDist = c.dist;
 			best = &c;
@@ -1981,13 +1974,12 @@ void CClusterPlanner::PickFallbackPos(CCluster::SView& view, CCluster* cluster,
 bool CClusterPlanner::IsTheirs(const CArrivalMap& map, const AIFloat3& pos, float sec, const CArrivalMap::SOwn& own,
 		float ownPower, const std::vector<ICoreUnit::Id>& excluded) const
 {
-	float cover = 0.f;
+	CAttackBalance::SForce force;
+	force.own = ownPower;
 	for (const SOwn& t : turrets) {
-		cover += (t.pos.SqDistance2D(pos) <= SQUARE(t.range)) ? t.power : 0.f;
+		force.cover += (t.pos.SqDistance2D(pos) <= SQUARE(t.range)) ? t.power : 0.f;
 	}
-	const float line = circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(CAttackBalance::Line::PICK);
-	return map.GetWindowAt(pos, circuit->GetThreatMap()->IsWaterAt(pos), sec, ownPower, 0.f, cover, line, own,
-			&excluded).window <= 0.f;
+	return map.GetWindowAt(pos, sec, force, false, own, &excluded) <= 0.f;
 }
 
 void CClusterPlanner::FillOwn(const std::set<CCircuitUnit*>& units, const CArrivalMap& map,

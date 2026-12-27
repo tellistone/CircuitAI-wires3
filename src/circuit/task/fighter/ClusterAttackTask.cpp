@@ -11,7 +11,6 @@
 #include "module/AttackBalance.h"
 #include "module/MilitaryManager.h"
 #include "module/Protect.h"
-#include "map/ThreatMap.h"
 #include "task/TaskManager.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
@@ -624,19 +623,15 @@ void CClusterAttackTask::RankByWindow(std::vector<SPickTarget>& found, int frame
 	const AIFloat3& centre = utils::is_valid(view.centre) ? view.centre : leader->GetPos(frame);
 	CArrivalMap::SOwn own;
 	militaryMgr->GetClusterPlanner()->FillOwn(units, *map, own);
-	CAttackBalance* balance = GetBalance();
-	const CThreatMap* threatMap = manager->GetCircuit()->GetThreatMap();
 	auto isBefore = [](const SPickTarget& a, const SPickTarget& b) { return a.GetScore() > b.GetScore(); };
 	std::stable_sort(found.begin(), found.end(), isBefore);
-	balance->NoteWindowPick(arrival::RankByWindow(found, cfg.fullSec, cfg.weight, isBefore,
+	GetBalance()->NoteWindowPick(arrival::RankByWindow(found, cfg.fullSec, cfg.weight, isBefore,
 			[this](const SPickTarget& t) { return !IsInBaseCore(t.enemy->GetPos()); },
 			[&](const SPickTarget& t) {
 		const AIFloat3 F = GetFirePos(t.enemy->GetPos(), frame);
 		CAttackBalance::SForce force;
 		GetForceAt(F, force);  // the turrets and aircraft that reach F, and our own force
-		return map->GetWindowAt(F, threatMap->IsWaterAt(F), centre.distance2D(F) / std::max(t.speed, 1.f), force.own,
-				force.statics + force.air, force.cover,
-				balance->GetLine((t.enemy == target) ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK), own).window;
+		return map->GetWindowAt(F, centre.distance2D(F) / std::max(t.speed, 1.f), force, t.enemy == target, own);
 	}), CAttackBalance::WindowUser::CLUSTER);
 }
 

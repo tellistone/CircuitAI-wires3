@@ -284,7 +284,7 @@ private:
 			const SJudge& j, Verdict prev, int frame, std::vector<ICoreUnit::Id>& outCatchers);
 	void PickFallbackPos(CCluster::SView& view, CCluster* cluster, const std::vector<size_t>& members,
 			const SJudge& j, int frame);
-	// quota.arrival_map.retreat: could the cluster fight at pos sec seconds from now, or does an enemy that matches it
+	// quota.arrival_map: could the cluster fight at pos sec seconds from now, or does an enemy that matches it
 	// get there first? The units the map judges by are its members (own, ownPower)
 	bool IsTheirs(const CArrivalMap& map, const springai::AIFloat3& pos, float sec, const CArrivalMap::SOwn& own,
 			float ownPower, const std::vector<ICoreUnit::Id>& excluded) const;

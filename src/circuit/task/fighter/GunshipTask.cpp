@@ -1041,7 +1041,7 @@ float CGunshipTask::GetOwnForce(int frame)
 	float sum = 0.f;
 	for (const SUnitStrength& s : GetUnitStrengths()) {
 		const CCircuitDef* cdef = s.unit->GetCircuitDef();
-		const float range = CAttackBalance::GetRangeAt(cdef, isWater, isAmph);
+		const float range = CAttackBalance::GetReach(cdef).GetAt(isWater, isAmph);
 		sum += s.power * balance->GetMobileWeight(s.unit->GetPos(frame).distance2D(leaderPos), range, cdef->GetSpeed());
 	}
 	ownForce = sum * powerMod;

@@ -83,8 +83,6 @@ struct CStrategy::SCycle {
 		bool isEligible;  // the controller's: nothing of higher priority has it, its balance hasn't flagged it
 		bool isFree;  // ... and capped FindTarget would keep no target
 		bool isMoved;  // free, or eligible and committed: the controller moves it (never value, never an ally)
-		bool isCounted;  // the arrival map: neither fleeing nor outnumbered
-		float range;  // its fire range against ground
 	};
 	std::vector<SGroup> groups;
 	std::vector<CEnemyManager::SBlobMember> ourValue;  // threat: metal
@@ -96,22 +94,14 @@ struct CStrategy::SCycle {
 		float speed;
 		float range;
 		int mobileId;
-		int id;
-		CArrivalMap::SReach reach;  // range by what it is against
-		bool isLeftOut;  // a higher-priority system answers it (below): only the arrival map counts it
-		int blob = -1;  // its blob, in blobs or leftBlobs
 	};
 	std::vector<SArmed> enemyArmed;  // the blobs' members
 	struct SAlly {
 		AIFloat3 pos;
 		float power;
 		float range;
-		bool isGroup;  // in one of our attack groups (the arrival map has the group)
-		int id;
-		CArrivalMap::SReach reach;
 	};
 	std::vector<SAlly> allies;  // allied armed mobiles no controller on our team moves
-	std::vector<SAlly> boardAllies;  // those an allied CircuitAI's controller moves: only the arrival map counts them
 	std::vector<CAllyTeam::SStrategyCommit> allyCommits;  // allied CircuitAIs' commitments
 	std::vector<AIFloat3> allyCovered;
 	std::map<int, std::vector<float>> defend;  // per blob movement type: our side's static defence per node
@@ -157,7 +147,6 @@ struct CStrategy::SCycle {
 		}
 	};
 	std::vector<SBlob> blobs;
-	std::vector<SBlob> leftBlobs;  // of the enemies left out here (SArmed::isLeftOut)
 	// Every blob that can come within range of pos within the horizon: (arrival + delay, seen x fade x strength).
 	// outW: the highest seen x fade among them
 	void GetBlobArrivals(const AIFloat3& pos, std::vector<std::pair<float, float>>& out, float* outW = nullptr) const {
@@ -199,12 +188,8 @@ struct CStrategy::SCycle {
 	float approachMs = 0.f;
 	float snapshotMs = 0.f;
 
-	// The arrival map (quota.arrival_map), made beside it. isRecruit false: nothing for the controller to move, the cycle
-	// only makes the map
-	bool isRecruit = true;
-	std::shared_ptr<CArrivalMap> arrival;  // nullptr: off
-	std::map<std::pair<int, int>, std::vector<float>> loneThreat;  // nodeThreat of the groups in no class: (type, layer)
-	int squareCount = 0;  // path squares on the map
+	std::shared_ptr<CArrivalMap> arrival;  // quota.arrival_map, made from the same snapshot; nullptr: off
+	bool isRecruit = true;  // false: nothing for the controller to move, only the arrival map to make
 
 	// A cluster's worth from a node t seconds from it, by the share of its threat a group there beats at tShare: ours,
 	// its metal x how surely a blob reaches it x the cover weight x the choke bonus at the node's traffic cell; theirs,
@@ -223,6 +208,14 @@ struct CStrategy::SCycle {
 	static const float* GetLayer(const CThreatMap* threatMap, int layer) {
 		const bool isSquad = (layer & 1) != 0;
 		return (layer & 2) ? threatMap->GetAmphLayer(false, isSquad) : threatMap->GetSurfLayer(false, isSquad);
+	}
+	// Enemy threat per node on this layer (main thread: the layers are swapped there)
+	static void FillThreat(const CThreatMap* threatMap, const CStrategyGrid& grid, int layerId, std::vector<float>& out) {
+		const float* layer = GetLayer(threatMap, layerId);
+		out.resize(grid.GetNodeCount());
+		for (int n = 0; n < grid.GetNodeCount(); ++n) {
+			out[n] = std::max(grid.GetMaxAt(layer, n) - THREAT_BASE, 0.f);
+		}
 	}
 	int GetTrafficCell(const AIFloat3& p) const {
 		const int x = utils::clamp(int(p.x) / trafficCell, 0, std::max(trafficWidth - 1, 0));
@@ -296,7 +289,11 @@ void CStrategy::Update()
 	}
 	pending = c;
 	const int s = c->serial;
-	circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>([c]() { RunClusters(*c); }),
+	circuit->GetScheduler()->RunParallelTask(std::make_shared<CGameTask>([c]() {
+				if (c->isRecruit) {
+					RunClusters(*c);
+				}
+			}),
 			std::make_shared<CGameTask>([this, c, s]() {
 				if (s == serial) {
 					OnClusters(c);
@@ -389,8 +386,6 @@ bool CStrategy::Snapshot(SCycle& c)
 		g.isFree = g.isEligible && !task->IsStrategyBusy(cfg.cap, frame);
 		// A group in a fight with no commitment is no one's: value, and an ally where it stands
 		g.isMoved = g.isFree || (g.isEligible && (commits.find(task) != commits.end()));
-		g.isCounted = !task->IsFleeing(frame) && !task->IsOutnumbered();
-		g.range = task->GetStrategyRange();
 		if (g.isMoved) {
 			for (CCircuitUnit* unit : task->GetAssignees()) {
 				moved.insert(unit->GetId());
@@ -403,18 +398,25 @@ bool CStrategy::Snapshot(SCycle& c)
 	c.isRecruit = isAnyMoved || !commits.empty();
 	// The arrival map: for attack groups, and what ranks its targets by it with no route map of its own there: cluster
 	// attacks (any fighter may be in one), and a set piece's wave (raid groups alone may make one)
-	const bool isArrival = cfg.arrival.isOn && (!c.groups.empty()
-			|| !militaryMgr->GetTasks(IFighterTask::FightType::CLUSTER).empty()
-			|| (militaryMgr->GetSetPiece()->IsLive() && !militaryMgr->GetTasks(IFighterTask::FightType::RAID).empty()));
-	if (!c.isRecruit && !isArrival) {
-		return false;  // nothing to move: the rest of the snapshot isn't needed
+	if (cfg.arrival.isOn && (!c.groups.empty() || !militaryMgr->GetTasks(IFighterTask::FightType::CLUSTER).empty()
+			|| (militaryMgr->GetSetPiece()->IsLive() && !militaryMgr->GetTasks(IFighterTask::FightType::RAID).empty())))
+	{
+		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame);
+		std::map<std::pair<int, int>, std::shared_ptr<std::vector<float>>> threats;  // by movement type and layer
+		for (const SCycle::SGroup& g : c.groups) {
+			const auto& grid = c.grids[g.mobileId];
+			std::shared_ptr<std::vector<float>>& threat = threats[{g.mobileId, g.layer}];
+			if (threat == nullptr) {
+				threat = std::make_shared<std::vector<float>>();
+				SCycle::FillThreat(circuit->GetThreatMap(), *grid, g.layer, *threat);
+			}
+			c.arrival->groups.push_back({g.task, g.pos, c.arrival->AddGround(grid), g.speed, g.strength,
+					g.task->GetStrategyRange(), (g.layer & 2) != 0, !g.task->IsFleeing(frame) && !g.task->IsOutnumbered(),
+					threat, g.wall});
+		}
 	}
-	if (isArrival) {
-		const CAttackBalance* balance = militaryMgr->GetAttackBalance();
-		c.arrival = std::make_shared<CArrivalMap>(cfg.arrival, cfg.arrivalDelay,
-				balance->GetLine(CAttackBalance::Line::PICK));
-		c.arrival->frame = frame;
-		c.squareCount = terrainMgr->GetSectorXSize() * terrainMgr->GetSectorZSize();
+	if (!c.isRecruit && (c.arrival == nullptr)) {
+		return false;  // nothing to move: the rest of the snapshot isn't needed
 	}
 	// Movement classes: those of the groups it moves. Speed: their average; wall and layer: their strongest's
 	for (int gi = 0; gi < static_cast<int>(c.groups.size()); ++gi) {
@@ -471,7 +473,7 @@ bool CStrategy::Snapshot(SCycle& c)
 		}
 		const float worth = worthOf(edef, e->GetPos(), e->GetCost());
 		const bool isLeftOut = raidDefence->IsTrackedMember(kv.first) || setPiece->IsMember(kv.first);
-		if (edef->IsAbleToFly() || (isLeftOut && !isArrival)) {
+		if (edef->IsAbleToFly() || (isLeftOut && (c.arrival == nullptr))) {
 			continue;
 		}
 		const float seen = edef->IsMobile() ? CEnemyManager::GetSeenShare(e, frame, halfLife) : 1.f;
@@ -481,11 +483,15 @@ bool CStrategy::Snapshot(SCycle& c)
 		if (edef->IsMobile() && !e->IsBeingBuilt() && (edef->HasAntiLand() || edef->HasAntiWater())
 			&& (e->GetThreat() > 0.f) && ensureGrid(edef->GetMobileId()))
 		{
-			float rangeLand, rangeWater;
-			CAttackBalance::GetRanges(edef, rangeLand, rangeWater);
-			c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, std::max(edef->GetSpeed(), 1.f),
-					std::max(rangeLand, rangeWater), edef->GetMobileId(), kv.first, {rangeLand, rangeWater},
-					isLeftOut});
+			const CAttackBalance::SReach reach = CAttackBalance::GetReach(edef);
+			const float speed = std::max(edef->GetSpeed(), 1.f);
+			if (!isLeftOut) {
+				c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, speed, reach.GetMax(), edef->GetMobileId()});
+			}
+			if (c.arrival != nullptr) {
+				c.arrival->enemies.push_back({kv.first, e->GetPos(), e->GetThreat() * seen, speed, reach,
+						c.arrival->AddGround(c.grids[edef->GetMobileId()])});
+			}
 		}
 	}
 
@@ -522,16 +528,13 @@ bool CStrategy::Snapshot(SCycle& c)
 	// outnumbered ones left out, as the balance does)
 	CInfluenceMap* inflMap = circuit->GetInflMap();
 	for (const auto& kv : inflMap->GetMobileArmedPos()) {
-		const bool isMoved = (moved.find(kv.first) != moved.end());
-		if (isMoved && !isArrival) {
+		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
+		const bool isMoved = (moved.find(kv.first) != moved.end());  // ours: in a group; an ally's: its controller's
+		if (isMoved && ((unit != nullptr) || (c.arrival == nullptr))) {
 			continue;
 		}
 		const CCircuitDef* adef = nullptr;
-		bool isGroup = false;
-		CCircuitUnit* unit = circuit->GetTeamUnit(kv.first);
-		if (isMoved && (unit != nullptr)) {
-			continue;  // ours: the arrival map has its group
-		}
+		bool isGroup = false;  // the arrival map has it with its group
 		if (unit != nullptr) {
 			const IUnitTask* t = unit->GetTask();
 			if ((t != nullptr) && (t->GetType() == IUnitTask::Type::RETREAT)) {
@@ -555,10 +558,13 @@ bool CStrategy::Snapshot(SCycle& c)
 		if ((adef == nullptr) || !adef->IsMobile() || adef->IsAbleToFly()) {
 			continue;
 		}
-		float rangeLand, rangeWater;
-		CAttackBalance::GetRanges(adef, rangeLand, rangeWater);
-		(isMoved ? c.boardAllies : c.allies).push_back({kv.second, adef->GetPower(), std::max(rangeLand, rangeWater), isGroup,
-				kv.first, {rangeLand, rangeWater}});
+		const CAttackBalance::SReach reach = CAttackBalance::GetReach(adef);
+		if (!isMoved) {
+			c.allies.push_back({kv.second, adef->GetPower(), reach.GetMax()});
+		}
+		if ((c.arrival != nullptr) && !isGroup) {
+			c.arrival->allies.push_back({kv.first, kv.second, adef->GetPower(), reach});
+		}
 	}
 
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
@@ -609,70 +615,54 @@ void CStrategy::RunClusters(SCycle& c)
 			}
 		}
 	};
-	if (c.isRecruit) {
-		addClusters(c.ourValue, true);
-		c.ourClusterCount = c.clusters.size();
-		addClusters(c.enemyValue, false);
-	}
+	addClusters(c.ourValue, true);
+	c.ourClusterCount = c.clusters.size();
+	addClusters(c.enemyValue, false);
 
-	// Enemy blobs, per movement type: speed and range are their members' threat-weighted averages. Those left out here
-	// make blobs of their own, for the arrival map (its longer route maps: RunArrival)
+	// Enemy blobs, per movement type: speed and range are their members' threat-weighted averages
+	std::map<int, std::vector<CEnemyManager::SBlobMember>> byType;
+	for (int i = 0; i < static_cast<int>(c.enemyArmed.size()); ++i) {
+		const SCycle::SArmed& a = c.enemyArmed[i];
+		CEnemyManager::SBlobMember m{a.pos, a.threat, 1.f};
+		m.id = i;
+		byType[a.mobileId].push_back(m);
+	}
 	CStrategyGrid::SScratch scratch;
-	auto addBlobs = [&](bool isLeftOut, std::vector<SCycle::SBlob>& blobs) {
-		std::map<int, std::vector<CEnemyManager::SBlobMember>> byType;
-		for (int i = 0; i < static_cast<int>(c.enemyArmed.size()); ++i) {
-			const SCycle::SArmed& a = c.enemyArmed[i];
-			if (a.isLeftOut != isLeftOut) {
+	for (auto& kv : byType) {
+		CEnemyManager::MakeBlobs(kv.second, std::numeric_limits<size_t>::max(), out);
+		const size_t first = c.blobs.size();
+		for (const CEnemyManager::SEnemyBlob& b : out) {
+			SCycle::SBlob blob;
+			blob.pos = b.pos;
+			blob.mobileId = kv.first;
+			blob.grid = c.grids.at(kv.first).get();
+			c.blobs.push_back(blob);
+		}
+		for (const CEnemyManager::SBlobMember& m : kv.second) {
+			if (m.blob < 0) {
 				continue;
 			}
-			CEnemyManager::SBlobMember m{a.pos, a.threat, 1.f};
-			m.id = i;
-			byType[a.mobileId].push_back(m);
+			const SCycle::SArmed& a = c.enemyArmed[m.id];
+			SCycle::SBlob& blob = c.blobs[first + m.blob];
+			blob.strength += a.threat;
+			blob.seen += a.threat * a.seen;
+			blob.speed += a.threat * a.speed;
+			blob.range += a.threat * a.range;
+			++blob.count;
 		}
-		for (auto& kv : byType) {
-			CEnemyManager::MakeBlobs(kv.second, std::numeric_limits<size_t>::max(), out);
-			const size_t first = blobs.size();
-			for (const CEnemyManager::SEnemyBlob& b : out) {
-				SCycle::SBlob blob;
-				blob.pos = b.pos;
-				blob.mobileId = kv.first;
-				blob.grid = c.grids.at(kv.first).get();
-				blobs.push_back(blob);
+		CStrategyGrid::SPrice price;
+		price.threat = &c.defend.at(kv.first);
+		for (size_t i = first; i < c.blobs.size(); ++i) {
+			SCycle::SBlob& blob = c.blobs[i];
+			if (blob.strength > 0.f) {
+				blob.seen /= blob.strength;
+				blob.speed = std::max(blob.speed / blob.strength, 1.f);
+				blob.range /= blob.strength;
 			}
-			for (const CEnemyManager::SBlobMember& m : kv.second) {
-				if (m.blob < 0) {
-					continue;
-				}
-				SCycle::SArmed& a = c.enemyArmed[m.id];
-				a.blob = first + m.blob;
-				SCycle::SBlob& blob = blobs[a.blob];
-				blob.strength += a.threat;
-				blob.seen += a.threat * a.seen;
-				blob.speed += a.threat * a.speed;
-				blob.range += a.threat * a.range;
-				++blob.count;
-			}
-			CStrategyGrid::SPrice price;
-			price.threat = &c.defend.at(kv.first);
-			for (size_t i = first; i < blobs.size(); ++i) {
-				SCycle::SBlob& blob = blobs[i];
-				if (blob.strength > 0.f) {
-					blob.seen /= blob.strength;
-					blob.speed = std::max(blob.speed / blob.strength, 1.f);
-					blob.range /= blob.strength;
-				}
-				if (isLeftOut) {
-					continue;
-				}
-				// Its map stops where it can't come within range within the horizon
-				price.maxLength = blob.range + blob.speed * horizon;
-				blob.grid->Run(blob.grid->FindNode(blob.pos), price, scratch, blob.map);
-			}
+			// Its map stops where it can't come within range within the horizon
+			price.maxLength = blob.range + blob.speed * horizon;
+			blob.grid->Run(blob.grid->FindNode(blob.pos), price, scratch, blob.map);
 		}
-	};
-	addBlobs(false, c.blobs);
-	if (c.arrival != nullptr) {
-		addBlobs(true, c.leftBlobs);
 	}
 
 	// Each cluster's threat: every blob that can come within range of it within the horizon
@@ -747,45 +737,13 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 	for (SCycle::SClass& k : c->classes) {
 		auto fill = [&](int layerId) {
 			std::vector<float>& threat = k.nodeThreat[layerId];
-			if (!threat.empty()) {
-				return;
-			}
-			const float* layer = SCycle::GetLayer(threatMap, layerId);
-			threat.resize(k.grid->GetNodeCount());
-			for (int n = 0; n < k.grid->GetNodeCount(); ++n) {
-				threat[n] = std::max(k.grid->GetMaxAt(layer, n) - THREAT_BASE, 0.f);
+			if (threat.empty()) {
+				SCycle::FillThreat(threatMap, *k.grid, layerId, threat);
 			}
 		};
 		fill(k.layer);
 		for (int gi : k.groupIdx) {
 			fill(c->groups[gi].layer);
-		}
-	}
-
-	// The arrival map: the same for the groups in no class, and the allied turrets' cover, as the balance counts it
-	if (c->arrival != nullptr) {
-		for (const SCycle::SGroup& g : c->groups) {
-			const CStrategyGrid& grid = *c->grids.at(g.mobileId);
-			if (g.classIdx < 0) {
-				std::vector<float>& threat = c->loneThreat[{g.mobileId, g.layer}];
-				if (threat.empty()) {
-					const float* layer = SCycle::GetLayer(threatMap, g.layer);
-					threat.resize(grid.GetNodeCount());
-					for (int n = 0; n < grid.GetNodeCount(); ++n) {
-						threat[n] = std::max(grid.GetMaxAt(layer, n) - THREAT_BASE, 0.f);
-					}
-				}
-			}
-			CArrivalMap::SGround& ground = c->arrival->grounds[&grid];
-			if (ground.cover.empty()) {
-				ground.cover.resize(grid.GetNodeCount());
-				ground.isWater.resize(grid.GetNodeCount());
-				for (int n = 0; n < grid.GetNodeCount(); ++n) {
-					const AIFloat3& pos = grid.GetNode(n).pos;
-					ground.cover[n] = threatMap->GetDefenceCoverAt(pos);
-					ground.isWater[n] = threatMap->IsWaterAt(pos) ? 1 : 0;
-				}
-			}
 		}
 	}
 
@@ -795,15 +753,16 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 				for (int ci = 0; ci < static_cast<int>(c->classes.size()); ++ci) {
 					RunClass(*c, ci);
 				}
-				RunArrival(*c);
+				if (c->arrival != nullptr) {
+					c->arrival->Build(GROUP_MAP_HORIZONS * c->cfg.horizon);
+				}
 			}),
 			std::make_shared<CGameTask>([this, c, s]() {
 				if (s == serial) {
 					if (c->arrival != nullptr) {
 						for (size_t i = 0; i < c->groups.size(); ++i) {
-							c->arrival->groups[i].task = c->groups[i].task;
-							if (c->groups[i].task == nullptr) {  // ended meanwhile: no help for the others
-								c->arrival->groups[i].isCounted = false;
+							if (c->groups[i].task == nullptr) {  // ended meanwhile
+								c->arrival->OnTaskEnd(c->arrival->groups[i].task);
 							}
 						}
 						arrivalMap = c->arrival;
@@ -818,72 +777,13 @@ void CStrategy::OnClusters(const std::shared_ptr<SCycle>& c)
 			}));
 }
 
-void CStrategy::RunArrival(SCycle& c)
-{
-	if (c.arrival == nullptr) {
-		return;
-	}
-	const auto t0 = std::chrono::steady_clock::now();
-	CArrivalMap& map = *c.arrival;
-	CStrategyGrid::SScratch scratch;
-	// The blobs' maps again, but as far as an enemy walks that comes up to look seconds after our group maps end. Not
-	// the controller's own (GetBlobArrivals): with a longer limit the cheapest way to a node may be a long detour round
-	// our turrets, and a cluster the blob reaches through them would no longer count as threatened
-	const float reachSec = GROUP_MAP_HORIZONS * c.cfg.horizon + c.cfg.arrival.look;
-	for (const std::vector<SCycle::SBlob>* blobs : {&c.blobs, &c.leftBlobs}) {
-		for (const SCycle::SBlob& b : *blobs) {
-			map.blobs.push_back({b.pos, c.grids.at(b.mobileId), {}, b.speed});
-			CStrategyGrid::SPrice price;
-			price.threat = &c.defend.at(b.mobileId);
-			price.maxLength = b.range + b.speed * reachSec;
-			b.grid->Run(b.grid->FindNode(b.pos), price, scratch, map.blobs.back().map);
-		}
-	}
-	for (const SCycle::SArmed& a : c.enemyArmed) {
-		if (a.blob >= 0) {
-			map.enemies.push_back({a.id, a.pos, a.threat * a.seen, a.speed, a.reach,
-					a.blob + (a.isLeftOut ? static_cast<int>(c.blobs.size()) : 0)});
-		}
-	}
-	for (const std::vector<SCycle::SAlly>* allies : {&c.allies, &c.boardAllies}) {
-		for (const SCycle::SAlly& a : *allies) {
-			if (!a.isGroup) {
-				map.allies.push_back({a.id, a.pos, a.power, a.reach});
-			}
-		}
-	}
-	for (const SCycle::SGroup& g : c.groups) {
-		map.groups.emplace_back();
-		CArrivalMap::SGroup& m = map.groups.back();
-		m.task = nullptr;  // set back on the main thread
-		m.pos = g.pos;
-		m.grid = c.grids.at(g.mobileId);
-		m.speed = g.speed;
-		m.power = g.strength;
-		m.range = g.range;
-		m.isAmph = (g.layer & 2) != 0;
-		m.isCounted = g.isCounted;
-		if (g.classIdx >= 0) {
-			m.lengths = c.classes[g.classIdx].groupMaps[g.mapIdx];  // a copy: recruitment reads it too
-			continue;
-		}
-		CStrategyGrid::SPrice price;  // as RunClass's
-		price.threat = &c.loneThreat.at({g.mobileId, g.layer});
-		price.wall = g.wall;
-		price.maxLength = GROUP_MAP_HORIZONS * c.cfg.horizon * g.speed;
-		m.grid->Run(m.grid->FindNode(g.pos), price, scratch, m.lengths);
-	}
-	map.Build(c.squareCount);
-	map.ms = MsSince(t0);
-}
-
 const CArrivalMap* CStrategy::GetArrivalMap()
 {
 	const int frame = circuit->GetLastFrame();
 	if ((arrivalMap == nullptr) || (frame - arrivalMap->frame > std::max(3 * cfg.intervalFrames, ARRIVAL_AGE_FRAMES))) {
 		return nullptr;
 	}
-	arrivalMap->Refresh(circuit, frame);
+	arrivalMap->Refresh(frame);
 	return arrivalMap.get();
 }
 
@@ -1533,9 +1433,9 @@ void CStrategy::ClearLabels()
 void CStrategy::Log()
 {
 	if (stats.arrivals > 0) {
-		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | last: %i groups, %i enemies in %i blobs",
+		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | last: %i groups, %i enemies",
 				stats.arrivals, stats.arrivalMs / stats.arrivals, int(arrivalMap->groups.size()),
-				int(arrivalMap->enemies.size()), int(arrivalMap->blobs.size()));
+				int(arrivalMap->enemies.size()));
 	}
 	if (stats.cycles == 0) {
 		stats = SStats();

@@ -6,13 +6,17 @@
  */
 
 #include "module/ArrivalMap.h"
+#include "map/InfluenceMap.h"
 #include "map/MapManager.h"
-#include "module/AttackBalance.h"
+#include "map/ThreatMap.h"
+#include "module/MilitaryManager.h"
+#include "unit/enemy/EnemyManager.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "CircuitAI.h"
 #include "util/Utils.h"
 
 #include <algorithm>
+#include <chrono>
 
 namespace circuit {
 
@@ -23,15 +27,12 @@ static constexpr float NO_LENGTH = CStrategyGrid::NO_LENGTH;
 static constexpr float COST_FULL_SEC = 10.f;
 static constexpr float NEAR_NODE = 192.f;  // a spot whose own node wasn't reached takes one this near
 
-float CArrivalMap::SReach::At(bool isWater, bool isAmph) const
-{
-	return CAttackBalance::GetRangeAt(land, water, isWater, isAmph);
-}
-
-CArrivalMap::CArrivalMap(const SConfig& cfg, float delay, float line)
-		: cfg(cfg)
+CArrivalMap::CArrivalMap(CCircuitAI* circuit, const SConfig& cfg, float delay, int frame)
+		: frame(frame)
+		, circuit(circuit)
+		, cfg(cfg)
 		, delay(delay)
-		, line(line)
+		, line(circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(CAttackBalance::Line::PICK))
 {
 }
 
@@ -39,8 +40,75 @@ CArrivalMap::~CArrivalMap()
 {
 }
 
-void CArrivalMap::Build(int squareCount)
+const CArrivalMap::SGround* CArrivalMap::AddGround(const std::shared_ptr<const CStrategyGrid>& grid)
 {
+	SGround& ground = grounds[grid.get()];
+	if (ground.grid == nullptr) {
+		ground.grid = grid;
+		const CThreatMap* threatMap = circuit->GetThreatMap();
+		const CInfluenceMap* inflMap = circuit->GetInflMap();
+		for (int n = 0; n < grid->GetNodeCount(); ++n) {
+			const AIFloat3& pos = grid->GetNode(n).pos;
+			ground.defend.push_back(std::max(inflMap->GetAllyDefendInflAt(pos), 0.f));
+			ground.cover.push_back(threatMap->GetDefenceCoverAt(pos));
+			ground.isWater.push_back(threatMap->IsWaterAt(pos) ? 1 : 0);
+		}
+	}
+	return &ground;
+}
+
+void CArrivalMap::MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch)
+{
+	// Per movement type; speed and range are the members' averages by threat. A blob's routes go as far as it walks in
+	// reachSec, round our turrets where that is shorter than through them
+	std::vector<CEnemyManager::SBlobMember> members;
+	std::vector<CEnemyManager::SEnemyBlob> out;
+	for (const auto& kv : grounds) {
+		members.clear();
+		for (size_t i = 0; i < enemies.size(); ++i) {
+			if (enemies[i].ground == &kv.second) {
+				members.push_back({enemies[i].pos, enemies[i].power, 1.f, static_cast<int>(i)});
+			}
+		}
+		CEnemyManager::MakeBlobs(members, std::numeric_limits<size_t>::max(), out);
+		const size_t first = blobs.size();
+		for (const CEnemyManager::SEnemyBlob& b : out) {
+			blobs.push_back({b.pos, &kv.second, {}, 0.f});
+		}
+		std::vector<float> ranges(out.size(), 0.f);
+		for (const CEnemyManager::SBlobMember& m : members) {
+			SEnemy& e = enemies[m.id];
+			const float share = (out[m.blob].threat > 0.f) ? m.threat / out[m.blob].threat : 1.f / out[m.blob].count;
+			e.blob = first + m.blob;
+			blobs[e.blob].speed += share * e.speed;
+			ranges[m.blob] += share * e.reach.GetMax();
+		}
+		CStrategyGrid::SPrice price;
+		price.threat = &kv.second.defend;
+		for (size_t i = 0; i < out.size(); ++i) {
+			SBlob& blob = blobs[first + i];
+			price.maxLength = ranges[i] + blob.speed * reachSec;
+			kv.first->Run(kv.first->FindNode(blob.pos), price, scratch, blob.map);
+		}
+	}
+}
+
+void CArrivalMap::Build(float groupSec)
+{
+	const auto startTime = std::chrono::steady_clock::now();
+	CStrategyGrid::SScratch scratch;
+	// As far as an enemy walks that comes up to look seconds after our groups' routes end
+	MakeBlobs(groupSec + cfg.look, scratch);
+	for (SGroup& g : groups) {
+		const CStrategyGrid& grid = *g.ground->grid;
+		CStrategyGrid::SPrice price;
+		price.threat = g.threat.get();
+		price.wall = g.wall;
+		price.maxLength = groupSec * g.speed;
+		grid.Run(grid.FindNode(g.pos), price, scratch, g.lengths);
+		g.lead.assign(grid.GetNodeCount(), NO_LEAD);
+	}
+
 	// Every grid's nodes on every other's, for reading a route map made on another movement type's
 	std::map<std::pair<const CStrategyGrid*, const CStrategyGrid*>, std::vector<int>> nodeOn;
 	auto getNodes = [&nodeOn](const CStrategyGrid* from, const CStrategyGrid* to) -> const std::vector<int>& {
@@ -55,7 +123,7 @@ void CArrivalMap::Build(int squareCount)
 	};
 	std::vector<std::vector<float>> blobLengths(blobs.size());
 	for (size_t b = 0; b < blobs.size(); ++b) {
-		blobLengths[b].assign(blobs[b].grid->GetNodeCount(), NO_LENGTH);
+		blobLengths[b].assign(blobs[b].ground->grid->GetNodeCount(), NO_LENGTH);
 		for (const std::pair<int, float>& nl : blobs[b].map.nodes) {
 			blobLengths[b][nl.first] = nl.second;
 		}
@@ -65,34 +133,31 @@ void CArrivalMap::Build(int squareCount)
 		float t;
 		float enemy;
 		float ours;
-		int group;  // whose, -1: the enemy's
+		const SGroup* group;  // whose; nullptr: the enemy's
 	};
 	std::vector<SStep> steps;
 	std::vector<arrival::SEvent> events;
-	std::vector<const CStrategyGrid*> grids;
-	for (SGroup& g : groups) {
-		g.lead.assign(g.grid->GetNodeCount(), NO_LEAD);
-		if (std::find(grids.begin(), grids.end(), g.grid.get()) == grids.end()) {
-			grids.push_back(g.grid.get());
-		}
-	}
-	for (const CStrategyGrid* grid : grids) {
-		std::vector<const std::vector<int>*> blobNodes;
-		for (const SBlob& b : blobs) {
-			blobNodes.push_back(&getNodes(grid, b.grid.get()));
-		}
-		std::vector<const std::vector<int>*> groupNodes;
-		for (const SGroup& g : groups) {
-			groupNodes.push_back(&getNodes(grid, g.grid.get()));
-		}
-		std::vector<const SGroup*> onGrid;
-		for (const SGroup& g : groups) {
-			if (g.grid.get() == grid) {
+	for (const auto& kv : grounds) {
+		const CStrategyGrid* grid = kv.first;
+		const SGround& ground = kv.second;
+		std::vector<SGroup*> onGrid;
+		for (SGroup& g : groups) {
+			if (g.ground == &ground) {
 				onGrid.push_back(&g);
 			}
 		}
+		if (onGrid.empty()) {
+			continue;
+		}
+		std::vector<const std::vector<int>*> blobNodes;
+		for (const SBlob& b : blobs) {
+			blobNodes.push_back(&getNodes(grid, b.ground->grid.get()));
+		}
+		std::vector<const std::vector<int>*> groupNodes;
+		for (const SGroup& g : groups) {
+			groupNodes.push_back(&getNodes(grid, g.ground->grid.get()));
+		}
 		const bool isAmph = onGrid.front()->isAmph;  // one movement type: they all are, or none is
-		const auto git = grounds.find(grid);
 		// What each blob brings to a fight on land and on water: its members that hit there, by their average range
 		struct SForce {
 			float power = 0.f;
@@ -102,7 +167,7 @@ void CArrivalMap::Build(int squareCount)
 		for (int isWater = 0; isWater < 2; ++isWater) {
 			forces[isWater].resize(blobs.size());
 			for (const SEnemy& e : enemies) {
-				const float range = e.reach.At(isWater != 0, isAmph);
+				const float range = e.reach.GetAt(isWater != 0, isAmph);
 				if (range > 0.f) {
 					SForce& f = forces[isWater][e.blob];
 					f.power += e.power;
@@ -115,7 +180,7 @@ void CArrivalMap::Build(int squareCount)
 				continue;  // none of them gets here
 			}
 			const AIFloat3& pos = grid->GetNode(n).pos;
-			const bool isWater = (git != grounds.end()) && (git->second.isWater[n] != 0);
+			const bool isWater = ground.isWater[n] != 0;
 			steps.clear();
 			for (size_t b = 0; b < blobs.size(); ++b) {
 				const int node = (*blobNodes[b])[n];
@@ -123,7 +188,7 @@ void CArrivalMap::Build(int squareCount)
 				const SForce& f = forces[isWater][b];
 				if ((length != NO_LENGTH) && (f.power > 0.f)) {
 					steps.push_back({arrival::GetFireTime(blobs[b].pos.distance2D(pos), length, f.range, blobs[b].speed, delay),
-							f.power, 0.f, -1});
+							f.power, 0.f, nullptr});
 				}
 			}
 			const bool isEnemy = !steps.empty();
@@ -133,22 +198,22 @@ void CArrivalMap::Build(int squareCount)
 				const float length = (!isEnemy || !g.isCounted || (node < 0)) ? NO_LENGTH : g.lengths[node];
 				if (length != NO_LENGTH) {
 					steps.push_back({arrival::GetFireTime(g.pos.distance2D(pos), length, g.range, g.speed, 0.f), 0.f,
-							CAttackBalance::ALLY_SHARE * g.power, static_cast<int>(i)});
+							CAttackBalance::ALLY_SHARE * g.power, &g});
 				}
 			}
 			std::sort(steps.begin(), steps.end(), [](const SStep& a, const SStep& b) { return a.t < b.t; });
-			float allied = (git != grounds.end()) ? git->second.cover[n] : 0.f;
+			float allied = ground.cover[n];
 			if (isEnemy) {
-				for (const SAlly& a : allies) {  // where they stand, as in GetWindow
-					if (a.pos.SqDistance2D(pos) < SQUARE(a.reach.At(isWater, isAmph))) {
+				for (const SAlly& a : allies) {  // where they stand, as in GetWindowAt
+					if (a.pos.SqDistance2D(pos) < SQUARE(a.reach.GetAt(isWater, isAmph))) {
 						allied += a.power;
 					}
 				}
 			}
 			const float covered = CAttackBalance::ALLY_SHARE * allied;
-			for (size_t i = 0; i < groups.size(); ++i) {
-				SGroup& g = groups[i];
-				if ((g.grid.get() != grid) || (g.lengths[n] == NO_LENGTH)) {
+			for (SGroup* own : onGrid) {
+				SGroup& g = *own;
+				if (g.lengths[n] == NO_LENGTH) {
 					continue;
 				}
 				const float t = g.lengths[n] / g.speed;
@@ -158,31 +223,32 @@ void CArrivalMap::Build(int squareCount)
 				}
 				events.clear();
 				for (const SStep& s : steps) {
-					if (s.group != static_cast<int>(i)) {
+					if (s.group != own) {
 						events.push_back({s.t, s.enemy, s.ours});
 					}
 				}
 				// Matched as it arrives: how long the enemy has been there by then (since it first held that much)
-				arrival::SMatch m = arrival::FindMatch(events, 0.f, g.power + covered, t, line);
-				if (m.time <= t) {
-					m = arrival::FindMatch(events, 0.f, g.power + covered, 0.f, line);
+				float match = arrival::FindMatch(events, 0.f, g.power + covered, t, line);
+				if (match <= t) {
+					match = arrival::FindMatch(events, 0.f, g.power + covered, 0.f, line);
 				}
-				g.lead[n] = (m.time == arrival::NEVER) ? cfg.look : std::min(m.time - t, cfg.look);
+				g.lead[n] = std::min(match - t, cfg.look);
 			}
 		}
 	}
 
 	if (cfg.routeCost > 0.f) {
 		for (SGroup& g : groups) {
+			const CStrategyGrid& grid = *g.ground->grid;
 			std::shared_ptr<std::vector<float>> cost;
-			for (int n = 0; n < g.grid->GetNodeCount(); ++n) {
+			for (int n = 0; n < grid.GetNodeCount(); ++n) {
 				if ((g.lead[n] == NO_LEAD) || (g.lead[n] >= 0.f)) {
 					continue;
 				}
 				if (cost == nullptr) {
-					cost = std::make_shared<std::vector<float>>(squareCount, 0.f);
+					cost = std::make_shared<std::vector<float>>(grid.GetSquareCount(), 0.f);
 				}
-				const CStrategyGrid::SNode& node = g.grid->GetNode(n);
+				const CStrategyGrid::SNode& node = grid.GetNode(n);
 				for (int i = 0; i < node.sectorCount; ++i) {
 					(*cost)[node.sectors[i]] = cfg.routeCost * std::min(-g.lead[n] / COST_FULL_SEC, 1.f);
 				}
@@ -190,9 +256,10 @@ void CArrivalMap::Build(int squareCount)
 			g.cost = cost;
 		}
 	}
+	ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - startTime).count();
 }
 
-void CArrivalMap::Refresh(CCircuitAI* circuit, int nowFrame)
+void CArrivalMap::Refresh(int nowFrame)
 {
 	if (refreshFrame == nowFrame) {
 		return;
@@ -231,7 +298,8 @@ const CArrivalMap::SGroup* CArrivalMap::FindGroup(const IFighterTask* task) cons
 
 float CArrivalMap::GetLengthAt(const SGroup& g, const AIFloat3& pos)
 {
-	const int node = g.grid->FindNode(pos);
+	const CStrategyGrid& grid = *g.ground->grid;
+	const int node = grid.FindNode(pos);
 	if (node < 0) {
 		return NO_LENGTH;
 	}
@@ -239,88 +307,89 @@ float CArrivalMap::GetLengthAt(const SGroup& g, const AIFloat3& pos)
 		return g.lengths[node];
 	}
 	float best = NO_LENGTH;
-	g.grid->ForEachNear(node, NEAR_NODE, [&](int n) {
+	grid.ForEachNear(node, NEAR_NODE, [&](int n) {
 		if (g.lengths[n] != NO_LENGTH) {
-			best = std::min(best, g.lengths[n] + g.grid->GetNode(n).pos.distance2D(pos));
+			best = std::min(best, g.lengths[n] + grid.GetNode(n).pos.distance2D(pos));
 		}
 	});
 	return best;
 }
 
-CArrivalMap::SWindow CArrivalMap::GetWindow(const IFighterTask* task, const AIFloat3& pos, const AIFloat3& F, bool isWater,
-		float power, float enemy0, float cover0, float line) const
+float CArrivalMap::GetWindow(const IFighterTask* task, const AIFloat3& pos, const AIFloat3& F, const SForce& force,
+		bool isHeld) const
 {
-	const SGroup* own = FindGroup(task);
-	const float length = (own != nullptr) ? GetLengthAt(*own, F) : NO_LENGTH;
+	const SGroup* g = FindGroup(task);
+	const float length = (g != nullptr) ? GetLengthAt(*g, F) : NO_LENGTH;
 	if (length == NO_LENGTH) {
-		return SWindow();
+		return 0.f;
 	}
-	static SOwn self;  // NOTE: micro-opt
-	self.tasks = {task};
-	self.isAmph = own->isAmph;
-	return GetWindowAt(F, isWater, arrival::GetRouteLength(pos.distance2D(F), length, own->pos.distance2D(F)) / own->speed, power,
-			enemy0, cover0, line, self);
+	static SOwn own;  // NOTE: micro-opt
+	own.tasks = {task};
+	own.isAmph = g->isAmph;
+	return GetWindowAt(F, arrival::GetRouteLength(pos.distance2D(F), length, g->pos.distance2D(F)) / g->speed, force, isHeld,
+			own);
 }
 
-CArrivalMap::SWindow CArrivalMap::GetWindowAt(const AIFloat3& F, bool isWater, float arrive, float power, float enemy0,
-		float cover0, float line, const SOwn& own, const std::vector<ICoreUnit::Id>* leftOut) const
+float CArrivalMap::GetWindowAt(const AIFloat3& F, float arrive, const SForce& force, bool isHeld, const SOwn& own,
+		const std::vector<ICoreUnit::Id>* leftOut) const
 {
-	SWindow w;
-	w.arrive = arrive;
-
 	static std::vector<arrival::SEvent> events;  // NOTE: micro-opt
 	static std::vector<float> detours;
 	events.clear();
 	detours.clear();
 	for (const SBlob& b : blobs) {  // < 0: no route within the look-ahead
-		const float route = b.map.Get(b.grid->FindNode(F));
+		const float route = b.map.Get(b.ground->grid->FindNode(F));
 		detours.push_back((route == NO_LENGTH) ? -1.f : std::max(route - b.pos.distance2D(F), 0.f));
 	}
+	const bool isWater = circuit->GetThreatMap()->IsWaterAt(F);
 	for (const SEnemy& e : enemies) {
 		const float dist = e.pos.distance2D(F);
-		const float range = e.reach.At(isWater, own.isAmph);
+		const float range = e.reach.GetAt(isWater, own.isAmph);
 		if ((range <= 0.f) || ((dist > range) && (detours[e.blob] < 0.f))
 			|| ((leftOut != nullptr) && (std::find(leftOut->begin(), leftOut->end(), e.id) != leftOut->end())))
 		{
 			continue;
 		}
 		const float t = arrival::GetFireTime(dist, dist + std::max(detours[e.blob], 0.f), range, e.speed, delay);
-		if (t <= w.arrive + cfg.look) {
+		if (t <= arrive + cfg.look) {
 			events.push_back({t, e.power, 0.f});
 		}
 	}
-	float allied = cover0;
+	float allied = force.cover;
 	for (const SAlly& a : allies) {
-		if ((a.pos.SqDistance2D(F) < SQUARE(a.reach.At(isWater, own.isAmph))) && (own.units.find(a.id) == own.units.end())) {
+		if ((a.pos.SqDistance2D(F) < SQUARE(a.reach.GetAt(isWater, own.isAmph))) && (own.units.find(a.id) == own.units.end())) {
 			allied += a.power;
 		}
 	}
 	for (const SGroup& g : groups) {
 		const bool isOwn = own.tasks.find(g.task) != own.tasks.end();
-		const float l = (isOwn || !g.isCounted) ? NO_LENGTH : GetLengthAt(g, F);
-		if (l != NO_LENGTH) {
-			events.push_back({arrival::GetFireTime(g.pos.distance2D(F), l, g.range, g.speed, 0.f), 0.f,
+		const float length = (isOwn || !g.isCounted) ? NO_LENGTH : GetLengthAt(g, F);
+		if (length != NO_LENGTH) {
+			events.push_back({arrival::GetFireTime(g.pos.distance2D(F), length, g.range, g.speed, 0.f), 0.f,
 					CAttackBalance::ALLY_SHARE * g.power});
 		}
 	}
 	std::sort(events.begin(), events.end(), [](const arrival::SEvent& a, const arrival::SEvent& b) { return a.t < b.t; });
-	const arrival::SMatch m = arrival::FindMatch(events, enemy0, power + CAttackBalance::ALLY_SHARE * allied, w.arrive, line);
-	w.window = (m.time == arrival::NEVER) ? arrival::NEVER : m.time - w.arrive;
-	w.enemy = m.enemy;
-	w.ours = m.ours;
-	return w;
+	const float time = arrival::FindMatch(events, force.statics + force.air, force.own + CAttackBalance::ALLY_SHARE * allied,
+			arrive, circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(
+			isHeld ? CAttackBalance::Line::KEEP : CAttackBalance::Line::PICK));
+	return (time == arrival::NEVER) ? time : time - arrive;
 }
 
 float CArrivalMap::GetLead(const IFighterTask* task, const AIFloat3& pos) const
 {
 	const SGroup* g = FindGroup(task);
-	const int node = (g != nullptr) ? g->grid->FindNode(pos) : -1;
+	const int node = (g != nullptr) ? g->ground->grid->FindNode(pos) : -1;
 	return ((node >= 0) && !g->lead.empty()) ? g->lead[node] : NO_LEAD;
 }
 
-bool CArrivalMap::IsReached(const IFighterTask* task, const AIFloat3& pos) const
+CArrivalMap::Side CArrivalMap::GetSide(const IFighterTask* task, const AIFloat3& pos, float slack) const
 {
-	return (FindGroup(task) == nullptr) || (GetLead(task, pos) != NO_LEAD);
+	const float lead = GetLead(task, pos);
+	if (lead == NO_LEAD) {
+		return (FindGroup(task) == nullptr) ? Side::OURS : Side::UNKNOWN;
+	}
+	return (lead <= -slack) ? Side::THEIRS : Side::OURS;
 }
 
 std::shared_ptr<const std::vector<float>> CArrivalMap::GetRouteCost(const IFighterTask* task) const

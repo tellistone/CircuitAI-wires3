@@ -771,7 +771,7 @@ void CSetPiece::RankPicks(std::vector<SPick>& picks, const std::vector<SJoiner>&
 	// is worth falls by up to weight as the wave's time there falls short of full_sec. None is dropped for it
 	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
 	const CArrivalMap::SWindowConfig& windowCfg = militaryMgr->GetWindowCfg();
-	const CArrivalMap* map = (windowCfg.isOn && militaryMgr->GetArrivalCfg().isOn && (picks.size() > 1))
+	const CArrivalMap* map = (windowCfg.isOn && (picks.size() > 1))
 			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
 	if (map == nullptr) {
 		return;
@@ -818,13 +818,14 @@ float CSetPiece::GetWindow(const CArrivalMap& map, const SPick& pick, const std:
 		}
 	}
 	// Its turrets are there from the start; its mobile members come from where they are, as the enemies around it
-	float statics = 0.f;
+	CAttackBalance::SForce force;
 	for (const auto& kv : pick.list) {
-		statics += kv.second.isTurret ? kv.second.threat : 0.f;
+		force.statics += kv.second.isTurret ? kv.second.threat : 0.f;
 	}
 	// Both sides without the count bonus, as the map's
-	return map.GetWindowAt(s.centre, threatMap->IsWaterAt(s.centre), sec, p.base, statics, threatMap->GetDefenceCoverAt(s.centre),
-			circuit->GetMilitaryManager()->GetAttackBalance()->GetLine(CAttackBalance::Line::PICK), own).window;
+	force.own = p.base;
+	force.cover = threatMap->GetDefenceCoverAt(s.centre);
+	return map.GetWindowAt(s.centre, sec, force, false, own);
 }
 
 void CSetPiece::PruneCaches(int frame)
@@ -1244,13 +1245,11 @@ AIFloat3 CSetPiece::FindPoint(const ISquadTask* task, const AIFloat3& from, floa
 	const float dx = (from.x - shape.centre.x) / fromDist;
 	const float dz = (from.z - shape.centre.z) / fromDist;
 	const bool isComm = IsCommAttack(task);
-	// quota.arrival_map.retreat, stepping back (isWide): of the first three, the one where it is there longest before a
+	// quota.arrival_map, stepping back (isWide): of the first three, the one where it is there longest before a
 	// matching enemy (or the least time after), if by LEAD_GAIN over the ones before it. Not of the ~60 degree ones: the
 	// walk there stays in the target's reach. The ring's shifts are short and many: a turned point would be a longer walk
 	// than the shift. A group that isn't on the map: the first
-	const CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
-	const CArrivalMap* map = (isWide && militaryMgr->GetArrivalCfg().isOn && militaryMgr->GetArrivalCfg().isRetreat)
-			? militaryMgr->GetStrategy()->GetArrivalMap() : nullptr;
+	const CArrivalMap* map = isWide ? circuit->GetMilitaryManager()->GetStrategy()->GetArrivalMap() : nullptr;
 	AIFloat3 best = -RgtVector;
 	float bestLead = 0.f;
 	for (size_t i = 0; i < (isWide ? 5u : 3u); ++i) {

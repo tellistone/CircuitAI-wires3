@@ -91,21 +91,68 @@ static void TestWindow()
 {
 	// The plan's example: 15 of ours arrive at 15 s, 20 of theirs at 13 + 2 s. No window
 	std::vector<arrival::SEvent> events = {{15.f, 20.f, 0.f}};
-	arrival::SMatch m = arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f);
-	Check(Near(m.time, 15.f) && Near(m.enemy, 20.f), "no window", m.time);
+	float match = arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f);
+	Check(Near(match, 15.f), "no window", match);
 	// ... 8 s later: an 8 s window, then allies who come first keep it open
 	events = {{23.f, 20.f, 0.f}};
-	m = arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f);
-	Check(Near(m.time - 15.f, 8.f) && Near(m.enemy, 0.f), "8 s window", m.time);
+	match = arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f);
+	Check(Near(match - 15.f, 8.f), "8 s window", match);
 	events = {{20.f, 0.f, 6.f}, {23.f, 20.f, 0.f}};
-	Check(arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f).time == arrival::NEVER, "allies close it");
-	Check(arrival::FindMatch({}, 0.f, 0.f, 3.f, 1.25f).time == arrival::NEVER, "no enemy at all");
-	Check(Near(arrival::FindMatch({}, 5.f, 4.f, 3.f, 1.25f).time, 3.f), "turrets match us from the start");
+	Check(arrival::FindMatch(events, 0.f, 15.f, 15.f, 1.25f) == arrival::NEVER, "allies close it");
+	Check(arrival::FindMatch({}, 0.f, 0.f, 3.f, 1.25f) == arrival::NEVER, "no enemy at all");
+	Check(Near(arrival::FindMatch({}, 5.f, 4.f, 3.f, 1.25f), 3.f), "turrets match us from the start");
 
 	Check(Near(arrival::GetWindowFactor(0.f, 20.f, 0.15f), 1.15f) && Near(arrival::GetWindowFactor(10.f, 20.f, 0.15f), 1.075f)
 			&& (arrival::GetWindowFactor(25.f, 20.f, 0.15f) == 1.f)
 			&& (arrival::GetWindowFactor(arrival::NEVER, 20.f, 0.15f) == 1.f)
 			&& (arrival::GetWindowFactor(0.f, 0.f, 0.15f) == 1.f), "window factor");
+
+	// The ranking against the plain rule: distance x (1 + weight x the share of fullSec its window falls short), those not
+	// judged as the best judged one, those past the cap as with no window
+	struct SItem {
+		int id;
+		float dist;
+		float real;  // its window
+		bool isJudged;
+		float push = 1.f;
+		float window = -1.f;
+	};
+	std::mt19937 rankRng(11);
+	std::uniform_real_distribution<float> r(0.f, 1.f);
+	for (int k = 0; k < 5000; ++k) {
+		std::vector<SItem> items;
+		const int size = 1 + int(r(rankRng) * 50.f);
+		for (int i = 0; i < size; ++i) {
+			items.push_back({i, 100.f + 900.f * r(rankRng), (r(rankRng) < 0.2f) ? arrival::NEVER : 12.f * r(rankRng) - 2.f,
+					r(rankRng) < 0.8f});
+		}
+		auto isBefore = [](const SItem& a, const SItem& b) { return a.dist * a.push < b.dist * b.push; };
+		std::sort(items.begin(), items.end(), isBefore);
+		std::vector<SItem> plain = items;
+		int judged = 0;
+		float least = arrival::NEVER;
+		for (SItem& item : plain) {
+			if (item.isJudged) {
+				const float window = (judged++ < arrival::MAX_JUDGED) ? std::min(std::max(item.real, 0.f), 8.f) : 0.f;
+				item.push = 1.f + 0.8f * (1.f - window / 8.f);
+				least = std::min(least, item.push);
+			}
+		}
+		for (SItem& item : plain) {
+			item.push = item.isJudged ? item.push / least : 1.f;
+		}
+		const int before = plain.front().id;
+		std::stable_sort(plain.begin(), plain.end(), isBefore);
+		int calls = 0;
+		const arrival::SRanking note = arrival::RankByWindow(items, 8.f, 0.8f, isBefore,
+				[](const SItem& a) { return a.isJudged; }, [&calls](const SItem& a) { ++calls; return a.real; });
+		bool isSame = (calls == std::min(judged, arrival::MAX_JUDGED)) && (note.judged == calls)
+				&& (note.isChanged == (plain.front().id != before));
+		for (size_t i = 0; i < items.size(); ++i) {
+			isSame = isSame && Near(items[i].dist * items[i].push, plain[i].dist * plain[i].push);
+		}
+		Check(isSame, "ranking");
+	}
 
 	// Against a brute-force sweep at every event time
 	std::mt19937 rng(7);
@@ -138,7 +185,7 @@ static void TestWindow()
 				expected = ev.t;
 			}
 		}
-		const float got = arrival::FindMatch(events, e0, o0, start, 1.25f).time;
+		const float got = arrival::FindMatch(events, e0, o0, start, 1.25f);
 		Check(got == expected, "sweep against brute force", got, expected);
 	}
 }

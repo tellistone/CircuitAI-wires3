@@ -90,11 +90,18 @@ public:
 	float GetMobileWeight(float dist, float range, float speed) const;
 	// The weight by arrival at any horizon: max(0, 1 - t / horizon), t in seconds (GetMobileWeight's; CStrategy's)
 	static float GetFade(float t, float horizon) { return std::max(1.f - t / horizon, 0.f); }
-	// A unit's weapon ranges against land and water (0 where it can't hit that layer)
-	static void GetRanges(const CCircuitDef* cdef, float& outLand, float& outWater);
-	// A unit's own range against a spot, as the threat map draws it (header)
-	static float GetRangeAt(float rangeLand, float rangeWater, bool isWater, bool isAmph);
-	static float GetRangeAt(const CCircuitDef* cdef, bool isWater, bool isAmph);
+	// A unit's own ranges, as the threat map draws them (header)
+	struct SReach {  // weapon ranges, 0: can't hit there
+		float land;
+		float water;  // against what is under water, or afloat
+		float GetMax() const { return std::max(land, water); }
+		// At a spot, against an amphibious group or another: the land range on land, and on the surface over water too; the
+		// water range on water. Nothing against land reaches an amphibious group under water
+		float GetAt(bool isWater, bool isAmph) const {
+			return std::max((isWater && isAmph) ? 0.f : land, isWater ? water : 0.f);
+		}
+	};
+	static SReach GetReach(const CCircuitDef* cdef);
 
 	// Enemy force at F, the allied mobiles (the judging group's units left out: self, only compared; and those of the
 	// tasks isLeftOut picks, CProtect's own groups) and the allied statics there; isAmph: the judging group is
@@ -135,8 +142,7 @@ private:
 	struct SEntry {
 		springai::AIFloat3 pos;
 		float power;
-		float rangeLand;
-		float rangeWater;
+		SReach range;
 		float speed;
 		float sqReach;  // beyond this from F it can't count: range + horizon x speed (aircraft, statics: range)
 		Kind kind;

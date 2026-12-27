@@ -67,43 +67,27 @@ float CAttackBalance::GetMobileWeight(float dist, float range, float speed) cons
 	return GetFade(std::max(dist - range, 0.f) / std::max(speed, 1.f), cfg.horizon);
 }
 
-float CAttackBalance::GetRangeAt(float rangeLand, float rangeWater, bool isWater, bool isAmph)
+CAttackBalance::SReach CAttackBalance::GetReach(const CCircuitDef* cdef)
 {
-	// As the threat map draws it: the land range on land, and on the surface layer over water too; the water range on
-	// water. The amphibious layer has no land range under water
-	return std::max((isWater && isAmph) ? 0.f : rangeLand, isWater ? rangeWater : 0.f);
-}
-
-void CAttackBalance::GetRanges(const CCircuitDef* cdef, float& outLand, float& outWater)
-{
-	outLand = cdef->HasAntiLand() ? cdef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f;
-	outWater = cdef->HasAntiWater() ? cdef->GetMaxRange(CCircuitDef::RangeType::WATER) : 0.f;
-}
-
-float CAttackBalance::GetRangeAt(const CCircuitDef* cdef, bool isWater, bool isAmph)
-{
-	float rangeLand, rangeWater;
-	GetRanges(cdef, rangeLand, rangeWater);
-	return GetRangeAt(rangeLand, rangeWater, isWater, isAmph);
+	return {cdef->HasAntiLand() ? cdef->GetMaxRange(CCircuitDef::RangeType::LAND) : 0.f,
+			cdef->HasAntiWater() ? cdef->GetMaxRange(CCircuitDef::RangeType::WATER) : 0.f};
 }
 
 void CAttackBalance::AddEntry(std::vector<SEntry>& entries, const CCircuitDef* cdef, const AIFloat3& pos, float power,
 		const IFighterTask* task)
 {
-	float rangeLand, rangeWater;
-	GetRanges(cdef, rangeLand, rangeWater);
+	SReach ranges = GetReach(cdef);
 	const Kind kind = !cdef->IsMobile() ? Kind::STATIC : cdef->IsAbleToFly() ? Kind::AIR : Kind::MOBILE;
 	if (kind == Kind::STATIC) {  // the defences layer's reach (cover falloff, as our statics)
-		rangeLand = CThreatMap::GetCoverRange(cdef, rangeLand);
-		rangeWater = CThreatMap::GetCoverRange(cdef, rangeWater);
+		ranges = {CThreatMap::GetCoverRange(cdef, ranges.land), CThreatMap::GetCoverRange(cdef, ranges.water)};
 	}
-	const float range = std::max(rangeLand, rangeWater);
+	const float range = ranges.GetMax();
 	if ((range <= 0.f) || (power <= 0.f) || !utils::is_valid(pos)) {
 		return;
 	}
 	const float speed = cdef->GetSpeed();
 	const float reach = (kind == Kind::MOBILE) ? range + cfg.horizon * speed : range;
-	entries.push_back({pos, power, rangeLand, rangeWater, speed, SQUARE(reach), kind, task});
+	entries.push_back({pos, power, ranges, speed, SQUARE(reach), kind, task});
 }
 
 void CAttackBalance::Update()
@@ -145,7 +129,7 @@ void CAttackBalance::Update()
 		if ((enemies.size() > count) && (enemies.back().kind == Kind::MOBILE)) {
 			powers.push_back(enemies.back().power);
 			speeds.push_back(enemies.back().speed);
-			ranges.push_back(std::max(enemies.back().rangeLand, enemies.back().rangeWater));
+			ranges.push_back(enemies.back().range.GetMax());
 		}
 	}
 	auto median = [](std::vector<float>& v) {
@@ -203,7 +187,7 @@ float CAttackBalance::GetWeight(const SEntry& e, float sqDist, bool isWater, boo
 	if (sqDist >= e.sqReach) {
 		return 0.f;  // most entries: one compare
 	}
-	const float range = GetRangeAt(e.rangeLand, e.rangeWater, isWater, isAmph);
+	const float range = e.range.GetAt(isWater, isAmph);
 	if (range <= 0.f) {
 		return 0.f;
 	}

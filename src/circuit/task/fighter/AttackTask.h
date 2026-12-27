@@ -450,8 +450,8 @@ protected:  // CClusterAttackTask builds on these
 	 */
 	// nullptr: off, none fresh, or a group it doesn't judge (a commander's attack, fliers, cloaked)
 	const CArrivalMap* GetArrivalMap() const;
-	// How long we could fight at F before the enemy there matches us; isHeld: the target we hold, at the keep line
-	CArrivalMap::SWindow GetWindow(const CArrivalMap& map, const springai::AIFloat3& F, bool isHeld, int frame);
+	// Seconds we could fight at F before the enemy there matches us; isHeld: the target we hold, at the keep line
+	float GetWindow(const CArrivalMap& map, const springai::AIFloat3& F, bool isHeld, int frame);
 	// Blocked time: from this decision to the next (outnumbered, or every candidate skipped by the balance)
 	void NoteBlocked(int frame) { blockSince = (blockSince < 0) ? frame : blockSince; }
 
@@ -562,6 +562,9 @@ protected:  // CClusterAttackTask builds on these
 	bool IsOnEnemyGround() const;  // influence at the leader < 0
 	// One capped route to all candidate targets
 	void RequestTargetPath(const std::vector<STargetGoal>& goals);
+	// The route or its approach failed: route again to the other screened targets, minus rejected (targets and sides) and
+	// dead, up to MAX_TARGET_ROUTES routes per decision; false: none left
+	bool RetryTargetRoute(int frame);
 	void ApplyTargetPath(const CQueryPathMulti* query, const std::vector<STargetGoal>& goals);
 	// The goal a route ended at (a copy; false: none alive): a firing cell whose wedge holds the end (its cell nearest
 	// the end), else the first disc in range of the end, else (moved, corrected) the goal it ends nearest to, as a
@@ -713,9 +716,8 @@ protected:  // CClusterAttackTask builds on these
 
 	// Targets and routes
 	std::vector<STargetGoal> routeGoals;  // FindTarget: goals of the next target route, nearest first (max 16)
-	std::vector<STargetGoal> windowGoals;  // FindTarget: nearer than the best, but behind it by quota.attack_window (retry goals)
-	bool isFrontOurs = false;  // quota.arrival_map.wait: its last front points were ours (FallbackFrontPos)
-	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets before stickiness trims them (retry goals)
+	bool isFrontOurs = false;  // quota.arrival_map: its last front points were ours (FallbackFrontPos)
+	std::vector<STargetGoal> screenedGoals;  // FindTarget: all screened targets, whatever the route leaves out (RetryTargetRoute)
 	// (target, sector; -1: the whole target) dropped for an unsafe route approach -> skip until frame
 	std::map<std::pair<ICoreUnit::Id, int>, SRejection> rejectedUntil;
 	Bans cellBans;  // cell targets with no safe firing cell or no line of fire (beyond LOS range only)

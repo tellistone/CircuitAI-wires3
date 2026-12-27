@@ -37,6 +37,7 @@ struct SBand {
 constexpr float RING = 0.9f;
 constexpr float MIN = 0.6f;
 constexpr float MAX = 0.95f;
+constexpr SBand USUAL{Case::USUAL, RING, MIN, MAX};
 constexpr float CLEAR_MIN_CAP = 0.85f;  // CLEAR: room between the step-back line and the ring
 constexpr float NARROW_RING = 0.95f;
 constexpr float NARROW_MIN = 0.85f;  // ... or its reach, if farther
@@ -49,9 +50,8 @@ constexpr float CLOSER_MAX = 0.15f;  // ... and out to this far
 // that are still in reach soon (it moves); outranged: the ring's share when it outranges us
 inline SBand Get(float range, float reach, float margin, bool isMobile, float outranged)
 {
-	const SBand usual{Case::USUAL, RING, MIN, MAX};
 	if ((range <= 0.f) || (reach <= 0.f)) {
-		return usual;
+		return USUAL;
 	}
 	if (reach + margin <= RING * range) {
 		return {Case::CLEAR, RING, std::max(std::min(std::max((reach + margin) / range, MIN), CLEAR_MIN_CAP),
@@ -63,7 +63,7 @@ inline SBand Get(float range, float reach, float margin, bool isMobile, float ou
 	if (isMobile && (reach > OUTRANGED_BY * range)) {
 		return {Case::CLOSER, outranged, std::max(outranged - CLOSER_MIN, 0.f), std::min(outranged + CLOSER_MAX, MAX)};
 	}
-	return usual;
+	return USUAL;
 }
 
 } // namespace fireband

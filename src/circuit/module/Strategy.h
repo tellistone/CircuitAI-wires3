@@ -120,7 +120,6 @@ private:
 	static void RunClusters(SCycle& c);  // work thread
 	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class job
 	static void RunClass(SCycle& c, int classIdx);  // work thread: group maps, target maps, race map, peaks
-	static void RunArrival(SCycle& c);  // work thread, after the classes: the arrival map
 	void Recruit(SCycle& c);  // main thread, once the class job is back
 
 	// A commitment, kept across cycles

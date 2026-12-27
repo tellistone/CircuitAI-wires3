@@ -12,15 +12,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   target, our units keep outside its range plus a second of its speed, and are moved out again at the next decision when
   it closes in; before, anything from 60% of our range counted as in place, which was often inside the enemy's. Against
   a mobile target that outranges us by over 10% they go in to 70% of our range, so it stays in reach when it backs off.
-  With `own_threat`, a spot out of the target's reach no longer counts the target's own threat, which the threat map
+  A spot out of the target's reach no longer counts the target's own threat, which the threat map
   draws past its real range. Cluster attacks use it too; raid groups and scouts don't. The `FIRE_BAND` line each
   minute (debug_log) says how long units were in the target's range. Over 100 pairs of seeded 1v1 games
   against ZKGBAI it won 75 against 69 (p = 0.34), with no clear change in losses or in the time in enemy range.
 
 - **The strategy controller shares who can bring matching force to a spot first, by real routes (behaviour.json
   `quota.arrival_map`, new, shipped true, missing = false).** Attack groups' routes to a target cost more over ground the
-  enemy gets to before them (`route_cost`), they retreat to such ground only when no other place is better (`retreat`),
-  and with nothing to attack they wait at front points they reach first, if there are any (`wait`). Needs `quota.strategy`. Logged as
+  enemy gets to before them (`route_cost`), they retreat to such ground only when no other place is better,
+  and with nothing to attack they wait at front points they reach first, if there are any. Needs `quota.strategy`. Logged as
   `ARRIVAL` each minute (debug_log). Over 100 pairs of seeded 1v1 games against ZKGBAI (Red Comet, 5x): 26% less army
   metal lost while retreating (95% range 10 to 38%), 76 wins against 68 (p = 0.20).
 
@@ -38,7 +38,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Cluster attacks and set pieces use arrival too (the same switches).** A cluster attack's target pick and a set
   piece's choice of target break ties by `quota.attack_window`, a cluster falls back to a group or turret of ours that a matching enemy
   gets to before it only when there is no other, and a set piece's attack groups step back on the side where they have the most
-  time (`quota.arrival_map.retreat`). `route_cost` no longer applies to a group in a set piece, whose walks are
+  time (`quota.arrival_map`). `route_cost` no longer applies to a group in a set piece, whose walks are
   timed without it. The `WINDOW` line counts the picks of all three.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
