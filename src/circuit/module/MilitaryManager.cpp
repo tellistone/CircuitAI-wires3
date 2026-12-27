@@ -4134,7 +4134,7 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 		isZoneOnly = (scoutSeen[i] < 0) && IsInEnemyZone(spots[i], cfg.zone);
 	}
 	// <kind>_spot.arrival: none of it where the picker is there look_sec before a matching enemy, all of it where it comes
-	// that long after (or its route doesn't get there), and in between by the lead. Its task isn't on the map: no difference
+	// that long after, and in between by the lead (half: level, or no route known). Its task isn't on the map: no difference
 	const IFighterTask* task = IFighterTask::IsOnFightTask(unit, type) ? static_cast<const IFighterTask*>(unit->GetTask())
 			: nullptr;
 	const CArrivalMap* map = ((cfg.arrival > 0.f) && (task != nullptr)) ? strategy->GetArrivalMap() : nullptr;
@@ -4142,8 +4142,8 @@ AIFloat3 CMilitaryManager::PickSpot(CCircuitUnit* unit, float safeThreat, const 
 		map = nullptr;
 	}
 	auto getArrivalTerm = [map, task](const AIFloat3& spot) {
-		const float look = map->GetConfig().look;
-		return utils::clamp(0.5f - 0.5f * map->GetLead(task, spot) / look, 0.f, 1.f);
+		const float lead = map->GetLead(task, spot);
+		return (lead == CArrivalMap::NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / map->GetConfig().look, 0.f, 1.f);
 	};
 	// Best unclaimed spot, else the best claimed one (every safe spot is taken: share it)
 	int bestIdx[2] = {-1, -1};  // [isClaimed]
@@ -4515,9 +4515,10 @@ void CMilitaryManager::LogRaidStats()
 	fleeReach->Log();  // FLEE_REACH beside it (debug log only)
 	if (raidSpotCount.picks + scoutSpotCount.picks + refugeCount.picks > 0) {
 		circuit->DLOG("RUNNERS last 60 s: arrival changed %i of %i raid spots, %i of %i scout spots, %i of %i looks for a"
-				" raid group's refuge", raidSpotCount.changes, raidSpotCount.picks, scoutSpotCount.changes,
-				scoutSpotCount.picks, refugeCount.changes, refugeCount.picks);
+				" raid group's refuge (%i to home)", raidSpotCount.changes, raidSpotCount.picks, scoutSpotCount.changes,
+				scoutSpotCount.picks, refugeCount.changes, refugeCount.picks, refugeToHome);
 		raidSpotCount = scoutSpotCount = refugeCount = SArrivalCount();
+		refugeToHome = 0;
 	}
 
 	// For tuning raid_thr_mod: who hurts our raiders and scouts, next to the multiplier their type has on the raid
@@ -4691,8 +4692,8 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	const AIFloat3 haven = circuit->GetFactoryManager()->GetClosestHaven(unit);
 	AIFloat3 best = utils::is_valid(haven) ? haven : circuit->GetSetupManager()->GetBasePos();
 	const float sqHomeDist = pos.SqDistance2D(best);
-	// quota.arrival_map.raid_escape: a raid group's nearest of those it gets to before a matching enemy, else of those too
-	// far to tell, else of the rest; home counts among them. The one it runs to stays till the enemy is KEEP_SEC ahead
+	// quota.arrival_map.raid_escape: a raid group's nearest of those it gets to before a matching enemy, else of those with
+	// no route known, else of the rest; home counts among them. The one it runs to stays till the enemy is KEEP_SEC ahead
 	constexpr float KEEP_SEC = 2.f;
 	const CArrivalMap* map = (self->GetFightType() == IFighterTask::FightType::RAID) ? strategy->GetArrivalMap() : nullptr;
 	if ((map != nullptr) && (!map->GetConfig().isRaidEscape || !map->Has(self))) {
@@ -4702,7 +4703,8 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 		const bool isRun = utils::is_valid(run) && (p.SqDistance2D(run) < SQUARE(SQUARE_SIZE * 16));
 		return std::make_pair((map == nullptr) ? CArrivalMap::Side::OURS : map->GetSide(self, p, isRun ? KEEP_SEC : 0.f), sqDist);
 	};
-	auto bestRank = getRank(best, sqHomeDist);
+	const auto homeRank = getRank(best, sqHomeDist);
+	auto bestRank = homeRank;
 	float minSqDist = sqHomeDist;  // the nearest of all, for the log
 	auto consider = [&](const AIFloat3& p, float strength) {
 		const float sqDist = pos.SqDistance2D(p);
@@ -4738,6 +4740,7 @@ AIFloat3 CMilitaryManager::GetFleeRefuge(CCircuitUnit* unit, float pursuit, cons
 	if (map != nullptr) {
 		++refugeCount.picks;
 		refugeCount.changes += (bestRank.second > minSqDist) ? 1 : 0;
+		refugeToHome += ((bestRank.second > minSqDist) && (bestRank == homeRank)) ? 1 : 0;
 	}
 	return best;
 }

@@ -109,8 +109,8 @@ public:
 	~CArrivalMap();
 
 	const SGround* AddGround(const std::shared_ptr<const CStrategyGrid>& grid);  // main thread; each grid's once
-	// Work thread: the blobs' and the groups' routes, every group's lead and route cost. groupSec: how far the groups'
-	// go, seconds of their walk
+	// Work thread: the blobs' and the groups' routes, every group's lead and route cost. groupSec: how far the attack
+	// groups' go, seconds of their walk
 	void Build(float groupSec);
 
 	// The enemies' places now, once a frame; those gone or no longer known are left out

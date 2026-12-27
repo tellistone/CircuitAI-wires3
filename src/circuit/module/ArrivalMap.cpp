@@ -104,7 +104,9 @@ void CArrivalMap::Build(float groupSec)
 		CStrategyGrid::SPrice price;
 		price.threat = g.threat.get();
 		price.wall = g.wall;
-		price.maxLength = groupSec * g.speed;
+		if (!g.isRunner) {  // a runner's go everywhere: its spots and home may be across the map
+			price.maxLength = groupSec * g.speed;
+		}
 		grid.Run(grid.FindNode(g.pos), price, scratch, g.lengths);
 		g.lead.assign(grid.GetNodeCount(), NO_LEAD);
 	}

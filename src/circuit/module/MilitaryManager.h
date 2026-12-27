@@ -1126,6 +1126,7 @@ private:
 	int raidRouteCuts = 0;  // AddRaidRouteCut since the last log
 	int raidUnsafePasses = 0;  // AddRaidUnsafePass since the last log
 	SArrivalCount raidSpotCount, scoutSpotCount, refugeCount;
+	int refugeToHome = 0;  // of refugeCount.changes, those to home
 	float countAoe;  // quota.group_count_aoe, elmos (radius); 0 = off
 	int attackOwnGroundFrame;  // quota.attack_own_ground_time, in frames
 	float attackFloorHold;  // quota.attack_floor_hold
