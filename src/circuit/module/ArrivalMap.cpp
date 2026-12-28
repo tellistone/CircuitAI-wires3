@@ -10,6 +10,7 @@
 #include "map/MapManager.h"
 #include "map/ThreatMap.h"
 #include "module/MilitaryManager.h"
+#include "unit/CircuitUnit.h"
 #include "unit/enemy/EnemyManager.h"
 #include "unit/enemy/EnemyUnit.h"
 #include "CircuitAI.h"
@@ -17,6 +18,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <limits>
 
 namespace circuit {
 
@@ -258,10 +261,11 @@ void CArrivalMap::OnTaskEnd(const IFighterTask* task)
 	}
 }
 
-const CArrivalMap::SGroup* CArrivalMap::FindGroup(const IFighterTask* task) const
+const CArrivalMap::SGroup* CArrivalMap::FindGroup(const SWho& who) const
 {
+	const ICoreUnit::Id commId = (who.comm != nullptr) ? who.comm->GetId() : -1;
 	for (const SGroup& g : groups) {
-		if (g.task == task) {
+		if ((g.task == who.task) && (g.commId == commId)) {
 			return &g;
 		}
 	}
@@ -356,16 +360,16 @@ float CArrivalMap::GetAlliesAt(const AIFloat3& pos, bool isWater, bool isAmph, c
 	return power;
 }
 
-float CArrivalMap::GetLead(const IFighterTask* task, const AIFloat3& pos) const
+float CArrivalMap::GetLead(const SWho& who, const AIFloat3& pos) const
 {
-	const SGroup* g = FindGroup(task);
+	const SGroup* g = FindGroup(who);
 	const int node = (g != nullptr) ? g->ground->grid->FindNode(pos) : -1;
 	return ((node >= 0) && !g->lead.empty()) ? g->lead[node] : NO_LEAD;
 }
 
-float CArrivalMap::GetLateness(const IFighterTask* task, const AIFloat3& pos) const
+float CArrivalMap::GetLateness(const SWho& who, const AIFloat3& pos) const
 {
-	const float lead = GetLead(task, pos);
+	const float lead = GetLead(who, pos);
 	return (lead == NO_LEAD) ? 0.5f : utils::clamp(0.5f - 0.5f * lead / cfg.look, 0.f, 1.f);
 }
 
@@ -377,13 +381,40 @@ float CArrivalMap::GetWalk(const IFighterTask* task, const AIFloat3& from, const
 	return (length == NO_LENGTH) ? dist : arrival::GetRouteLength(dist, length, g->pos.distance2D(pos));
 }
 
-CArrivalMap::Side CArrivalMap::GetSide(const IFighterTask* task, const AIFloat3& pos, float slack) const
+CArrivalMap::Side CArrivalMap::GetSide(const SWho& who, const AIFloat3& pos, float slack) const
 {
-	const float lead = GetLead(task, pos);
+	const float lead = GetLead(who, pos);
 	if (lead == NO_LEAD) {
-		return (FindGroup(task) == nullptr) ? Side::OURS : Side::UNKNOWN;
+		return (FindGroup(who) == nullptr) ? Side::OURS : Side::UNKNOWN;
 	}
 	return (lead <= -slack) ? Side::THEIRS : Side::OURS;
+}
+
+AIFloat3 CArrivalMap::PreferFirst(const SWho& who, const AIFloat3& pos, const AIFloat3& dangerPos, const AIFloat3& home,
+		const AIFloat3& goal, const std::vector<AIFloat3>& friends, bool isHome, const AIFloat3& run) const
+{
+	constexpr float KEEP_SEC = 2.f;
+	constexpr float SAME_DIST = 384.f;  // a route ends this near its goal, and the group there walks on meanwhile
+	auto isRun = [&run](const AIFloat3& p) { return utils::is_valid(run) && (p.SqDistance2D(run) < SQUARE(SAME_DIST)); };
+	// Back from another run only once it is that much ahead there
+	const float slack = isRun(goal) ? KEEP_SEC : (utils::is_valid(run) ? -KEEP_SEC : 0.f);
+	AIFloat3 best = goal;
+	if (GetSide(who, goal, slack) == Side::OURS) {
+		return best;
+	}
+	const float sqDangerDist = pos.SqDistance2D(dangerPos);
+	const float sqHomeDist = pos.SqDistance2D(home);
+	float minSqDist = isHome ? std::nextafter(sqHomeDist, std::numeric_limits<float>::max()) : sqHomeDist;
+	for (const AIFloat3& p : friends) {
+		const float sqDist = pos.SqDistance2D(p);
+		if ((sqDist < minSqDist) && (p.SqDistance2D(dangerPos) > sqDangerDist)
+			&& (GetSide(who, p, isRun(p) ? KEEP_SEC : 0.f) == Side::OURS))
+		{
+			minSqDist = sqDist;
+			best = p;
+		}
+	}
+	return best;
 }
 
 std::shared_ptr<const std::vector<float>> CArrivalMap::GetRouteCost(const IFighterTask* task) const

@@ -81,6 +81,8 @@ public:
 	FightType GetBehaviourType() const { return behaviourType; }
 	// A cluster run as a raid group (CClusterRaidTask): its owner is the cluster attack the planner keeps
 	virtual bool IsClusterRaid() const { return false; }
+	// A raid group or a cluster run as one, not raid defence's: its escapes go by quota.arrival_map.raid_escape
+	bool IsRaidGroup() const { return (fightType == FightType::RAID) || IsClusterRaid(); }
 	// quota.cluster (CClusterPlanner): units of this squad on loan to a cluster attack. A squad with loans out never
 	// ends when it runs out of units (it waits, dormant, for them: OnEmpty) and never merges either way
 	int GetLoanCount() const { return loanCount; }

@@ -23,6 +23,7 @@
 namespace circuit {
 
 class CCircuitAI;
+class CCircuitUnit;
 class IFighterTask;
 
 /*
@@ -42,6 +43,8 @@ class IFighterTask;
  * - Artillery and anti-heavy tasks are runners too, but on the plain view and with no power of their own: they can't hold a
  *   spot alone, so what counts is the army's there. Their firing spots and escapes read the lead (CArtilleryTask,
  *   IFighterTask::PreferFirstEscape).
+ * - Our commanders are runners for themselves, whatever task they are in: their flee spots (CBuilderManager) and the
+ *   protect's meeting point for them (CProtect) read the lead, and so does their job pick (CBuilderManager::MakeCommTask).
  */
 class CArrivalMap {
 public:
@@ -51,9 +54,12 @@ public:
 		float routeCost = 1.f;  // a target route's extra per square of their side, in squares of walk; 0: off
 		bool isRaidEscape = false;  // raid groups flee to a friend a matching enemy gets to first only if there is no other
 		bool isRearEscape = false;  // artillery and anti-heavies flee to one they get to before a matching enemy, if there is one
+		bool isCommEscape = false;  // so do our commanders, and the protect meets them at one
+		float commJobs = 0.f;  // a commander's job counts up to this share of its walk farther, by GetLateness; 0: off
 		bool isRaiders = false;  // raid groups are on the map (their escapes or their spots read it)
 		bool isScouts = false;  // scouts are
 		bool isArty = false;  // artillery is, and anti-heavies with its behaviour
+		bool isComms = false;  // our commanders are
 	};
 	using SReach = CAttackBalance::SReach;
 	using SForce = CAttackBalance::SForce;
@@ -81,8 +87,14 @@ public:
 		bool isAmph = false;  // as SGroup's
 		bool isNoArty = false;  // nor any of our artillery's (SAlly::isArty): it covers no other artillery
 	};
+	struct SWho {  // whose place on the map: a task's, or a commander's own (its tasks come and go)
+		const IFighterTask* task = nullptr;
+		CCircuitUnit* comm = nullptr;
+		SWho(const IFighterTask* task) : task(task) {}
+		SWho(CCircuitUnit* comm) : comm(comm) {}
+	};
 	struct SGroup {
-		const IFighterTask* task;  // only compared: it may be gone
+		const IFighterTask* task;  // only compared: it may be gone; nullptr: a commander
 		springai::AIFloat3 pos;
 		const SGround* ground;
 		float speed;
@@ -92,7 +104,8 @@ public:
 		bool isCounted;  // for the other groups (not one that is fleeing or outnumbered)
 		std::shared_ptr<const std::vector<float>> threat;  // per node, the price of its route
 		float wall;  // threat it doesn't walk through; < 0: none
-		bool isRunner = false;  // a raid group, a scout, artillery or an anti-heavy
+		bool isRunner = false;  // a raid group, a scout, artillery, an anti-heavy or a commander
+		ICoreUnit::Id commId = -1;  // the commander's
 		bool isRaidView = false;  // the enemies' threat to it is the raid view's
 		SOwn own;  // a runner's units, which are among the allies too
 		std::set<ICoreUnit::Id> leftOut;  // enemies not counted: an anti-heavy's quarries
@@ -130,7 +143,7 @@ public:
 	void OnTaskEnd(const IFighterTask* task);  // no pointer outlives its task
 
 	const SConfig& GetConfig() const { return cfg; }
-	bool Has(const IFighterTask* task) const { return FindGroup(task) != nullptr; }
+	bool Has(const SWho& who) const { return FindGroup(who) != nullptr; }
 
 	// From arrival on (seconds from now), how long until the enemy matches us; NEVER: not within look seconds. 0: at once,
 	// or no route of ours known
@@ -146,14 +159,20 @@ public:
 	// group's routes don't get there (too far, or only across threat it takes for a wall). OURS too for a group that isn't
 	// on the map: it knows no better
 	enum class Side: char {OURS = 0, UNKNOWN, THEIRS};
-	Side GetSide(const IFighterTask* task, const springai::AIFloat3& pos, float slack = 0.f) const;
-	bool IsOurs(const IFighterTask* task, const springai::AIFloat3& pos) const { return GetSide(task, pos) == Side::OURS; }
-	// The lead at pos for task; NO_LEAD: it doesn't get there, or isn't on the map
+	Side GetSide(const SWho& who, const springai::AIFloat3& pos, float slack = 0.f) const;
+	bool IsOurs(const SWho& who, const springai::AIFloat3& pos) const { return GetSide(who, pos) == Side::OURS; }
+	// Where a runner at pos flees to: goal, or if it isn't first there, the nearest of friends further from the danger and
+	// nearer than home that it is first at; goal if there is none. isHome: home itself too, if it is among friends.
+	// run: where it runs to now, if it does: kept till the enemy is 2 s ahead there
+	springai::AIFloat3 PreferFirst(const SWho& who, const springai::AIFloat3& pos, const springai::AIFloat3& dangerPos,
+			const springai::AIFloat3& home, const springai::AIFloat3& goal, const std::vector<springai::AIFloat3>& friends,
+			bool isHome, const springai::AIFloat3& run = -RgtVector) const;
+	// The lead at pos; NO_LEAD: it doesn't get there, or isn't on the map
 	static constexpr float NO_LEAD = -std::numeric_limits<float>::max();
-	float GetLead(const IFighterTask* task, const springai::AIFloat3& pos) const;
-	// How late task is at pos, for ranking spots: 0 when it is there look seconds before a matching enemy, 1 when that long
+	float GetLead(const SWho& who, const springai::AIFloat3& pos) const;
+	// How late it is at pos, for ranking spots: 0 when it is there look seconds before a matching enemy, 1 when that long
 	// after, in between by the lead. Half: level, or NO_LEAD
-	float GetLateness(const IFighterTask* task, const springai::AIFloat3& pos) const;
+	float GetLateness(const SWho& who, const springai::AIFloat3& pos) const;
 	// Its walk from where it stands now (from) to pos: the straight distance and its route's detour, if one is known
 	float GetWalk(const IFighterTask* task, const springai::AIFloat3& from, const springai::AIFloat3& pos) const;
 	std::shared_ptr<const std::vector<float>> GetRouteCost(const IFighterTask* task) const;
@@ -170,7 +189,7 @@ private:
 	void FillLeads(size_t first);  // the leads and route costs of the groups from this one on
 	// The allies that reach pos from where they stand, but for own
 	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
-	const SGroup* FindGroup(const IFighterTask* task) const;
+	const SGroup* FindGroup(const SWho& who) const;
 	// The route length from the group's spot at the snapshot to pos: its node's, or the nearest reached one's beside it
 	static float GetLengthAt(const SGroup& g, const springai::AIFloat3& pos);
 

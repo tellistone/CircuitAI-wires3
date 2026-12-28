@@ -109,10 +109,10 @@ public:
 	void OnTaskEnd(IFighterTask* task);
 	// quota.arrival_map: the last cycle's, its enemies where they are now; nullptr: off, or none young enough
 	const CArrivalMap* GetArrivalMap();
-	// The same with task, a raid group, scout, artillery or anti-heavy, on it: added if it is newer than the map. nullptr
-	// also if it can't be on it (it flies) or what reads it is off for its kind (quota.*_spot.arrival, artillery.arrival,
-	// arrival_map.raid_escape, rear_escape)
-	const CArrivalMap* GetRunnerMap(const IFighterTask* task);
+	// The same with a raid group, scout, artillery or anti-heavy task or a commander of ours on it: added if it is newer
+	// than the map. nullptr also if it can't be on it (it flies) or what reads it is off for its kind
+	// (quota.*_spot.arrival, artillery.arrival, arrival_map.raid_escape, rear_escape, comm_escape, comm_jobs)
+	const CArrivalMap* GetRunnerMap(const CArrivalMap::SWho& who);
 	void Log();  // the STRATEGY minute log
 	void ClearLabels();  // also on the AI's release
 
@@ -121,9 +121,9 @@ public:
 private:
 	// false: no group to move and no commitment, and no arrival map to make (the rest is left out)
 	bool Snapshot(SCycle& c);
-	// The raid group, scout, artillery or anti-heavy as the arrival map's group, but for its ground and threat. Its
-	// movement type; -1: none, not on the map (GetRunnerMap)
-	int MakeRunner(const IFighterTask* task, CArrivalMap::SGroup& outGroup) const;
+	// The raid group, scout, artillery, anti-heavy or commander as the arrival map's group, but for its ground and
+	// threat. Its movement type; -1: none, not on the map (GetRunnerMap)
+	int MakeRunner(const CArrivalMap::SWho& who, CArrivalMap::SGroup& outGroup) const;
 	static void RunClusters(SCycle& c);  // work thread
 	void OnClusters(const std::shared_ptr<SCycle>& c);  // main thread: approach weights, then the class job
 	static void RunClass(SCycle& c, int classIdx);  // work thread: group maps, target maps, race map, peaks
