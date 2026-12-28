@@ -6,6 +6,7 @@
  */
 
 #include "task/fighter/AttackTask.h"
+#include "task/fighter/FleeReach.h"
 #include "task/TaskManager.h"
 #include "task/IdleTask.h"
 #include "task/RetreatTask.h"
@@ -1863,7 +1864,7 @@ bool CAttackTask::UpdateEscape(int frame)
 	// reach (and no further: it ends once there is none), where it recharges (Decide holds). IsInDanger first: it
 	// refreshes 'endangered' and isPathAheadUnsafe, which the escape below uses
 	UpdateShieldLow();
-	const bool isDanger = IsInDanger(frame, GetMilitaryMgr()->GetAttackFleeShare()) || IsShieldDanger(frame);
+	const bool isDanger = IsFleeDanger(frame, GetMilitaryMgr()->GetAttackFleeShare()) || IsShieldDanger(frame);
 	// In danger while walking in line to the target (ApproachInLine), or its end ahead is: the fight starts now, so it
 	// is escaped as a fight is (the flee grace re-spots first; a static target we flee from anyway is passed on), and
 	// its threat-scored firing spots replace an end that a re-plan would only keep
@@ -1976,7 +1977,28 @@ bool CAttackTask::IsFightOn(int frame) const
 	}
 	// As FindTarget judges the current target (no raid factor: an engaged target is mostly in contact, exempt)
 	const AIFloat3 rangePos = GetRangePos(target, frame);
+	const float keep = GetFleeKeepExcl(target, rangePos, false);  // quota.flee_reach
+	if (keep > 0.f) {
+		const float threat = GetTaskThreatExcl(leader, rangePos, GetIgnoredThreatAt(leader, rangePos) + keep);
+		return (threat <= 0.f) || (threat < GetAllowedThreatAt(rangePos,
+				GetKeepStrength(rangePos, GetPickStrength(frame)), scaleRefSqDist, threat));
+	}
 	return !IsDangerAt(leader, rangePos, GetKeepStrength(rangePos, GetPickStrength(frame)), scaleRefSqDist);
+}
+
+bool CAttackTask::PollFlee(int frame)
+{
+	// Not a commander attack (its commander has its own flee), nor where the group stands and fights
+	if ((comm != nullptr) || (frame < fleeFrame) || isCorneredHold || !IsFleePollDue(frame) || IsHoldingGround(frame)) {
+		return false;
+	}
+	const bool wasDanger = fleeState->lastDanger;
+	return IsFleeDanger(frame, GetMilitaryMgr()->GetAttackFleeShare()) && !wasDanger;
+}
+
+AIFloat3 CAttackTask::GetFleeHaven() const
+{
+	return FindFleeDest(manager->GetCircuit()->GetLastFrame());
 }
 
 bool CAttackTask::Flee(int frame)
@@ -2003,6 +2025,9 @@ bool CAttackTask::Flee(int frame)
 	isHolding = false;
 	ClearScaleAnchor();  // running: judge danger at full value, also on the way home
 	GetMilitaryMgr()->GetFrontline()->ReleaseHold(this, FRAMES_PER_SEC * 30);  // quota.hold_choke: driven off it
+	if (!wasFleeing && IsFleeLapse()) {
+		MoveEscape(frame);  // quota.flee_reach: our reaction time counted on it, no wait for the path
+	}
 	fleeFrame = frame + FRAMES_PER_SEC * 2;
 	if (!wasFleeing) {
 		GetAllyCover()->Invalidate();  // a running group covers no one: from this frame on, not the next
@@ -2501,7 +2526,11 @@ bool CAttackTask::FindTarget()
 		}
 		const AIFloat3& ePos = enemy->GetPos();
 		int spotSource = -1;  // the cover log
-		const float threat = GetTargetThreatAt(leader, ePos);  // IsDangerAt without the enemies by our factory
+		// quota.flee_reach: the current target, judged without the left-out enemies that can't reach us before it dies
+		const float keep = isPrev ? GetFleeKeepExcl(enemy, ePos, true) : 0.f;
+		const float threat = (keep > 0.f)
+				? GetTaskThreatExcl(leader, ePos, GetFreeThreatAt(leader, ePos) + GetIgnoredThreatAt(leader, ePos, true) + keep)
+				: GetTargetThreatAt(leader, ePos);  // IsDangerAt without the enemies by our factory
 		if (((threat > 0.f) && (threat >= GetAllowedThreatAt(ePos, powerFor(enemy, isContact), refFor(enemy), threat,
 				&spotSource)))
 			|| !terrainMgr->CanMobileReachAt(area, ePos, highestRange)
@@ -2626,7 +2655,9 @@ bool CAttackTask::FindTarget()
 			const float ref = refFor(c.enemy);
 			int lineSource = -1;  // the cover log
 			auto allowedAt = [&](const AIFloat3& p, float threat) {
-				return GetAllowedThreatAt(p, power, ref, threat, &lineSource);
+				const float keep = isPrev ? GetFleeKeepExcl(c.enemy, p, true) : 0.f;  // quota.flee_reach: as at its spot
+				const float left = (keep > 0.f) ? GetTaskThreatExcl(leader, p, GetIgnoredThreatAt(leader, p) + keep) : threat;
+				return GetAllowedThreatAt(p, power, ref, left, &lineSource) + (threat - left);
 			};
 			// The current target with a planned firing cell: judged on the side we plan to fight from, as its route
 			// was (the line from it to the cell, and our walk there). Else, or that side went hot: the line towards us

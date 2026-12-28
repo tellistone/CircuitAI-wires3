@@ -1151,10 +1151,10 @@ void CMilitaryManager::ReadConfig()
 			}
 			const Json::Value& qtasks = q["tasks"];
 			if (!qtasks.isNull()) {
-				cfg.isRaid = cfg.isRaidDefend = cfg.isCluster = false;
+				cfg.isRaid = cfg.isRaidDefend = cfg.isAttack = cfg.isCluster = false;
 				if (!qtasks.isArray()) {
-					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"cluster\"",
-							cfgName.c_str());
+					circuit->LOG("CONFIG %s: quota.flee_reach.tasks must be a list of \"raid\", \"raid_defend\", \"attack\","
+							" \"cluster\"", cfgName.c_str());
 				}
 				for (const Json::Value& t : qtasks) {
 					const std::string name = t.isString() ? t.asString() : "";
@@ -1162,6 +1162,8 @@ void CMilitaryManager::ReadConfig()
 						cfg.isRaid = true;
 					} else if (name == "raid_defend") {
 						cfg.isRaidDefend = true;
+					} else if (name == "attack") {
+						cfg.isAttack = true;
 					} else if (name == "cluster") {
 						cfg.isCluster = true;
 					} else {
@@ -1177,6 +1179,7 @@ void CMilitaryManager::ReadConfig()
 				return ReadQuotaFlag(circuit, cfgName, "flee_reach", q, key, def);
 			};
 			cfg.catchRatio = num("catch_ratio", cfg.catchRatio, 0.1f, 1.f);
+			cfg.isAnySpeed = flag("attack_any_speed", cfg.isAnySpeed);
 			cfg.pollFrames = (int)num("poll_frames", (float)cfg.pollFrames, 1.f, 30.f);
 			cfg.grantSec = num("grant_sec", cfg.grantSec, 0.f, 5.f);
 			cfg.coneSec = num("cone_sec", cfg.coneSec, 0.5f, 10.f);
@@ -1202,9 +1205,9 @@ void CMilitaryManager::ReadConfig()
 					}
 				}
 			}
-			circuit->DLOG("FLEE_REACH config: mode %s, raid %i, raid_defend %i, cluster %i, catch %.2f, poll %i"
+			circuit->DLOG("FLEE_REACH config: mode %s, raid %i, raid_defend %i, attack %i, cluster %i, catch %.2f, poll %i"
 					" frames, grant %.2f s, cone %.1f s %.0f deg, terrain %i, turn %i, soft_flee %i, path_ahead %i, scout_warn %.1f s",
-					mode.c_str(), cfg.isRaid, cfg.isRaidDefend, cfg.isCluster, cfg.catchRatio, cfg.pollFrames, cfg.grantSec,
+					mode.c_str(), cfg.isRaid, cfg.isRaidDefend, cfg.isAttack, cfg.isCluster, cfg.catchRatio, cfg.pollFrames, cfg.grantSec,
 					cfg.coneSec, cfg.coneMinDeg, cfg.isTerrainSearch, cfg.isTurnCredit, cfg.isSoftFlee, cfg.isPathAhead,
 					cfg.scoutWarnSec);
 		}
@@ -6243,7 +6246,8 @@ void CMilitaryManager::UpdateFleeReach()
 	for (IFighterTask* task : GetTasks(IFighterTask::FightType::SCOUT)) {
 		poll(task);
 	}
-	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND}) {
+	for (IFighterTask::FightType type : {IFighterTask::FightType::RAID, IFighterTask::FightType::RAID_DEFEND,
+			IFighterTask::FightType::ATTACK}) {
 		if (!fleeReach->IsOn() || !fleeReach->IsActive(type)) {
 			continue;  // the log mode changes nothing: no poll
 		}

@@ -211,6 +211,16 @@ protected:
 	// Fills 'endangered' (units standing in danger; cloaked ones can't be shot) and 'isPathAheadUnsafe' (danger on the
 	// leader's path ahead within GetLookAhead). True: the endangered units hold at least fleeShare of the group's strength
 	bool IsInDanger(int frame, float fleeShare);
+	// quota.flee_reach: the escape's danger check (IsInDanger), with the discount while the group holds one. Raw
+	// danger is checked first; the call that counts comes last (endangered and the path ahead are its)
+	bool IsFleeDanger(int frame, float fleeShare);
+	// The keep check (IsFightOn, FindTarget's current target): the left-out enemies' threat at ePos that may still be
+	// left out, those that can't fire on our firing spot at the target before it dies and we turn
+	float GetFleeKeepExcl(const CEnemyInfo* enemy, const springai::AIFloat3& ePos, bool isTargetPick) const;
+	bool IsFleeLapse() const;  // a held discount lapsed into this danger (on, not log)
+	void MoveEscape(int frame);  // a lapse's escape moves at once, along the cone's way out
+	bool IsFleePollDue(int frame);  // the task's own PollFlee: time for its next check
+	virtual springai::AIFloat3 GetFleeHaven() const { return -RgtVector; }  // where the escape runs to: the cone's side
 	// What the group walks in ~4 s, at least 400 elmos
 	float GetLookAhead() const;
 	// Faster than 0.5 elmos per frame: a firing spot goes stale at once

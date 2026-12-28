@@ -64,6 +64,8 @@ public:
 	// Running along an escape path, or recharging low shields (quota.attack_shield_flee): neither covers allies nor
 	// counts as support (protect, attack balance)
 	virtual bool IsFleeing(int frame) const override { return (frame < fleeFrame) || isShieldLow; }
+	// quota.flee_reach: the poll's check of the group (IFighterTask::PollFlee)
+	virtual bool PollFlee(int frame) override;
 	// No flee and no pull-back (UpdateEscape): a fight inside the base defence radius, or cornered there
 	virtual bool IsStandingGround(int frame) const override { return IsHoldingGround(frame) || isCorneredHold; }
 	// The cover this group lends our other attack groups (quota.attack_ally_cover, CAllyCover): the strength it picks
@@ -387,6 +389,7 @@ protected:  // CClusterAttackTask builds on these
 	// Nearest stronger attack group we can stand beside, else the nearest safe defence point of a cluster we hold,
 	// else the closest haven, else base
 	springai::AIFloat3 FindFleeDest(int frame) const;
+	virtual springai::AIFloat3 GetFleeHaven() const override;
 	void ApplyFleePath(const CQueryPathSingle* query);
 	bool IsFleeQueryPending() const;
 	// In danger but not fleeing (hold-ground): move to the quietest spot nearby by the
