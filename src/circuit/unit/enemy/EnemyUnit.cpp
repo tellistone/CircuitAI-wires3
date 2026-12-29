@@ -12,6 +12,7 @@
 #include "util/Utils.h"
 
 #include "WeaponMount.h"
+#include "WrappUnit.h"
 #include "WrappWeapon.h"
 
 #include <algorithm>
@@ -110,6 +111,21 @@ void CEnemyUnit::SetCircuitDef(CCircuitDef* cdef)
 	data.cdef = cdef;
 	ClearReload();  // another type's weapon
 	Init();
+}
+
+void CEnemyUnit::HandOver(int skirmishAIId, CCircuitDef* cdef)
+{
+	data.cdef = cdef;
+	if (unit == nullptr) {  // a fake
+		return;
+	}
+	delete unit;
+	unit = WrappUnit::GetInstance(skirmishAIId, id);
+	delete reloadWeapon;
+	reloadWeapon = nullptr;  // UpdateReload makes it anew
+	const float cost = data.cost;  // a commander's own
+	Init();
+	data.cost = cost;
 }
 
 void CEnemyUnit::ClearReload()

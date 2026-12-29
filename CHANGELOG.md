@@ -1243,6 +1243,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Fixed
 
+- **No crash when the first AI of a team leaves while its allies play on (`/aikill`, a resign).** That AI makes what
+  the team shares, and the next one took over with every known enemy, allied unit and unit type still tied to the AI
+  that left: the game crashed a frame later. They now go over to the next AI, which also gets the values the team's
+  maps set on unit types (threat ranges, jump reach, pylons), so enemies first seen after that have a threat range. The
+  leaver's unit types stay in memory until the team's last AI leaves, as allies keep some (nearby allied buildings, the
+  last seen enemy buildings). Fast units' escape search reads its terrain's slope value from memory, no longer
+  through the game's first AI, whichever side that was on.
+
 - **Enemy buildings first seen just started count.** Zero-K keeps a constructor's fresh nanoframe neutral until some
   metal is in it, and an enemy that was neutral at our first sight of it was ignored for the rest of the game: a turret
   (Lotus) a scout saw being started was no threat to anything, even in sight and firing, and such a mex or factory was

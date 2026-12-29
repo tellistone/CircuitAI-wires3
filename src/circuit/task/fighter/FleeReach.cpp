@@ -25,7 +25,6 @@
 
 #include "Unit.h"
 #include "UnitDef.h"
-#include "MoveData.h"
 #include "Log.h"
 
 #include <algorithm>
@@ -414,7 +413,7 @@ bool CFleeReach::FindRun(CCircuitUnit* unit, const CFleeChasers& chasers, const 
 	const AIFloat3& pos = unit->GetPos(frame);
 	CCircuitDef* cdef = unit->GetCircuitDef();
 	const STerrainMapMobileType* mt = GetMobileType(cdef);
-	const float slopeMod = (mt != nullptr) ? mt->moveData->GetSlopeMod() : 0.f;
+	const float slopeMod = (mt != nullptr) ? mt->slopeMod : 0.f;
 	const float speed = std::max(cdef->GetSpeed(), 1.f);
 	int cx, cz;
 	grid->PosToCell(pos, cx, cz);

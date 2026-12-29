@@ -15,6 +15,7 @@
 #include "spring/SpringMap.h"
 
 #include "Unit.h"
+#include "WrappUnitDef.h"
 #include "WeaponMount.h"
 #include "WeaponDef.h"
 #include "Damage.h"
@@ -648,6 +649,12 @@ int STargetPriority::GetTier(const CCircuitDef* edef, bool isInLos) const
 	}
 	const size_t id = static_cast<size_t>(edef->GetId());
 	return (id < tierOf.size()) ? tierOf[id][isInLos ? 1 : 0] : NO_TIER;
+}
+
+void CCircuitDef::HandOver(int skirmishAIId)
+{
+	delete def;
+	def = WrappUnitDef::GetInstance(skirmishAIId, id);
 }
 
 CCircuitDef::~CCircuitDef()

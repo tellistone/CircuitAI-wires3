@@ -97,6 +97,7 @@ void CAllyTeam::Release()
 {
 	resignSize++;
 	if (--initCount > 0) {
+		energyGrid->SetAuthority(circuit);  // was the last AI's to use it, maybe the one that leaves
 		return;
 	}
 
@@ -114,21 +115,31 @@ void CAllyTeam::Release()
 	factoryData = nullptr;
 
 	quadField.Kill();
+	keptDefs.clear();
+}
+
+void CAllyTeam::KeepDefs(std::vector<CCircuitDef>&& defs, std::vector<CWeaponDef>&& weaponDefs)
+{
+	if (initCount <= 1) {  // no ally plays on
+		return;
+	}
+	keptDefs.emplace_back(std::move(defs), std::move(weaponDefs));
+	for (auto& kept : keptDefs) {  // the AI that leaves now may have taken over earlier ones
+		for (CCircuitDef& cdef : kept.first) {
+			cdef.HandOver(circuit->GetSkirmishAIId());
+		}
+	}
 }
 
 void CAllyTeam::ForceUpdateFriendlyUnits()
 {
-	--lastUpdate;
+	lastUpdate = circuit->GetLastFrame() - 1;
 	UpdateFriendlyUnits();
 }
 
 void CAllyTeam::UpdateFriendlyUnits()
 {
-	// FIXME: Works bad because of circuit->GetCircuitDef(unitDefId) inside allyTeam:
-	//   If resigned ai updated the list then all teammates will have broken links to CCircuitDef*.
-	// Options:
-	//   1) save CCircuitDef::Id instead of pointer. But u->GetCircuitDef() is too spread out to fix it now.
-	//   2) Move friendlyUnits from CAllyTeam level to CCircuitAI (and eat more memory and cpu on updates for each ai instance).
+	// NOTE: the units' types are the authority's, for every AI of the team (DelegateAuthority when it leaves)
 	if (lastUpdate >= circuit->GetLastFrame()) {
 		return;
 	}
@@ -377,6 +388,12 @@ void CAllyTeam::DelegateAuthority(CCircuitAI* curOwner)
 	for (CCircuitAI* circuit : curOwner->GetGameAttribute()->GetCircuits()) {
 		if (circuit->IsInitialized() && (circuit != curOwner) && (circuit->GetAllyTeamId() == curOwner->GetAllyTeamId())) {
 			this->circuit = circuit;
+			// The team's units, allied and enemy, call the engine through the AI that leaves and point at its types: they go
+			// over to the next one's. What the team's maps and managers set on the types goes with them
+			for (CCircuitDef& cdef : circuit->GetCircuitDefs()) {
+				cdef.CopyTeamValues(*curOwner->GetCircuitDef(cdef.GetId()));
+			}
+			ForceUpdateFriendlyUnits();
 			mapManager->SetAuthority(circuit);
 			metalManager->SetAuthority(circuit);
 			energyGrid->SetAuthority(circuit);

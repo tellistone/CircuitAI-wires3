@@ -214,6 +214,7 @@ void CTerrainData::Init(CCircuitAI* circuit)
 				}
 				moveData = nullptr;  // delete moveData;
 			}
+			MT->slopeMod = MT->moveData->GetSlopeMod();
 			MT->udCount++;
 			udMobileType[def->GetUnitDefId()] = mtIdx;
 

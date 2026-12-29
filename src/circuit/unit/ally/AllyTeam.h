@@ -9,6 +9,7 @@
 #define SRC_CIRCUIT_SETUP_ALLYTEAM_H_
 
 #include "unit/enemy/EnemyManager.h"
+#include "unit/CircuitWDef.h"
 #include "util/math/QuadField.h"
 #include "util/Defines.h"
 
@@ -80,6 +81,9 @@ public:
 
 	void Init(CCircuitAI* circuit, float decloakRadius);
 	void Release();
+	// The types of an AI that leaves: allies may still point at them (an allied building's, a target's, a fake's), so they
+	// live as long as the team
+	void KeepDefs(std::vector<CCircuitDef>&& defs, std::vector<CWeaponDef>&& weaponDefs);
 
 	void ForceUpdateFriendlyUnits();
 	void UpdateFriendlyUnits();
@@ -188,6 +192,7 @@ private:
 	bool isTerraSeen = false;
 	std::map<int, SStrategyBoard> strategyBoards;  // by skirmish AI id
 	std::map<int, std::shared_ptr<const CStrategyGrid>> strategyGrids;  // by movement type
+	std::vector<std::pair<std::vector<CCircuitDef>, std::vector<CWeaponDef>>> keptDefs;  // KeepDefs
 	std::shared_ptr<CEnemyRoutes> enemyRoutes;  // the last arrival map's; nullptr: none yet
 
 	std::map<int, SClusterTeam> occupants;  // Cluster owner on start. clusterId: SClusterTeam
