@@ -29,8 +29,9 @@ class IFighterTask;
 /*
  * quota.arrival_map: who can bring matching threat to a spot first, by real routes: every enemy blob's, and every ground
  * attack group's of ours, and the raid groups' and scouts' (runners). The strategic controller (CStrategy) makes one per
- * cycle: it adds the forces of its snapshot on the main thread, and Build works out the routes on the work thread.
- * Read-only once published, but for the enemies' positions (Refresh); each reader takes the detour of a route (its length
+ * cycle: it adds the forces of its snapshot on the main thread, and Build works out the routes on the work thread. Those of
+ * the runners wait until something reads them (main thread), as few are read before the next map. Read-only once published,
+ * but for them and the enemies' positions (Refresh); each reader takes the detour of a route (its length
  * less the straight distance) and adds it to where the unit is now, so a map a few seconds old is still right about units
  * that walked on since.
  *
@@ -64,9 +65,11 @@ public:
 	using SReach = CAttackBalance::SReach;
 	using SForce = CAttackBalance::SForce;
 
-	struct SGround {  // a movement type's grid, and per node
+	struct SGround {  // a movement type's grid, and per node (AddGround)
 		std::shared_ptr<const CStrategyGrid> grid;
+		// Where enemies walk
 		std::vector<float> defend;  // our side's static defence, the price of an enemy's route
+		// Where groups of ours do
 		std::vector<float> cover;  // allied turrets' threat there, as the force balance counts it
 		std::vector<char> isWater;
 	};
@@ -93,6 +96,11 @@ public:
 		SWho(const IFighterTask* task) : task(task) {}
 		SWho(CCircuitUnit* comm) : comm(comm) {}
 	};
+	struct SRival {  // what an enemy blob brings to a fight with a group: its members that hit there, their average range
+		int blob;
+		float power;
+		float range;
+	};
 	struct SGroup {
 		const IFighterTask* task;  // only compared: it may be gone; nullptr: a commander
 		springai::AIFloat3 pos;
@@ -109,8 +117,10 @@ public:
 		bool isRaidView = false;  // the enemies' threat to it is the raid view's
 		SOwn own;  // a runner's units, which are among the allies too
 		std::set<ICoreUnit::Id> leftOut;  // enemies not counted: an anti-heavy's quarries
-		std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached
-		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there
+		std::vector<SRival> rivals[2];  // on land and on water, at the snapshot
+		std::vector<int> helpers;  // the other groups that counted then
+		mutable std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached; a runner's: GetLengths
+		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there; a runner's: GetNodeLead
 		std::shared_ptr<const std::vector<float>> cost;  // per path square; nullptr: none
 	};
 	struct SAlly {  // armed mobiles of no attack group: they count where they stand
@@ -130,9 +140,10 @@ public:
 	CArrivalMap(CCircuitAI* circuit, const SConfig& cfg, float delay, int frame);
 	~CArrivalMap();
 
-	const SGround* AddGround(const std::shared_ptr<const CStrategyGrid>& grid);  // main thread; each grid's once
-	// Work thread: the blobs' and the groups' routes, every group's lead and route cost. groupSec: how far the attack
-	// groups' go, seconds of their walk
+	// Main thread; each grid's once, for the enemies' and for ours
+	const SGround* AddGround(const std::shared_ptr<const CStrategyGrid>& grid, bool isEnemy);
+	// Work thread: the blobs' routes, and the attack groups', with their leads and route costs. groupSec: how far the attack
+	// groups' go, seconds of their walk. A runner's routes and leads are worked out when they are read: most never are
 	void Build(float groupSec);
 	// Main thread, once published: a runner that came since the snapshot (a new task's first pick)
 	void AddLate(SGroup&& g);
@@ -181,12 +192,20 @@ private:
 	struct SBlob {
 		springai::AIFloat3 pos;
 		const SGround* ground;
-		CStrategyGrid::SSparse map;
+		std::vector<float> lengths;  // per node of its ground, NO_LENGTH: not reached
 		float speed;  // its members' average
 	};
 	void MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch);
-	static void RunRoutes(SGroup& g, float groupSec, CStrategyGrid::SScratch& scratch);
-	void FillLeads(size_t first);  // the leads and route costs of the groups from this one on
+	void FillRivals(SGroup& g) const;
+	static void RunRoutes(const SGroup& g, float maxLength, CStrategyGrid::SScratch& scratch);
+	void FillLeads();  // the leads and route costs of the attack groups
+	// The lead at a node it gets to at length; allied: GetAlliesAt there; findNode: the node on another ground; events:
+	// scratch
+	template<typename F>
+	float CalcLead(const SGroup& g, int node, float length, float allied, F&& findNode,
+			std::vector<arrival::SEvent>& events) const;
+	static const std::vector<float>& GetLengths(const SGroup& g);
+	float GetNodeLead(const SGroup& g, int node) const;
 	// The allies that reach pos from where they stand, but for own
 	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
 	const SGroup* FindGroup(const SWho& who) const;

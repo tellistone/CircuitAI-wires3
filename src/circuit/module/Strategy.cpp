@@ -404,7 +404,7 @@ const CArrivalMap* CStrategy::GetRunnerMap(const CArrivalMap::SWho& who)
 	if (it == grids.end()) {
 		return nullptr;
 	}
-	g.ground = arrivalMap->AddGround(it->second);
+	g.ground = arrivalMap->AddGround(it->second, false);
 	auto threat = std::make_shared<std::vector<float>>();
 	SCycle::FillThreat(circuit->GetThreatMap(), *it->second,
 			SCycle::LayerOf(g.isAmph, IsSquadThreat(who), g.isRaidView), *threat);
@@ -544,7 +544,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			return threat;
 		};
 		for (const SCycle::SGroup& g : c.groups) {
-			c.arrival->groups.push_back({g.task, g.pos, c.arrival->AddGround(c.grids[g.mobileId]), g.speed, g.strength,
+			c.arrival->groups.push_back({g.task, g.pos, c.arrival->AddGround(c.grids[g.mobileId], false), g.speed, g.strength,
 					g.task->GetStrategyRange(), (g.layer & 2) != 0, !g.task->IsFleeing(frame) && !g.task->IsOutnumbered(),
 					getThreat(g.mobileId, g.layer), g.wall});
 		}
@@ -552,7 +552,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			CArrivalMap::SGroup g;
 			const int mobileId = MakeRunner(who, g);
 			if (ensureGrid(mobileId)) {
-				g.ground = c.arrival->AddGround(c.grids[mobileId]);
+				g.ground = c.arrival->AddGround(c.grids[mobileId], false);
 				g.threat = getThreat(mobileId, SCycle::LayerOf(g.isAmph, IsSquadThreat(who), g.isRaidView));
 				c.arrival->groups.push_back(std::move(g));
 			}
@@ -633,7 +633,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			}
 			if (c.arrival != nullptr) {
 				c.arrival->enemies.push_back({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach,
-						c.arrival->AddGround(c.grids[edef->GetMobileId()])});
+						c.arrival->AddGround(c.grids[edef->GetMobileId()], true)});
 			}
 		}
 	}
@@ -714,7 +714,11 @@ bool CStrategy::Snapshot(SCycle& c)
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
 	for (const SCycle::SArmed& a : c.enemyArmed) {
 		std::vector<float>& defend = c.defend[a.mobileId];
-		if (!defend.empty()) {
+		if (!c.isRecruit || !defend.empty()) {
+			continue;
+		}
+		if (c.arrival != nullptr) {
+			defend = c.arrival->AddGround(c.grids[a.mobileId], true)->defend;  // the same
 			continue;
 		}
 		const CStrategyGrid& grid = *c.grids[a.mobileId];

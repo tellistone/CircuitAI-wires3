@@ -18,6 +18,8 @@ namespace circuit {
 
 using namespace springai;
 
+static constexpr int BUCKETS = 2048;  // of a search's queue: costs past them (deep in threat) go by a heap
+
 float CStrategyGrid::SSparse::Get(int node) const
 {
 	auto it = std::lower_bound(nodes.begin(), nodes.end(), node,
@@ -149,6 +151,11 @@ CStrategyGrid::CStrategyGrid(const SAreaData* areaData, int mobileId, int sector
 		}
 		a.edgeEnd = edges.size();
 	}
+	float minLength = GetCellSize();
+	for (const SEdge& e : edges) {
+		minLength = std::min(minLength, e.length);
+	}
+	bucketSize = std::max(minLength * 0.99f, 1.f);  // the rounding of a sum of lengths stays out of it
 }
 
 CStrategyGrid::~CStrategyGrid()
@@ -210,81 +217,110 @@ void CStrategyGrid::ForEachNear(int node, float radius, const std::function<void
 	}
 }
 
-void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch) const
+void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, std::vector<float>& length) const
 {
 	const int count = nodes.size();
-	if (static_cast<int>(scratch.cost.size()) != count) {
-		scratch.cost.assign(count, NO_LENGTH);
-		scratch.length.assign(count, NO_LENGTH);
+	if (static_cast<int>(scratch.cost.size()) < count) {
+		scratch.cost.resize(count, NO_LENGTH);
 	}
+	scratch.buckets.resize(BUCKETS, -1);
+	scratch.entries.clear();
 	scratch.touched.clear();
-	scratch.heap.clear();
 	if ((source < 0) || (source >= count)) {
 		return;
 	}
+	// The queue: buckets no wider than the shortest edge, so that no node of the bucket at hand can still get cheaper by
+	// another one of it, and they need no order among themselves. Past the last bucket, a heap
 	auto greater = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
-	scratch.cost[source] = 0.f;
-	scratch.length[source] = 0.f;
-	scratch.touched.push_back(source);
-	scratch.heap.push_back({0.f, source});
-	const bool isWall = (price.wall >= 0.f);
-	while (!scratch.heap.empty()) {
-		std::pop_heap(scratch.heap.begin(), scratch.heap.end(), greater);
-		const std::pair<float, int> top = scratch.heap.back();
-		scratch.heap.pop_back();
-		const int u = top.second;
-		if (top.first > scratch.cost[u]) {
-			continue;  // a stale entry
+	const float perBucket = 1.f / bucketSize;
+	int queued = 0;  // in the buckets
+	auto push = [&](float cost, int node) {
+		const float bucket = cost * perBucket;
+		if (bucket < BUCKETS) {
+			int& first = scratch.buckets[static_cast<int>(bucket)];
+			scratch.entries.push_back({cost, node, first});
+			first = scratch.entries.size() - 1;
+			++queued;
+		} else {
+			scratch.heap.push_back({cost, node});
+			std::push_heap(scratch.heap.begin(), scratch.heap.end(), greater);
 		}
+	};
+	auto visit = [&](float costTo, int u) {
+		if (costTo > scratch.cost[u]) {
+			return;  // a stale entry
+		}
+		const float lengthTo = length[u];
 		const SNode& a = nodes[u];
 		for (int e = a.edgeBegin; e < a.edgeEnd; ++e) {
 			const SEdge& edge = edges[e];
 			const int v = edge.to;
-			const float length = scratch.length[u] + edge.length;
-			if (length > price.maxLength) {
+			// The price is at least 1: most neighbours have been reached for less already
+			if ((costTo + edge.length >= scratch.cost[v]) || (lengthTo + edge.length > price.maxLength)) {
 				continue;
 			}
 			float mod = 1.f;
 			if (price.threat != nullptr) {
 				const float t = (*price.threat)[v];
-				if (isWall && (t > price.wall)) {
+				if ((price.wall >= 0.f) && (t > price.wall)) {
 					continue;
 				}
 				mod += (price.wall > 0.f) ? 2.f * t * t / price.wall : 2.f * t;
 			}
-			const float cost = top.first + edge.length * mod;
+			const float cost = costTo + edge.length * mod;
 			if (cost < scratch.cost[v]) {
 				if (scratch.cost[v] == NO_LENGTH) {
 					scratch.touched.push_back(v);
 				}
 				scratch.cost[v] = cost;
-				scratch.length[v] = length;
-				scratch.heap.push_back({cost, v});
-				std::push_heap(scratch.heap.begin(), scratch.heap.end(), greater);
+				length[v] = lengthTo + edge.length;
+				push(cost, v);
 			}
 		}
+	};
+
+	scratch.cost[source] = 0.f;
+	length[source] = 0.f;
+	scratch.touched.push_back(source);
+	push(0.f, source);
+	for (int b = 0; queued > 0; ++b) {
+		while (scratch.buckets[b] >= 0) {
+			const SScratch::SEntry entry = scratch.entries[scratch.buckets[b]];
+			scratch.buckets[b] = entry.next;
+			--queued;
+			visit(entry.cost, entry.node);
+		}
+	}
+	while (!scratch.heap.empty()) {
+		std::pop_heap(scratch.heap.begin(), scratch.heap.end(), greater);
+		const std::pair<float, int> entry = scratch.heap.back();
+		scratch.heap.pop_back();
+		visit(entry.first, entry.second);
+	}
+	for (int n : scratch.touched) {
+		scratch.cost[n] = NO_LENGTH;
 	}
 }
 
 void CStrategyGrid::Run(int source, const SPrice& price, SScratch& scratch, std::vector<float>& outLength) const
 {
-	Search(source, price, scratch);
 	outLength.assign(nodes.size(), NO_LENGTH);
-	for (int n : scratch.touched) {
-		outLength[n] = scratch.length[n];
-		scratch.cost[n] = scratch.length[n] = NO_LENGTH;
-	}
+	Search(source, price, scratch, outLength);
 }
 
 void CStrategyGrid::Run(int source, const SPrice& price, SScratch& scratch, SSparse& outMap) const
 {
-	Search(source, price, scratch);
-	std::sort(scratch.touched.begin(), scratch.touched.end());
+	if (scratch.length.size() < nodes.size()) {
+		scratch.length.resize(nodes.size(), NO_LENGTH);
+	}
+	Search(source, price, scratch, scratch.length);
 	outMap.nodes.clear();
 	outMap.nodes.reserve(scratch.touched.size());
-	for (int n : scratch.touched) {
-		outMap.nodes.push_back({n, scratch.length[n]});
-		scratch.cost[n] = scratch.length[n] = NO_LENGTH;
+	for (int n = 0; n < GetNodeCount(); ++n) {  // by node; quicker than sorting those it touched
+		if (scratch.length[n] != NO_LENGTH) {
+			outMap.nodes.push_back({n, scratch.length[n]});
+			scratch.length[n] = NO_LENGTH;
+		}
 	}
 }
 
