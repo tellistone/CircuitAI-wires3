@@ -42,8 +42,6 @@ public:
 		std::array<int, CELL * CELL> sectors;
 		int sectorCount;
 		int cell;
-		int edgeBegin;  // into edges
-		int edgeEnd;
 	};
 	struct SEdge {
 		int to;
@@ -87,7 +85,8 @@ public:
 	int GetVersion() const { return version; }
 	int GetNodeCount() const { return static_cast<int>(nodes.size()); }
 	const SNode& GetNode(int node) const { return nodes[node]; }
-	const SEdge& GetEdge(int edge) const { return edges[edge]; }  // SNode::edgeBegin .. edgeEnd
+	const SEdge& GetEdge(int edge) const { return edges[edge]; }
+	int GetEdgeBegin(int node) const { return edgeBegin[node]; }  // a node's edges: its begin .. the next node's
 	int GetSquareCount() const { return static_cast<int>(sectorNode.size()); }  // path squares on the map
 	int GetCellXSize() const { return cellXSize; }
 	int GetCellZSize() const { return cellZSize; }
@@ -116,7 +115,8 @@ private:
 	int cellXSize;
 	int cellZSize;
 	std::vector<SNode> nodes;
-	std::vector<SEdge> edges;
+	std::vector<SEdge> edges;  // node by node
+	std::vector<int> edgeBegin;  // per node, its first edge; nodes + 1
 	std::vector<int> sectorNode;  // per path square: its node, -1: impassable
 	std::vector<int> cellBegin;  // per cell, its first node (nodes are made cell by cell); cellXSize x cellZSize + 1
 	float bucketSize;  // of a search's queue: no edge is shorter

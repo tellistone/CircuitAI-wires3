@@ -70,7 +70,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **The arrival map costs less CPU (no change in play).** The routes and leads of raid groups, scouts, artillery,
   anti-heavies and commanders are worked out only when something reads them, few of them ever are, and an added one no
   longer holds up a frame for a map of its own. The strategy grid's route search (the controller's own maps too) keeps its
-  queue in cost buckets instead of a heap, and takes under half the time.
+  queue in cost buckets instead of a heap and takes about a third of the time. In 4v4s on Comet Catcher Redux the arrival
+  map's share of the CPU falls by about two thirds, and the whole AI's by about a fifth.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and

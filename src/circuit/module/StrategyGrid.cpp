@@ -98,7 +98,6 @@ CStrategyGrid::CStrategyGrid(const SAreaData* areaData, int mobileId, int sector
 				SNode node;
 				node.sectorCount = 0;
 				node.cell = cell;
-				node.edgeBegin = node.edgeEnd = 0;
 				AIFloat3 centroid(0.f, 0.f, 0.f);
 				for (int j = 0; j < count; ++j) {
 					if (find(j) == i) {
@@ -125,8 +124,8 @@ CStrategyGrid::CStrategyGrid(const SAreaData* areaData, int mobileId, int sector
 
 	// Edges: nodes of neighbouring cells joined by touching squares
 	for (int u = 0; u < static_cast<int>(nodes.size()); ++u) {
-		SNode& a = nodes[u];
-		a.edgeBegin = edges.size();
+		const SNode& a = nodes[u];
+		edgeBegin.push_back(edges.size());
 		const int cx = a.cell % cellXSize, cz = a.cell / cellXSize;
 		for (int dz = -1; dz <= 1; ++dz) {
 			for (int dx = -1; dx <= 1; ++dx) {
@@ -149,8 +148,8 @@ CStrategyGrid::CStrategyGrid(const SAreaData* areaData, int mobileId, int sector
 				}
 			}
 		}
-		a.edgeEnd = edges.size();
 	}
+	edgeBegin.push_back(edges.size());
 	float minLength = GetCellSize();
 	for (const SEdge& e : edges) {
 		minLength = std::min(minLength, e.length);
@@ -233,8 +232,12 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 	// another one of it, and they need no order among themselves. Past the last bucket, a heap
 	auto greater = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
 	const float perBucket = 1.f / bucketSize;
+	float* const costs = scratch.cost.data();
+	float* const lengths = length.data();
+	const float* const threats = (price.threat != nullptr) ? price.threat->data() : nullptr;
 	int queued = 0;  // in the buckets
 	auto push = [&](float cost, int node) {
+		__builtin_prefetch(edges.data() + edgeBegin[node]);  // the search mostly waits for them: each cycle finds the grid uncached
 		const float bucket = cost * perBucket;
 		if (bucket < BUCKETS) {
 			int& first = scratch.buckets[static_cast<int>(bucket)];
@@ -247,40 +250,39 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 		}
 	};
 	auto visit = [&](float costTo, int u) {
-		if (costTo > scratch.cost[u]) {
+		if (costTo > costs[u]) {
 			return;  // a stale entry
 		}
-		const float lengthTo = length[u];
-		const SNode& a = nodes[u];
-		for (int e = a.edgeBegin; e < a.edgeEnd; ++e) {
-			const SEdge& edge = edges[e];
-			const int v = edge.to;
+		const float lengthTo = lengths[u];
+		const SEdge* const end = edges.data() + edgeBegin[u + 1];
+		for (const SEdge* edge = edges.data() + edgeBegin[u]; edge < end; ++edge) {
+			const int v = edge->to;
 			// The price is at least 1: most neighbours have been reached for less already
-			if ((costTo + edge.length >= scratch.cost[v]) || (lengthTo + edge.length > price.maxLength)) {
+			if ((costTo + edge->length >= costs[v]) || (lengthTo + edge->length > price.maxLength)) {
 				continue;
 			}
 			float mod = 1.f;
-			if (price.threat != nullptr) {
-				const float t = (*price.threat)[v];
+			if (threats != nullptr) {
+				const float t = threats[v];
 				if ((price.wall >= 0.f) && (t > price.wall)) {
 					continue;
 				}
 				mod += (price.wall > 0.f) ? 2.f * t * t / price.wall : 2.f * t;
 			}
-			const float cost = costTo + edge.length * mod;
-			if (cost < scratch.cost[v]) {
-				if (scratch.cost[v] == NO_LENGTH) {
+			const float cost = costTo + edge->length * mod;
+			if (cost < costs[v]) {
+				if (costs[v] == NO_LENGTH) {
 					scratch.touched.push_back(v);
 				}
-				scratch.cost[v] = cost;
-				length[v] = lengthTo + edge.length;
+				costs[v] = cost;
+				lengths[v] = lengthTo + edge->length;
 				push(cost, v);
 			}
 		}
 	};
 
-	scratch.cost[source] = 0.f;
-	length[source] = 0.f;
+	costs[source] = 0.f;
+	lengths[source] = 0.f;
 	scratch.touched.push_back(source);
 	push(0.f, source);
 	for (int b = 0; queued > 0; ++b) {
@@ -298,7 +300,7 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 		visit(entry.first, entry.second);
 	}
 	for (int n : scratch.touched) {
-		scratch.cost[n] = NO_LENGTH;
+		costs[n] = NO_LENGTH;
 	}
 }
 
