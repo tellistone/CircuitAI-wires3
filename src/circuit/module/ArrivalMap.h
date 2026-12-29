@@ -24,13 +24,72 @@ namespace circuit {
 
 class CCircuitAI;
 class CCircuitUnit;
+class CInfluenceMap;
 class IFighterTask;
+
+/*
+ * The enemies' side of quota.arrival_map: their armed ground mobiles, and the routes of the blobs they make. The same for
+ * every AI of the ally team, so they share one (CAllyTeam::GetEnemyRoutes): the first to start a cycle fills it on the main
+ * thread, those that start theirs soon after take it, and the first of their jobs works out the routes on the work thread.
+ */
+class CEnemyRoutes {
+public:
+	struct SEnemy {
+		ICoreUnit::Id id;
+		springai::AIFloat3 pos;
+		float power;  // threat, faded out of sight
+		float raidMod;  // x power: on the raid view (raid_thr_mod)
+		float speed;
+		CAttackBalance::SReach reach;
+		const CStrategyGrid* grid = nullptr;  // its movement type's (AddEnemy)
+		int blob = -1;  // whose route it takes
+	};
+	struct SBlob {
+		springai::AIFloat3 pos;
+		const CStrategyGrid* grid;
+		std::vector<float> lengths;  // per node of its grid, NO_LENGTH: not reached
+		float speed;  // its members' average
+	};
+
+	// reachSec: how far the routes go, seconds of an enemy's walk; halfLife: what the threat out of sight was faded by
+	CEnemyRoutes(int frame, float reachSec, float halfLife) : frame(frame), reachSec(reachSec), halfLife(halfLife) {}
+
+	// Do these do for a cycle at nowFrame, if they may be maxAge frames old?
+	bool IsFor(int nowFrame, int maxAge, float reach, float life) const {
+		return (nowFrame >= frame) && (nowFrame - frame <= maxAge) && (reach == reachSec) && (life == halfLife);
+	}
+
+	// Main thread, by the AI that makes it, before any job that builds it is queued
+	void AddEnemy(const SEnemy& e, const std::shared_ptr<const CStrategyGrid>& grid, const CInfluenceMap* inflMap);
+	// The price of an enemy's route: our side's static defence per node of the grid
+	static std::vector<float> MakeDefend(const CInfluenceMap* inflMap, const CStrategyGrid& grid);
+	const std::vector<float>* GetDefend(const CStrategyGrid* grid) const;  // nullptr: no enemy here walks on it
+
+	void Build();  // work thread; only the first call does anything
+	// Once built
+	const std::vector<SEnemy>& GetEnemies() const { return enemies; }
+	const std::vector<SBlob>& GetBlobs() const { return blobs; }
+
+private:
+	struct SGround {
+		std::shared_ptr<const CStrategyGrid> grid;
+		std::vector<float> defend;
+	};
+	int frame;  // of the snapshot
+	float reachSec;
+	float halfLife;
+	bool isBuilt = false;  // work thread
+	std::map<const CStrategyGrid*, SGround> grounds;
+	std::vector<SEnemy> enemies;
+	std::vector<SBlob> blobs;  // one grid's come one after the other
+};
 
 /*
  * quota.arrival_map: who can bring matching threat to a spot first, by real routes: every enemy blob's, and every ground
  * attack group's of ours, and the raid groups' and scouts' (runners). The strategic controller (CStrategy) makes one per
- * cycle: it adds the forces of its snapshot on the main thread, and Build works out the routes on the work thread.
- * Read-only once published, but for the enemies' positions (Refresh); each reader takes the detour of a route (its length
+ * cycle: it adds the forces of its snapshot on the main thread, and Build works out the routes on the work thread. Those of
+ * the runners wait until something reads them (main thread), as few are read before the next map. Read-only once published,
+ * but for them and the enemies' positions (Refresh); each reader takes the detour of a route (its length
  * less the straight distance) and adds it to where the unit is now, so a map a few seconds old is still right about units
  * that walked on since.
  *
@@ -66,20 +125,10 @@ public:
 
 	struct SGround {  // a movement type's grid, and per node
 		std::shared_ptr<const CStrategyGrid> grid;
-		std::vector<float> defend;  // our side's static defence, the price of an enemy's route
 		std::vector<float> cover;  // allied turrets' threat there, as the force balance counts it
 		std::vector<char> isWater;
 	};
-	struct SEnemy {
-		ICoreUnit::Id id;
-		springai::AIFloat3 pos;
-		float power;  // threat, faded out of sight
-		float raidMod;  // x power: on the raid view (raid_thr_mod)
-		float speed;
-		SReach reach;
-		const SGround* ground;
-		int blob = -1;  // whose route it takes
-	};
+	using SEnemy = CEnemyRoutes::SEnemy;
 	// Those of ours whose arrival and power a caller of GetWindowAt gives itself: not counted again as help
 	struct SOwn {
 		std::set<const IFighterTask*> tasks;
@@ -92,6 +141,11 @@ public:
 		CCircuitUnit* comm = nullptr;
 		SWho(const IFighterTask* task) : task(task) {}
 		SWho(CCircuitUnit* comm) : comm(comm) {}
+	};
+	struct SRival {  // what an enemy blob brings to a fight with a group: its members that hit there, their average range
+		int blob;
+		float power;
+		float range;
 	};
 	struct SGroup {
 		const IFighterTask* task;  // only compared: it may be gone; nullptr: a commander
@@ -109,8 +163,10 @@ public:
 		bool isRaidView = false;  // the enemies' threat to it is the raid view's
 		SOwn own;  // a runner's units, which are among the allies too
 		std::set<ICoreUnit::Id> leftOut;  // enemies not counted: an anti-heavy's quarries
-		std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached
-		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there
+		std::vector<SRival> rivals[2];  // on land and on water, at the snapshot
+		std::vector<int> helpers;  // the other groups that counted then
+		mutable std::vector<float> lengths;  // per node: its route's, NO_LENGTH not reached; a runner's: GetLengths
+		std::vector<float> lead;  // per node, seconds; NO_LEAD: it doesn't get there; a runner's: GetNodeLead
 		std::shared_ptr<const std::vector<float>> cost;  // per path square; nullptr: none
 	};
 	struct SAlly {  // armed mobiles of no attack group: they count where they stand
@@ -122,17 +178,17 @@ public:
 	};
 
 	int frame;  // of the snapshot
-	std::vector<SEnemy> enemies;
 	std::vector<SGroup> groups;
 	std::vector<SAlly> allies;
 	float ms = 0.f;  // Build's time
 
-	CArrivalMap(CCircuitAI* circuit, const SConfig& cfg, float delay, int frame);
+	CArrivalMap(CCircuitAI* circuit, const SConfig& cfg, float delay, int frame, const std::shared_ptr<CEnemyRoutes>& routes);
 	~CArrivalMap();
 
 	const SGround* AddGround(const std::shared_ptr<const CStrategyGrid>& grid);  // main thread; each grid's once
-	// Work thread: the blobs' and the groups' routes, every group's lead and route cost. groupSec: how far the attack
-	// groups' go, seconds of their walk
+	// Work thread: the enemies' routes, if no ally's job has made them, and the attack groups', with their leads and route
+	// costs. groupSec: how far the attack groups' go, seconds of their walk. A runner's routes and leads are worked out when
+	// they are read: most never are
 	void Build(float groupSec);
 	// Main thread, once published: a runner that came since the snapshot (a new task's first pick)
 	void AddLate(SGroup&& g);
@@ -143,6 +199,7 @@ public:
 	void OnTaskEnd(const IFighterTask* task);  // no pointer outlives its task
 
 	const SConfig& GetConfig() const { return cfg; }
+	int GetEnemyCount() const { return enemies.size(); }
 	bool Has(const SWho& who) const { return FindGroup(who) != nullptr; }
 
 	// From arrival on (seconds from now), how long until the enemy matches us; NEVER: not within look seconds. 0: at once,
@@ -178,15 +235,16 @@ public:
 	std::shared_ptr<const std::vector<float>> GetRouteCost(const IFighterTask* task) const;
 
 private:
-	struct SBlob {
-		springai::AIFloat3 pos;
-		const SGround* ground;
-		CStrategyGrid::SSparse map;
-		float speed;  // its members' average
-	};
-	void MakeBlobs(float reachSec, CStrategyGrid::SScratch& scratch);
-	static void RunRoutes(SGroup& g, float groupSec, CStrategyGrid::SScratch& scratch);
-	void FillLeads(size_t first);  // the leads and route costs of the groups from this one on
+	void FillRivals(SGroup& g) const;
+	static void RunRoutes(const SGroup& g, float maxLength, CStrategyGrid::SScratch& scratch);
+	void FillLeads();  // the leads and route costs of the attack groups
+	// The lead at a node it gets to at length; allied: GetAlliesAt there; findNode: the same spot's node on another grid;
+	// events: scratch
+	template<typename F>
+	float CalcLead(const SGroup& g, int node, float length, float allied, F&& findNode,
+			std::vector<arrival::SEvent>& events) const;
+	static const std::vector<float>& GetLengths(const SGroup& g);
+	float GetNodeLead(const SGroup& g, int node) const;
 	// The allies that reach pos from where they stand, but for own
 	float GetAlliesAt(const springai::AIFloat3& pos, bool isWater, bool isAmph, const SOwn* own = nullptr) const;
 	const SGroup* FindGroup(const SWho& who) const;
@@ -198,7 +256,8 @@ private:
 	float delay;
 	float line;  // the leads': attack_balance's pick line
 	std::map<const CStrategyGrid*, SGround> grounds;
-	std::vector<SBlob> blobs;
+	std::shared_ptr<CEnemyRoutes> routes;
+	std::vector<SEnemy> enemies;  // the routes' (from Build on), where they are now and those still known
 	int refreshFrame = -1;
 };
 

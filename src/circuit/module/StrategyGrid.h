@@ -10,7 +10,9 @@
 
 #include "AIFloat3.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -40,8 +42,6 @@ public:
 		std::array<int, CELL * CELL> sectors;
 		int sectorCount;
 		int cell;
-		int edgeBegin;  // into edges
-		int edgeEnd;
 	};
 	struct SEdge {
 		int to;
@@ -65,10 +65,16 @@ public:
 	};
 	// Scratch for Run, kept between runs (one per thread)
 	struct SScratch {
-		std::vector<float> cost;
-		std::vector<float> length;
-		std::vector<int> touched;
-		std::vector<std::pair<float, int>> heap;
+		struct SEntry {
+			float cost;
+			int node;
+			int next;  // in its bucket, -1: the last
+		};
+		std::vector<float> cost;  // per node
+		std::vector<float> length;  // for the sparse Run
+		std::vector<int> buckets;  // each one's first entry, -1: empty (as all are between runs)
+		std::vector<SEntry> entries;
+		std::vector<std::pair<float, int>> heap;  // cost, node
 	};
 
 	CStrategyGrid(const SAreaData* areaData, int mobileId, int sectorXSize, int sectorZSize, int squareSize,
@@ -78,7 +84,8 @@ public:
 	int GetVersion() const { return version; }
 	int GetNodeCount() const { return static_cast<int>(nodes.size()); }
 	const SNode& GetNode(int node) const { return nodes[node]; }
-	const SEdge& GetEdge(int edge) const { return edges[edge]; }  // SNode::edgeBegin .. edgeEnd
+	const SEdge& GetEdge(int edge) const { return edges[edge]; }
+	int GetEdgeBegin(int node) const { return edgeBegin[node]; }  // a node's edges: its begin .. the next node's
 	int GetSquareCount() const { return static_cast<int>(sectorNode.size()); }  // path squares on the map
 	int GetCellXSize() const { return cellXSize; }
 	int GetCellZSize() const { return cellZSize; }
@@ -90,13 +97,13 @@ public:
 	float GetMaxAt(const float* layer, int node) const;
 	// Every node within radius of node's position, itself included
 	void ForEachNear(int node, float radius, const std::function<void (int)>& func) const;
+	// Every node of the cells the square of side 2 x radius round pos touches: at least those within radius of it
+	template<typename F> void ForEachInBox(const springai::AIFloat3& pos, float radius, F&& func) const;
 
 	void Run(int source, const SPrice& price, SScratch& scratch, std::vector<float>& outLength) const;  // dense
 	void Run(int source, const SPrice& price, SScratch& scratch, SSparse& outMap) const;
 
 private:
-	void Search(int source, const SPrice& price, SScratch& scratch) const;  // scratch.length, scratch.touched
-
 	int version;
 	int sectorXSize;
 	int sectorZSize;
@@ -104,10 +111,28 @@ private:
 	int cellXSize;
 	int cellZSize;
 	std::vector<SNode> nodes;
-	std::vector<SEdge> edges;
+	std::vector<SEdge> edges;  // node by node
+	std::vector<int> edgeBegin;  // per node, its first edge; nodes + 1
 	std::vector<int> sectorNode;  // per path square: its node, -1: impassable
 	std::vector<int> cellBegin;  // per cell, its first node (nodes are made cell by cell); cellXSize x cellZSize + 1
+	float bucketSize;  // of a search's queue: no edge is shorter
 };
+
+template<typename F>
+void CStrategyGrid::ForEachInBox(const springai::AIFloat3& pos, float radius, F&& func) const
+{
+	const float cellSize = GetCellSize();
+	const int minX = std::max(static_cast<int>(std::floor((pos.x - radius) / cellSize)), 0);
+	const int minZ = std::max(static_cast<int>(std::floor((pos.z - radius) / cellSize)), 0);
+	const int maxX = std::min(static_cast<int>(std::floor((pos.x + radius) / cellSize)), cellXSize - 1);
+	const int maxZ = std::min(static_cast<int>(std::floor((pos.z + radius) / cellSize)), cellZSize - 1);
+	for (int z = minZ; (z <= maxZ) && (minX <= maxX); ++z) {
+		const int end = cellBegin[z * cellXSize + maxX + 1];
+		for (int n = cellBegin[z * cellXSize + minX]; n < end; ++n) {
+			func(n);
+		}
+	}
+}
 
 } // namespace circuit
 

@@ -528,12 +528,25 @@ bool CStrategy::Snapshot(SCycle& c)
 			isComm = true;
 		}
 	}
+	const float halfLife = militaryMgr->GetEnemyHalfLife();
+	std::shared_ptr<CEnemyRoutes> routes;
+	bool isNewRoutes = false;
 	if (cfg.arrival.isOn && (!c.groups.empty() || !clusters.empty() || isComm
 			|| ((militaryMgr->GetSetPiece()->IsLive() || cfg.arrival.isRaiders) && !raids.empty())
 			|| (cfg.arrival.isScouts && !scouts.empty()) || (cfg.arrival.isArty && !artys.empty())
 			|| (cfg.arrival.isRearEscape && !antiHeavies.empty())))
 	{
-		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame);
+		// The enemies' part: an ally's of just now (allied AIs start a frame or so apart), if its settings are ours; else a
+		// new one, filled below. As far as an enemy walks that comes up to look seconds after our groups' routes end
+		const float reachSec = GROUP_MAP_HORIZONS * cfg.horizon + cfg.arrival.look;
+		routes = allyTeam->GetEnemyRoutes();
+		isNewRoutes = (routes == nullptr) || !routes->IsFor(frame, cfg.intervalFrames / 2, reachSec, halfLife);
+		if (isNewRoutes) {
+			routes = std::make_shared<CEnemyRoutes>(frame, reachSec, halfLife);
+			allyTeam->SetEnemyRoutes(routes);
+			++stats.routes;
+		}
+		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame, routes);
 		std::map<std::pair<int, int>, std::shared_ptr<std::vector<float>>> threats;  // by movement type and layer
 		auto getThreat = [&](int mobileId, int layer) {
 			std::shared_ptr<std::vector<float>>& threat = threats[{mobileId, layer}];
@@ -605,7 +618,6 @@ bool CStrategy::Snapshot(SCycle& c)
 		isSpotBuilt[index] = true;
 		return cost + spots[index].income * CRaidDefence::INCOME_SEC;
 	};
-	const float halfLife = militaryMgr->GetEnemyHalfLife();
 	const CRaidDefence* raidDefence = militaryMgr->GetRaidDefence();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
@@ -631,9 +643,9 @@ bool CStrategy::Snapshot(SCycle& c)
 			if (!isLeftOut) {
 				c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, speed, reach.GetMax(), edef->GetMobileId()});
 			}
-			if (c.arrival != nullptr) {
-				c.arrival->enemies.push_back({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach,
-						c.arrival->AddGround(c.grids[edef->GetMobileId()])});
+			if (isNewRoutes) {
+				routes->AddEnemy({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach},
+						c.grids[edef->GetMobileId()], circuit->GetInflMap());
 			}
 		}
 	}
@@ -714,13 +726,10 @@ bool CStrategy::Snapshot(SCycle& c)
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
 	for (const SCycle::SArmed& a : c.enemyArmed) {
 		std::vector<float>& defend = c.defend[a.mobileId];
-		if (!defend.empty()) {
-			continue;
-		}
-		const CStrategyGrid& grid = *c.grids[a.mobileId];
-		defend.resize(grid.GetNodeCount());
-		for (int n = 0; n < grid.GetNodeCount(); ++n) {
-			defend[n] = std::max(inflMap->GetAllyDefendInflAt(grid.GetNode(n).pos), 0.f);
+		if (c.isRecruit && defend.empty()) {
+			const CStrategyGrid& grid = *c.grids[a.mobileId];
+			const std::vector<float>* known = (routes != nullptr) ? routes->GetDefend(&grid) : nullptr;
+			defend = (known != nullptr) ? *known : CEnemyRoutes::MakeDefend(inflMap, grid);
 		}
 	}
 	c.snapshotMs = MsSince(t0);
@@ -1575,10 +1584,11 @@ void CStrategy::ClearLabels()
 void CStrategy::Log()
 {
 	if (stats.arrivals > 0) {
-		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | %i runners (raid"
-				" groups, scouts, artillery, anti-heavies, commanders) added in between | last: %i groups (them too), %i enemies",
-				stats.arrivals, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
-				int(arrivalMap->enemies.size()));
+		circuit->DLOG("ARRIVAL minute: %i maps (%i with their own enemy routes, not an ally's), avg %.1f ms on the work thread"
+				" | %i runners (raid groups, scouts, artillery, anti-heavies, commanders) added in between"
+				" | last: %i groups (them too), %i enemies",
+				stats.arrivals, stats.routes, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
+				arrivalMap->GetEnemyCount());
 	}
 	if (stats.cycles == 0) {
 		stats = SStats();

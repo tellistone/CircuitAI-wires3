@@ -837,7 +837,7 @@ void CChokeOverlay::DrawGrid()
 				}
 				bool isLinked = false;
 				for (int n = begin; (n < end) && !isLinked; ++n) {
-					for (int e = grid.GetNode(n).edgeBegin; (e < grid.GetNode(n).edgeEnd) && !isLinked; ++e) {
+					for (int e = grid.GetEdgeBegin(n); (e < grid.GetEdgeBegin(n + 1)) && !isLinked; ++e) {
 						isLinked = (grid.GetNode(grid.GetEdge(e).to).cell == ncell);
 					}
 				}
