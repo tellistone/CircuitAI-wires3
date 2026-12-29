@@ -130,6 +130,7 @@ public:
 	virtual ~CEnemyUnit();
 
 	void SetCircuitDef(CCircuitDef* cdef);
+	void HandOver(int skirmishAIId, CCircuitDef* cdef);  // to another AI of the team: its engine access, its same type
 	CCircuitDef* GetCircuitDef() const { return data.cdef; }
 
 	void SetKnown(int frame) { knownFrame = (knownFrame != -1) ? knownFrame : frame; }

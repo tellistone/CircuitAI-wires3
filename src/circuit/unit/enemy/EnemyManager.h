@@ -40,7 +40,7 @@ public:
 	CEnemyManager(CCircuitAI* circuit);
 	virtual ~CEnemyManager();
 
-	void SetAuthority(CCircuitAI* authority) { circuit = authority; }
+	void SetAuthority(CCircuitAI* authority);
 
 	CEnemyUnit* GetEnemyUnit(ICoreUnit::Id unitId) const;
 	const EnemyUnits& GetEnemyUnits() const { return enemyUnits; }

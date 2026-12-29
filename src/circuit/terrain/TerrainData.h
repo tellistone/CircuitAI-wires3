@@ -111,7 +111,8 @@ struct STerrainMapMobileType {
 	float minElevation;  // = -MoveData*->depth
 	bool canHover;
 	bool canFloat;
-	std::shared_ptr<springai::MoveData> moveData;
+	std::shared_ptr<springai::MoveData> moveData;  // calls the engine through the AI that made it: on init only
+	float slopeMod = 0.f;  // = MoveData*->slopeMod
 	int udCount;
 };
 

@@ -744,9 +744,6 @@ int CCircuitAI::Release(int reason)
 
 	delete script;
 	script = nullptr;
-	weaponDefs.clear();
-	defsById.clear();
-	defsByName.clear();
 
 	if (reason == 1) {  // @see SReleaseEvent
 		gameAttribute->SetGameEnd(true);
@@ -787,8 +784,12 @@ int CCircuitAI::Release(int reason)
 	}
 	enemyInfos.clear();
 	if (allyTeam != nullptr) {
+		allyTeam->KeepDefs(std::move(defsById), std::move(weaponDefs));
 		allyTeam->Release();
 	}
+	defsById.clear();
+	weaponDefs.clear();
+	defsByName.clear();
 
 	DestroyGameAttribute();
 

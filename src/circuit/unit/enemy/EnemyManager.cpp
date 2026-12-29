@@ -72,6 +72,17 @@ CEnemyManager::~CEnemyManager()
 //	enemyFakes.clear();
 }
 
+void CEnemyManager::SetAuthority(CCircuitAI* authority)
+{
+	circuit = authority;
+	auto handOver = [authority](CEnemyUnit* enemy) {
+		const CCircuitDef* cdef = enemy->GetCircuitDef();
+		enemy->HandOver(authority->GetSkirmishAIId(), (cdef != nullptr) ? authority->GetCircuitDef(cdef->GetId()) : nullptr);
+	};
+	std::for_each(enemyUpdates.begin(), enemyUpdates.end(), handOver);  // enemyUnits, and the dead not deleted yet
+	std::for_each(enemyFakes.begin(), enemyFakes.end(), handOver);
+}
+
 CEnemyUnit* CEnemyManager::GetEnemyUnit(ICoreUnit::Id unitId) const
 {
 	auto it = enemyUnits.find(unitId);

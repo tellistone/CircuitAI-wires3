@@ -177,6 +177,7 @@ public:
 	virtual ~CCircuitDef();
 
 	void Init(CCircuitAI* circuit);
+	void HandOver(int skirmishAIId);  // the AI that made it leaves: its engine access becomes another's
 
 	Id GetId() const { return id; }
 	springai::UnitDef* GetDef() const { return def; }
@@ -376,6 +377,14 @@ public:
 
 	void ModPower(float mod) { pwrDmg *= mod; power *= mod; }
 	void ModThreat(float mod) { thrDmg *= mod; threat *= mod; thrMod *= mod; }
+	// What the ally team's shared objects set on the types of the AI that made them (CThreatMap, CEnemyManager, CEnergyGrid)
+	void CopyTeamValues(const CCircuitDef& that) {
+		threatRange = that.threatRange;
+		jumpReach = that.jumpReach;
+		jumpThreatExtra = that.jumpThreatExtra;
+		isReloadThreat = that.isReloadThreat;
+		isPylon = that.isPylon;
+	}
 	void SetThreatRange(ThreatType type, int range) { threatRange[static_cast<ThreatT>(type)] = range; }
 	void SetFireState(FireType ft) { fireState = ft; }
 	void SetReloadTime(int time) { reloadTime = time; }
