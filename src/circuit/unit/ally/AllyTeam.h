@@ -37,6 +37,7 @@ class CDefenceMatrix;
 class CPathFinder;
 class CFactoryData;
 class CStrategyGrid;
+class CEnemyRoutes;
 struct STerrainMapArea;
 
 class CAllyTeam {
@@ -152,6 +153,7 @@ public:
 	void SetStrategyBoard(int aiId, SStrategyBoard&& board) { strategyBoards[aiId] = std::move(board); }
 	const std::map<int, SStrategyBoard>& GetStrategyBoards() const { return strategyBoards; }
 	std::map<int, std::shared_ptr<const CStrategyGrid>>& GetStrategyGrids() { return strategyGrids; }
+	std::shared_ptr<CEnemyRoutes>& GetEnemyRoutes() { return enemyRoutes; }
 
 	// Escalation: a terraunit has been seen this game by any of our CircuitAIs (terraform stays on the map)
 	bool IsTerraSeen() const { return isTerraSeen; }
@@ -185,6 +187,7 @@ private:
 	bool isTerraSeen = false;
 	std::map<int, SStrategyBoard> strategyBoards;  // by skirmish AI id
 	std::map<int, std::shared_ptr<const CStrategyGrid>> strategyGrids;  // by movement type
+	std::shared_ptr<CEnemyRoutes> enemyRoutes;  // the last arrival map's; nullptr: none yet
 
 	std::map<int, SClusterTeam> occupants;  // Cluster owner on start. clusterId: SClusterTeam
 	// FIXME: DEBUG

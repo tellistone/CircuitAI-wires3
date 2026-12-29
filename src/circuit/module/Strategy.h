@@ -170,6 +170,7 @@ private:
 		float snapshotMs = 0.f;
 		float latencyMs = 0.f;  // from the snapshot to the recruitment
 		int arrivals = 0;  // arrival maps made
+		int routes = 0;  // for how many of them it made the enemies' routes itself; else an ally had
 		float arrivalMs = 0.f;
 		int lates = 0;  // runners (GetRunnerMap) added to one after it was made
 	} stats;

@@ -404,7 +404,7 @@ const CArrivalMap* CStrategy::GetRunnerMap(const CArrivalMap::SWho& who)
 	if (it == grids.end()) {
 		return nullptr;
 	}
-	g.ground = arrivalMap->AddGround(it->second, false);
+	g.ground = arrivalMap->AddGround(it->second);
 	auto threat = std::make_shared<std::vector<float>>();
 	SCycle::FillThreat(circuit->GetThreatMap(), *it->second,
 			SCycle::LayerOf(g.isAmph, IsSquadThreat(who), g.isRaidView), *threat);
@@ -528,12 +528,25 @@ bool CStrategy::Snapshot(SCycle& c)
 			isComm = true;
 		}
 	}
+	std::shared_ptr<CEnemyRoutes> routes;
+	bool isNewRoutes = false;
 	if (cfg.arrival.isOn && (!c.groups.empty() || !clusters.empty() || isComm
 			|| ((militaryMgr->GetSetPiece()->IsLive() || cfg.arrival.isRaiders) && !raids.empty())
 			|| (cfg.arrival.isScouts && !scouts.empty()) || (cfg.arrival.isArty && !artys.empty())
 			|| (cfg.arrival.isRearEscape && !antiHeavies.empty())))
 	{
-		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame);
+		// The enemies' part: an ally's of just now, if its settings are ours (allied AIs start a frame or so apart); else a
+		// new one, filled below. As far as an enemy walks that comes up to look seconds after our groups' routes end
+		std::shared_ptr<CEnemyRoutes>& shared = allyTeam->GetEnemyRoutes();
+		const float reachSec = GROUP_MAP_HORIZONS * cfg.horizon + cfg.arrival.look;
+		const int age = (shared != nullptr) ? frame - shared->GetFrame() : -1;
+		isNewRoutes = (age < 0) || (age > cfg.intervalFrames / 2) || !shared->IsFor(reachSec, militaryMgr->GetEnemyHalfLife());
+		if (isNewRoutes) {
+			shared = std::make_shared<CEnemyRoutes>(frame, reachSec, militaryMgr->GetEnemyHalfLife());
+			++stats.routes;
+		}
+		routes = shared;
+		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame, routes);
 		std::map<std::pair<int, int>, std::shared_ptr<std::vector<float>>> threats;  // by movement type and layer
 		auto getThreat = [&](int mobileId, int layer) {
 			std::shared_ptr<std::vector<float>>& threat = threats[{mobileId, layer}];
@@ -544,7 +557,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			return threat;
 		};
 		for (const SCycle::SGroup& g : c.groups) {
-			c.arrival->groups.push_back({g.task, g.pos, c.arrival->AddGround(c.grids[g.mobileId], false), g.speed, g.strength,
+			c.arrival->groups.push_back({g.task, g.pos, c.arrival->AddGround(c.grids[g.mobileId]), g.speed, g.strength,
 					g.task->GetStrategyRange(), (g.layer & 2) != 0, !g.task->IsFleeing(frame) && !g.task->IsOutnumbered(),
 					getThreat(g.mobileId, g.layer), g.wall});
 		}
@@ -552,7 +565,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			CArrivalMap::SGroup g;
 			const int mobileId = MakeRunner(who, g);
 			if (ensureGrid(mobileId)) {
-				g.ground = c.arrival->AddGround(c.grids[mobileId], false);
+				g.ground = c.arrival->AddGround(c.grids[mobileId]);
 				g.threat = getThreat(mobileId, SCycle::LayerOf(g.isAmph, IsSquadThreat(who), g.isRaidView));
 				c.arrival->groups.push_back(std::move(g));
 			}
@@ -631,9 +644,10 @@ bool CStrategy::Snapshot(SCycle& c)
 			if (!isLeftOut) {
 				c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, speed, reach.GetMax(), edef->GetMobileId()});
 			}
-			if (c.arrival != nullptr) {
-				c.arrival->enemies.push_back({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach,
-						c.arrival->AddGround(c.grids[edef->GetMobileId()], true)});
+			if (isNewRoutes) {
+				const std::shared_ptr<const CStrategyGrid>& grid = c.grids[edef->GetMobileId()];
+				routes->AddGrid(circuit->GetInflMap(), grid);
+				routes->AddEnemy({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach, grid.get()});
 			}
 		}
 	}
@@ -717,11 +731,12 @@ bool CStrategy::Snapshot(SCycle& c)
 		if (!c.isRecruit || !defend.empty()) {
 			continue;
 		}
-		if (c.arrival != nullptr) {
-			defend = c.arrival->AddGround(c.grids[a.mobileId], true)->defend;  // the same
+		const CStrategyGrid& grid = *c.grids[a.mobileId];
+		const std::vector<float>* known = (routes != nullptr) ? routes->GetDefend(&grid) : nullptr;
+		if (known != nullptr) {
+			defend = *known;
 			continue;
 		}
-		const CStrategyGrid& grid = *c.grids[a.mobileId];
 		defend.resize(grid.GetNodeCount());
 		for (int n = 0; n < grid.GetNodeCount(); ++n) {
 			defend[n] = std::max(inflMap->GetAllyDefendInflAt(grid.GetNode(n).pos), 0.f);
@@ -1579,10 +1594,11 @@ void CStrategy::ClearLabels()
 void CStrategy::Log()
 {
 	if (stats.arrivals > 0) {
-		circuit->DLOG("ARRIVAL minute: %i maps, avg %.1f ms on the work thread | %i runners (raid"
-				" groups, scouts, artillery, anti-heavies, commanders) added in between | last: %i groups (them too), %i enemies",
-				stats.arrivals, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
-				int(arrivalMap->enemies.size()));
+		circuit->DLOG("ARRIVAL minute: %i maps (%i with their own enemy routes, not an ally's), avg %.1f ms on the work thread"
+				" | %i runners (raid groups, scouts, artillery, anti-heavies, commanders) added in between"
+				" | last: %i groups (them too), %i enemies",
+				stats.arrivals, stats.routes, stats.arrivalMs / stats.arrivals, stats.lates, int(arrivalMap->groups.size()),
+				arrivalMap->GetEnemyCount());
 	}
 	if (stats.cycles == 0) {
 		stats = SStats();
