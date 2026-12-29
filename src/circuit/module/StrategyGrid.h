@@ -70,10 +70,9 @@ public:
 			int node;
 			int next;  // in its bucket, -1: the last
 		};
-		std::vector<float> cost;  // per node, NO_LENGTH between runs
-		std::vector<float> length;  // for the sparse Run, NO_LENGTH between runs
-		std::vector<int> touched;
-		std::vector<int> buckets;  // each one's first entry, -1: empty (as between runs)
+		std::vector<float> cost;  // per node
+		std::vector<float> length;  // for the sparse Run
+		std::vector<int> buckets;  // each one's first entry, -1: empty (as all are between runs)
 		std::vector<SEntry> entries;
 		std::vector<std::pair<float, int>> heap;  // cost, node
 	};
@@ -105,9 +104,6 @@ public:
 	void Run(int source, const SPrice& price, SScratch& scratch, SSparse& outMap) const;
 
 private:
-	// Fills length (NO_LENGTH before) at the nodes it reaches, which are then in the scratch's touched
-	void Search(int source, const SPrice& price, SScratch& scratch, std::vector<float>& length) const;
-
 	int version;
 	int sectorXSize;
 	int sectorZSize;

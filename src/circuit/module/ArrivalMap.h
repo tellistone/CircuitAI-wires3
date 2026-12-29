@@ -28,10 +28,9 @@ class CInfluenceMap;
 class IFighterTask;
 
 /*
- * The enemies' side of quota.arrival_map: their armed ground mobiles, and the routes of the blobs they make. Every AI of the
- * ally team sees the same, so they share one (CAllyTeam::GetEnemyRoutes): the first to start a cycle makes it, and those
- * that start theirs soon after take it. The snapshot is filled on the main thread; the routes are worked out on the work
- * thread by whichever AI's job comes first.
+ * The enemies' side of quota.arrival_map: their armed ground mobiles, and the routes of the blobs they make. The same for
+ * every AI of the ally team, so they share one (CAllyTeam::GetEnemyRoutes): the first to start a cycle fills it on the main
+ * thread, those that start theirs soon after take it, and the first of their jobs works out the routes on the work thread.
  */
 class CEnemyRoutes {
 public:
@@ -42,7 +41,7 @@ public:
 		float raidMod;  // x power: on the raid view (raid_thr_mod)
 		float speed;
 		CAttackBalance::SReach reach;
-		const CStrategyGrid* grid;  // its movement type's
+		const CStrategyGrid* grid = nullptr;  // its movement type's (AddEnemy)
 		int blob = -1;  // whose route it takes
 	};
 	struct SBlob {
@@ -55,14 +54,16 @@ public:
 	// reachSec: how far the routes go, seconds of an enemy's walk; halfLife: what the threat out of sight was faded by
 	CEnemyRoutes(int frame, float reachSec, float halfLife) : frame(frame), reachSec(reachSec), halfLife(halfLife) {}
 
-	int GetFrame() const { return frame; }
-	bool IsFor(float reach, float life) const { return (reach == reachSec) && (life == halfLife); }
+	// Do these do for a cycle at nowFrame, if they may be maxAge frames old?
+	bool IsFor(int nowFrame, int maxAge, float reach, float life) const {
+		return (nowFrame >= frame) && (nowFrame - frame <= maxAge) && (reach == reachSec) && (life == halfLife);
+	}
 
-	// Main thread, by the AI that makes it and before its job is queued: a movement type's grid, and an enemy on one
-	void AddGrid(const CInfluenceMap* inflMap, const std::shared_ptr<const CStrategyGrid>& grid);
-	void AddEnemy(const SEnemy& e) { enemies.push_back(e); }
-	// Our side's static defence per node, the price of a route; nullptr: no enemy walks on that grid
-	const std::vector<float>* GetDefend(const CStrategyGrid* grid) const;
+	// Main thread, by the AI that makes it, before any job that builds it is queued
+	void AddEnemy(const SEnemy& e, const std::shared_ptr<const CStrategyGrid>& grid, const CInfluenceMap* inflMap);
+	// The price of an enemy's route: our side's static defence per node of the grid
+	static std::vector<float> MakeDefend(const CInfluenceMap* inflMap, const CStrategyGrid& grid);
+	const std::vector<float>* GetDefend(const CStrategyGrid* grid) const;  // nullptr: no enemy here walks on it
 
 	void Build();  // work thread; only the first call does anything
 	// Once built
@@ -237,8 +238,8 @@ private:
 	void FillRivals(SGroup& g) const;
 	static void RunRoutes(const SGroup& g, float maxLength, CStrategyGrid::SScratch& scratch);
 	void FillLeads();  // the leads and route costs of the attack groups
-	// The lead at a node it gets to at length; allied: GetAlliesAt there; findNode: the node on another grid; events:
-	// scratch
+	// The lead at a node it gets to at length; allied: GetAlliesAt there; findNode: the same spot's node on another grid;
+	// events: scratch
 	template<typename F>
 	float CalcLead(const SGroup& g, int node, float length, float allied, F&& findNode,
 			std::vector<arrival::SEvent>& events) const;

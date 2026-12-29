@@ -153,7 +153,8 @@ public:
 	void SetStrategyBoard(int aiId, SStrategyBoard&& board) { strategyBoards[aiId] = std::move(board); }
 	const std::map<int, SStrategyBoard>& GetStrategyBoards() const { return strategyBoards; }
 	std::map<int, std::shared_ptr<const CStrategyGrid>>& GetStrategyGrids() { return strategyGrids; }
-	std::shared_ptr<CEnemyRoutes>& GetEnemyRoutes() { return enemyRoutes; }
+	const std::shared_ptr<CEnemyRoutes>& GetEnemyRoutes() const { return enemyRoutes; }
+	void SetEnemyRoutes(const std::shared_ptr<CEnemyRoutes>& routes) { enemyRoutes = routes; }
 
 	// Escalation: a terraunit has been seen this game by any of our CircuitAIs (terraform stays on the map)
 	bool IsTerraSeen() const { return isTerraSeen; }

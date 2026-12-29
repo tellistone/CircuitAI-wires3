@@ -528,6 +528,7 @@ bool CStrategy::Snapshot(SCycle& c)
 			isComm = true;
 		}
 	}
+	const float halfLife = militaryMgr->GetEnemyHalfLife();
 	std::shared_ptr<CEnemyRoutes> routes;
 	bool isNewRoutes = false;
 	if (cfg.arrival.isOn && (!c.groups.empty() || !clusters.empty() || isComm
@@ -535,17 +536,16 @@ bool CStrategy::Snapshot(SCycle& c)
 			|| (cfg.arrival.isScouts && !scouts.empty()) || (cfg.arrival.isArty && !artys.empty())
 			|| (cfg.arrival.isRearEscape && !antiHeavies.empty())))
 	{
-		// The enemies' part: an ally's of just now, if its settings are ours (allied AIs start a frame or so apart); else a
+		// The enemies' part: an ally's of just now (allied AIs start a frame or so apart), if its settings are ours; else a
 		// new one, filled below. As far as an enemy walks that comes up to look seconds after our groups' routes end
-		std::shared_ptr<CEnemyRoutes>& shared = allyTeam->GetEnemyRoutes();
 		const float reachSec = GROUP_MAP_HORIZONS * cfg.horizon + cfg.arrival.look;
-		const int age = (shared != nullptr) ? frame - shared->GetFrame() : -1;
-		isNewRoutes = (age < 0) || (age > cfg.intervalFrames / 2) || !shared->IsFor(reachSec, militaryMgr->GetEnemyHalfLife());
+		routes = allyTeam->GetEnemyRoutes();
+		isNewRoutes = (routes == nullptr) || !routes->IsFor(frame, cfg.intervalFrames / 2, reachSec, halfLife);
 		if (isNewRoutes) {
-			shared = std::make_shared<CEnemyRoutes>(frame, reachSec, militaryMgr->GetEnemyHalfLife());
+			routes = std::make_shared<CEnemyRoutes>(frame, reachSec, halfLife);
+			allyTeam->SetEnemyRoutes(routes);
 			++stats.routes;
 		}
-		routes = shared;
 		c.arrival = std::make_shared<CArrivalMap>(circuit, cfg.arrival, cfg.arrivalDelay, frame, routes);
 		std::map<std::pair<int, int>, std::shared_ptr<std::vector<float>>> threats;  // by movement type and layer
 		auto getThreat = [&](int mobileId, int layer) {
@@ -618,7 +618,6 @@ bool CStrategy::Snapshot(SCycle& c)
 		isSpotBuilt[index] = true;
 		return cost + spots[index].income * CRaidDefence::INCOME_SEC;
 	};
-	const float halfLife = militaryMgr->GetEnemyHalfLife();
 	const CRaidDefence* raidDefence = militaryMgr->GetRaidDefence();
 	const CSetPiece* setPiece = militaryMgr->GetSetPiece();
 	for (const auto& kv : circuit->GetMapManager()->GetHostileUnits()) {
@@ -645,9 +644,8 @@ bool CStrategy::Snapshot(SCycle& c)
 				c.enemyArmed.push_back({e->GetPos(), e->GetThreat(), seen, speed, reach.GetMax(), edef->GetMobileId()});
 			}
 			if (isNewRoutes) {
-				const std::shared_ptr<const CStrategyGrid>& grid = c.grids[edef->GetMobileId()];
-				routes->AddGrid(circuit->GetInflMap(), grid);
-				routes->AddEnemy({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach, grid.get()});
+				routes->AddEnemy({kv.first, e->GetPos(), e->GetThreat() * seen, edef->GetRaidThrMod(), speed, reach},
+						c.grids[edef->GetMobileId()], circuit->GetInflMap());
 			}
 		}
 	}
@@ -728,18 +726,10 @@ bool CStrategy::Snapshot(SCycle& c)
 	// Blob maps price our side's static defences (allied too: the influence map's allyDefendInfl)
 	for (const SCycle::SArmed& a : c.enemyArmed) {
 		std::vector<float>& defend = c.defend[a.mobileId];
-		if (!c.isRecruit || !defend.empty()) {
-			continue;
-		}
-		const CStrategyGrid& grid = *c.grids[a.mobileId];
-		const std::vector<float>* known = (routes != nullptr) ? routes->GetDefend(&grid) : nullptr;
-		if (known != nullptr) {
-			defend = *known;
-			continue;
-		}
-		defend.resize(grid.GetNodeCount());
-		for (int n = 0; n < grid.GetNodeCount(); ++n) {
-			defend[n] = std::max(inflMap->GetAllyDefendInflAt(grid.GetNode(n).pos), 0.f);
+		if (c.isRecruit && defend.empty()) {
+			const CStrategyGrid& grid = *c.grids[a.mobileId];
+			const std::vector<float>* known = (routes != nullptr) ? routes->GetDefend(&grid) : nullptr;
+			defend = (known != nullptr) ? *known : CEnemyRoutes::MakeDefend(inflMap, grid);
 		}
 	}
 	c.snapshotMs = MsSince(t0);

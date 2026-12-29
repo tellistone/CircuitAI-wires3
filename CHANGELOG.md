@@ -67,13 +67,14 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   time (`quota.arrival_map`). `route_cost` no longer applies to a group in a set piece, whose walks are
   timed without it. The `WINDOW` line counts the picks of all three.
 
-- **The arrival map costs less CPU (next to no change in play).** Allied AIs share the enemies' routes: the first to start a cycle
-  makes them, and the others, whose cycles start a frame or so later, take them (half an interval old at most, same horizon,
-  look and half-life; about 0.2% of the nodes change side for it). The routes and leads of raid groups, scouts, artillery,
-  anti-heavies and commanders are worked out only when something reads them, few of them ever are, and an added one no
-  longer holds up a frame for a map of its own. The strategy grid's route search (the controller's own maps too) keeps its
-  queue in cost buckets instead of a heap and takes about a third of the time. In 4v4s on Comet Catcher Redux the arrival
-  map's share of the CPU falls by about four fifths, and the whole AI's by about a quarter.
+- **The arrival map costs less CPU (next to no change in play).** Allied AIs share the enemies' routes: the first to
+  start a cycle makes them, and the others, whose cycles start a frame or so later, take them (half an interval old at
+  most, same horizon, look and half-life; about 0.2% of the nodes change side for it). The routes and leads of raid
+  groups, scouts, artillery, anti-heavies and commanders are worked out only when something reads them, few of them ever
+  are, and an added one no longer holds up a frame for a map of its own. The strategy grid's route search (the
+  controller's own maps too) keeps its queue in cost buckets instead of a heap and takes about a third of the time. In
+  4v4s on Comet Catcher Redux the arrival map's share of the CPU falls by about four fifths, and the whole AI's by about
+  a quarter.
 
 - **`LOSSES` log (debug_log).** Each minute: the army metal we lost and killed by what the unit was doing (attack group:
   the first 20 s of a fight, later in it, walking to a target, no target, escaping; set piece, cluster, raid, scout and

@@ -216,15 +216,13 @@ void CStrategyGrid::ForEachNear(int node, float radius, const std::function<void
 	}
 }
 
-void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, std::vector<float>& length) const
+void CStrategyGrid::Run(int source, const SPrice& price, SScratch& scratch, std::vector<float>& outLength) const
 {
 	const int count = nodes.size();
-	if (static_cast<int>(scratch.cost.size()) < count) {
-		scratch.cost.resize(count, NO_LENGTH);
-	}
+	outLength.assign(count, NO_LENGTH);
+	scratch.cost.assign(count, NO_LENGTH);
 	scratch.buckets.resize(BUCKETS, -1);
 	scratch.entries.clear();
-	scratch.touched.clear();
 	if ((source < 0) || (source >= count)) {
 		return;
 	}
@@ -233,7 +231,7 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 	auto greater = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
 	const float perBucket = 1.f / bucketSize;
 	float* const costs = scratch.cost.data();
-	float* const lengths = length.data();
+	float* const lengths = outLength.data();
 	const float* const threats = (price.threat != nullptr) ? price.threat->data() : nullptr;
 	int queued = 0;  // in the buckets
 	auto push = [&](float cost, int node) {
@@ -271,9 +269,6 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 			}
 			const float cost = costTo + edge->length * mod;
 			if (cost < costs[v]) {
-				if (costs[v] == NO_LENGTH) {
-					scratch.touched.push_back(v);
-				}
 				costs[v] = cost;
 				lengths[v] = lengthTo + edge->length;
 				push(cost, v);
@@ -283,7 +278,6 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 
 	costs[source] = 0.f;
 	lengths[source] = 0.f;
-	scratch.touched.push_back(source);
 	push(0.f, source);
 	for (int b = 0; queued > 0; ++b) {
 		while (scratch.buckets[b] >= 0) {
@@ -299,29 +293,15 @@ void CStrategyGrid::Search(int source, const SPrice& price, SScratch& scratch, s
 		scratch.heap.pop_back();
 		visit(entry.first, entry.second);
 	}
-	for (int n : scratch.touched) {
-		costs[n] = NO_LENGTH;
-	}
-}
-
-void CStrategyGrid::Run(int source, const SPrice& price, SScratch& scratch, std::vector<float>& outLength) const
-{
-	outLength.assign(nodes.size(), NO_LENGTH);
-	Search(source, price, scratch, outLength);
 }
 
 void CStrategyGrid::Run(int source, const SPrice& price, SScratch& scratch, SSparse& outMap) const
 {
-	if (scratch.length.size() < nodes.size()) {
-		scratch.length.resize(nodes.size(), NO_LENGTH);
-	}
-	Search(source, price, scratch, scratch.length);
+	Run(source, price, scratch, scratch.length);
 	outMap.nodes.clear();
-	outMap.nodes.reserve(scratch.touched.size());
-	for (int n = 0; n < GetNodeCount(); ++n) {  // by node; quicker than sorting those it touched
+	for (int n = 0; n < GetNodeCount(); ++n) {
 		if (scratch.length[n] != NO_LENGTH) {
 			outMap.nodes.push_back({n, scratch.length[n]});
-			scratch.length[n] = NO_LENGTH;
 		}
 	}
 }
