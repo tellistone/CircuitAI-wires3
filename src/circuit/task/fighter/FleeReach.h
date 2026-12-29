@@ -123,10 +123,8 @@ public:
 		Mode mode = Mode::OFF;
 		bool isRaid = true;
 		bool isRaidDefend = true;
-		bool isAttack = false;  // attack groups, but for commander attacks (CAttackTask)
 		bool isCluster = true;  // cluster attacks (CClusterAttackTask): their ratio and fall-back test (quota.cluster)
 		float catchRatio = 0.95f;  // only enemies slower than this x our speed are left out
-		bool isAnySpeed = false;  // attack groups: faster ones too, and they block the escape cone at their speed
 		int pollFrames = 6;  // a scout or a group it covers checks its danger this often
 		float grantSec = 0.2f;  // a new enemy is left out only with this much time to spare
 		float coneSec = 3.f;  // the cone's rays run this long at our speed
@@ -152,11 +150,10 @@ public:
 	 * structures, after its turn) against our reaction time (+ grant_sec for an enemy not left out before). Then the
 	 * escape cone, from each cluster of units toward the haven: if any cluster has no wide enough run of rays that the
 	 * remaining enemies can't cut off, nothing is left out. moveGoal: where the group heads (-RgtVector: unknown);
-	 * gapFrames: frames between the group's danger checks while it holds a discount. isAnySpeed: enemies that can catch
-	 * it too, as long as the cone stays open for cone_sec with them coming at their speed
+	 * gapFrames: frames between the group's danger checks while it holds a discount
 	 */
 	void Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& units, const springai::AIFloat3& moveGoal,
-			const springai::AIFloat3& haven, int gapFrames, int frame, bool isAnySpeed = false);
+			const springai::AIFloat3& haven, int gapFrames, int frame);
 	// The left-out enemies' threat at pos as drawn on the unit's layer (CThreatMap::GetDrawnThreatAt), but for those
 	// already left out for the unit by raid defence (riot_ignore_raiders; isTargetPick: also siege_zero_dist), and skipId
 	float GetExclThreatAt(const SFleeState& state, CCircuitUnit* unit, const springai::AIFloat3& pos,
@@ -206,7 +203,6 @@ public:
 	static constexpr int BAN_FRAMES = FRAMES_PER_SEC * 5;
 	static constexpr float MARGIN = 32.f;  // elmos: a buffer on every reach
 	static constexpr float RADAR_MARGIN = 64.f;  // more for a radar-only contact (the engine's radar error)
-	static constexpr float MAX_SPEED = 300.f;  // elmos per second: no ground unit is faster (a cull)
 	static constexpr float STALE_SEC = 0.2f;  // enemy positions are this old at most (staggered updates)
 	static constexpr float SEARCH_VALID_SEC = 0.5f;  // a terrain search's answer holds this long
 	static constexpr int SEARCH_CAP = 8;  // terrain searches a frame

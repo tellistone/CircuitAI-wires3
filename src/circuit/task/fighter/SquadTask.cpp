@@ -14,8 +14,6 @@
 #include "module/Protect.h"
 #include "module/SetPiece.h"
 #include "setup/SetupManager.h"
-#include "task/fighter/FleeReach.h"
-#include "task/fighter/FleeMath.h"
 #include "terrain/TerrainManager.h"
 #include "terrain/path/PathFinder.h"
 #include "terrain/path/QueryLineMap.h"
@@ -675,111 +673,6 @@ bool ISquadTask::IsInDanger(int frame, float fleeShare)
 				: IsDangerAt(leader, *it, safeThreat);
 	}
 	return false;
-}
-
-bool ISquadTask::IsFleeDanger(int frame, float fleeShare)
-{
-	isFleeExclOn = false;
-	const bool isRawDanger = IsInDanger(frame, fleeShare);
-	CFleeReach* fleeReach = GetActiveFleeReach();
-	if (fleeReach == nullptr) {
-		return isRawDanger;
-	}
-	SFleeState& fs = UseFleeState();
-	if (!isRawDanger) {
-		fs.excluded.clear();  // nothing to leave out
-		fs.wasHolding = false;
-		fs.isForce = false;  // a hit's re-check: nothing to check
-		fleeReach->OnDangerCheck(fs, units, false, false, frame);
-		return false;
-	}
-	if (frame >= fs.havenFrame + FRAMES_PER_SEC) {
-		fs.haven = GetFleeHaven();
-		fs.havenFrame = frame;
-	}
-	const AIFloat3& goal = (target != nullptr) ? target->GetPos() : position;
-	fleeReach->Evaluate(fs, units, goal, fs.haven, fleeReach->GetConfig().pollFrames, frame,
-			(fightType == FightType::ATTACK) && fleeReach->GetConfig().isAnySpeed);
-	if (!fs.IsHolding()) {
-		fleeReach->OnDangerCheck(fs, units, true, true, frame);
-		return true;
-	}
-	isFleeExclOn = true;
-	const bool isDanger = IsInDanger(frame, fleeShare);
-	fleeReach->OnDangerCheck(fs, units, true, isDanger, frame);
-	if (!fleeReach->IsOn()) {
-		isFleeExclOn = false;  // log mode: counted, not applied
-		IsInDanger(frame, fleeShare);  // endangered and the path ahead as without it
-		return true;
-	}
-	return isDanger;
-}
-
-bool ISquadTask::IsFleePollDue(int frame)
-{
-	CFleeReach* fleeReach = GetActiveFleeReach();
-	if ((fleeReach == nullptr) || (leader == nullptr) || units.empty()) {
-		return false;
-	}
-	SFleeState& fs = UseFleeState();
-	if (!fs.isForce && (frame < fs.pollFrame + fleeReach->GetConfig().pollFrames)) {
-		return false;
-	}
-	fs.pollFrame = frame;
-	fleeReach->AddPoll();
-	return true;
-}
-
-float ISquadTask::GetFleeKeepExcl(const CEnemyInfo* enemy, const AIFloat3& ePos, bool isTargetPick) const
-{
-	if (!isFleeExclOn || (fleeState == nullptr) || !fleeState->IsHolding() || (leader == nullptr)) {
-		return 0.f;
-	}
-	// Our firing spot: our range short of it on our way in. We hold it until the target dies at the group's dps
-	CCircuitAI* circuit = manager->GetCircuit();
-	const AIFloat3& pos = leader->GetPos(circuit->GetLastFrame());
-	const float range = leader->GetCircuitDef()->GetMaxRange();
-	const float dist = pos.distance2D(ePos);
-	const AIFloat3 spot = (dist > range) ? AIFloat3(ePos + (pos - ePos) * (range / dist)) : pos;
-	float dps = 0.f;
-	for (CCircuitUnit* unit : units) {
-		dps += unit->GetCircuitDef()->GetDps();
-	}
-	// Its health is read in LOS only: out of it, at least its type's full health (the last reading may be old)
-	const CCircuitDef* edef = enemy->GetCircuitDef();
-	if (!enemy->IsInLOS() && (edef == nullptr)) {
-		return 0.f;
-	}
-	const float health = enemy->IsInLOS() ? enemy->GetHealth() : std::max(enemy->GetHealth(), edef->GetHealth());
-	const float arrive = std::max(dist - range, 0.f) / std::max(fleeState->speed, 1.f);
-	const float kill = (dps > 0.f) ? health / dps : fleemath::NEVER;
-	return manager->GetCircuit()->GetMilitaryManager()->GetFleeReach()->GetExclThreatAtSpot(*fleeState, leader, ePos, spot,
-			arrive + kill + fleeState->tau, isTargetPick);
-}
-
-bool ISquadTask::IsFleeLapse() const
-{
-	const CFleeReach* fleeReach = GetActiveFleeReach();
-	return (fleeReach != nullptr) && fleeReach->IsOn() && (fleeState != nullptr) && fleeState->isLapsed;
-}
-
-void ISquadTask::MoveEscape(int frame)
-{
-	CCircuitAI* circuit = manager->GetCircuit();
-	const AIFloat3 dest = manager->GetCircuit()->GetMilitaryManager()->GetFleeReach()->GetEscapePos(*fleeState, leader->GetPos(frame));
-	if (!utils::is_valid(dest)) {
-		return;
-	}
-	for (CCircuitUnit* unit : units) {
-		if (unit->Blocker() != nullptr) {
-			continue;
-		}
-		unit->GetTravelAct()->StateWait();
-		TRY_UNIT(circuit, unit,
-			unit->CmdMoveTo(dest, UNIT_COMMAND_OPTION_RIGHT_MOUSE_KEY, frame + FRAMES_PER_SEC * 60);
-			unit->CmdWantedSpeed(NO_SPEED_LIMIT);
-		)
-	}
 }
 
 bool ISquadTask::IsMoving(const CEnemyInfo* enemy)

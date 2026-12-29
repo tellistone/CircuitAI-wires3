@@ -200,7 +200,6 @@ bool CFleeReach::IsActive(IFighterTask::FightType type) const
 		case IFighterTask::FightType::RAID: return cfg.isRaid;
 		case IFighterTask::FightType::RAID_DEFEND: return cfg.isRaidDefend;
 		case IFighterTask::FightType::CLUSTER: return cfg.isCluster;
-		case IFighterTask::FightType::ATTACK: return cfg.isAttack;
 		default: return false;
 	}
 }
@@ -570,7 +569,7 @@ int CFleeReach::CastCone(const AIFloat3& pos, const AIFloat3& havenDir, const ST
 }
 
 void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& units, const AIFloat3& moveGoal,
-		const AIFloat3& haven, int gapFrames, int frame, bool isAnySpeed)
+		const AIFloat3& haven, int gapFrames, int frame)
 {
 	if ((frame == state.evalFrame) && !state.isForce) {
 		return;
@@ -650,7 +649,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 		SEnemyCache& cache = GetCache(enemy, frame);
 		const float vE = GetEnemySpeed(enemy, cache, frame);
 		const AIFloat3& ePos = enemy->GetFightPos();
-		if (!isAnySpeed && (vE >= cfg.catchRatio * speed)) {
+		if (vE >= cfg.catchRatio * speed) {
 			++cntFast;  // it runs us down: its threat stands
 			RecordHeading(enemy, cache, frame);
 			continue;
@@ -707,7 +706,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 	if (!newExcl.empty()) {
 		// The escape cone, per cluster of our units, cast from the one nearest a left-out enemy. Blockers: what stays
 		// or comes slowly (statics, enemies slower than the catch ratio, the left-out ones, fakes, blips); faster
-		// enemies aren't left out, so their threat already decides (isAnySpeed: they may be, so they block it too)
+		// enemies aren't left out, so their threat already decides
 		if (grid == nullptr) {
 			grid = std::make_unique<CFootprintGrid>(circuit);
 		}
@@ -731,9 +730,8 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 			}
 		};
 		const float blipSpeed = cfg.catchRatio * speed;
-		// A quick cull before any lookup: no blocker moves faster than this, and none we know reaches 2000
-		const float cullSpeed = isAnySpeed ? MAX_SPEED : blipSpeed;
-		const float sqCull = SQUARE(spread + coneLen + cullSpeed * coneEnd + MARGIN + RADAR_MARGIN + 2000.f);
+		// A quick cull before any lookup: no blocker moves faster than blipSpeed, and none we know reaches 2000
+		const float sqCull = SQUARE(spread + coneLen + blipSpeed * coneEnd + MARGIN + RADAR_MARGIN + 2000.f);
 		for (const auto& kv : circuit->GetEnemyInfos()) {
 			CEnemyInfo* enemy = kv.second;
 			if (enemy->IsHidden() || (centre.SqDistance2D(enemy->GetPos()) > sqCull)) {
@@ -762,7 +760,7 @@ void CFleeReach::Evaluate(SFleeState& state, const std::set<CCircuitUnit*>& unit
 			}
 			SEnemyCache& cache = GetCache(enemy, frame);
 			const float vE = GetEnemySpeed(enemy, cache, frame);
-			if (!isAnySpeed && (vE >= cfg.catchRatio * speed)) {
+			if (vE >= cfg.catchRatio * speed) {
 				continue;
 			}
 			float reach = GetReach(enemy, centre.y);
