@@ -88,7 +88,7 @@ public:
 		std::vector<std::pair<float, float>> coverCurve = {{0.5f, 0.3f}, {1.f, 0.5f}, {2.f, 0.8f}};
 		// On a strike's metal (its walk is long next to a position's, and the gain is per second), by our army / the
 		// enemy's per team: the other way up from coverCurve
-		std::vector<std::pair<float, float>> strikeCurve = {{0.5f, 6.f}, {2.f, 12.f}};
+		std::vector<std::pair<float, float>> strikeCurve = {{0.75f, 6.f}, {3.f, 12.f}};
 		float switchMargin = 1.25f;
 		int minCommitFrames = FRAMES_PER_SEC * 10;
 		float travelAdd = 10.f;  // seconds added to each recruit's travel in the gain
