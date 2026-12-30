@@ -68,6 +68,7 @@ struct CStrategy::SCycle {
 	std::chrono::steady_clock::time_point startTime;
 	SConfig cfg;
 	float coverWeight = 1.f;
+	float strikeWeight = 8.f;
 	std::map<int, std::shared_ptr<const CStrategyGrid>> grids;  // by movement type
 
 	/*
@@ -425,10 +426,13 @@ bool CStrategy::Snapshot(SCycle& c)
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CAllyTeam* allyTeam = circuit->GetAllyTeam();
 
-	// Cover weight: by the army ratio economy.ms_pull_army uses; an even one while no enemy army is known
+	// Cover weight: by the army ratio economy.ms_pull_army uses (enemy / ours); an even one while no enemy army is
+	// known. Strike weight: by ours / enemy
 	float enemyPerTeam = 0.f, ours = 0.f;
-	const float ratio = militaryMgr->GetEnemyArmyRatio(enemyPerTeam, ours);
-	c.coverWeight = utils::eval_curve(cfg.coverCurve, (ratio < 0.f) ? 1.f : ratio);
+	const float known = militaryMgr->GetEnemyArmyRatio(enemyPerTeam, ours);
+	const float ratio = (known < 0.f) ? 1.f : known;
+	c.coverWeight = utils::eval_curve(cfg.coverCurve, ratio);
+	c.strikeWeight = utils::eval_curve(cfg.strikeCurve, 1.f / std::max(ratio, 1e-3f));
 
 	// Grids by movement type, shared by the ally team; rebuilt when the type's areas are (a terraform changed where it
 	// can go: not on every crater). Newer only: allies take the new areas a few frames apart
@@ -1235,7 +1239,7 @@ void CStrategy::Recruit(SCycle& c)
 			if (taken[o.cluster]) {
 				return 0.f;
 			}
-			const float value = c.cfg.strikeWeight * c.clusters[o.cluster].metal;
+			const float value = c.strikeWeight * c.clusters[o.cluster].metal;
 			if (outCovered != nullptr) {
 				outCovered->push_back({o.cluster, value});
 			}
@@ -1543,11 +1547,11 @@ void CStrategy::Recruit(SCycle& c)
 		}
 		circuit->DLOG("STRATEGY%s cycle: %i groups (%i eligible, %i free), %i blobs, %i/%i clusters (ours/theirs),"
 				" %i peaks in %i classes, %i objectives, %i committed (%i on positions, %i on strikes);"
-				" cover weight %.2f; ms: snapshot %.1f, approach %.1f, clusters+blob maps %.1f, classes %.1f,"
+				" cover weight %.2f, strike weight %.1f; ms: snapshot %.1f, approach %.1f, clusters+blob maps %.1f, classes %.1f,"
 				" recruit %.1f; %.0f ms from snapshot to orders", would, int(c.groups.size()), eligible, free,
 				int(c.blobs.size()), c.ourClusterCount, int(c.clusters.size()) - c.ourClusterCount, peaks,
 				int(c.classes.size()), int(objectives.size()), int(commits.size()), int(commits.size()) - strikes,
-				strikes, c.coverWeight, c.snapshotMs, c.approachMs, c.clusterMs, classMs, recruitMs, latencyMs);
+				strikes, c.coverWeight, c.strikeWeight, c.snapshotMs, c.approachMs, c.clusterMs, classMs, recruitMs, latencyMs);
 	}
 
 	// Map labels (debug_log only): committed objectives and each class's top peaks

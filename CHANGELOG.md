@@ -7,6 +7,10 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
+  `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:
+  6 at half their size, 8 at even, 12 at double (was 8 always). A single number still works.
+
 - **Attack groups stand where they reach their target and it doesn't reach them (behaviour.json `quota.fire_band`, new,
   shipped true, missing = false).** Each unit's distance now follows both sides' real weapon ranges. When we outrange the
   target, our units keep outside its range plus a second of its speed, and are moved out again at the next decision when
