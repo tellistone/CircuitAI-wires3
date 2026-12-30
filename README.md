@@ -2,7 +2,7 @@ Wires
 =====
 A native skirmish AI for [Zero-K](https://zero-k.info), forked from [CircuitAI](https://github.com/rlcevg/CircuitAI).
 
-**Latest release: 0.3.0** · Licence: GPL v2 · Upstream: [rlcevg/CircuitAI](https://github.com/rlcevg/CircuitAI) `zk` branch
+**Latest release: [0.3.0](https://github.com/tellistone/CircuitAI-wires3/releases/tag/v0.3.0)** · Download: [Windows](https://github.com/tellistone/CircuitAI-wires3/releases/download/v0.3.0/Wires-0.3.0-win64.zip) · [Linux](https://github.com/tellistone/CircuitAI-wires3/releases/download/v0.3.0/Wires-0.3.0-linux64.zip) · Licence: GPL v2 · Upstream: [rlcevg/CircuitAI](https://github.com/rlcevg/CircuitAI) `zk` branch
 
 Wires is Circuit, taken further. It keeps Circuit's engine, its config files and its way of thinking about the game, and
 adds a few hundred changes to how the army fights, flees, raids, defends and builds. The goal is an AI that plays well
@@ -148,7 +148,16 @@ Always build from the `zk` branch; `master` is empty.
 
 ## Installing
 
-Put the built library and the [data](data) files into the engine's skirmish AI directory, the same way as for
+The easiest way is a prebuilt zip from the [latest release](https://github.com/tellistone/CircuitAI-wires3/releases/latest):
+
+- Windows: [Wires-0.3.0-win64.zip](https://github.com/tellistone/CircuitAI-wires3/releases/download/v0.3.0/Wires-0.3.0-win64.zip)
+- Linux: [Wires-0.3.0-linux64.zip](https://github.com/tellistone/CircuitAI-wires3/releases/download/v0.3.0/Wires-0.3.0-linux64.zip)
+
+Each zip holds a `CircuitAI/stable/` folder with the library and the data files. Unzip it into
+`<Zero-K data dir>/engine/<engine version>/AI/Skirmish/`. It replaces the bundled Circuit for that engine version, so
+back up the existing `CircuitAI/stable` folder first if you want to switch back.
+
+To install your own build instead, put the built library and the [data](data) files into the engine's skirmish AI directory, the same way as for
 upstream Circuit. Wires keeps Circuit's short name, so it installs as `CircuitAI`. An example location of
 `libSkirmishAI.so` on Linux is `<Zero-K data dir>/engine/<engine version>/AI/Skirmish/CircuitAI/<AI version>/libSkirmishAI.so`.
 
