@@ -43,6 +43,7 @@ struct STurretOrder {
 	int creepLane = -1;
 	bool isAlly = true;  // false: no A (near enemy, enemy line), so the turret goes for the enemy, not to cover ours
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
+	bool isQueued = false;  // true: the job is left queued at priority for any builder (turret.heavy), as the creep's
 	bool IsCreep() const { return creepLane >= 0; }
 };
 
@@ -111,6 +112,13 @@ public:
 		float enemyLineBudget = 0.5f;  // x the balance the account must hold for a choke on the enemy line, and x the charge (0 to 1)
 		bool isArtillery = true;  // near our artillery shooting a target in its range, no turret within defendedRadius
 		float artilleryReach = 600.f;
+		// turret.heavy (CBuilderManager::UpdateHeavyTurret): grid-powered heavy turrets at the shortest choke of our
+		// current line. An empty list: off
+		std::vector<CCircuitDef*> heavy;
+		float heavySince = 600.f;  // seconds of game time before the first
+		float heavyShort = 0.5f;  // the choke's shortfall must be at least this x the def's threat
+		float heavyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
+		float heavyInterval = 10.f;  // seconds between searches
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or
@@ -144,7 +152,7 @@ public:
 		int creepLosses = 2;  // turrets lost near a step within 2 minutes stop it
 		float creepBudget = 0.5f;  // x the balance the turret account must hold (0 to 1); the full cost is charged
 	};
-	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, _SIZE_};
+	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, GRID, _SIZE_};
 	// The cheap hard rules over the candidate grid of one order: the same for every def
 	struct SGrid {
 		std::vector<CTurretValue::SCandidate> passed;
@@ -248,7 +256,8 @@ public:
 	const SConfig& GetConfig() const { return config; }
 	const SLast& GetLast() const { return last; }
 	bool IsAnyCaller() const {
-		return config.isAfterFlee || config.isNearEnemy || config.isShortChoke || config.isEnemyLine || config.isArtillery;
+		return config.isAfterFlee || config.isNearEnemy || config.isShortChoke || config.isEnemyLine || config.isArtillery
+			|| !config.heavy.empty();
 	}
 
 private:

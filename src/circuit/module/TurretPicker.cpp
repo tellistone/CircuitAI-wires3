@@ -96,6 +96,10 @@ void CTurretPicker::ReadConfig()
 	c.enemyLineBudget = turret.get("enemy_line_budget", c.enemyLineBudget).asFloat();
 	c.isArtillery = turret.get("artillery", c.isArtillery).asBool();
 	c.artilleryReach = turret.get("artillery_reach", c.artilleryReach).asFloat();
+	c.heavySince = std::max(turret.get("heavy_since", c.heavySince).asFloat(), 0.f);
+	c.heavyShort = std::max(turret.get("heavy_short", c.heavyShort).asFloat(), 0.f);
+	c.heavyBudget = utils::clamp(turret.get("heavy_budget", c.heavyBudget).asFloat(), 0.f, 1.f);
+	c.heavyInterval = std::max(turret.get("heavy_interval", c.heavyInterval).asFloat(), 1.f);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
@@ -134,6 +138,7 @@ void CTurretPicker::ReadConfig()
 		return defs;
 	};
 	c.light = readDefs("light", turret["light"], {"turretlaser", "turretmissile"}, true);
+	c.heavy = readDefs("heavy", turret["heavy"], {}, true);  // missing: off
 	c.notDefence = readDefs("not_defence", turret["not_defence"], {"staticheavyarty", "zenith", "mahlazer",
 			"starlight_satellite", "raveparty", "staticnuke", "staticantinuke"}, false);
 	const Json::Value& tiers = turret["tiers"];
@@ -304,7 +309,8 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3 centre = utils::is_valid(order.centre) ? order.centre : builder->GetPos(frame);
 	const float radius = (order.radius >= 0.f) ? order.radius : config.radius;
-	const std::string who = std::string(order.caller) + (order.IsCreep() ? ", queued, searched for " : ", by ")
+	const bool isQueued = order.IsCreep() || order.isQueued;
+	const std::string who = std::string(order.caller) + (isQueued ? ", queued, searched for " : ", by ")
 			+ builder->GetCircuitDef()->GetDef()->GetName() + utils::int_to_string(builder->GetId(), " %i");
 	last = SLast();
 	last.frame = frame;
@@ -380,6 +386,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 				+ utils::int_to_string(count(Reject::SAME), ", %i near one of its type")
 				+ utils::int_to_string(count(Reject::REACH), ", %i out of reach")
 				+ utils::int_to_string(count(Reject::UNSAFE), ", %i unsafe")
+				+ utils::int_to_string(count(Reject::GRID), ", %i out of grid reach")
 				+ utils::int_to_string(count(Reject::LANE), ", %i on a lane")
 				+ utils::int_to_string(count(Reject::MASK), ", %i masked)"));
 	}
@@ -404,7 +411,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	// Its footprint goes on the blocking map now: no other job (a picker's included) takes the spot meanwhile
 	task->SetFacing(UNIT_FACING_SOUTH);
 	task->SetBuildPos(spot);
-	if (!order.IsCreep()) {  // the creep's waits in the queue for whoever takes it
+	if (!order.IsCreep() && !order.isQueued) {  // the creep's (and turret.heavy's) waits in the queue for whoever takes it
 		builderMgr->AssignTask(builder, task);
 	}
 
@@ -941,6 +948,9 @@ CTurretPicker::Reject CTurretPicker::FinishCandidate(CCircuitDef* def, CCircuitU
 	}
 	if (FindSame(gather.sames, def, site) != nullptr) {  // turret.same_radius
 		return Reject::SAME;
+	}
+	if (!circuit->GetEconomyManager()->IsGridReachable(def, site)) {  // a grid consumer (Lucifer, Desolator)
+		return Reject::GRID;
 	}
 	if (!circuit->GetBuilderManager()->IsTurretJobSafe(builder, site)) {
 		return Reject::UNSAFE;

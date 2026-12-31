@@ -7,6 +7,17 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
+  turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
+  while no heavy job of ours is queued or being built, it takes the live defensible choke of our current line with
+  the biggest shortfall (the enemy army outside it x 1.2 that our towers there lack, as the short-choke caller reads
+  it). A heavy def qualifies when that shortfall is at least `heavy_short` (0.5) x its threat. The picker places it
+  about the choke's gap with its usual scoring and rules, and a new hard rule for every picker order: a grid consumer
+  only on a spot in reach of a grid with enough energy (or of the pylons the economy would link). The job is
+  searched for our nearest free constructor and left queued HIGH for any. Ordering needs `heavy_budget` (0.25) x the
+  dearest def's cost in the turret account; the full cost is charged (`heavy` in the account's log), so the account
+  can go below zero.
+
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:
   6 at 0.75 or less, 12 at 3 or more (was 8 always). Really even armies read as about 1.4, as we only know the enemy

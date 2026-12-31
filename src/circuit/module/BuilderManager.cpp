@@ -3893,6 +3893,8 @@ void CBuilderManager::UpdateTurrets()
 		}
 	}
 
+	UpdateHeavyTurret(isOrdered);  // turret.heavy
+
 	// In the field, the first that holds for a constructor orders. Away from it (a choke, our artillery), it only helps
 	// a job near itself too
 	if (!(cfg.isNearEnemy || cfg.isShortChoke || cfg.isEnemyLine || cfg.isArtillery)) {
@@ -4117,6 +4119,106 @@ void CBuilderManager::UpdateTurrets()
 		if (arty != artillery.end()) {
 			TryTurret(unit, *arty, nullptr, false, "artillery", isOrdered);
 		}
+	}
+}
+
+void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
+{
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	CTurretPicker* picker = militaryMgr->GetTurretPicker();
+	const CTurretPicker::SConfig& cfg = picker->GetConfig();
+	const int frame = circuit->GetLastFrame();
+	if (cfg.heavy.empty() || isOrdered || (frame < cfg.heavySince * FRAMES_PER_SEC) || (frame < heavyFrame)
+		|| militaryMgr->IsTurretEarly())
+	{
+		return;
+	}
+	heavyFrame = frame + int(cfg.heavyInterval * FRAMES_PER_SEC);
+	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped
+	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
+		if (std::find(cfg.heavy.begin(), cfg.heavy.end(), t->GetBuildDef()) != cfg.heavy.end()) {
+			return;
+		}
+	}
+	CChokeMap* chokeMap = circuit->GetChokeMap();
+	if (!chokeMap->IsReady()) {
+		chokeMap->Request();
+		return;
+	}
+	// The shortest choke: the biggest shortfall among the live (settled, no enemy artillery) defensible chokes of our
+	// current line
+	const CRegionGraph& graph = chokeMap->GetGraph();
+	const CFrontline::SFront* best = nullptr;
+	int bestChoke = -1;
+	for (const CFrontline::SFront& f : militaryMgr->GetFrontline()->GetFront()) {
+		const int c = graph.FindChoke(f.chokeId);
+		if ((c < 0) || !graph.GetChokes()[c].isDefensible || !chokeMap->IsChokeLive(c, frame)) {
+			continue;
+		}
+		if ((best == nullptr) || (f.GetShortfall() > best->GetShortfall())) {
+			best = &f;
+			bestChoke = c;
+		}
+	}
+	if (best == nullptr) {
+		return;
+	}
+	const float shortfall = best->GetShortfall();
+	const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[bestChoke].centre);
+	// The defs that choke is short of: its shortfall covers heavy_short x their threat
+	std::vector<CCircuitDef*> wanted;
+	for (CCircuitDef* d : cfg.heavy) {
+		if (d->IsAvailable(frame) && (shortfall >= cfg.heavyShort * d->GetThreat())) {
+			wanted.push_back(d);
+		}
+	}
+	if (wanted.empty()) {
+		return;
+	}
+	// Searched for our nearest free mobile ground constructor to the gap that builds one of them
+	CCircuitUnit* builder = nullptr;
+	float bestSq = std::numeric_limits<float>::max();
+	for (CCircuitUnit* unit : workers) {
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if (!cdef->IsMobile() || cdef->IsAbleToFly() || !IsTurretFree(unit)
+			|| std::none_of(wanted.begin(), wanted.end(), [cdef](CCircuitDef* d) { return cdef->CanBuild(d); }))
+		{
+			continue;
+		}
+		const float sq = unit->GetPos(frame).SqDistance2D(centre);
+		if (sq < bestSq) {
+			bestSq = sq;
+			builder = unit;
+		}
+	}
+	if (builder == nullptr) {
+		return;
+	}
+	std::vector<CCircuitDef*> defs;
+	float maxCost = 0.f;
+	for (CCircuitDef* d : wanted) {
+		if (builder->GetCircuitDef()->CanBuild(d)) {
+			defs.push_back(d);
+			maxCost = std::max(maxCost, d->GetCostM());
+		}
+	}
+	// porcupine.budget: heavy_budget x the dearest it might pick to order, the full cost charged (TurretScope)
+	if (!militaryMgr->CanAffordTurret(maxCost * cfg.heavyBudget)) {
+		circuit->DLOG("TURRET heavy: waiting for the account to hold %.0f, for choke %i (shortfall %.0f)",
+				maxCost * cfg.heavyBudget, best->chokeId, shortfall);
+		return;
+	}
+	isOrdered = true;
+	STurretOrder order;
+	order.builder = builder;
+	order.centre = centre;
+	order.defs = defs;
+	order.priority = IBuilderTask::Priority::HIGH;
+	order.caller = "heavy";
+	order.isQueued = true;
+	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::HEAVY);
+	if (picker->Order(order) == nullptr) {
+		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);
 	}
 }
 

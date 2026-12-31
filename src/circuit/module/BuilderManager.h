@@ -443,6 +443,12 @@ private:
 	// turret.after_flee_since passed); the constructor is free; its cooldown (turret.cooldown); metal not stalling;
 	// the trigger; then TryTurret
 	void UpdateTurrets();
+	// turret.heavy, from UpdateTurrets: every heavy_interval s from heavy_since on, while no heavy job of ours is
+	// queued or being built, the live defensible choke of our current line with the biggest shortfall (CFrontline)
+	// gets a heavy def whose threat x heavy_short that shortfall covers, in grid reach: the picker's best spot about
+	// its gap, searched for our nearest free constructor and left queued HIGH for any builder. The account must hold
+	// heavy_budget x the dearest such def; the full cost is charged
+	void UpdateHeavyTurret(bool& isOrdered);
 	// A light def unit can build at centre (canHit: that can hit what it fled from); helping a turret of ours being
 	// built, or a picker job, within turret.radius instead (in the field, not isAfterFlee: of the constructor too);
 	// after a flee, no other defence that hits it within turret.defended_radius; the choke analysis (asked for now,
@@ -469,6 +475,7 @@ private:
 	// Can hit what a flee is from: a flier with anti-air, in deep water with anti-water, else with anti-land
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
+	int heavyFrame = -1;  // turret.heavy: the next search
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
 	// (choke id, unit id; -1: any) -> frame an enemy line choke weighs its turret.choke_shield, and goes first with
 	// turret.enemy_line_first, again after an order there
