@@ -978,7 +978,16 @@ void CMilitaryManager::ReadConfig()
 					cfg.coverCurve = points;
 				}
 			}
-			cfg.strikeWeight = num("strike_weight", 8.f, 0.f, 20.f);
+			const Json::Value& strike = q["strike_weight"];  // a number, or a curve on the army ratio
+			if (strike.isNumeric()) {
+				cfg.strikeCurve = {{1.f, num("strike_weight", 8.f, 0.f, 20.f)}};
+			} else {
+				std::vector<std::pair<float, float>> points;
+				ReadCurve(strike, "quota.strategy.strike_weight", "our army / the enemy's", points);
+				if (!points.empty()) {
+					cfg.strikeCurve = points;
+				}
+			}
 			cfg.switchMargin = num("switch_margin", 1.25f, 1.f, 5.f);
 			cfg.minCommitFrames = static_cast<int>(num("min_commit_sec", 10.f, 0.f, 120.f) * FRAMES_PER_SEC);
 			cfg.travelAdd = num("travel_add_sec", 10.f, 0.f, 120.f);
