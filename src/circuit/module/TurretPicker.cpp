@@ -1076,7 +1076,10 @@ void CTurretPicker::GatherShort(SGather& gather, int chokeId) const
 
 bool CTurretPicker::IsHeavy(const CCircuitDef* def) const
 {
-	return std::find(config.heavy.begin(), config.heavy.end(), def) != config.heavy.end();
+	// By id: an ally unit's def is its ally team authority's object, not ours (CAllyTeam::UpdateFriendlyUnits)
+	return (def != nullptr) && std::any_of(config.heavy.begin(), config.heavy.end(), [def](const CCircuitDef* d) {
+		return d->GetId() == def->GetId();
+	});
 }
 
 float CTurretPicker::GetCoverAt(const AIFloat3& pos) const
