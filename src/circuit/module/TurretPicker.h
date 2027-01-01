@@ -145,7 +145,7 @@ public:
 		float artyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
 		float artyInterval = 20.f;  // seconds between searches
 		float artyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
-		float artyMinValue = -1.f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
+		float artyMinValue = 1.5f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
 		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
 		int artyHelpers = 0;  // as heavy_helpers
 		std::vector<CCircuitDef*> light;
