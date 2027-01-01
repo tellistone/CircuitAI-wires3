@@ -43,6 +43,9 @@ public:
 	bool IsCreep() const { return creepLane >= 0; }
 	int GetCreepLane() const { return creepLane; }
 	bool IsAlly() const { return isAlly; }
+	// turret.heavy: the line choke (its id) whose shortfall counted S in the order, and on arrival; -1: none
+	void SetShortChoke(int chokeId) { shortChoke = chokeId; }
+	int GetShortChoke() const { return shortChoke; }
 	// porcupine.budget: what the turret account charged for it (0 = free), and the spender
 	void SetCharge(float value, int by) { charged = value; spend = by; }
 	float GetCharged() const { return charged; }
@@ -60,6 +63,7 @@ protected:
 	bool isAAPicker;
 	bool isAlly;
 	int creepLane;
+	int shortChoke = -1;
 	float normalCost;
 	float charged;
 	int spend;

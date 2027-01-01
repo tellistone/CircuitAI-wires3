@@ -701,6 +701,19 @@
 	"enemy_line_budget": 0.34,  // an order at a choke of the enemy line (by enemy_line or short_choke) needs this x the dearest def's cost in the turret account, and is charged this x the cost of the turret it builds (0 to 1; the default halves it; 0 = never refused and free)
 	"artillery": true,  // a mobile ground constructor within artillery_reach of our artillery shooting a target in its range, or of an engaged anti-heavy squad with a unit in range of its target (not mines or aircraft), only a building for anti-heavy squads and anti-heavy artillery, with no ground-hitting turret (ours or an ally's, being built or queued too) within defended_radius of it, orders one centred on the artillery (an anti-heavy squad: its leader)
 	"artillery_reach": 2000,
+
+	// Heavy turrets that need a grid link (CBuilderManager::UpdateHeavyTurret): every heavy_interval s from heavy_since on, while no heavy job of our ally team is queued or being built (an allied AI's claim, or any ally's heavy frame), the live defensible choke of our current line with the biggest shortfall (the threat of the enemy army outside it x 1.2 our towers there lack, as short_choke reads it) gets one of these once that shortfall covers heavy_short x the weakest one's threat. The picker chooses its spot about the choke's gap as for any caller (its value, heavy_min_value and the hard rules), only spots in reach of a grid with enough energy (or of pylons the economy would link) and with heavy_cover allied cover; the job goes at HIGH to our nearest free mobile ground constructor. Missing or [] = off
+	"heavy": ["turretheavy", "turretantiheavy"],  // Desolator, Lucifer: in order of preference, the first with a spot worth its cost (and heavy_budget of its cost in the account) wins
+	"heavy_since": 600,  // seconds of game time before the first
+	"heavy_short": 0.5,  // the choke's shortfall must be at least this x the weakest heavy turret's threat; then every one of them may go there
+	"heavy_budget": 0.25,  // the turret account must hold this x the dearest def's cost to order; the full cost is charged, which may take the account below zero
+	"heavy_interval": 10,  // seconds between searches
+	"heavy_energy": 50,  // energy/s of this AI's average income needed before a heavy turret is ordered; 0 = none
+	"heavy_min_value": 1.5,  // min_value for a heavy turret (search and arrival check); < 0 = min_value
+	"heavy_short_value": 1.0,  // S: a heavy turret's spot covering its choke adds min(the turret's threat / the choke's shortfall, 1) x its cost x this: the share of the gap it fills, less the farther it is in range (choke_depth, as C); 0 = none
+	"heavy_helpers": 2,  // constructors sent to help a heavy turret job besides its own builder: the nearest free mobile ground ones within heavy_helper_reach, topped up every heavy_interval s until it is finished; 0 = none
+	"heavy_helper_reach": 2000,
+	"heavy_cover": 20,  // allied cover a heavy turret's spot needs when searched (allied armed statics, our attack groups and commander, in threat power); 0 = none
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	

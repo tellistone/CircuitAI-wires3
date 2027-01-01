@@ -7,6 +7,35 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
+  turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
+  while no heavy job of ours is queued or being built, it takes the live defensible choke of our current line with
+  the biggest shortfall (the enemy army outside it x 1.2 that our towers there lack, as the short-choke caller reads
+  it). A heavy def qualifies when that shortfall is at least `heavy_short` (0.5) x its threat. The picker places it
+  about the choke's gap with its usual scoring and rules, and a new hard rule for every picker order: a grid consumer
+  only on a spot in reach of a grid with enough energy (or of the pylons the economy would link). The job is
+  given to our nearest free mobile ground constructor at HIGH. Ordering needs `heavy_budget` (0.25) x the
+  dearest def's cost in the turret account; the full cost is charged (`heavy` in the account's log), so the account
+  can go below zero. Nothing is ordered below `heavy_energy` (shipped 50, default 0) energy/s of average income.
+  A heavy def's spot must reach `heavy_min_value` (shipped 1.5; default -1, `min_value`) x its cost, in the search
+  and on arrival, and have at least `heavy_cover` (shipped 20, default 0) allied cover (allied armed statics, our
+  attack groups and commander, as `quota.attack_ally_cover` reads it) when it is searched.
+  A heavy spot that has its choke in range also adds S = min(the choke's shortfall / the def's threat, 1) x its cost x
+  `heavy_short_value` (shipped 1.0, default 0), less the farther it is in range as C, in the search and on arrival
+  (the shortfall then). The picker's log shows it as S.
+  `heavy_helpers` (shipped 2, default 0) nearest free mobile ground constructors within `heavy_helper_reach` (2000)
+  are sent to help the heavy job when it is placed, and topped up every `heavy_interval` until it is finished.
+  One at a time is for the ally team: an AI's claim on a heavy job (shared, refreshed while it stands, and kept
+  3 x `heavy_interval` after, so a finished turret is in the shortfall before the next is searched for) or any ally's
+  heavy frame holds ours too. A frame whose build progress hasn't risen for 60 s (abandoned: ZK frames don't decay)
+  no longer holds it. The job goes to the nearest free constructor that can reach the choke and whose commander.json
+  jobs allow defence. A helper joins only if its walk check passes, so it can't drop the job; with none affordable,
+  the turret account is asked for the cheapest heavy def only. Heavy defs are tried in the list's order, the first with a spot worth its cost
+  winning (shipped: Desolator, then Lucifer), each only while the account holds `heavy_budget` x its own cost.
+  A choke qualifies once its shortfall covers `heavy_short` x the weakest heavy def's threat, and then every heavy def
+  may go there; S is min(the def's threat / the shortfall, 1) x its cost x `heavy_short_value`, the share of the gap
+  it fills, so a stronger def is worth more, not held back.
+
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:
   6 at 0.75 or less, 12 at 3 or more (was 8 always). Really even armies read as about 1.4, as we only know the enemy
