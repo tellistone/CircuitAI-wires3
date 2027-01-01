@@ -452,10 +452,11 @@ private:
 	// account; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
 	// turret.arty, from UpdateTurrets: every arty_interval s from arty_since on, with arty_energy of average energy
-	// income, while no artillery job of the ally team is queued or being built (a claim, a live frame), every choke of
-	// our current line is searched about its gap (dry runs) for its nearest free mobile ground constructor that
-	// reaches it; the spot with the best value among them, whose E alone reaches arty_min_value x the cost, gets the
-	// job at HIGH. Each def needs arty_budget x its own cost in the account; the full cost is charged
+	// income, while no artillery job of the ally team is queued or being built (a claim, a live frame), a sweep
+	// searches every choke of our current line about its gap, one a tick (dry runs), for its nearest free mobile ground
+	// constructor that reaches it; the spot whose E alone reaches arty_min_value x the cost, of the most preferred def
+	// and then the best value, gets the job at HIGH the tick after. Only then is the account asked: each def needs
+	// arty_budget x its own cost; the full cost is charged
 	void UpdateArtyTurret(bool& isOrdered);
 	// turret.heavy, turret.arty: true while a job or live frame of the kind, or a claim on one, holds the next (a job of
 	// ours has its claim refreshed and its helpers topped up)
@@ -495,7 +496,17 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	int heavyFrame = -1;  // turret.heavy: the next search
-	int artyFrame = -1;  // turret.arty: the next search
+	int artyFrame = -1;  // turret.arty: the next sweep
+	struct SArtySweep {  // turret.arty: our line's chokes, searched one a tick, and the best spot so far
+		std::vector<int> chokeIds;
+		size_t next = 0;
+		int searched = 0;
+		int bestChoke = -1;
+		springai::AIFloat3 bestCentre = -RgtVector;
+		size_t bestRank = 0;  // its def's place in turret.arty
+		float bestValue = -1.f;
+	};
+	SArtySweep artySweep;
 	// turret.heavy, turret.arty (by CAllyTeam::BigKind): allied frames being built, by unit id: when progress last rose
 	std::array<std::map<int, SEscFrame>, 2> bigFrames;
 	static constexpr int BIG_STALE_SEC = 60;  // a frame whose progress hasn't risen this long no longer holds the next

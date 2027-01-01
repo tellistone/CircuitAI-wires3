@@ -4228,86 +4228,133 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 	CTurretPicker* picker = militaryMgr->GetTurretPicker();
 	const CTurretPicker::SConfig& cfg = picker->GetConfig();
 	const int frame = circuit->GetLastFrame();
-	if (cfg.arty.empty() || isOrdered || (frame < cfg.artySince * FRAMES_PER_SEC) || (frame < artyFrame)
-		|| militaryMgr->IsTurretEarly())
-	{
-		return;
-	}
-	artyFrame = frame + int(cfg.artyInterval * FRAMES_PER_SEC);
-	if (HoldBigTurret(CAllyTeam::BigKind::ARTY)) {
-		return;
-	}
-	// turret.arty_energy: the grid must be able to feed one
-	if (circuit->GetEconomyManager()->GetAvgEnergyIncome() < cfg.artyEnergy) {
-		return;
-	}
-	// porcupine.budget: arty_budget x a def's cost to order it, the full cost charged (TurretScope). In the list's order
-	// (of preference). With none affordable, the account is asked for the cheapest only
-	std::vector<CCircuitDef*> defs;
-	float minCost = std::numeric_limits<float>::max();
-	const float balance = militaryMgr->GetTurretBalance();
-	for (CCircuitDef* d : cfg.arty) {
-		if (d->IsAvailable(frame)) {
-			minCost = std::min(minCost, d->GetCostM());
-			if (balance >= d->GetCostM() * cfg.artyBudget) {
-				defs.push_back(d);
-			}
-		}
-	}
-	if (defs.empty()) {
-		if (minCost < std::numeric_limits<float>::max()) {
-			militaryMgr->CanAffordTurret(minCost * cfg.artyBudget);  // the ask: the account may fill past its cap for it
-			circuit->DLOG("TURRET arty: waiting for the account to hold %.0f", minCost * cfg.artyBudget);
-		}
+	if (cfg.arty.empty() || (frame < cfg.artySince * FRAMES_PER_SEC) || militaryMgr->IsTurretEarly()) {
+		artySweep = SArtySweep();
 		return;
 	}
 	CChokeMap* chokeMap = circuit->GetChokeMap();
-	if (!chokeMap->IsReady()) {
-		chokeMap->Request();
+	// A sweep starts every arty_interval s: every choke of our current line, one searched a tick (a dry run about its
+	// gap, turret.radius, for its nearest free mobile ground constructor that reaches it), so no tick holds many
+	// searches; the tick after the last, the best spot is ordered
+	if (artySweep.chokeIds.empty()) {
+		if (frame < artyFrame) {
+			return;
+		}
+		artyFrame = frame + int(cfg.artyInterval * FRAMES_PER_SEC);
+		if (HoldBigTurret(CAllyTeam::BigKind::ARTY)) {
+			return;
+		}
+		// turret.arty_energy: the grid must be able to feed one
+		if (circuit->GetEconomyManager()->GetAvgEnergyIncome() < cfg.artyEnergy) {
+			return;
+		}
+		if (!chokeMap->IsReady()) {
+			chokeMap->Request();
+			return;
+		}
+		artySweep = SArtySweep();
+		for (const CFrontline::SFront& f : militaryMgr->GetFrontline()->GetFront()) {
+			artySweep.chokeIds.push_back(f.chokeId);
+		}
+		if (artySweep.chokeIds.empty()) {
+			return;
+		}
+	}
+	if (isOrdered || !chokeMap->IsReady()) {
+		return;  // one search a tick: the sweep waits for a free one
+	}
+	std::vector<CCircuitDef*> available;
+	for (CCircuitDef* d : cfg.arty) {
+		if (d->IsAvailable(frame)) {
+			available.push_back(d);
+		}
+	}
+	if (available.empty()) {
+		artySweep = SArtySweep();
 		return;
 	}
-	// Every choke of our current line, each searched about its gap (turret.radius) for our nearest free mobile ground
-	// constructor that reaches it; the spot with the best value among them gets the job. One search a tick: the other
-	// callers wait for the next
-	isOrdered = true;
 	const CRegionGraph& graph = chokeMap->GetGraph();
-	STurretOrder best;
-	float bestValue = -1.f;
-	int searched = 0;
-	for (const CFrontline::SFront& f : militaryMgr->GetFrontline()->GetFront()) {
-		const int c = graph.FindChoke(f.chokeId);
+	if (artySweep.next < artySweep.chokeIds.size()) {
+		const int chokeId = artySweep.chokeIds[artySweep.next++];
+		const int c = graph.FindChoke(chokeId);
 		if (c < 0) {
-			continue;
+			return;
 		}
 		const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[c].centre);
-		CCircuitUnit* builder = FindBigBuilder(centre, defs);
+		CCircuitUnit* builder = FindBigBuilder(centre, available);
 		if (builder == nullptr) {
-			continue;
+			return;
 		}
+		isOrdered = true;
 		STurretOrder order;
 		order.builder = builder;
 		order.centre = centre;
-		order.defs = defs;
-		order.priority = IBuilderTask::Priority::HIGH;
+		order.defs = available;
 		order.caller = "arty";
 		order.isListOrder = true;
 		order.isDryRun = true;
 		picker->Order(order);
-		++searched;
+		++artySweep.searched;
 		const CTurretPicker::SLast& last = picker->GetLast();
-		if (last.isFound && (last.res.search.scored.front().terms.value > bestValue)) {
-			bestValue = last.res.search.scored.front().terms.value;
-			best = order;
+		if (!last.isFound) {
+			return;
 		}
-	}
-	if (best.builder == nullptr) {
-		circuit->DLOG("TURRET arty: nothing on our line (%i of %i chokes searched)", searched,
-				(int)militaryMgr->GetFrontline()->GetFront().size());
+		// The list's order of preference first (turret.arty), then the value
+		const size_t rank = std::find_if(cfg.arty.begin(), cfg.arty.end(), [&last](const CCircuitDef* d) {
+			return d->GetId() == last.res.def->GetId();
+		}) - cfg.arty.begin();
+		const float value = last.res.search.scored.front().terms.value;
+		if ((artySweep.bestChoke < 0) || (rank < artySweep.bestRank)
+			|| ((rank == artySweep.bestRank) && (value > artySweep.bestValue)))
+		{
+			artySweep.bestChoke = chokeId;
+			artySweep.bestCentre = centre;
+			artySweep.bestRank = rank;
+			artySweep.bestValue = value;
+		}
 		return;
 	}
-	best.isDryRun = false;
+	// The sweep is done: the best spot's choke is searched for real, if nothing took the ally team's turn meanwhile
+	const SArtySweep sweep = artySweep;
+	artySweep = SArtySweep();
+	if (sweep.bestChoke < 0) {
+		circuit->DLOG("TURRET arty: nothing on our line (%i of %i chokes searched)", sweep.searched,
+				(int)sweep.chokeIds.size());
+		return;
+	}
+	if (HoldBigTurret(CAllyTeam::BigKind::ARTY)) {
+		return;
+	}
+	// porcupine.budget: arty_budget x a def's cost to order it, the full cost charged (TurretScope); asked for only
+	// now that a spot is worth it, the preferred def's
+	const CCircuitDef* preferred = cfg.arty[std::min(sweep.bestRank, cfg.arty.size() - 1)];
+	std::vector<CCircuitDef*> defs;
+	const float balance = militaryMgr->GetTurretBalance();
+	for (CCircuitDef* d : available) {
+		if (balance >= d->GetCostM() * cfg.artyBudget) {
+			defs.push_back(d);
+		}
+	}
+	if (defs.empty()) {
+		militaryMgr->CanAffordTurret(preferred->GetCostM() * cfg.artyBudget);  // the ask: the account may fill past its cap
+		circuit->DLOG("TURRET arty: waiting for the account to hold %.0f, for choke %i",
+				preferred->GetCostM() * cfg.artyBudget, sweep.bestChoke);
+		return;
+	}
+	CCircuitUnit* builder = FindBigBuilder(sweep.bestCentre, defs);
+	if (builder == nullptr) {
+		return;
+	}
+	isOrdered = true;
+	STurretOrder order;
+	order.builder = builder;
+	order.centre = sweep.bestCentre;
+	order.defs = defs;
+	order.priority = IBuilderTask::Priority::HIGH;
+	order.caller = "arty";
+	order.isListOrder = true;
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::ARTY);
-	IBuilderTask* task = picker->Order(best);
+	IBuilderTask* task = picker->Order(order);
 	if ((task != nullptr) && !task->IsDead()) {  // its builder's first update may have dropped it already
 		ClaimBigTurret(CAllyTeam::BigKind::ARTY, task);
 	}
