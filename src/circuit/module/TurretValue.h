@@ -90,6 +90,8 @@ public:
 		int unfinished = 0;  // failed the costly rules
 		float frontNorm = 0.f;  // the highest enemy influence among the candidates
 		float bestBase = 0.f;  // the highest base tested, worth or not
+		float boundEnemy = 0.f;  // the highest E in range of any candidate (no line of fire, no F limit): for the log
+		float boundEnemyRear = 0.f;  // the same among those within SParams::maxFront
 		bool IsFound() const { return !scored.empty() && scored.front().isWorth; }
 	};
 

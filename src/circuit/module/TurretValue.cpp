@@ -136,11 +136,15 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 		}
 		const float baseBound = (inRange + choke + shortfall) * heightMax + std::max(c.bonus, 0.f);
 		const float worthBound = p.isEnemyWorth ? enemy : baseBound;
+		float front;
+		const float lean = LeanAndWalk(c, p, result.frontNorm, front);
+		result.boundEnemy = std::max(result.boundEnemy, enemy);
+		if (front <= p.maxFront) {
+			result.boundEnemyRear = std::max(result.boundEnemyRear, enemy);
+		}
 		if ((baseBound <= 0.f) || (worthBound <= 0.f) || (worthBound < p.minBase)) {
 			continue;  // never worth it, nor shown as tested
 		}
-		float front;
-		const float lean = LeanAndWalk(c, p, result.frontNorm, front);
 		if (front > p.maxFront) {
 			continue;  // turret.arty_max_front
 		}

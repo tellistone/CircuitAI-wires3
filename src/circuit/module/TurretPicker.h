@@ -202,6 +202,7 @@ public:
 		CCircuitDef* def = nullptr;
 		CTurretValue::SResult search;
 		int counts[static_cast<int>(Reject::_SIZE_)] = {0};  // the costly rules (SITE, UNSAFE)
+		int targetCount = 0;  // the enemy targets searched against (for the log)
 	};
 	// The last order, for choke_overlay turrets: the def built, else the last tried
 	struct SLast {

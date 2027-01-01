@@ -1084,7 +1084,11 @@ CTurretPicker::SDefResult CTurretPicker::SearchDef(CCircuitDef* def, CCircuitUni
 		return res;
 	}
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
-	res.search = CTurretValue::Search(candidates, MakeTargets(def, gather), MakeParams(def), spotScorer->MakeClearFn(def),
+	const std::vector<CTurretValue::STarget> targets = MakeTargets(def, gather);
+	res.targetCount = static_cast<int>(std::count_if(targets.begin(), targets.end(), [](const CTurretValue::STarget& t) {
+		return t.kind == CTurretValue::Kind::ENEMY;
+	}));
+	res.search = CTurretValue::Search(candidates, targets, MakeParams(def), spotScorer->MakeClearFn(def),
 			[&](float x, float z, CTurretValue::SCandidate& out) {
 				return (MakeCandidate(builder, gather, x, z, out) == Reject::NONE)
 						&& (FinishCandidate(def, builder, gather, out) == Reject::NONE);
