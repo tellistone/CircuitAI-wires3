@@ -44,6 +44,9 @@ struct STurretOrder {
 	bool isAlly = true;  // false: no A (near enemy, enemy line), so the turret goes for the enemy, not to cover ours
 	// turret.heavy: the current line choke (its id) whose shortfall adds S (turret.heavy_short_value); -1: none
 	int shortChoke = -1;
+	// true: defs are tried in the given order and the first with a spot worth its cost wins (turret.heavy, in order of
+	// preference); false: the heaviest tier first, and in it the best value per metal
+	bool isListOrder = false;
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
 	bool IsCreep() const { return creepLane >= 0; }
 };

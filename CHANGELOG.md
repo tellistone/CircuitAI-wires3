@@ -25,6 +25,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (the shortfall then). The picker's log shows it as S.
   `heavy_helpers` (shipped 2, default 0) nearest free mobile ground constructors within `heavy_helper_reach` (2000)
   are sent to help the heavy job when it is placed, and topped up every `heavy_interval` until it is finished.
+  One at a time is for the ally team: an allied AI's claim on a heavy job (shared, refreshed while it stands) or any
+  ally's heavy frame holds ours too. Heavy defs are tried in the list's order, the first with a spot worth its cost
+  winning (shipped: Desolator, then Lucifer), each only while the account holds `heavy_budget` x its own cost.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:

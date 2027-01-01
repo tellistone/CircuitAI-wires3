@@ -4134,11 +4134,27 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 		return;
 	}
 	heavyFrame = frame + int(cfg.heavyInterval * FRAMES_PER_SEC);
-	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped. Its
-	// helpers are topped up meanwhile
+	// One at a time for the ally team: a heavy job of ours, queued or being built, holds the next until it is done or
+	// dropped (its claim refreshed, its helpers topped up meanwhile); so does an allied AI's claim, or a heavy frame
+	// of any ally's
+	CAllyTeam* allyTeam = circuit->GetAllyTeam();
+	const int aiId = circuit->GetSkirmishAIId();
+	const int claimFrames = int(cfg.heavyInterval * 3 * FRAMES_PER_SEC);
 	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
 		if (picker->IsHeavy(t->GetBuildDef())) {
+			allyTeam->ClaimHeavy(frame, frame + claimFrames, aiId);
 			HelpHeavyTurret(t);
+			return;
+		}
+	}
+	allyTeam->ReleaseHeavy(aiId);
+	if (allyTeam->IsHeavyClaimed(frame, aiId)) {
+		return;
+	}
+	circuit->UpdateFriendlyUnits();
+	for (const auto& kv : circuit->GetFriendlyUnits()) {
+		const CAllyUnit* au = kv.second;
+		if ((au->GetCircuitDef() != nullptr) && picker->IsHeavy(au->GetCircuitDef()) && au->GetUnit()->IsBeingBuilt()) {
 			return;
 		}
 	}
@@ -4200,18 +4216,21 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	if (builder == nullptr) {
 		return;
 	}
+	// porcupine.budget: heavy_budget x a def's cost to order it, the full cost charged (TurretScope). In the list's
+	// order (turret.heavy: of preference)
 	std::vector<CCircuitDef*> defs;
-	float maxCost = 0.f;
+	float minCost = std::numeric_limits<float>::max();
 	for (CCircuitDef* d : wanted) {
 		if (builder->GetCircuitDef()->CanBuild(d)) {
-			defs.push_back(d);
-			maxCost = std::max(maxCost, d->GetCostM());
+			minCost = std::min(minCost, d->GetCostM());
+			if (militaryMgr->CanAffordTurret(d->GetCostM() * cfg.heavyBudget)) {
+				defs.push_back(d);
+			}
 		}
 	}
-	// porcupine.budget: heavy_budget x the dearest it might pick to order, the full cost charged (TurretScope)
-	if (!militaryMgr->CanAffordTurret(maxCost * cfg.heavyBudget)) {
+	if (defs.empty()) {
 		circuit->DLOG("TURRET heavy: waiting for the account to hold %.0f, for choke %i (shortfall %.0f)",
-				maxCost * cfg.heavyBudget, best->chokeId, shortfall);
+				minCost * cfg.heavyBudget, best->chokeId, shortfall);
 		return;
 	}
 	isOrdered = true;
@@ -4222,11 +4241,13 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	order.priority = IBuilderTask::Priority::HIGH;
 	order.caller = "heavy";
 	order.shortChoke = best->chokeId;  // turret.heavy_short_value
+	order.isListOrder = true;  // turret.heavy: in order of preference
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::HEAVY);
 	IBuilderTask* task = picker->Order(order);
 	if (task == nullptr) {
 		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);
 	} else {
+		allyTeam->ClaimHeavy(frame, frame + claimFrames, aiId);
 		HelpHeavyTurret(task);
 	}
 }

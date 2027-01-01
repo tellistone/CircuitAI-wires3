@@ -137,6 +137,21 @@ public:
 			escClaims[kind] = {};
 		}
 	}
+	// turret.heavy (CBuilderManager::UpdateHeavyTurret): an allied AI holds a heavy turret job, placed or not, so the
+	// others wait until it is done or dropped. Its owner refreshes the claim
+	bool IsHeavyClaimed(int frame, int aiId) const {
+		return (heavyClaim.aiId >= 0) && (heavyClaim.aiId != aiId) && (frame < heavyClaim.untilFrame);
+	}
+	void ClaimHeavy(int frame, int untilFrame, int aiId) {
+		if ((heavyClaim.aiId == aiId) || (heavyClaim.aiId < 0) || (frame >= heavyClaim.untilFrame)) {
+			heavyClaim = {untilFrame, aiId};
+		}
+	}
+	void ReleaseHeavy(int aiId) {
+		if (heavyClaim.aiId == aiId) {
+			heavyClaim = {};
+		}
+	}
 
 	/*
 	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their units
@@ -189,6 +204,7 @@ private:
 		int aiId = -1;
 	};
 	std::array<SEscClaim, ESC_KINDS> escClaims;
+	SEscClaim heavyClaim;  // turret.heavy
 	bool isTerraSeen = false;
 	std::map<int, SStrategyBoard> strategyBoards;  // by skirmish AI id
 	std::map<int, std::shared_ptr<const CStrategyGrid>> strategyGrids;  // by movement type

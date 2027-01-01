@@ -354,7 +354,9 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	// The heaviest tier with a spot worth its cost, and in it the def whose best spot has the most value per metal;
 	// while none is found, the last tried. Heaviest first, so a lighter tier isn't searched once one is found. The
 	// porcupine list (no defs given: the overlay's test) is one tier
-	auto tierOf = [this, &order](const CCircuitDef* def) { return order.defs.empty() ? 0 : GetTier(def); };
+	auto tierOf = [this, &order](const CCircuitDef* def) {
+		return (order.defs.empty() || order.isListOrder) ? 0 : GetTier(def);
+	};
 	std::stable_sort(defs.begin(), defs.end(), [&tierOf](const CCircuitDef* a, const CCircuitDef* b) {
 		return tierOf(a) > tierOf(b);
 	});
@@ -375,6 +377,9 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 			bestTier = last.isFound ? tier : -1;
 			bestPerCost = perCost;
 			last.res = std::move(res);
+		}
+		if (order.isListOrder && last.isFound) {
+			break;  // the first in the caller's order with a spot worth its cost
 		}
 	}
 	const SDefResult& res = last.res;
