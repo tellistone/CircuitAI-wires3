@@ -25,8 +25,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (the shortfall then). The picker's log shows it as S.
   `heavy_helpers` (shipped 2, default 0) nearest free mobile ground constructors within `heavy_helper_reach` (2000)
   are sent to help the heavy job when it is placed, and topped up every `heavy_interval` until it is finished.
-  One at a time is for the ally team: an allied AI's claim on a heavy job (shared, refreshed while it stands) or any
-  ally's heavy frame holds ours too. Heavy defs are tried in the list's order, the first with a spot worth its cost
+  One at a time is for the ally team: an AI's claim on a heavy job (shared, refreshed while it stands, and kept
+  3 x `heavy_interval` after, so a finished turret is in the shortfall before the next is searched for) or any ally's
+  heavy frame holds ours too. A frame whose build progress hasn't risen for 60 s (abandoned: ZK frames don't decay)
+  no longer holds it. The job goes to the nearest free constructor that can reach the choke and whose commander.json
+  jobs allow defence. A helper joins only if its walk check passes, so it can't drop the job; with none affordable,
+  the turret account is asked for the cheapest heavy def only. Heavy defs are tried in the list's order, the first with a spot worth its cost
   winning (shipped: Desolator, then Lucifer), each only while the account holds `heavy_budget` x its own cost.
   A choke qualifies once its shortfall covers `heavy_short` x the weakest heavy def's threat, and then every heavy def
   may go there; S is min(the def's threat / the shortfall, 1) x its cost x `heavy_short_value`, the share of the gap

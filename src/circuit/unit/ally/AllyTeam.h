@@ -137,8 +137,9 @@ public:
 			escClaims[kind] = {};
 		}
 	}
-	// turret.heavy (CBuilderManager::UpdateHeavyTurret): an allied AI holds a heavy turret job, placed or not, so the
-	// others wait until it is done or dropped. Its owner refreshes the claim
+	// turret.heavy (CBuilderManager::UpdateHeavyTurret): an AI holds a heavy turret job, placed or not, so the ally team
+	// waits until it is done or dropped and the claim runs out (aiId -1: anyone's claim, the asker's own included).
+	// Its owner refreshes the claim
 	bool IsHeavyClaimed(int frame, int aiId) const {
 		return (heavyClaim.aiId >= 0) && (heavyClaim.aiId != aiId) && (frame < heavyClaim.untilFrame);
 	}
@@ -147,12 +148,6 @@ public:
 			heavyClaim = {untilFrame, aiId};
 		}
 	}
-	void ReleaseHeavy(int aiId) {
-		if (heavyClaim.aiId == aiId) {
-			heavyClaim = {};
-		}
-	}
-
 	/*
 	 * quota.strategy (CStrategy): each CircuitAI's live commitments, which its allies' controllers count (their units
 	 * as no one's value; for allies with a higher AI id, their groups at their objective from their arrival and their

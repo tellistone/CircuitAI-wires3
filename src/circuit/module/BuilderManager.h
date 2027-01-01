@@ -444,11 +444,11 @@ private:
 	// the trigger; then TryTurret
 	void UpdateTurrets();
 	// turret.heavy, from UpdateTurrets: every heavy_interval s from heavy_since on, with heavy_energy of average energy
-	// income, while no heavy job of ours is
-	// queued or being built, the live defensible choke of our current line with the biggest shortfall (CFrontline)
-	// gets a heavy def whose threat x heavy_short that shortfall covers, in grid reach: the picker's best spot about
-	// its gap, given to our nearest free mobile ground constructor at HIGH. The account must hold
-	// heavy_budget x the dearest such def; the full cost is charged
+	// income, while no heavy job of the ally team is queued or being built (a claim, a live heavy frame), the live
+	// defensible choke of our current line with the biggest shortfall (CFrontline) gets a heavy def once that shortfall
+	// covers heavy_short x the weakest one's threat, in grid reach: the picker's best spot about its gap, given to our
+	// nearest free mobile ground constructor that reaches it, at HIGH. Each def needs heavy_budget x its own cost in the
+	// account; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
 	// turret.heavy_helpers: the nearest free mobile ground constructors within heavy_helper_reach join task until it
 	// has that many besides its first builder
@@ -480,6 +480,8 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	int heavyFrame = -1;  // turret.heavy: the next search
+	std::map<int, SEscFrame> heavyFrames;  // turret.heavy: allied heavy frames being built, by unit id: when progress last rose
+	static constexpr int HEAVY_STALE_SEC = 60;  // a heavy frame whose progress hasn't risen this long no longer holds the next
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
 	// (choke id, unit id; -1: any) -> frame an enemy line choke weighs its turret.choke_shield, and goes first with
 	// turret.enemy_line_first, again after an order there

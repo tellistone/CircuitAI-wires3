@@ -268,6 +268,7 @@ public:
 	bool IsTurretEarly() const;
 	// The balance past what a waiting ask saves for (no ask recorded)
 	float GetTurretSpare() { UpdateTurretBudget(); return turretBudget.balance - turretBudget.askCost; }
+	float GetTurretBalance() { UpdateTurretBudget(); return turretBudget.balance; }  // CanAffordTurret without an ask
 	void ChargeTurret(CBDefenceTask* task);
 	void RefundTurret(CBDefenceTask* task);
 	static const char* GetSpendName(int spend);  // a TurretSpend, as the TURRET BUDGET line names it
