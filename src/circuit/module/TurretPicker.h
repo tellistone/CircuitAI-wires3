@@ -149,7 +149,6 @@ public:
 		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
 		int artyHelpers = 0;  // as heavy_helpers
 		float artyMaxFront = 1.f;  // a spot's F (enemy influence, of the highest among the candidates) at most; >= 1: none
-		float artySeen = 180.f;  // seconds: E counts enemy buildings seen this lately, each at its cost (a mex too)
 		// Heavy and arty turrets (turret.heavy, turret.arty): the grid within this many pylons of the spot (the
 		// economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
 		int bigGridPylons = -1;
@@ -246,8 +245,7 @@ public:
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;
 	// A known enemy building: not a fake, a Claw mine or a missile. isFresh: and in radar or sight in the last 3
 	// minutes, so the ghost of one that died out of sight drops out
-	// isFresh: seen in the last seenFrames (< 0: 3 minutes)
-	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh, int seenFrames = -1) const;
+	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh) const;  // isFresh: seen in the last 3 minutes
 
 	// Our ally team's share of the map's metal spots, finished mexes only
 	float GetMexShare() const;
@@ -255,9 +253,10 @@ public:
 	float TrafficMetal(float amount, float range, float weight) const;
 	// E before its weight: known enemy buildings within reach of centre seen in the last 3 minutes, at cost, an enemy mex
 	// at its income x turret.horizon. Shared with CSpotScorer::FindSpot
-	// seenSec < 0: seen in the last 3 minutes, a mex at turret.horizon of its income; else seen this lately, at cost
+	// isArty false: seen in the last 3 minutes, a mex at turret.horizon of its income; true (turret.arty): every known
+	// one, ghosts out of radar and LOS too, each at its cost
 	std::vector<CTurretValue::STarget> GetEnemyTargets(const springai::AIFloat3& centre, float reach,
-			float seenSec = -1.f) const;
+			bool isArty = false) const;
 	// A and C for CSpotScorer::FindSpot, as an order counts them for def at a spot within radius of centre (weighed,
 	// line-tested for what def hits, halved for covering towers), and the known enemy buildings F reads there
 	struct SSpotShare {
@@ -328,7 +327,7 @@ private:
 		// Within radius + the longest range, before they are weighed for a def (metal: traffic in metal/s, the rest in
 		// metal), halved per covering tower
 		std::vector<CTurretValue::STarget> raws;
-		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (arty_seen, at cost), halved as raws
+		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (every known one, at cost), halved as raws
 		// turret.big_arty_range: known enemy artillery, its position and squared reach (range + 100)
 		std::vector<std::pair<springai::AIFloat3, float>> enemyArty;
 		std::vector<springai::AIFloat3> ourBuildings;  // within radius + defence.infl_rad
