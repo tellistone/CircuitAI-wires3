@@ -723,7 +723,7 @@
 	"arty_energy": 50,  // energy/s of this AI's average income needed first; 0 = none
 	"arty_min_value": 1.5,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
 	"arty_helpers": 2,  // as heavy_helpers
-	"arty_cover": 20,  // as heavy_cover
+	"arty_cover": 40,  // as heavy_cover
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	

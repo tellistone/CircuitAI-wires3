@@ -12,7 +12,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   constructor that reaches it, and the best spot among them gets a Cerberus at HIGH (the account is asked only then). A spot is worth it by E alone: known enemy
   buildings in range must reach `arty_min_value` (1.5; < 0 = `min_value`) x its cost, in the search and
   on arrival; T, A, C and S still rank the spots. As `turret.heavy`: one at a time for the ally team (its own claim),
-  `arty_budget` (0.25), `arty_energy` (50), `arty_cover` (20), `arty_helpers` (2). Missing or [] = off.
+  `arty_budget` (0.25), `arty_energy` (50), `arty_cover` (40), `arty_helpers` (2). Missing or [] = off.
 
 - **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
   turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
