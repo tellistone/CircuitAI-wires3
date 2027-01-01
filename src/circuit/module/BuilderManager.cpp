@@ -4301,9 +4301,9 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 				return last.grid.counts[static_cast<int>(r)] + last.res.counts[static_cast<int>(r)];
 			};
 			const float cost = (last.res.def != nullptr) ? std::max(last.res.def->GetCostM(), 1.f) : 1.f;
-			circuit->DLOG("TURRET arty: choke %i %s, best E %.2f x cost (in range: %.2f, %.2f within max front; %i enemy targets, front norm %.1f) (%i passed, %i short of allied cover, %i out of grid reach, %i threatened, %i outside our influence, %i in enemy artillery range)",
+			circuit->DLOG("TURRET arty: choke %i %s, best E %.2f x cost (in range: %.2f; %i enemy targets, front norm %.1f) (%i passed, %i short of allied cover, %i out of grid reach, %i threatened, %i outside our influence, %i in enemy artillery range)",
 					chokeId, last.isFound ? "found" : "none", last.res.search.bestBase / cost,
-					last.res.search.boundEnemy / cost, last.res.search.boundEnemyRear / cost, last.res.targetCount,
+					last.res.search.boundEnemy / cost, last.res.targetCount,
 					last.res.search.frontNorm, (int)last.grid.passed.size(),
 					count(CTurretPicker::Reject::COVER), count(CTurretPicker::Reject::GRID),
 					count(CTurretPicker::Reject::THREAT), count(CTurretPicker::Reject::INFLUENCE),

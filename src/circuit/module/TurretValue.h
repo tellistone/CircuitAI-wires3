@@ -71,7 +71,6 @@ public:
 		float minBase = 0.f;  // turret.min_value x the def's cost
 		bool isEnemyWorth = false;  // turret.arty: a spot's worth (against minBase) is E alone, not its base
 		bool isBackLean = false;  // turret.arty: F's lean inverted, (1 + front x (1 - F)): the rear ranks higher
-		float maxFront = 1.f;  // turret.arty_max_front: a spot with F above this is never worth it (>= 1: none)
 		float refineStep = 16.f;  // elmos to each corner of the best few
 	};
 	// A clear line of fire from a spot to a target (always true for a high-arc def)
@@ -90,8 +89,7 @@ public:
 		int unfinished = 0;  // failed the costly rules
 		float frontNorm = 0.f;  // the highest enemy influence among the candidates
 		float bestBase = 0.f;  // the highest base tested, worth or not
-		float boundEnemy = 0.f;  // the highest E in range of any candidate (no line of fire, no F limit): for the log
-		float boundEnemyRear = 0.f;  // the same among those within SParams::maxFront
+		float boundEnemy = 0.f;  // the highest E in range of any candidate (before line of fire): for the log
 		bool IsFound() const { return !scored.empty() && scored.front().isWorth; }
 	};
 

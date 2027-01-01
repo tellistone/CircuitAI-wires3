@@ -145,10 +145,9 @@ public:
 		float artyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
 		float artyInterval = 20.f;  // seconds between searches
 		float artyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
-		float artyMinValue = 1.5f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
+		float artyMinValue = 1.25f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
 		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
 		int artyHelpers = 0;  // as heavy_helpers
-		float artyMaxFront = 1.f;  // a spot's F (enemy influence, of the highest among the candidates) at most; >= 1: none
 		// Heavy and arty turrets (turret.heavy, turret.arty): the grid within this many pylons of the spot (the
 		// economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
 		int bigGridPylons = -1;

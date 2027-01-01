@@ -115,7 +115,6 @@ void CTurretPicker::ReadConfig()
 	c.artyMinValue = turret.get("arty_min_value", c.artyMinValue).asFloat();
 	c.artyCover = std::max(turret.get("arty_cover", c.artyCover).asFloat(), 0.f);
 	c.artyHelpers = std::max(turret.get("arty_helpers", c.artyHelpers).asInt(), 0);
-	c.artyMaxFront = std::max(turret.get("arty_max_front", c.artyMaxFront).asFloat(), 0.f);
 	c.bigGridPylons = turret.get("big_grid_pylons", c.bigGridPylons).asInt();
 	c.bigGridMargin = turret.get("big_grid_margin", c.bigGridMargin).asFloat();
 	c.bigArtyRange = std::max(turret.get("big_arty_range", c.bigArtyRange).asFloat(), 0.f);
@@ -1111,10 +1110,9 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
 	p.protect = config.protectRange;
-	// turret.heavy_min_value; turret.arty_min_value, held to E alone; the rear ranks higher, turret.arty_max_front
+	// turret.heavy_min_value; turret.arty_min_value, held to E alone; the rear ranks higher
 	const bool isArty = IsArty(def);
 	p.isBackLean = isArty;
-	p.maxFront = isArty ? config.artyMaxFront : 1.f;
 	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue
 			: (isArty && (config.artyMinValue >= 0.f)) ? config.artyMinValue : config.minValue) * def->GetCostM();
 	p.isEnemyWorth = isArty;
