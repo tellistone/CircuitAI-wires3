@@ -128,7 +128,7 @@ public:
 		// A heavy def's spot needs this much allied cover (CAllyCover: allied armed statics, our attack groups and
 		// commander, in threat power); 0 = none. Checked when the spot is searched, not on arrival
 		float heavyCover = 0.f;
-		// S: a heavy spot covering its order's choke adds min(its shortfall / the def's threat, 1) x the def's cost x this,
+		// S: a heavy spot covering its order's choke adds min(the def's threat / its shortfall, 1) x the def's cost x this,
 		// less the farther it is in range (turret.choke_depth, as C); 0 = none
 		float heavyShortValue = 0.f;
 		// Constructors kept on a heavy job besides its own builder (the nearest free mobile ground ones within

@@ -28,6 +28,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   One at a time is for the ally team: an allied AI's claim on a heavy job (shared, refreshed while it stands) or any
   ally's heavy frame holds ours too. Heavy defs are tried in the list's order, the first with a spot worth its cost
   winning (shipped: Desolator, then Lucifer), each only while the account holds `heavy_budget` x its own cost.
+  A choke qualifies once its shortfall covers `heavy_short` x the weakest heavy def's threat, and then every heavy def
+  may go there; S is min(the def's threat / the shortfall, 1) x its cost x `heavy_short_value`, the share of the gap
+  it fills, so a stronger def is worth more, not held back.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:

@@ -4187,14 +4187,17 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	}
 	const float shortfall = best->GetShortfall();
 	const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[bestChoke].centre);
-	// The defs that choke is short of: its shortfall covers heavy_short x their threat
+	// The choke is short enough for a heavy turret once its shortfall covers heavy_short x the threat of the weakest
+	// available one; then every available one may go there, in the list's order (a stronger one is never held back)
 	std::vector<CCircuitDef*> wanted;
+	float minThreat = std::numeric_limits<float>::max();
 	for (CCircuitDef* d : cfg.heavy) {
-		if (d->IsAvailable(frame) && (shortfall >= cfg.heavyShort * d->GetThreat())) {
+		if (d->IsAvailable(frame)) {
 			wanted.push_back(d);
+			minThreat = std::min(minThreat, d->GetThreat());
 		}
 	}
-	if (wanted.empty()) {
+	if (wanted.empty() || (shortfall < cfg.heavyShort * minThreat)) {
 		return;
 	}
 	// Searched for our nearest free mobile ground constructor to the gap that builds one of them

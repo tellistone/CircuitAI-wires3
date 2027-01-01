@@ -891,11 +891,12 @@ std::vector<CTurretValue::STarget> CTurretPicker::MakeTargets(CCircuitDef* def, 
 			targets.push_back({r.pos, metal, r.kind, r.econPart});
 		}
 	}
-	// turret.heavy_short_value: S, a share of the def's cost by how much of its threat the choke lacks
+	// turret.heavy_short_value: S, a share of the def's cost by how much of the choke's shortfall its threat covers,
+	// so a stronger def is worth more at a choke that needs it
 	if ((gather.shortfall > 0.f) && (config.heavyShortValue > 0.f) && utils::is_valid(gather.shortPos)) {
 		const CTurretValue::SPos pos = {gather.shortPos.x, gather.shortPos.y, gather.shortPos.z};
 		if (CSpotScorer::IsHit(def, pos)) {
-			const float share = std::min(gather.shortfall / std::max(def->GetThreat(), 1.f), 1.f);
+			const float share = std::min(def->GetThreat() / gather.shortfall, 1.f);
 			targets.push_back({pos, share * def->GetCostM() * config.heavyShortValue, CTurretValue::Kind::SHORT});
 		}
 	}
