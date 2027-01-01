@@ -13,6 +13,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   buildings in range must reach `arty_min_value` (1.5; < 0 = `min_value`) x its cost, in the search and
   on arrival; T, A, C and S still rank the spots. As `turret.heavy`: one at a time for the ally team (its own claim),
   `arty_budget` (0.25), `arty_energy` (50), `arty_cover` (40), `arty_helpers` (2). Missing or [] = off.
+  After the eighth batch (most Cerberus frames killed at the front, few targets left once built, about 30% of big
+  turrets' life off the grid): a Cerberus spot ranks the rear higher (F lean inverted) and needs F at most
+  `arty_max_front` (0.3); its E counts enemy buildings seen in the last `arty_seen` (60) s, at cost. Heavy and arty
+  spots need a grid within `big_grid_pylons` (1) pylons with `big_grid_margin` (1.5) x their neededlink of capacity
+  (was: up to 6 pylons the economy would build, margin 1.1), and stay out of the range + 100 of known enemy mobiles
+  with `big_arty_range` (850) or more, in the search and on arrival.
 
 - **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
   turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)

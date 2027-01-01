@@ -724,6 +724,11 @@
 	"arty_min_value": 1.5,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
 	"arty_helpers": 2,  // as heavy_helpers
 	"arty_cover": 40,  // as heavy_cover
+	"arty_max_front": 0.3,  // a Cerberus spot's F (enemy influence there, of the highest among the candidates) at most, and F's lean is inverted for it (the rear ranks higher); >= 1 = none
+	"arty_seen": 60,  // seconds: the Cerberus's E counts enemy buildings seen this lately, each at its cost (a mex too, not horizon x its income)
+	"big_grid_pylons": 1,  // heavy and arty turrets: the grid within this many pylons of the spot (at most economy grid_link max_pylons); < 0 = that
+	"big_grid_margin": 1.5,  // heavy and arty turrets: that grid's capacity at least this x the turret's neededlink (ZK unpowers it while the grid's energy is below neededlink); < 0 = economy grid_link margin
+	"big_arty_range": 850,  // heavy and arty turrets: no spot (searched, or on arrival) within 100 elmos of the range of a known enemy mobile with at least this range, seen in the last 60 s (Impaler, Lance, Merlin, Emissary, Firewalker, Bantha); 0 = none
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	

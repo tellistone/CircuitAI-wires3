@@ -32,7 +32,8 @@ inline float LeanAndWalk(const CTurretValue::SCandidate& c, const CTurretValue::
 		float& outFront)
 {
 	outFront = (frontNorm > 0.f) ? std::min(c.enemyInfl / frontNorm, 1.f) : 0.f;
-	return (1.f + std::max(p.front, 0.f) * outFront) * c.factor / (1.f + c.walk / std::max(p.travel, 1.f));
+	const float lean = p.isBackLean ? (1.f - outFront) : outFront;  // turret.arty: the rear
+	return (1.f + std::max(p.front, 0.f) * lean) * c.factor / (1.f + c.walk / std::max(p.travel, 1.f));
 }
 
 }  // namespace
@@ -139,7 +140,11 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 			continue;  // never worth it, nor shown as tested
 		}
 		float front;
-		bounds.push_back({i, baseBound * LeanAndWalk(c, p, result.frontNorm, front) * viewMax});
+		const float lean = LeanAndWalk(c, p, result.frontNorm, front);
+		if (front > p.maxFront) {
+			continue;  // turret.arty_max_front
+		}
+		bounds.push_back({i, baseBound * lean * viewMax});
 	}
 	std::stable_sort(bounds.begin(), bounds.end(), [](const SBound& a, const SBound& b) {
 		return a.bound > b.bound;
@@ -150,7 +155,7 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 		++result.tested;
 		const STerms terms = Evaluate(c, targets, p, result.frontNorm, isClear, viewOf);
 		const float worth = WorthOf(terms, p);
-		const bool isWorth = (terms.base > 0.f) && (worth > 0.f) && (worth >= p.minBase);
+		const bool isWorth = (terms.base > 0.f) && (worth > 0.f) && (worth >= p.minBase) && (terms.front <= p.maxFront);
 		result.scored.push_back({c, terms, isWorth});
 		result.bestBase = std::max(result.bestBase, worth);
 		if (isWorth && (terms.value > bestValue)) {

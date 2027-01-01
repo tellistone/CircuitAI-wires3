@@ -70,6 +70,8 @@ public:
 		float travel = 1000.f;  // constructor walk that halves a spot's rank
 		float minBase = 0.f;  // turret.min_value x the def's cost
 		bool isEnemyWorth = false;  // turret.arty: a spot's worth (against minBase) is E alone, not its base
+		bool isBackLean = false;  // turret.arty: F's lean inverted, (1 + front x (1 - F)): the rear ranks higher
+		float maxFront = 1.f;  // turret.arty_max_front: a spot with F above this is never worth it (>= 1: none)
 		float refineStep = 16.f;  // elmos to each corner of the best few
 	};
 	// A clear line of fire from a spot to a target (always true for a high-arc def)

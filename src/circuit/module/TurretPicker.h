@@ -148,6 +148,15 @@ public:
 		float artyMinValue = 1.5f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
 		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
 		int artyHelpers = 0;  // as heavy_helpers
+		float artyMaxFront = 1.f;  // a spot's F (enemy influence, of the highest among the candidates) at most; >= 1: none
+		float artySeen = 180.f;  // seconds: E counts enemy buildings seen this lately, each at its cost (a mex too)
+		// Heavy and arty turrets (turret.heavy, turret.arty): the grid within this many pylons of the spot (the
+		// economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
+		int bigGridPylons = -1;
+		float bigGridMargin = -1.f;  // < 0: economy grid_link margin
+		// No big turret spot within a known enemy mobile's range + 100 elmos, one seen in the last 60 s with at
+		// least this range (artillery: Impaler, Lance, Merlin); 0 = none
+		float bigArtyRange = 0.f;
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or
@@ -181,7 +190,8 @@ public:
 		int creepLosses = 2;  // turrets lost near a step within 2 minutes stop it
 		float creepBudget = 0.5f;  // x the balance the turret account must hold (0 to 1); the full cost is charged
 	};
-	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, GRID, COVER, _SIZE_};
+	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, GRID, COVER, ARTY,
+		_SIZE_};
 	// The cheap hard rules over the candidate grid of one order: the same for every def
 	struct SGrid {
 		std::vector<CTurretValue::SCandidate> passed;
@@ -236,7 +246,8 @@ public:
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;
 	// A known enemy building: not a fake, a Claw mine or a missile. isFresh: and in radar or sight in the last 3
 	// minutes, so the ghost of one that died out of sight drops out
-	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh) const;
+	// isFresh: seen in the last seenFrames (< 0: 3 minutes)
+	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh, int seenFrames = -1) const;
 
 	// Our ally team's share of the map's metal spots, finished mexes only
 	float GetMexShare() const;
@@ -244,7 +255,9 @@ public:
 	float TrafficMetal(float amount, float range, float weight) const;
 	// E before its weight: known enemy buildings within reach of centre seen in the last 3 minutes, at cost, an enemy mex
 	// at its income x turret.horizon. Shared with CSpotScorer::FindSpot
-	std::vector<CTurretValue::STarget> GetEnemyTargets(const springai::AIFloat3& centre, float reach) const;
+	// seenSec < 0: seen in the last 3 minutes, a mex at turret.horizon of its income; else seen this lately, at cost
+	std::vector<CTurretValue::STarget> GetEnemyTargets(const springai::AIFloat3& centre, float reach,
+			float seenSec = -1.f) const;
 	// A and C for CSpotScorer::FindSpot, as an order counts them for def at a spot within radius of centre (weighed,
 	// line-tested for what def hits, halved for covering towers), and the known enemy buildings F reads there
 	struct SSpotShare {
@@ -290,6 +303,7 @@ public:
 	}
 	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
 	bool IsArty(const CCircuitDef* def) const;  // one of turret.arty
+	bool IsBig(const CCircuitDef* def) const { return IsHeavy(def) || IsArty(def); }
 
 private:
 	// Light turrets within turret.crowd_radius of pos (ForEachTurretNear)
@@ -314,6 +328,9 @@ private:
 		// Within radius + the longest range, before they are weighed for a def (metal: traffic in metal/s, the rest in
 		// metal), halved per covering tower
 		std::vector<CTurretValue::STarget> raws;
+		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (arty_seen, at cost), halved as raws
+		// turret.big_arty_range: known enemy artillery, its position and squared reach (range + 100)
+		std::vector<std::pair<springai::AIFloat3, float>> enemyArty;
 		std::vector<springai::AIFloat3> ourBuildings;  // within radius + defence.infl_rad
 		std::vector<springai::AIFloat3> enemyBuildings;  // within radius + ENEMY_INFL_RADIUS
 		// turret.foremost: the enemy's bases (CChokeMap::GetEnemyBases), and our ground turrets' nearest squared
@@ -350,6 +367,8 @@ private:
 	void GatherShort(SGather& gather, int chokeId) const;
 	// turret.heavy_cover: allied cover at pos (CAllyCover, no group left out); 0 while cover is off
 	float GetCoverAt(const springai::AIFloat3& pos) const;
+	// turret.big_arty_range: pos within the reach of known enemy artillery gathered about the search
+	bool IsInEnemyArty(const SGather& gather, const springai::AIFloat3& pos) const;
 	static float SqDistToBase(const SGather& gather, const springai::AIFloat3& pos);  // to the nearest enemy base
 	float GetForemostBonus(const SGather& gather, const springai::AIFloat3& pos) const;  // turret.foremost, or 0
 	void GatherGuns(SGather& gather) const;  // the creep's: enemyGuns and ourGuns about the radius
