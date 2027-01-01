@@ -4140,7 +4140,7 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	}
 	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped
 	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (std::find(cfg.heavy.begin(), cfg.heavy.end(), t->GetBuildDef()) != cfg.heavy.end()) {
+		if (picker->IsHeavy(t->GetBuildDef())) {
 			return;
 		}
 	}
@@ -4219,7 +4219,6 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	order.defs = defs;
 	order.priority = IBuilderTask::Priority::HIGH;
 	order.caller = "heavy";
-	order.isQueued = true;
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::HEAVY);
 	if (picker->Order(order) == nullptr) {
 		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);

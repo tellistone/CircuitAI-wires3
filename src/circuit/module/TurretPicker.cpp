@@ -7,6 +7,7 @@
 
 #include "module/TurretPicker.h"
 #include "map/ThreatMap.h"
+#include "module/AllyCover.h"
 #include "module/BuilderManager.h"
 #include "module/EconomyManager.h"
 #include "module/MilitaryManager.h"
@@ -101,6 +102,8 @@ void CTurretPicker::ReadConfig()
 	c.heavyBudget = utils::clamp(turret.get("heavy_budget", c.heavyBudget).asFloat(), 0.f, 1.f);
 	c.heavyInterval = std::max(turret.get("heavy_interval", c.heavyInterval).asFloat(), 1.f);
 	c.heavyEnergy = std::max(turret.get("heavy_energy", c.heavyEnergy).asFloat(), 0.f);
+	c.heavyMinValue = turret.get("heavy_min_value", c.heavyMinValue).asFloat();
+	c.heavyCover = std::max(turret.get("heavy_cover", c.heavyCover).asFloat(), 0.f);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
@@ -310,8 +313,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	const int frame = circuit->GetLastFrame();
 	const AIFloat3 centre = utils::is_valid(order.centre) ? order.centre : builder->GetPos(frame);
 	const float radius = (order.radius >= 0.f) ? order.radius : config.radius;
-	const bool isQueued = order.IsCreep() || order.isQueued;
-	const std::string who = std::string(order.caller) + (isQueued ? ", queued, searched for " : ", by ")
+	const std::string who = std::string(order.caller) + (order.IsCreep() ? ", queued, searched for " : ", by ")
 			+ builder->GetCircuitDef()->GetDef()->GetName() + utils::int_to_string(builder->GetId(), " %i");
 	last = SLast();
 	last.frame = frame;
@@ -388,6 +390,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 				+ utils::int_to_string(count(Reject::REACH), ", %i out of reach")
 				+ utils::int_to_string(count(Reject::UNSAFE), ", %i unsafe")
 				+ utils::int_to_string(count(Reject::GRID), ", %i out of grid reach")
+				+ utils::int_to_string(count(Reject::COVER), ", %i short of allied cover")
 				+ utils::int_to_string(count(Reject::LANE), ", %i on a lane")
 				+ utils::int_to_string(count(Reject::MASK), ", %i masked)"));
 	}
@@ -412,7 +415,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	// Its footprint goes on the blocking map now: no other job (a picker's included) takes the spot meanwhile
 	task->SetFacing(UNIT_FACING_SOUTH);
 	task->SetBuildPos(spot);
-	if (!order.IsCreep() && !order.isQueued) {  // the creep's (and turret.heavy's) waits in the queue for whoever takes it
+	if (!order.IsCreep()) {  // the creep's waits in the queue for whoever takes it
 		builderMgr->AssignTask(builder, task);
 	}
 
@@ -425,7 +428,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 			t.enemy, t.choke, t.bonus, 1.f + config.height * t.height, t.front, pick.cand.enemyInfl, res.search.frontNorm,
 			GetNearestOurs(gather, spot), pick.cand.walk, t.base / cost, t.value / cost, t.view, res.search.tested,
 			(int)last.grid.passed.size(), GetTier(def));
-	say(who + buf);
+	say(who + buf + (IsHeavy(def) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
 	return task;
 }
 
@@ -953,6 +956,12 @@ CTurretPicker::Reject CTurretPicker::FinishCandidate(CCircuitDef* def, CCircuitU
 	if (!circuit->GetEconomyManager()->IsGridReachable(def, site)) {  // a grid consumer (Lucifer, Desolator)
 		return Reject::GRID;
 	}
+	// turret.heavy_cover: none while allied cover is off (quota.attack_ally_cover 0), as there is none to read
+	if ((config.heavyCover > 0.f) && IsHeavy(def) && circuit->GetMilitaryManager()->GetAllyCover()->IsOn()
+		&& (GetCoverAt(site) < config.heavyCover))
+	{
+		return Reject::COVER;
+	}
 	if (!circuit->GetBuilderManager()->IsTurretJobSafe(builder, site)) {
 		return Reject::UNSAFE;
 	}
@@ -1015,9 +1024,20 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
 	p.protect = config.protectRange;
-	p.minBase = config.minValue * def->GetCostM();
+	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue : config.minValue)
+			* def->GetCostM();  // turret.heavy_min_value
 	p.refineStep = CELL * 0.25f;
 	return p;
+}
+
+bool CTurretPicker::IsHeavy(const CCircuitDef* def) const
+{
+	return std::find(config.heavy.begin(), config.heavy.end(), def) != config.heavy.end();
+}
+
+float CTurretPicker::GetCoverAt(const AIFloat3& pos) const
+{
+	return circuit->GetMilitaryManager()->GetAllyCover()->GetCoverAt(pos, {nullptr, nullptr, 1.f}).GetSum();
 }
 
 float CTurretPicker::GetNearestOurs(const SGather& gather, const AIFloat3& pos) const

@@ -14,9 +14,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   it). A heavy def qualifies when that shortfall is at least `heavy_short` (0.5) x its threat. The picker places it
   about the choke's gap with its usual scoring and rules, and a new hard rule for every picker order: a grid consumer
   only on a spot in reach of a grid with enough energy (or of the pylons the economy would link). The job is
-  searched for our nearest free constructor and left queued HIGH for any. Ordering needs `heavy_budget` (0.25) x the
+  given to our nearest free mobile ground constructor at HIGH. Ordering needs `heavy_budget` (0.25) x the
   dearest def's cost in the turret account; the full cost is charged (`heavy` in the account's log), so the account
   can go below zero. Nothing is ordered below `heavy_energy` (shipped 50, default 0) energy/s of average income.
+  A heavy def's spot must reach `heavy_min_value` (shipped 1.5; default -1, `min_value`) x its cost, in the search
+  and on arrival, and have at least `heavy_cover` (shipped 20, default 0) allied cover (allied armed statics, our
+  attack groups and commander, as `quota.attack_ally_cover` reads it) when it is searched.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:

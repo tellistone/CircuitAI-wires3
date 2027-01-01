@@ -43,7 +43,6 @@ struct STurretOrder {
 	int creepLane = -1;
 	bool isAlly = true;  // false: no A (near enemy, enemy line), so the turret goes for the enemy, not to cover ours
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
-	bool isQueued = false;  // true: the job is left queued at priority for any builder (turret.heavy), as the creep's
 	bool IsCreep() const { return creepLane >= 0; }
 };
 
@@ -120,6 +119,10 @@ public:
 		float heavyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
 		float heavyInterval = 10.f;  // seconds between searches
 		float heavyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
+		float heavyMinValue = -1.f;  // min_value for a heavy def, wherever it is searched or checked; < 0: min_value
+		// A heavy def's spot needs this much allied cover (CAllyCover: allied armed statics, our attack groups and
+		// commander, in threat power); 0 = none. Checked when the spot is searched, not on arrival
+		float heavyCover = 0.f;
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or
@@ -153,7 +156,7 @@ public:
 		int creepLosses = 2;  // turrets lost near a step within 2 minutes stop it
 		float creepBudget = 0.5f;  // x the balance the turret account must hold (0 to 1); the full cost is charged
 	};
-	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, GRID, _SIZE_};
+	enum class Reject: char {NONE, RADIUS, MASK, LANE, INFLUENCE, THREAT, REACH, SITE, SAME, UNSAFE, GRID, COVER, _SIZE_};
 	// The cheap hard rules over the candidate grid of one order: the same for every def
 	struct SGrid {
 		std::vector<CTurretValue::SCandidate> passed;
@@ -260,6 +263,7 @@ public:
 		return config.isAfterFlee || config.isNearEnemy || config.isShortChoke || config.isEnemyLine || config.isArtillery
 			|| !config.heavy.empty();
 	}
+	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
 
 private:
 	// Light turrets within turret.crowd_radius of pos (ForEachTurretNear)
@@ -313,6 +317,8 @@ private:
 			const std::vector<CTurretValue::SCandidate>& candidates) const;
 	CTurretValue::SParams MakeParams(CCircuitDef* def) const;
 	float GetNearestOurs(const SGather& gather, const springai::AIFloat3& pos) const;
+	// turret.heavy_cover: allied cover at pos (CAllyCover, no group left out); 0 while cover is off
+	float GetCoverAt(const springai::AIFloat3& pos) const;
 	static float SqDistToBase(const SGather& gather, const springai::AIFloat3& pos);  // to the nearest enemy base
 	float GetForemostBonus(const SGather& gather, const springai::AIFloat3& pos) const;  // turret.foremost, or 0
 	void GatherGuns(SGather& gather) const;  // the creep's: enemyGuns and ourGuns about the radius

@@ -447,7 +447,7 @@ private:
 	// income, while no heavy job of ours is
 	// queued or being built, the live defensible choke of our current line with the biggest shortfall (CFrontline)
 	// gets a heavy def whose threat x heavy_short that shortfall covers, in grid reach: the picker's best spot about
-	// its gap, searched for our nearest free constructor and left queued HIGH for any builder. The account must hold
+	// its gap, given to our nearest free mobile ground constructor at HIGH. The account must hold
 	// heavy_budget x the dearest such def; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
 	// A light def unit can build at centre (canHit: that can hit what it fled from); helping a turret of ours being
