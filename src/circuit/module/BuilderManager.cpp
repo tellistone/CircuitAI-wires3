@@ -4296,6 +4296,16 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 		picker->Order(order);
 		++artySweep.searched;
 		const CTurretPicker::SLast& last = picker->GetLast();
+		if (circuit->IsDebugLog()) {  // the dry run's outcome (Order logs none for it)
+			auto count = [&last](CTurretPicker::Reject r) {
+				return last.grid.counts[static_cast<int>(r)] + last.res.counts[static_cast<int>(r)];
+			};
+			const float cost = (last.res.def != nullptr) ? std::max(last.res.def->GetCostM(), 1.f) : 1.f;
+			circuit->DLOG("TURRET arty: choke %i %s, best E %.2f x cost (%i passed, %i short of allied cover, %i out of grid reach, %i threatened, %i outside our influence)",
+					chokeId, last.isFound ? "found" : "none", last.res.search.bestBase / cost, (int)last.grid.passed.size(),
+					count(CTurretPicker::Reject::COVER), count(CTurretPicker::Reject::GRID),
+					count(CTurretPicker::Reject::THREAT), count(CTurretPicker::Reject::INFLUENCE));
+		}
 		if (!last.isFound) {
 			return;
 		}
