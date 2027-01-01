@@ -4134,15 +4134,17 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 		return;
 	}
 	heavyFrame = frame + int(cfg.heavyInterval * FRAMES_PER_SEC);
+	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped. Its
+	// helpers are topped up meanwhile
+	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
+		if (picker->IsHeavy(t->GetBuildDef())) {
+			HelpHeavyTurret(t);
+			return;
+		}
+	}
 	// turret.heavy_energy: the grid must be able to feed one
 	if (circuit->GetEconomyManager()->GetAvgEnergyIncome() < cfg.heavyEnergy) {
 		return;
-	}
-	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped
-	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (picker->IsHeavy(t->GetBuildDef())) {
-			return;
-		}
 	}
 	CChokeMap* chokeMap = circuit->GetChokeMap();
 	if (!chokeMap->IsReady()) {
@@ -4221,8 +4223,47 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	order.caller = "heavy";
 	order.shortChoke = best->chokeId;  // turret.heavy_short_value
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::HEAVY);
-	if (picker->Order(order) == nullptr) {
+	IBuilderTask* task = picker->Order(order);
+	if (task == nullptr) {
 		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);
+	} else {
+		HelpHeavyTurret(task);
+	}
+}
+
+void CBuilderManager::HelpHeavyTurret(IBuilderTask* task)
+{
+	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
+	const int want = cfg.heavyHelpers + 1;  // its own builder too
+	const int have = static_cast<int>(task->GetAssignees().size());
+	if ((cfg.heavyHelpers <= 0) || (have >= want)) {
+		return;
+	}
+	const int frame = circuit->GetLastFrame();
+	const AIFloat3& tpos = task->GetPosition();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	std::vector<std::pair<float, CCircuitUnit*>> near;
+	for (CCircuitUnit* unit : workers) {
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if ((unit->GetTask() == task) || !cdef->IsMobile() || cdef->IsAbleToFly() || !IsTurretFree(unit)) {
+			continue;
+		}
+		const float sq = unit->GetPos(frame).SqDistance2D(tpos);
+		if ((sq > SQUARE(cfg.heavyHelperReach)) || !task->CanAssignTo(unit)
+			|| !terrainMgr->CanReachAt(unit, tpos, cdef->GetBuildDistance()) || !IsCommJobSafe(GetCommState(unit), tpos, task))
+		{
+			continue;
+		}
+		near.push_back({sq, unit});
+	}
+	std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	const int count = std::min(want - have, static_cast<int>(near.size()));
+	for (int i = 0; i < count; ++i) {
+		CCircuitUnit* unit = near[i].second;
+		AssignTask(unit, task);
+		circuit->DLOG("TURRET heavy: %s %i helps the %s %s at (%.0f, %.0f), %.0f away",
+				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), task->GetBuildDef()->GetDef()->GetName(),
+				(task->GetTarget() != nullptr) ? "being built" : "job", tpos.x, tpos.z, std::sqrt(near[i].first));
 	}
 }
 

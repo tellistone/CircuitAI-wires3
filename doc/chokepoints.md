@@ -169,6 +169,8 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.heavy_energy` | `0` | Average energy income (energy/s) this AI needs before it orders a heavy turret; 0 = none. |
 | `turret.heavy_min_value` | `-1` | `turret.min_value` for a heavy def, in its search and its arrival check; below 0: `min_value`. |
 | `turret.heavy_short_value` | `0` | S: a heavy def's spot that has its order's choke in range adds min(the choke's shortfall ÷ the def's threat, 1) × the def's cost × this, less the farther it is in range (`turret.choke_depth`, as C). Its value is then (T + A + E + C + S) × height. Read again on arrival from the choke's current shortfall; 0 = none. |
+| `turret.heavy_helpers` | `0` | Constructors kept on a heavy job besides its own builder: the nearest free mobile ground ones (not at a big_assist job) within `heavy_helper_reach`, sent when it is placed and topped up every `heavy_interval` s until it is finished. |
+| `turret.heavy_helper_reach` | `2000` | Elmos from the heavy job that a helper may be. |
 | `turret.heavy_cover` | `0` | Allied cover (allied armed statics, our attack groups and commander, in threat power, as `quota.attack_ally_cover` reads it) a heavy def's spot needs, checked when it is searched, not on arrival; 0 = none. Not checked while `quota.attack_ally_cover` is 0. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |

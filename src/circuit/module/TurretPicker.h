@@ -128,6 +128,10 @@ public:
 		// S: a heavy spot covering its order's choke adds min(its shortfall / the def's threat, 1) x the def's cost x this,
 		// less the farther it is in range (turret.choke_depth, as C); 0 = none
 		float heavyShortValue = 0.f;
+		// Constructors kept on a heavy job besides its own builder (the nearest free mobile ground ones within
+		// heavy_helper_reach elmos, topped up every heavy_interval s until it is finished); 0 = none
+		int heavyHelpers = 0;
+		float heavyHelperReach = 2000.f;
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or

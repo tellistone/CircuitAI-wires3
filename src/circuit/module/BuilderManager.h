@@ -450,6 +450,9 @@ private:
 	// its gap, given to our nearest free mobile ground constructor at HIGH. The account must hold
 	// heavy_budget x the dearest such def; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
+	// turret.heavy_helpers: the nearest free mobile ground constructors within heavy_helper_reach join task until it
+	// has that many besides its first builder
+	void HelpHeavyTurret(IBuilderTask* task);
 	// A light def unit can build at centre (canHit: that can hit what it fled from); helping a turret of ours being
 	// built, or a picker job, within turret.radius instead (in the field, not isAfterFlee: of the constructor too);
 	// after a flee, no other defence that hits it within turret.defended_radius; the choke analysis (asked for now,

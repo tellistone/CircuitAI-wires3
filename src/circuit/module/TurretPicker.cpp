@@ -106,6 +106,8 @@ void CTurretPicker::ReadConfig()
 	c.heavyMinValue = turret.get("heavy_min_value", c.heavyMinValue).asFloat();
 	c.heavyCover = std::max(turret.get("heavy_cover", c.heavyCover).asFloat(), 0.f);
 	c.heavyShortValue = std::max(turret.get("heavy_short_value", c.heavyShortValue).asFloat(), 0.f);
+	c.heavyHelpers = std::max(turret.get("heavy_helpers", c.heavyHelpers).asInt(), 0);
+	c.heavyHelperReach = std::max(turret.get("heavy_helper_reach", c.heavyHelperReach).asFloat(), 0.f);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();

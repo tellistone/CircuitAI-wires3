@@ -23,6 +23,8 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   A heavy spot that has its choke in range also adds S = min(the choke's shortfall / the def's threat, 1) x its cost x
   `heavy_short_value` (shipped 1.0, default 0), less the farther it is in range as C, in the search and on arrival
   (the shortfall then). The picker's log shows it as S.
+  `heavy_helpers` (shipped 2, default 0) nearest free mobile ground constructors within `heavy_helper_reach` (2000)
+  are sent to help the heavy job when it is placed, and topped up every `heavy_interval` until it is finished.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:
