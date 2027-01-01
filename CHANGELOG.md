@@ -20,6 +20,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   A heavy def's spot must reach `heavy_min_value` (shipped 1.5; default -1, `min_value`) x its cost, in the search
   and on arrival, and have at least `heavy_cover` (shipped 20, default 0) allied cover (allied armed statics, our
   attack groups and commander, as `quota.attack_ally_cover` reads it) when it is searched.
+  A heavy spot that has its choke in range also adds S = min(the choke's shortfall / the def's threat, 1) x its cost x
+  `heavy_short_value` (shipped 1.0, default 0), less the farther it is in range as C, in the search and on arrival
+  (the shortfall then). The picker's log shows it as S.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:

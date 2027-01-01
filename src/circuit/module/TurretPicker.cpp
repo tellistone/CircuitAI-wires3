@@ -10,6 +10,7 @@
 #include "module/AllyCover.h"
 #include "module/BuilderManager.h"
 #include "module/EconomyManager.h"
+#include "module/Frontline.h"
 #include "module/MilitaryManager.h"
 #include "resource/EnergyGrid.h"
 #include "resource/MetalManager.h"
@@ -104,6 +105,7 @@ void CTurretPicker::ReadConfig()
 	c.heavyEnergy = std::max(turret.get("heavy_energy", c.heavyEnergy).asFloat(), 0.f);
 	c.heavyMinValue = turret.get("heavy_min_value", c.heavyMinValue).asFloat();
 	c.heavyCover = std::max(turret.get("heavy_cover", c.heavyCover).asFloat(), 0.f);
+	c.heavyShortValue = std::max(turret.get("heavy_short_value", c.heavyShortValue).asFloat(), 0.f);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
@@ -344,6 +346,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	if (order.IsCreep()) {
 		GatherGuns(gather);
 	}
+	GatherShort(gather, order.shortChoke);
 	last.grid = MakeGrid(builder, gather);
 
 	// The heaviest tier with a spot worth its cost, and in it the def whose best spot has the most value per metal;
@@ -412,6 +415,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	IBuilderTask* task = builderMgr->EnqueueTask(order.priority, def, spot, IBuilderTask::BuildType::DEFENCE,
 			def->GetCostM(), 0.f /*shake*/, true, JOB_TIMEOUT);
 	static_cast<CBDefenceTask*>(task)->SetPicker(order.creepLane, order.isAlly);
+	static_cast<CBDefenceTask*>(task)->SetShortChoke(order.shortChoke);
 	// Its footprint goes on the blocking map now: no other job (a picker's included) takes the spot meanwhile
 	task->SetFacing(UNIT_FACING_SOUTH);
 	task->SetBuildPos(spot);
@@ -422,10 +426,10 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	const CTurretValue::STerms& t = pick.terms;
 	const float cost = std::max(def->GetCostM(), 1.f);
 	char buf[512];
-	snprintf(buf, sizeof(buf), ": %s at (%.0f, %.0f): T %.0f, A %.0f, E %.0f, C %.0f, B %.0f, height %.2f, front %.2f "
+	snprintf(buf, sizeof(buf), ": %s at (%.0f, %.0f): T %.0f, A %.0f, E %.0f, C %.0f, S %.0f, B %.0f, height %.2f, front %.2f "
 			"(enemy %.1f of %.1f), our building at %.0f, walk %.0f, base %.2f x cost, value %.2f x cost, "
 			"view %.2f, %i of %i candidates, tier %i", def->GetDef()->GetName(), spot.x, spot.z, t.traffic, t.ally,
-			t.enemy, t.choke, t.bonus, 1.f + config.height * t.height, t.front, pick.cand.enemyInfl, res.search.frontNorm,
+			t.enemy, t.choke, t.shortfall, t.bonus, 1.f + config.height * t.height, t.front, pick.cand.enemyInfl, res.search.frontNorm,
 			GetNearestOurs(gather, spot), pick.cand.walk, t.base / cost, t.value / cost, t.view, res.search.tested,
 			(int)last.grid.passed.size(), GetTier(def));
 	say(who + buf + (IsHeavy(def) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
@@ -454,6 +458,7 @@ bool CTurretPicker::IsStillWorth(const CBDefenceTask* task, CCircuitUnit* builde
 	// Its own tower (queued at the spot) left out of the halving; A only if the order counted it
 	SGather gather = Gather(spot, 0.f, def->GetMaxRange(), spot);
 	gather.isAlly = task->IsAlly();
+	GatherShort(gather, task->GetShortChoke());  // the choke's shortfall now
 	const CTurretValue::SParams params = MakeParams(def);
 	CTurretValue::SCandidate c = {{spot.x, circuit->GetTerrainManager()->GetHeightAt(spot.x, spot.z), spot.z}, 0.f, 0.f};
 	c.bonus = GetForemostBonus(gather, spot);  // still past every turret that stands, its own left out
@@ -873,9 +878,18 @@ std::vector<CTurretValue::STarget> CTurretPicker::MakeTargets(CCircuitDef* def, 
 			case CTurretValue::Kind::ECON: metal = gather.isAlly ? r.metal * config.ally : 0.f; break;
 			case CTurretValue::Kind::ENEMY: metal = r.metal * config.enemy; break;
 			case CTurretValue::Kind::CHOKE: metal = r.metal; break;
+			case CTurretValue::Kind::SHORT: break;  // never a raw: added below
 		}
 		if (metal > 0.f) {
 			targets.push_back({r.pos, metal, r.kind, r.econPart});
+		}
+	}
+	// turret.heavy_short_value: S, a share of the def's cost by how much of its threat the choke lacks
+	if ((gather.shortfall > 0.f) && (config.heavyShortValue > 0.f) && utils::is_valid(gather.shortPos)) {
+		const CTurretValue::SPos pos = {gather.shortPos.x, gather.shortPos.y, gather.shortPos.z};
+		if (CSpotScorer::IsHit(def, pos)) {
+			const float share = std::min(gather.shortfall / std::max(def->GetThreat(), 1.f), 1.f);
+			targets.push_back({pos, share * def->GetCostM() * config.heavyShortValue, CTurretValue::Kind::SHORT});
 		}
 	}
 	return targets;
@@ -1028,6 +1042,29 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 			* def->GetCostM();  // turret.heavy_min_value
 	p.refineStep = CELL * 0.25f;
 	return p;
+}
+
+void CTurretPicker::GatherShort(SGather& gather, int chokeId) const
+{
+	if ((chokeId < 0) || (config.heavyShortValue <= 0.f)) {
+		return;
+	}
+	CChokeMap* chokeMap = circuit->GetChokeMap();
+	if (!chokeMap->IsReady()) {
+		return;
+	}
+	const CRegionGraph& graph = chokeMap->GetGraph();
+	const int c = graph.FindChoke(chokeId);
+	if (c < 0) {
+		return;
+	}
+	for (const CFrontline::SFront& f : circuit->GetMilitaryManager()->GetFrontline()->GetFront()) {
+		if (f.chokeId == chokeId) {
+			gather.shortPos = chokeMap->GetCellPos(graph.GetChokes()[c].centre);
+			gather.shortfall = std::max(f.GetShortfall(), 0.f);
+			return;
+		}
+	}
 }
 
 bool CTurretPicker::IsHeavy(const CCircuitDef* def) const

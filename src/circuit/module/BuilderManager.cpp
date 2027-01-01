@@ -4219,6 +4219,7 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	order.defs = defs;
 	order.priority = IBuilderTask::Priority::HIGH;
 	order.caller = "heavy";
+	order.shortChoke = best->chokeId;  // turret.heavy_short_value
 	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::HEAVY);
 	if (picker->Order(order) == nullptr) {
 		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);

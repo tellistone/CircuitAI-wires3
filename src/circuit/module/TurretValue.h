@@ -30,7 +30,7 @@ public:
 		float x, y, z;  // y: ground height
 	};
 	// ECON: one of our economy buildings, in A unless a choke the spot counts carries our economy already
-	enum class Kind: char {TRAFFIC, ALLY, ENEMY, CHOKE, ECON};
+	enum class Kind: char {TRAFFIC, ALLY, ENEMY, CHOKE, ECON, SHORT};  // SHORT: turret.heavy_short_value (S)
 	struct STarget {
 		SPos pos;
 		float metal;  // weighted, and halved for each tower already covering it
@@ -46,6 +46,7 @@ public:
 	};
 	struct STerms {
 		float traffic = 0.f, ally = 0.f, enemy = 0.f, choke = 0.f;  // T, A, E, C
+		float shortfall = 0.f;  // S: the heavy order's short choke, less the farther it is in range (as C)
 		float height = 0.f;  // 0 to 1
 		float front = 0.f;  // F, 0 to 1
 		float view = 1.f;  // V, 0 to 1 (1 with no ViewFn)

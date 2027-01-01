@@ -42,6 +42,8 @@ struct STurretOrder {
 	// work (builder: whom the spot is searched for)
 	int creepLane = -1;
 	bool isAlly = true;  // false: no A (near enemy, enemy line), so the turret goes for the enemy, not to cover ours
+	// turret.heavy: the current line choke (its id) whose shortfall adds S (turret.heavy_short_value); -1: none
+	int shortChoke = -1;
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
 	bool IsCreep() const { return creepLane >= 0; }
 };
@@ -123,6 +125,9 @@ public:
 		// A heavy def's spot needs this much allied cover (CAllyCover: allied armed statics, our attack groups and
 		// commander, in threat power); 0 = none. Checked when the spot is searched, not on arrival
 		float heavyCover = 0.f;
+		// S: a heavy spot covering its order's choke adds min(its shortfall / the def's threat, 1) x the def's cost x this,
+		// less the farther it is in range (turret.choke_depth, as C); 0 = none
+		float heavyShortValue = 0.f;
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or
@@ -296,6 +301,9 @@ private:
 		std::vector<springai::AIFloat3> enemyBases;
 		float foremostSq = std::numeric_limits<float>::max();
 		std::vector<STurretNear> sames;  // turret.same_radius: within radius + it
+		// turret.heavy_short_value: the order's short choke (its gap) and its shortfall now; none: -RgtVector, 0
+		springai::AIFloat3 shortPos = -RgtVector;
+		float shortfall = 0.f;
 	};
 
 	void ReadConfig();
@@ -317,6 +325,8 @@ private:
 			const std::vector<CTurretValue::SCandidate>& candidates) const;
 	CTurretValue::SParams MakeParams(CCircuitDef* def) const;
 	float GetNearestOurs(const SGather& gather, const springai::AIFloat3& pos) const;
+	// turret.heavy_short_value: gather's short choke, from the frontline's current shortfall at chokeId (< 0: none)
+	void GatherShort(SGather& gather, int chokeId) const;
 	// turret.heavy_cover: allied cover at pos (CAllyCover, no group left out); 0 while cover is off
 	float GetCoverAt(const springai::AIFloat3& pos) const;
 	static float SqDistToBase(const SGather& gather, const springai::AIFloat3& pos);  // to the nearest enemy base

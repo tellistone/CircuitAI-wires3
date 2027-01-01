@@ -71,6 +71,9 @@ CTurretValue::STerms CTurretValue::Evaluate(const SCandidate& c, const std::vect
 					chokeEcon = worth * target.econPart;
 				}
 			} break;
+			case Kind::SHORT:
+				t.shortfall = std::max(t.shortfall, ChokeWorth(target.metal, sqDist, p.range, p.chokeDepth));
+				break;
 		}
 		heightSum += target.pos.y;
 		++count;
@@ -81,7 +84,7 @@ CTurretValue::STerms CTurretValue::Evaluate(const SCandidate& c, const std::vect
 		t.height = std::min(std::max(above / std::max(p.heightCap, 1.f), 0.f), 1.f);
 	}
 	t.bonus = std::max(c.bonus, 0.f);
-	t.base = (t.traffic + t.ally + t.enemy + t.choke) * (1.f + std::max(p.heightBonus, 0.f) * t.height) + t.bonus;
+	t.base = (t.traffic + t.ally + t.enemy + t.choke + t.shortfall) * (1.f + std::max(p.heightBonus, 0.f) * t.height) + t.bonus;
 	// V ranks a spot, as F does, and never decides its worth; read only where there is a base to rank
 	t.view = (viewOf && (t.base > 0.f)) ? std::min(std::max(viewOf(c.pos), 0.f), 1.f) : 1.f;
 	t.value = t.base * LeanAndWalk(c, p, frontNorm, t.front) * (1.f + std::max(p.view, 0.f) * t.view);
@@ -116,18 +119,20 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 	for (size_t i = 0; i < candidates.size(); ++i) {
 		const SCandidate& c = candidates[i];
 		float inRange = 0.f;
-		float choke = 0.f;
+		float choke = 0.f, shortfall = 0.f;
 		for (const STarget& target : targets) {
 			const float sqDist = SqDist2D(c.pos, target.pos);
 			if ((target.metal > 0.f) && (sqDist <= (IsProtected(target.kind) ? sqProtect : sqRange))) {
 				if (target.kind == Kind::CHOKE) {
 					choke = std::max(choke, ChokeWorth(target.metal, sqDist, p.range, p.chokeDepth));
+				} else if (target.kind == Kind::SHORT) {
+					shortfall = std::max(shortfall, ChokeWorth(target.metal, sqDist, p.range, p.chokeDepth));
 				} else {
 					inRange += target.metal;
 				}
 			}
 		}
-		const float baseBound = (inRange + choke) * heightMax + std::max(c.bonus, 0.f);
+		const float baseBound = (inRange + choke + shortfall) * heightMax + std::max(c.bonus, 0.f);
 		if ((baseBound <= 0.f) || (baseBound < p.minBase)) {
 			continue;  // never worth it, nor shown as tested
 		}
