@@ -16,7 +16,7 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   only on a spot in reach of a grid with enough energy (or of the pylons the economy would link). The job is
   searched for our nearest free constructor and left queued HIGH for any. Ordering needs `heavy_budget` (0.25) x the
   dearest def's cost in the turret account; the full cost is charged (`heavy` in the account's log), so the account
-  can go below zero.
+  can go below zero. Nothing is ordered below `heavy_energy` (shipped 50, default 0) energy/s of average income.
 
 - **The strategic controller strikes more when our army is ahead and defends more when it is behind (behaviour.json
   `quota.strategy.strike_weight`).** It is now a curve on our army's metal over the known enemy army per enemy team:

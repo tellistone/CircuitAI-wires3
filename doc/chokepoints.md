@@ -166,6 +166,7 @@ The turret picker has its own top-level `"turret"` block, so the two pickers are
 | `turret.heavy_short` | `0.5` | The choke's shortfall must be at least this × the heavy def's threat. |
 | `turret.heavy_budget` | `0.25` | The turret account must hold this × the dearest heavy def's cost to order; the full cost is charged (`heavy` in the account's log), which may take it below zero. |
 | `turret.heavy_interval` | `10` | Seconds between heavy turret searches. |
+| `turret.heavy_energy` | `0` | Average energy income (energy/s) this AI needs before it orders a heavy turret; 0 = none. |
 | `turret.creep_builders` | `1` | Creep steps queued or under way at once before income adds more, each a HIGH job any constructor looking for work may take. |
 | `turret.creep_income` | `30` | One more step at once per this much metal/s of average income; 0 = none. |
 | `turret.creep_interval` | `10` | Seconds between orders on one lane at the least. |

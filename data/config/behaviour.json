@@ -708,6 +708,7 @@
 	"heavy_short": 0.5,  // the choke's shortfall must be at least this x the turret's threat
 	"heavy_budget": 0.25,  // the turret account must hold this x the dearest def's cost to order; the full cost is charged, which may take the account below zero
 	"heavy_interval": 10,  // seconds between searches
+	"heavy_energy": 50,  // energy/s of this AI's average income needed before a heavy turret is ordered; 0 = none
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	

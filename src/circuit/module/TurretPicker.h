@@ -119,6 +119,7 @@ public:
 		float heavyShort = 0.5f;  // the choke's shortfall must be at least this x the def's threat
 		float heavyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
 		float heavyInterval = 10.f;  // seconds between searches
+		float heavyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or

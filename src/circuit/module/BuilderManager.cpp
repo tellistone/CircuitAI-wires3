@@ -4134,6 +4134,10 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 		return;
 	}
 	heavyFrame = frame + int(cfg.heavyInterval * FRAMES_PER_SEC);
+	// turret.heavy_energy: the grid must be able to feed one
+	if (circuit->GetEconomyManager()->GetAvgEnergyIncome() < cfg.heavyEnergy) {
+		return;
+	}
 	// One at a time: a heavy job of ours, queued or being built, holds the next until it is done or dropped
 	for (const IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
 		if (std::find(cfg.heavy.begin(), cfg.heavy.end(), t->GetBuildDef()) != cfg.heavy.end()) {

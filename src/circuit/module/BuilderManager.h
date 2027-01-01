@@ -443,7 +443,8 @@ private:
 	// turret.after_flee_since passed); the constructor is free; its cooldown (turret.cooldown); metal not stalling;
 	// the trigger; then TryTurret
 	void UpdateTurrets();
-	// turret.heavy, from UpdateTurrets: every heavy_interval s from heavy_since on, while no heavy job of ours is
+	// turret.heavy, from UpdateTurrets: every heavy_interval s from heavy_since on, with heavy_energy of average energy
+	// income, while no heavy job of ours is
 	// queued or being built, the live defensible choke of our current line with the biggest shortfall (CFrontline)
 	// gets a heavy def whose threat x heavy_short that shortfall covers, in grid reach: the picker's best spot about
 	// its gap, searched for our nearest free constructor and left queued HIGH for any builder. The account must hold
