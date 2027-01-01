@@ -13,6 +13,7 @@
 #include "task/builder/BuilderTask.h"
 #include "terrain/TerrainData.h"
 #include "unit/CircuitUnit.h"
+#include "unit/ally/AllyTeam.h"
 
 #include <array>
 #include <functional>
@@ -450,9 +451,23 @@ private:
 	// nearest free mobile ground constructor that reaches it, at HIGH. Each def needs heavy_budget x its own cost in the
 	// account; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
-	// turret.heavy_helpers: the nearest free mobile ground constructors within heavy_helper_reach join task until it
-	// has that many besides its first builder
-	void HelpHeavyTurret(IBuilderTask* task);
+	// turret.arty, from UpdateTurrets: every arty_interval s from arty_since on, with arty_energy of average energy
+	// income, while no artillery job of the ally team is queued or being built (a claim, a live frame), every choke of
+	// our current line is searched about its gap (dry runs) for its nearest free mobile ground constructor that
+	// reaches it; the spot with the best value among them, whose E alone reaches arty_min_value x the cost, gets the
+	// job at HIGH. Each def needs arty_budget x its own cost in the account; the full cost is charged
+	void UpdateArtyTurret(bool& isOrdered);
+	// turret.heavy, turret.arty: true while a job or live frame of the kind, or a claim on one, holds the next (a job of
+	// ours has its claim refreshed and its helpers topped up)
+	bool HoldBigTurret(CAllyTeam::BigKind kind);
+	// The kind's claim for the ally team, and its helpers
+	void ClaimBigTurret(CAllyTeam::BigKind kind, IBuilderTask* task);
+	// Our nearest free mobile ground constructor to centre that reaches it, may build defence (commander.json jobs)
+	// and builds one of defs; nullptr: none
+	CCircuitUnit* FindBigBuilder(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs);
+	// turret.heavy_helpers, turret.arty_helpers: the nearest free mobile ground constructors within heavy_helper_reach
+	// join task until it has that many besides its first builder
+	void HelpBigTurret(IBuilderTask* task, int helpers, const char* caller);
 	// A light def unit can build at centre (canHit: that can hit what it fled from); helping a turret of ours being
 	// built, or a picker job, within turret.radius instead (in the field, not isAfterFlee: of the constructor too);
 	// after a flee, no other defence that hits it within turret.defended_radius; the choke analysis (asked for now,
@@ -480,8 +495,10 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	int heavyFrame = -1;  // turret.heavy: the next search
-	std::map<int, SEscFrame> heavyFrames;  // turret.heavy: allied heavy frames being built, by unit id: when progress last rose
-	static constexpr int HEAVY_STALE_SEC = 60;  // a heavy frame whose progress hasn't risen this long no longer holds the next
+	int artyFrame = -1;  // turret.arty: the next search
+	// turret.heavy, turret.arty (by CAllyTeam::BigKind): allied frames being built, by unit id: when progress last rose
+	std::array<std::map<int, SEscFrame>, 2> bigFrames;
+	static constexpr int BIG_STALE_SEC = 60;  // a frame whose progress hasn't risen this long no longer holds the next
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
 	// (choke id, unit id; -1: any) -> frame an enemy line choke weighs its turret.choke_shield, and goes first with
 	// turret.enemy_line_first, again after an order there

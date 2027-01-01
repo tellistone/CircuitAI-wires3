@@ -69,6 +69,7 @@ public:
 		float protect = 1.f;  // turret.protect_range: A (ALLY, ECON) only within this x range
 		float travel = 1000.f;  // constructor walk that halves a spot's rank
 		float minBase = 0.f;  // turret.min_value x the def's cost
+		bool isEnemyWorth = false;  // turret.arty: a spot's worth (against minBase) is E alone, not its base
 		float refineStep = 16.f;  // elmos to each corner of the best few
 	};
 	// A clear line of fire from a spot to a target (always true for a high-arc def)
@@ -92,6 +93,8 @@ public:
 
 	// A target a spot protects (ours and allies' buildings, our economy): counted only within SParams::protect x range
 	static bool IsProtected(Kind kind) { return (kind == Kind::ALLY) || (kind == Kind::ECON); }
+	// What minBase is held to: the base, or E alone (SParams::isEnemyWorth)
+	static float WorthOf(const STerms& t, const SParams& p) { return p.isEnemyWorth ? t.enemy : t.base; }
 	// C of a choke target sqDist away: its metal, less the farther it is in range (turret.choke_depth, 0 to 1)
 	static float ChokeWorth(float metal, float sqDist, float range, float depth);
 	// viewOf: V, read only for a spot with a base (nullptr: V = 1 everywhere)

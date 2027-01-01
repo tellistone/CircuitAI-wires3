@@ -7,6 +7,13 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Cerberus artillery is placed along our line (behaviour.json `turret.arty`, new).** Every `arty_interval` (20) s
+  from `arty_since` (600) s, every choke of our current line is searched, each for its nearest free constructor that
+  reaches it, and the best spot among them gets a Cerberus at HIGH. A spot is worth it by E alone: known enemy
+  buildings in range must reach `arty_min_value` (shipped 1.0, default -1 = `min_value`) x its cost, in the search and
+  on arrival; T, A, C and S still rank the spots. As `turret.heavy`: one at a time for the ally team (its own claim),
+  `arty_budget` (0.25), `arty_energy` (50), `arty_cover` (20), `arty_helpers` (2). Missing or [] = off.
+
 - **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
   turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
   while no heavy job of ours is queued or being built, it takes the live defensible choke of our current line with

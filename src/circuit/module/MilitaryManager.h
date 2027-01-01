@@ -246,7 +246,7 @@ public:
 	 * rebuilt. A finished mex of ours that dies, to anything, pays mex_loss metal in, past the cap too
 	 */
 	enum class TurretSpend: int {OTHER = 0, PORC, PREVENT, PICKER, CORNERED, BASE, GUARD, ESCORT, HUB, CREEP, RAID,
-		HEAVY, _SIZE_};
+		HEAVY, ARTY, _SIZE_};
 	class TurretScope {  // the spender of the DEFENCE jobs queued while it lives, and the share of their cost charged
 	public:
 		TurretScope(CMilitaryManager* mgr, TurretSpend spend, float chargeMod = 1.f)

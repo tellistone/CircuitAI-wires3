@@ -712,8 +712,18 @@
 	"heavy_min_value": 1.5,  // min_value for a heavy turret (search and arrival check); < 0 = min_value
 	"heavy_short_value": 1.0,  // S: a heavy turret's spot covering its choke adds min(the turret's threat / the choke's shortfall, 1) x its cost x this: the share of the gap it fills, less the farther it is in range (choke_depth, as C); 0 = none
 	"heavy_helpers": 2,  // constructors sent to help a heavy turret job besides its own builder: the nearest free mobile ground ones within heavy_helper_reach, topped up every heavy_interval s until it is finished; 0 = none
-	"heavy_helper_reach": 2000,
+	"heavy_helper_reach": 2000,  // arty_helpers too
 	"heavy_cover": 20,  // allied cover a heavy turret's spot needs when searched (allied armed statics, our attack groups and commander, in threat power); 0 = none
+
+	// Artillery that needs a grid link (CBuilderManager::UpdateArtyTurret): every arty_interval s from arty_since on, while no artillery job of our ally team is queued or being built (any AI's claim, or an ally's frame whose progress rose in the last 60 s), every choke of our current line is searched about its gap (radius) for its nearest free mobile ground constructor that reaches it, and the spot with the best value among them gets the job at HIGH. A spot is worth it when E alone (known enemy buildings in range, halved for each of our towers already hitting them) reaches arty_min_value x its cost; the hard rules are the picker's, with grid reach and arty_cover allied cover. Missing or [] = off
+	"arty": ["staticarty"],  // Cerberus: in order of preference, the first with a spot worth its cost (and arty_budget of its cost in the account) wins
+	"arty_since": 600,  // seconds of game time before the first
+	"arty_budget": 0.25,  // the turret account must hold this x the def's cost to order; the full cost is charged
+	"arty_interval": 20,  // seconds between searches (each searches every choke of our line)
+	"arty_energy": 50,  // energy/s of this AI's average income needed first; 0 = none
+	"arty_min_value": 1.0,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
+	"arty_helpers": 2,  // as heavy_helpers
+	"arty_cover": 20,  // as heavy_cover
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	

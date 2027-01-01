@@ -47,6 +47,9 @@ struct STurretOrder {
 	// true: defs are tried in the given order and the first with a spot worth its cost wins (turret.heavy, in order of
 	// preference); false: the heaviest tier first, and in it the best value per metal
 	bool isListOrder = false;
+	// true: searched and left in GetLast() (isFound, the best spot and its value), nothing queued (turret.arty compares
+	// the chokes of our line before it orders at the best)
+	bool isDryRun = false;
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
 	bool IsCreep() const { return creepLane >= 0; }
 };
@@ -134,7 +137,17 @@ public:
 		// Constructors kept on a heavy job besides its own builder (the nearest free mobile ground ones within
 		// heavy_helper_reach elmos, topped up every heavy_interval s until it is finished); 0 = none
 		int heavyHelpers = 0;
-		float heavyHelperReach = 2000.f;
+		float heavyHelperReach = 2000.f;  // turret.arty's helpers too
+		// turret.arty (CBuilderManager::UpdateArtyTurret): grid-powered artillery (Cerberus) about the chokes of our
+		// current line, each searched, the best spot winning. A spot is worth it by E alone. An empty list: off
+		std::vector<CCircuitDef*> arty;
+		float artySince = 600.f;  // seconds of game time before the first
+		float artyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
+		float artyInterval = 20.f;  // seconds between searches
+		float artyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
+		float artyMinValue = -1.f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
+		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
+		int artyHelpers = 0;  // as heavy_helpers
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
 		// being built, and our jobs not started yet) isn't placed: by the picker (not the creep), as a preventive or
@@ -273,9 +286,10 @@ public:
 	const SLast& GetLast() const { return last; }
 	bool IsAnyCaller() const {
 		return config.isAfterFlee || config.isNearEnemy || config.isShortChoke || config.isEnemyLine || config.isArtillery
-			|| !config.heavy.empty();
+			|| !config.heavy.empty() || !config.arty.empty();
 	}
 	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
+	bool IsArty(const CCircuitDef* def) const;  // one of turret.arty
 
 private:
 	// Light turrets within turret.crowd_radius of pos (ForEachTurretNear)

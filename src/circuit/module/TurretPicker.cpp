@@ -108,6 +108,13 @@ void CTurretPicker::ReadConfig()
 	c.heavyShortValue = std::max(turret.get("heavy_short_value", c.heavyShortValue).asFloat(), 0.f);
 	c.heavyHelpers = std::max(turret.get("heavy_helpers", c.heavyHelpers).asInt(), 0);
 	c.heavyHelperReach = std::max(turret.get("heavy_helper_reach", c.heavyHelperReach).asFloat(), 0.f);
+	c.artySince = std::max(turret.get("arty_since", c.artySince).asFloat(), 0.f);
+	c.artyBudget = utils::clamp(turret.get("arty_budget", c.artyBudget).asFloat(), 0.f, 1.f);
+	c.artyInterval = std::max(turret.get("arty_interval", c.artyInterval).asFloat(), 1.f);
+	c.artyEnergy = std::max(turret.get("arty_energy", c.artyEnergy).asFloat(), 0.f);
+	c.artyMinValue = turret.get("arty_min_value", c.artyMinValue).asFloat();
+	c.artyCover = std::max(turret.get("arty_cover", c.artyCover).asFloat(), 0.f);
+	c.artyHelpers = std::max(turret.get("arty_helpers", c.artyHelpers).asInt(), 0);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
@@ -147,6 +154,7 @@ void CTurretPicker::ReadConfig()
 	};
 	c.light = readDefs("light", turret["light"], {"turretlaser", "turretmissile"}, true);
 	c.heavy = readDefs("heavy", turret["heavy"], {}, true);  // missing: off
+	c.arty = readDefs("arty", turret["arty"], {}, true);  // missing: off
 	c.notDefence = readDefs("not_defence", turret["not_defence"], {"staticheavyarty", "zenith", "mahlazer",
 			"starlight_satellite", "raveparty", "staticnuke", "staticantinuke"}, false);
 	const Json::Value& tiers = turret["tiers"];
@@ -384,7 +392,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	}
 	const SDefResult& res = last.res;
 
-	if (!last.isFound) {
+	if (!last.isFound && !order.isDryRun) {
 		auto count = [&](Reject r) {
 			return last.grid.counts[static_cast<int>(r)] + res.counts[static_cast<int>(r)];
 		};
@@ -407,7 +415,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	if (last.res.search.scored.size() > MAX_SHOWN) {
 		last.res.search.scored.resize(MAX_SHOWN);
 	}
-	if (!last.isFound) {
+	if (!last.isFound || order.isDryRun) {
 		return nullptr;
 	}
 
@@ -439,7 +447,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 			t.enemy, t.choke, t.shortfall, t.bonus, 1.f + config.height * t.height, t.front, pick.cand.enemyInfl, res.search.frontNorm,
 			GetNearestOurs(gather, spot), pick.cand.walk, t.base / cost, t.value / cost, t.view, res.search.tested,
 			(int)last.grid.passed.size(), GetTier(def));
-	say(who + buf + (IsHeavy(def) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
+	say(who + buf + ((IsHeavy(def) || IsArty(def)) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
 	return task;
 }
 
@@ -470,7 +478,8 @@ bool CTurretPicker::IsStillWorth(const CBDefenceTask* task, CCircuitUnit* builde
 	CTurretValue::SCandidate c = {{spot.x, circuit->GetTerrainManager()->GetHeightAt(spot.x, spot.z), spot.z}, 0.f, 0.f};
 	c.bonus = GetForemostBonus(gather, spot);  // still past every turret that stands, its own left out
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
-	const float base = CTurretValue::Evaluate(c, MakeTargets(def, gather), params, 0.f, spotScorer->MakeClearFn(def)).base;
+	const float base = CTurretValue::WorthOf(CTurretValue::Evaluate(c, MakeTargets(def, gather), params, 0.f,
+			spotScorer->MakeClearFn(def)), params);  // turret.arty: E alone
 	if (base < KEEP_SHARE * params.minBase) {  // not at the order's line: a spot just over it doesn't flip
 		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), now at %.2f x cost", def->GetDef()->GetName(),
 				spot.x, spot.z, base / std::max(def->GetCostM(), 1.f));
@@ -978,10 +987,10 @@ CTurretPicker::Reject CTurretPicker::FinishCandidate(CCircuitDef* def, CCircuitU
 	if (!circuit->GetEconomyManager()->IsGridReachable(def, site)) {  // a grid consumer (Lucifer, Desolator)
 		return Reject::GRID;
 	}
-	// turret.heavy_cover: none while allied cover is off (quota.attack_ally_cover 0), as there is none to read
-	if ((config.heavyCover > 0.f) && IsHeavy(def) && circuit->GetMilitaryManager()->GetAllyCover()->IsOn()
-		&& (GetCoverAt(site) < config.heavyCover))
-	{
+	// turret.heavy_cover, turret.arty_cover: none while allied cover is off (quota.attack_ally_cover 0), as there is
+	// none to read
+	const float needCover = IsHeavy(def) ? config.heavyCover : IsArty(def) ? config.artyCover : 0.f;
+	if ((needCover > 0.f) && circuit->GetMilitaryManager()->GetAllyCover()->IsOn() && (GetCoverAt(site) < needCover)) {
 		return Reject::COVER;
 	}
 	if (!circuit->GetBuilderManager()->IsTurretJobSafe(builder, site)) {
@@ -1046,8 +1055,11 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
 	p.protect = config.protectRange;
-	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue : config.minValue)
-			* def->GetCostM();  // turret.heavy_min_value
+	// turret.heavy_min_value; turret.arty_min_value, held to E alone
+	const bool isArty = IsArty(def);
+	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue
+			: (isArty && (config.artyMinValue >= 0.f)) ? config.artyMinValue : config.minValue) * def->GetCostM();
+	p.isEnemyWorth = isArty;
 	p.refineStep = CELL * 0.25f;
 	return p;
 }
@@ -1079,6 +1091,13 @@ bool CTurretPicker::IsHeavy(const CCircuitDef* def) const
 {
 	// By id: an ally unit's def is its ally team authority's object, not ours (CAllyTeam::UpdateFriendlyUnits)
 	return (def != nullptr) && std::any_of(config.heavy.begin(), config.heavy.end(), [def](const CCircuitDef* d) {
+		return d->GetId() == def->GetId();
+	});
+}
+
+bool CTurretPicker::IsArty(const CCircuitDef* def) const
+{
+	return (def != nullptr) && std::any_of(config.arty.begin(), config.arty.end(), [def](const CCircuitDef* d) {
 		return d->GetId() == def->GetId();
 	});
 }

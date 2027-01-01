@@ -3894,6 +3894,7 @@ void CBuilderManager::UpdateTurrets()
 	}
 
 	UpdateHeavyTurret(isOrdered);  // turret.heavy
+	UpdateArtyTurret(isOrdered);  // turret.arty
 
 	// In the field, the first that holds for a constructor orders. Away from it (a choke, our artillery), it only helps
 	// a job near itself too
@@ -4134,40 +4135,7 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 		return;
 	}
 	heavyFrame = frame + int(cfg.heavyInterval * FRAMES_PER_SEC);
-	// One at a time for the ally team: a heavy job of ours, queued or being built, holds the next until it is done or
-	// dropped (its claim refreshed, its helpers topped up meanwhile); so does any AI's claim, ours included, until it
-	// runs out (3 x heavy_interval after its last refresh: longer than the frontline's 10 s, so a finished one is
-	// counted in the shortfall before the next is searched for), or a heavy frame of any ally's whose build progress
-	// rose in the last HEAVY_STALE_SEC (ZK frames don't decay: an abandoned one would hold heavies off for good)
-	CAllyTeam* allyTeam = circuit->GetAllyTeam();
-	const int aiId = circuit->GetSkirmishAIId();
-	const int claimFrames = int(cfg.heavyInterval * 3 * FRAMES_PER_SEC);
-	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
-		if (picker->IsHeavy(t->GetBuildDef())) {
-			allyTeam->ClaimHeavy(frame, frame + claimFrames, aiId);
-			HelpHeavyTurret(t);  // may drop the job (and t with it): nothing after this reads t
-			return;
-		}
-	}
-	bool isFrameLive = false;
-	std::map<int, SEscFrame> frames;
-	circuit->UpdateFriendlyUnits();
-	for (const auto& kv : circuit->GetFriendlyUnits()) {
-		const CAllyUnit* au = kv.second;
-		if ((au->GetCircuitDef() == nullptr) || !picker->IsHeavy(au->GetCircuitDef()) || !au->GetUnit()->IsBeingBuilt()) {
-			continue;
-		}
-		const float progress = au->GetUnit()->GetBuildProgress();
-		auto it = heavyFrames.find(au->GetId());
-		SEscFrame info = (it != heavyFrames.end()) ? it->second : SEscFrame{progress, frame};  // new: live for a while
-		if (progress > info.progress) {
-			info = {progress, frame};
-		}
-		frames[au->GetId()] = info;
-		isFrameLive = isFrameLive || (frame - info.riseFrame < HEAVY_STALE_SEC * FRAMES_PER_SEC);
-	}
-	heavyFrames.swap(frames);  // frames finished or gone drop out
-	if (isFrameLive || allyTeam->IsHeavyClaimed(frame, -1)) {
+	if (HoldBigTurret(CAllyTeam::BigKind::HEAVY)) {
 		return;
 	}
 	// turret.heavy_energy: the grid must be able to feed one
@@ -4213,23 +4181,7 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 		return;
 	}
 	// Searched for our nearest free mobile ground constructor to the gap that builds one of them
-	CCircuitUnit* builder = nullptr;
-	float bestSq = std::numeric_limits<float>::max();
-	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
-	for (CCircuitUnit* unit : workers) {
-		const CCircuitDef* cdef = unit->GetCircuitDef();
-		if (!cdef->IsMobile() || cdef->IsAbleToFly() || !IsTurretFree(unit)
-			|| IsCommKindOff(unit, IBuilderTask::BuildType::DEFENCE)  // commander.json jobs
-			|| std::none_of(wanted.begin(), wanted.end(), [cdef](CCircuitDef* d) { return cdef->CanBuild(d); }))
-		{
-			continue;
-		}
-		const float sq = unit->GetPos(frame).SqDistance2D(centre);
-		if ((sq < bestSq) && terrainMgr->CanReachAt(unit, centre, cdef->GetBuildDistance())) {
-			bestSq = sq;
-			builder = unit;
-		}
-	}
+	CCircuitUnit* builder = FindBigBuilder(centre, wanted);
 	if (builder == nullptr) {
 		return;
 	}
@@ -4266,17 +4218,179 @@ void CBuilderManager::UpdateHeavyTurret(bool& isOrdered)
 	if (task == nullptr) {
 		circuit->DLOG("TURRET heavy: nothing at choke %i (shortfall %.0f)", best->chokeId, shortfall);
 	} else if (!task->IsDead()) {  // its builder's first update may have dropped it already
-		allyTeam->ClaimHeavy(frame, frame + claimFrames, aiId);
-		HelpHeavyTurret(task);
+		ClaimBigTurret(CAllyTeam::BigKind::HEAVY, task);
 	}
 }
 
-void CBuilderManager::HelpHeavyTurret(IBuilderTask* task)
+void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
+{
+	CMilitaryManager* militaryMgr = circuit->GetMilitaryManager();
+	CTurretPicker* picker = militaryMgr->GetTurretPicker();
+	const CTurretPicker::SConfig& cfg = picker->GetConfig();
+	const int frame = circuit->GetLastFrame();
+	if (cfg.arty.empty() || isOrdered || (frame < cfg.artySince * FRAMES_PER_SEC) || (frame < artyFrame)
+		|| militaryMgr->IsTurretEarly())
+	{
+		return;
+	}
+	artyFrame = frame + int(cfg.artyInterval * FRAMES_PER_SEC);
+	if (HoldBigTurret(CAllyTeam::BigKind::ARTY)) {
+		return;
+	}
+	// turret.arty_energy: the grid must be able to feed one
+	if (circuit->GetEconomyManager()->GetAvgEnergyIncome() < cfg.artyEnergy) {
+		return;
+	}
+	// porcupine.budget: arty_budget x a def's cost to order it, the full cost charged (TurretScope). In the list's order
+	// (of preference). With none affordable, the account is asked for the cheapest only
+	std::vector<CCircuitDef*> defs;
+	float minCost = std::numeric_limits<float>::max();
+	const float balance = militaryMgr->GetTurretBalance();
+	for (CCircuitDef* d : cfg.arty) {
+		if (d->IsAvailable(frame)) {
+			minCost = std::min(minCost, d->GetCostM());
+			if (balance >= d->GetCostM() * cfg.artyBudget) {
+				defs.push_back(d);
+			}
+		}
+	}
+	if (defs.empty()) {
+		if (minCost < std::numeric_limits<float>::max()) {
+			militaryMgr->CanAffordTurret(minCost * cfg.artyBudget);  // the ask: the account may fill past its cap for it
+			circuit->DLOG("TURRET arty: waiting for the account to hold %.0f", minCost * cfg.artyBudget);
+		}
+		return;
+	}
+	CChokeMap* chokeMap = circuit->GetChokeMap();
+	if (!chokeMap->IsReady()) {
+		chokeMap->Request();
+		return;
+	}
+	// Every choke of our current line, each searched about its gap (turret.radius) for our nearest free mobile ground
+	// constructor that reaches it; the spot with the best value among them gets the job. One search a tick: the other
+	// callers wait for the next
+	isOrdered = true;
+	const CRegionGraph& graph = chokeMap->GetGraph();
+	STurretOrder best;
+	float bestValue = -1.f;
+	int searched = 0;
+	for (const CFrontline::SFront& f : militaryMgr->GetFrontline()->GetFront()) {
+		const int c = graph.FindChoke(f.chokeId);
+		if (c < 0) {
+			continue;
+		}
+		const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[c].centre);
+		CCircuitUnit* builder = FindBigBuilder(centre, defs);
+		if (builder == nullptr) {
+			continue;
+		}
+		STurretOrder order;
+		order.builder = builder;
+		order.centre = centre;
+		order.defs = defs;
+		order.priority = IBuilderTask::Priority::HIGH;
+		order.caller = "arty";
+		order.isListOrder = true;
+		order.isDryRun = true;
+		picker->Order(order);
+		++searched;
+		const CTurretPicker::SLast& last = picker->GetLast();
+		if (last.isFound && (last.res.search.scored.front().terms.value > bestValue)) {
+			bestValue = last.res.search.scored.front().terms.value;
+			best = order;
+		}
+	}
+	if (best.builder == nullptr) {
+		circuit->DLOG("TURRET arty: nothing on our line (%i of %i chokes searched)", searched,
+				(int)militaryMgr->GetFrontline()->GetFront().size());
+		return;
+	}
+	best.isDryRun = false;
+	CMilitaryManager::TurretScope scope(militaryMgr, CMilitaryManager::TurretSpend::ARTY);
+	IBuilderTask* task = picker->Order(best);
+	if ((task != nullptr) && !task->IsDead()) {  // its builder's first update may have dropped it already
+		ClaimBigTurret(CAllyTeam::BigKind::ARTY, task);
+	}
+}
+
+bool CBuilderManager::HoldBigTurret(CAllyTeam::BigKind kind)
+{
+	// One at a time for the ally team, per kind: a job of ours, queued or being built, holds the next until it is done
+	// or dropped (its claim refreshed, its helpers topped up meanwhile); so does any AI's claim, ours included, until
+	// it runs out (3 x its interval after its last refresh: longer than the frontline's 10 s, so a finished heavy is
+	// counted in the shortfall before the next is searched for), or a frame of the kind of any ally's whose build
+	// progress rose in the last BIG_STALE_SEC (ZK frames don't decay: an abandoned one would hold them off for good)
+	const CTurretPicker* picker = circuit->GetMilitaryManager()->GetTurretPicker();
+	const bool isHeavy = (kind == CAllyTeam::BigKind::HEAVY);
+	auto isKind = [picker, isHeavy](const CCircuitDef* d) { return isHeavy ? picker->IsHeavy(d) : picker->IsArty(d); };
+	for (IBuilderTask* t : GetTasks(IBuilderTask::BuildType::DEFENCE)) {
+		if (isKind(t->GetBuildDef())) {
+			ClaimBigTurret(kind, t);  // may drop the job (and t with it): nothing after this reads t
+			return true;
+		}
+	}
+	const int frame = circuit->GetLastFrame();
+	std::map<int, SEscFrame>& known = bigFrames[static_cast<int>(kind)];
+	bool isFrameLive = false;
+	std::map<int, SEscFrame> frames;
+	circuit->UpdateFriendlyUnits();
+	for (const auto& kv : circuit->GetFriendlyUnits()) {
+		const CAllyUnit* au = kv.second;
+		if ((au->GetCircuitDef() == nullptr) || !isKind(au->GetCircuitDef()) || !au->GetUnit()->IsBeingBuilt()) {
+			continue;
+		}
+		const float progress = au->GetUnit()->GetBuildProgress();
+		auto it = known.find(au->GetId());
+		SEscFrame info = (it != known.end()) ? it->second : SEscFrame{progress, frame};  // new: live for a while
+		if (progress > info.progress) {
+			info = {progress, frame};
+		}
+		frames[au->GetId()] = info;
+		isFrameLive = isFrameLive || (frame - info.riseFrame < BIG_STALE_SEC * FRAMES_PER_SEC);
+	}
+	known.swap(frames);  // frames finished or gone drop out
+	return isFrameLive || circuit->GetAllyTeam()->IsBigClaimed(kind, frame, -1);
+}
+
+void CBuilderManager::ClaimBigTurret(CAllyTeam::BigKind kind, IBuilderTask* task)
 {
 	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
-	const int want = cfg.heavyHelpers + 1;  // its own builder too
+	const bool isHeavy = (kind == CAllyTeam::BigKind::HEAVY);
+	const int frame = circuit->GetLastFrame();
+	const int claimFrames = int((isHeavy ? cfg.heavyInterval : cfg.artyInterval) * 3 * FRAMES_PER_SEC);
+	circuit->GetAllyTeam()->ClaimBig(kind, frame, frame + claimFrames, circuit->GetSkirmishAIId());
+	HelpBigTurret(task, isHeavy ? cfg.heavyHelpers : cfg.artyHelpers, isHeavy ? "heavy" : "arty");
+}
+
+CCircuitUnit* CBuilderManager::FindBigBuilder(const AIFloat3& centre, const std::vector<CCircuitDef*>& defs)
+{
+	const int frame = circuit->GetLastFrame();
+	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+	CCircuitUnit* builder = nullptr;
+	float bestSq = std::numeric_limits<float>::max();
+	for (CCircuitUnit* unit : workers) {
+		const CCircuitDef* cdef = unit->GetCircuitDef();
+		if (!cdef->IsMobile() || cdef->IsAbleToFly() || !IsTurretFree(unit)
+			|| IsCommKindOff(unit, IBuilderTask::BuildType::DEFENCE)  // commander.json jobs
+			|| std::none_of(defs.begin(), defs.end(), [cdef](CCircuitDef* d) { return cdef->CanBuild(d); }))
+		{
+			continue;
+		}
+		const float sq = unit->GetPos(frame).SqDistance2D(centre);
+		if ((sq < bestSq) && terrainMgr->CanReachAt(unit, centre, cdef->GetBuildDistance())) {
+			bestSq = sq;
+			builder = unit;
+		}
+	}
+	return builder;
+}
+
+void CBuilderManager::HelpBigTurret(IBuilderTask* task, int helpers, const char* caller)
+{
+	const CTurretPicker::SConfig& cfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
+	const int want = helpers + 1;  // its own builder too
 	const int have = static_cast<int>(task->GetAssignees().size());
-	if ((cfg.heavyHelpers <= 0) || (have >= want) || task->IsDead()) {
+	if ((helpers <= 0) || (have >= want) || task->IsDead()) {
 		return;
 	}
 	const int frame = circuit->GetLastFrame();
@@ -4306,11 +4420,12 @@ void CBuilderManager::HelpHeavyTurret(IBuilderTask* task)
 		CCircuitUnit* unit = near[i].second;
 		AssignTask(unit, task);
 		if (task->IsDead()) {
-			circuit->DLOG("TURRET heavy: the %s job at (%.0f, %.0f) dropped as %s %i joined", task->GetBuildDef()->GetDef()->GetName(),
-					tpos.x, tpos.z, unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId());
+			circuit->DLOG("TURRET %s: the %s job at (%.0f, %.0f) dropped as %s %i joined", caller,
+					task->GetBuildDef()->GetDef()->GetName(), tpos.x, tpos.z, unit->GetCircuitDef()->GetDef()->GetName(),
+					unit->GetId());
 			return;  // dropped by its walk check: no second abort (#292)
 		}
-		circuit->DLOG("TURRET heavy: %s %i helps the %s %s at (%.0f, %.0f), %.0f away",
+		circuit->DLOG("TURRET %s: %s %i helps the %s %s at (%.0f, %.0f), %.0f away", caller,
 				unit->GetCircuitDef()->GetDef()->GetName(), unit->GetId(), task->GetBuildDef()->GetDef()->GetName(),
 				(task->GetTarget() != nullptr) ? "being built" : "job", tpos.x, tpos.z, std::sqrt(near[i].first));
 	}

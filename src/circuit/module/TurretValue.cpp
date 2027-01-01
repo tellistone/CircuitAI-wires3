@@ -118,7 +118,7 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 	bounds.reserve(candidates.size());
 	for (size_t i = 0; i < candidates.size(); ++i) {
 		const SCandidate& c = candidates[i];
-		float inRange = 0.f;
+		float inRange = 0.f, enemy = 0.f;
 		float choke = 0.f, shortfall = 0.f;
 		for (const STarget& target : targets) {
 			const float sqDist = SqDist2D(c.pos, target.pos);
@@ -129,11 +129,13 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 					shortfall = std::max(shortfall, ChokeWorth(target.metal, sqDist, p.range, p.chokeDepth));
 				} else {
 					inRange += target.metal;
+					enemy += (target.kind == Kind::ENEMY) ? target.metal : 0.f;
 				}
 			}
 		}
 		const float baseBound = (inRange + choke + shortfall) * heightMax + std::max(c.bonus, 0.f);
-		if ((baseBound <= 0.f) || (baseBound < p.minBase)) {
+		const float worthBound = p.isEnemyWorth ? enemy : baseBound;
+		if ((baseBound <= 0.f) || (worthBound <= 0.f) || (worthBound < p.minBase)) {
 			continue;  // never worth it, nor shown as tested
 		}
 		float front;
@@ -147,9 +149,10 @@ CTurretValue::SResult CTurretValue::Search(const std::vector<SCandidate>& candid
 	auto test = [&](const SCandidate& c) {
 		++result.tested;
 		const STerms terms = Evaluate(c, targets, p, result.frontNorm, isClear, viewOf);
-		const bool isWorth = (terms.base > 0.f) && (terms.base >= p.minBase);
+		const float worth = WorthOf(terms, p);
+		const bool isWorth = (terms.base > 0.f) && (worth > 0.f) && (worth >= p.minBase);
 		result.scored.push_back({c, terms, isWorth});
-		result.bestBase = std::max(result.bestBase, terms.base);
+		result.bestBase = std::max(result.bestBase, worth);
 		if (isWorth && (terms.value > bestValue)) {
 			bestValue = terms.value;
 		}
