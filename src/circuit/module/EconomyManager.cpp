@@ -2456,7 +2456,7 @@ bool CEconomyManager::IsGridConsumer(CCircuitDef* cdef) const
 	return (cdef != nullptr) && (energyGrid != nullptr) && (energyGrid->GetNeededLink(cdef->GetId()) > 0.f);
 }
 
-bool CEconomyManager::IsGridReachable(CCircuitDef* cdef, const AIFloat3& pos)
+bool CEconomyManager::IsGridReachable(CCircuitDef* cdef, const AIFloat3& pos, int maxPylons, float margin)
 {
 	if ((cdef == nullptr) || (energyGrid == nullptr)) {
 		return true;
@@ -2466,10 +2466,12 @@ bool CEconomyManager::IsGridReachable(CCircuitDef* cdef, const AIFloat3& pos)
 		return true;
 	}
 	// The watchdog's pylons link each other at 2 x their range; 0.85 leaves room for the site search
-	const float pylonLink = (gridLinkMaxPylons > 0) ? energyGrid->GetPylonRange(pylonDef->GetId()) : 0.f;
-	const float reach = energyGrid->GetPylonRange(cdef->GetId()) + pylonLink * 2.f * 0.85f * gridLinkMaxPylons;
+	const int pylons = (maxPylons >= 0) ? std::min(maxPylons, gridLinkMaxPylons) : gridLinkMaxPylons;
+	const float linkMargin = (margin >= 0.f) ? std::max(margin, 1.f) : gridLinkMargin;
+	const float pylonLink = (pylons > 0) ? energyGrid->GetPylonRange(pylonDef->GetId()) : 0.f;
+	const float reach = energyGrid->GetPylonRange(cdef->GetId()) + pylonLink * 2.f * 0.85f * pylons;
 	for (const CEnergyGrid::SGridNode& node : energyGrid->GetGridNodes()) {
-		if ((node.capacity >= needed * gridLinkMargin) && (pos.distance2D(node.pos) - node.range < reach)) {
+		if ((node.capacity >= needed * linkMargin) && (pos.distance2D(node.pos) - node.range < reach)) {
 			return true;
 		}
 	}

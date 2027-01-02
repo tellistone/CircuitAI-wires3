@@ -666,6 +666,10 @@ CTurretValue::ViewFn CSpotScorer::MakeViewFn(const CCircuitDef* def) const
 		const float step = SQUARE_SIZE * 2;
 		const float maxX = CTerrainManager::GetTerrainWidth();
 		const float maxZ = CTerrainManager::GetTerrainHeight();
+		// GetHeightAt, inlined: thousands of points a spot (on the map, so only its far edges need the clamp)
+		const float* heightMap = terrainMgr->GetHeightMap().data();
+		const int xSquares = CTerrainManager::GetTerrainWidth() / SQUARE_SIZE;
+		const int zSquares = CTerrainManager::GetTerrainHeight() / SQUARE_SIZE;
 		float seen = 0.f;
 		float total = 0.f;
 		for (const auto& [dx, dz] : dirs) {
@@ -676,7 +680,8 @@ CTurretValue::ViewFn CSpotScorer::MakeViewFn(const CCircuitDef* def) const
 				if ((x < 0.f) || (z < 0.f) || (x > maxX) || (z > maxZ)) {
 					break;
 				}
-				const float ground = terrainMgr->GetHeightAt(x, z);
+				const float ground = heightMap[std::min(int(z) / SQUARE_SIZE, zSquares - 1) * xSquares
+						+ std::min(int(x) / SQUARE_SIZE, xSquares - 1)];
 				total += d;  // area: a point's ring grows with d
 				if ((std::max(ground, 0.f) + TARGET_LIFT - y0) / d >= steepest) {
 					seen += d;

@@ -253,7 +253,8 @@ public:
 	bool IsGridConsumer(CCircuitDef* cdef) const;
 	// Is a grid with margin x cdef's need within reach of pos, counting the pylons the watchdog may build
 	// (true for non-consumers)
-	bool IsGridReachable(CCircuitDef* cdef, const springai::AIFloat3& pos);
+	// maxPylons, margin: < 0 the grid_link config's (turret.big_grid_pylons, big_grid_margin for big turrets)
+	bool IsGridReachable(CCircuitDef* cdef, const springai::AIFloat3& pos, int maxPylons = -1, float margin = -1.f);
 
 	// Needs a geothermal vent (energygeo, energyheavygeo); read once per def, no engine call.
 	// By def id: allied units' defs can belong to another AI instance on our ally team (CAllyTeam::UpdateFriendlyUnits)

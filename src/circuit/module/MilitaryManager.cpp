@@ -3422,7 +3422,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 const char* CMilitaryManager::GetSpendName(int spend)
 {
 	static const char* names[] = {"other", "porc", "prevent (free)", "picker", "cornered", "base", "guard", "escort", "hub",
-			"creep", "raid", "heavy"};
+			"creep", "raid", "heavy", "arty"};
 	return ((spend >= 0) && (spend < static_cast<int>(TurretSpend::_SIZE_))) ? names[spend] : "?";
 }
 

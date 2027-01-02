@@ -7,6 +7,25 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 
 ### Changed
 
+- **Cerberus artillery is placed along our line (behaviour.json `turret.arty`, new).** Every `arty_interval` (20) s
+  from `arty_since` (600) s, every choke of our current line is searched, one a second, each for its nearest free
+  constructor that reaches it, and the best spot among them gets a Cerberus at HIGH (the account is asked only then). A spot is worth it by E alone: known enemy
+  buildings in range must reach `arty_min_value` (1.34; < 0 = `min_value`) x its cost, in the search and
+  on arrival; T, A, C and S still rank the spots. As `turret.heavy`: one at a time for the ally team (its own claim),
+  `arty_budget` (0.25), `arty_energy` (50), `arty_cover` (40), `arty_helpers` (2). Missing or [] = off.
+  After the eighth batch (most Cerberus frames killed at the front, few targets left once built, about 30% of big
+  turrets' life off the grid): a Cerberus spot ranks the rear higher (F lean inverted; after the ninth batch, no F limit;
+  after the tenth, `arty_min_value` 1.34); a choke is searched only when every known enemy building within reach, at full weight, could reach the bar (the rest are skipped, no search), and only searches for a big def gather the Cerberus's targets and enemy artillery; its E counts every known enemy building in range, ghosts too, each at its cost (a mex too). Heavy and arty
+  spots need a grid within `big_grid_pylons` (1) pylons with `big_grid_margin` (1.5) x their neededlink of capacity
+  (was: up to 6 pylons the economy would build, margin 1.1), and stay out of the range + 100 of known enemy mobiles
+  with `big_arty_range` (850) or more, in the search and on arrival.
+
+- **Turret searches are faster, with the same results.** The nearest sector a unit can reach
+  (`CTerrainManager::GetClosestSector`, whose cache is dropped every 10 s) is found by rings of sectors outwards, not a
+  walk over the whole area: about 0.25 ms to 1 us a lookup on Comet Catcher, for every caller (turret searches, build
+  sites). A choke is also skipped for the Cerberus when no cell around it has enough known enemy building metal in
+  range for the bar, and the view share (V) reads the heightmap directly.
+
 - **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
   turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
   while no heavy job of ours is queued or being built, it takes the live defensible choke of our current line with

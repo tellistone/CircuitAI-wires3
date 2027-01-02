@@ -108,6 +108,16 @@ void CTurretPicker::ReadConfig()
 	c.heavyShortValue = std::max(turret.get("heavy_short_value", c.heavyShortValue).asFloat(), 0.f);
 	c.heavyHelpers = std::max(turret.get("heavy_helpers", c.heavyHelpers).asInt(), 0);
 	c.heavyHelperReach = std::max(turret.get("heavy_helper_reach", c.heavyHelperReach).asFloat(), 0.f);
+	c.artySince = std::max(turret.get("arty_since", c.artySince).asFloat(), 0.f);
+	c.artyBudget = utils::clamp(turret.get("arty_budget", c.artyBudget).asFloat(), 0.f, 1.f);
+	c.artyInterval = std::max(turret.get("arty_interval", c.artyInterval).asFloat(), 1.f);
+	c.artyEnergy = std::max(turret.get("arty_energy", c.artyEnergy).asFloat(), 0.f);
+	c.artyMinValue = turret.get("arty_min_value", c.artyMinValue).asFloat();
+	c.artyCover = std::max(turret.get("arty_cover", c.artyCover).asFloat(), 0.f);
+	c.artyHelpers = std::max(turret.get("arty_helpers", c.artyHelpers).asInt(), 0);
+	c.bigGridPylons = turret.get("big_grid_pylons", c.bigGridPylons).asInt();
+	c.bigGridMargin = turret.get("big_grid_margin", c.bigGridMargin).asFloat();
+	c.bigArtyRange = std::max(turret.get("big_arty_range", c.bigArtyRange).asFloat(), 0.f);
 	c.enemyReach = turret.get("enemy_reach", c.enemyReach).asFloat();
 	c.allyRadius = turret.get("ally_radius", c.allyRadius).asFloat();
 	c.cooldown = turret.get("cooldown", c.cooldown).asFloat();
@@ -147,6 +157,7 @@ void CTurretPicker::ReadConfig()
 	};
 	c.light = readDefs("light", turret["light"], {"turretlaser", "turretmissile"}, true);
 	c.heavy = readDefs("heavy", turret["heavy"], {}, true);  // missing: off
+	c.arty = readDefs("arty", turret["arty"], {}, true);  // missing: off
 	c.notDefence = readDefs("not_defence", turret["not_defence"], {"staticheavyarty", "zenith", "mahlazer",
 			"starlight_satellite", "raveparty", "staticnuke", "staticantinuke"}, false);
 	const Json::Value& tiers = turret["tiers"];
@@ -335,10 +346,13 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 		return nullptr;
 	}
 	float maxRange = 0.f;
+	bool isArty = false, isBig = false;
 	for (CCircuitDef* def : defs) {
 		maxRange = std::max(maxRange, def->GetMaxRange());
+		isArty = isArty || IsArty(def);
+		isBig = isBig || IsBig(def);
 	}
-	SGather gather = Gather(centre, radius, maxRange, -RgtVector);
+	SGather gather = Gather(centre, radius, maxRange, -RgtVector, true, isArty, isBig);
 	gather.isAlly = order.isAlly;
 	if (config.sameRadius > 0.f) {  // turret.same_radius
 		ForEachTurretNear(centre, radius + config.sameRadius, nullptr, [&gather](const STurretNear& t) {
@@ -384,7 +398,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 	}
 	const SDefResult& res = last.res;
 
-	if (!last.isFound) {
+	if (!last.isFound && !order.isDryRun) {
 		auto count = [&](Reject r) {
 			return last.grid.counts[static_cast<int>(r)] + res.counts[static_cast<int>(r)];
 		};
@@ -401,13 +415,14 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 				+ utils::int_to_string(count(Reject::UNSAFE), ", %i unsafe")
 				+ utils::int_to_string(count(Reject::GRID), ", %i out of grid reach")
 				+ utils::int_to_string(count(Reject::COVER), ", %i short of allied cover")
+				+ utils::int_to_string(count(Reject::ARTY), ", %i in enemy artillery range")
 				+ utils::int_to_string(count(Reject::LANE), ", %i on a lane")
 				+ utils::int_to_string(count(Reject::MASK), ", %i masked)"));
 	}
 	if (last.res.search.scored.size() > MAX_SHOWN) {
 		last.res.search.scored.resize(MAX_SHOWN);
 	}
-	if (!last.isFound) {
+	if (!last.isFound || order.isDryRun) {
 		return nullptr;
 	}
 
@@ -439,7 +454,7 @@ IBuilderTask* CTurretPicker::Order(const STurretOrder& order)
 			t.enemy, t.choke, t.shortfall, t.bonus, 1.f + config.height * t.height, t.front, pick.cand.enemyInfl, res.search.frontNorm,
 			GetNearestOurs(gather, spot), pick.cand.walk, t.base / cost, t.value / cost, t.view, res.search.tested,
 			(int)last.grid.passed.size(), GetTier(def));
-	say(who + buf + (IsHeavy(def) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
+	say(who + buf + ((IsHeavy(def) || IsArty(def)) ? utils::float_to_string(GetCoverAt(spot), ", allied cover %.0f") : ""));
 	return task;
 }
 
@@ -463,14 +478,20 @@ bool CTurretPicker::IsStillWorth(const CBDefenceTask* task, CCircuitUnit* builde
 		return false;
 	}
 	// Its own tower (queued at the spot) left out of the halving; A only if the order counted it
-	SGather gather = Gather(spot, 0.f, def->GetMaxRange(), spot);
+	SGather gather = Gather(spot, 0.f, def->GetMaxRange(), spot, true, IsArty(def), IsBig(def));
+	if (IsBig(def) && IsInEnemyArty(gather, spot)) {  // turret.big_arty_range: the frame would stand in its reach
+		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), enemy artillery reaches it", def->GetDef()->GetName(),
+				spot.x, spot.z);
+		return false;
+	}
 	gather.isAlly = task->IsAlly();
 	GatherShort(gather, task->GetShortChoke());  // the choke's shortfall now
 	const CTurretValue::SParams params = MakeParams(def);
 	CTurretValue::SCandidate c = {{spot.x, circuit->GetTerrainManager()->GetHeightAt(spot.x, spot.z), spot.z}, 0.f, 0.f};
 	c.bonus = GetForemostBonus(gather, spot);  // still past every turret that stands, its own left out
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
-	const float base = CTurretValue::Evaluate(c, MakeTargets(def, gather), params, 0.f, spotScorer->MakeClearFn(def)).base;
+	const float base = CTurretValue::WorthOf(CTurretValue::Evaluate(c, MakeTargets(def, gather), params, 0.f,
+			spotScorer->MakeClearFn(def)), params);  // turret.arty: E alone
 	if (base < KEEP_SHARE * params.minBase) {  // not at the order's line: a spot just over it doesn't flip
 		circuit->DLOG("TURRET dropped on arrival: %s at (%.0f, %.0f), now at %.2f x cost", def->GetDef()->GetName(),
 				spot.x, spot.z, base / std::max(def->GetCostM(), 1.f));
@@ -676,7 +697,7 @@ const std::map<int, CTurretPicker::SChokeWorth>& CTurretPicker::GetChokeWorths()
  * halved here for each tower (ours and allies', queued too) already covering them, skipTower's left out
  */
 CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radius, float maxRange,
-		const AIFloat3& skipTower, bool isTraffic) const
+		const AIFloat3& skipTower, bool isTraffic, bool isArty, bool isBig) const
 {
 	SGather g;
 	g.centre = centre;
@@ -773,6 +794,25 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 	}
 	const std::vector<CTurretValue::STarget> enemies = GetEnemyTargets(centre, reach);
 	g.raws.insert(g.raws.end(), enemies.begin(), enemies.end());
+	if (isArty) {
+		g.artyEnemies = GetEnemyTargets(centre, reach, true);  // turret.arty: ghosts too, at cost
+	}
+	// turret.big_arty_range: known enemy artillery that reaches about the search, seen in the last 60 s
+	if (isBig && (config.bigArtyRange > 0.f)) {
+		for (const auto& kv : circuit->GetEnemyInfos()) {
+			const CEnemyInfo* e = kv.second;
+			const CCircuitDef* edef = e->GetCircuitDef();
+			if ((edef == nullptr) || !edef->IsMobile() || edef->IsAbleToFly() || e->GetData()->IsFake()
+				|| (edef->GetMaxRange() < config.bigArtyRange) || !e->IsRecentlySeen(frame, FRAMES_PER_SEC * 60))
+			{
+				continue;
+			}
+			const float artyReach = edef->GetMaxRange() + 100.f;
+			if (e->GetPos().SqDistance2D(centre) <= SQUARE(radius + artyReach)) {
+				g.enemyArty.push_back({e->GetPos(), SQUARE(artyReach)});
+			}
+		}
+	}
 
 	// C: each live choke of our current line or the enemy line in range, at its worth (GetChokeWorths). The cap holds
 	// the base and the shield each: a choke maxed out by choke_enemy still ranks by what it shields
@@ -801,11 +841,13 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 	spotScorer->HalveCovered(traffic, towers);
 	keepBest(traffic, MAX_TRAFFIC);
 	spotScorer->HalveCovered(g.raws, towers);
+	spotScorer->HalveCovered(g.artyEnemies, towers);
 	g.raws.insert(g.raws.end(), traffic.begin(), traffic.end());
 	return g;
 }
 
-std::vector<CTurretValue::STarget> CTurretPicker::GetEnemyTargets(const AIFloat3& centre, float reach) const
+std::vector<CTurretValue::STarget> CTurretPicker::GetEnemyTargets(const AIFloat3& centre, float reach,
+		bool isArty) const
 {
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CMetalManager* metalMgr = circuit->GetMetalManager();
@@ -813,11 +855,11 @@ std::vector<CTurretValue::STarget> CTurretPicker::GetEnemyTargets(const AIFloat3
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* e = kv.second;
 		const AIFloat3& pos = e->GetPos();
-		if (!IsEnemyBuilding(e, true) || (pos.SqDistance2D(centre) > SQUARE(reach))) {
+		if (!IsEnemyBuilding(e, !isArty) || (pos.SqDistance2D(centre) > SQUARE(reach))) {
 			continue;
 		}
 		float amount = e->GetCost();
-		if (e->GetCircuitDef()->IsMex()) {
+		if (!isArty && e->GetCircuitDef()->IsMex()) {
 			const int spot = metalMgr->FindNearestSpot(pos);
 			if (spot >= 0) {
 				amount = metalMgr->GetSpots()[spot].income * config.horizon;
@@ -871,7 +913,21 @@ std::vector<CTurretValue::STarget> CTurretPicker::MakeTargets(CCircuitDef* def, 
 	const float sqReach = SQUARE(gather.radius + range);
 	const float sqProtectReach = SQUARE(gather.radius + range * config.protectRange);
 	std::vector<CTurretValue::STarget> targets;
+	// turret.arty: E from every known enemy building (ghosts too), at cost, in place of the others'
+	const bool isArty = IsArty(def);
+	std::vector<const CTurretValue::STarget*> raws;
 	for (const CTurretValue::STarget& r : gather.raws) {
+		if (!isArty || (r.kind != CTurretValue::Kind::ENEMY)) {
+			raws.push_back(&r);
+		}
+	}
+	if (isArty) {
+		for (const CTurretValue::STarget& r : gather.artyEnemies) {
+			raws.push_back(&r);
+		}
+	}
+	for (const CTurretValue::STarget* pr : raws) {
+		const CTurretValue::STarget& r = *pr;
 		const float sqDist = SQUARE(r.pos.x - gather.centre.x) + SQUARE(r.pos.z - gather.centre.z);
 		if ((sqDist > (CTurretValue::IsProtected(r.kind) ? sqProtectReach : sqReach))
 			|| !CSpotScorer::IsHit(def, r.pos))
@@ -975,13 +1031,20 @@ CTurretPicker::Reject CTurretPicker::FinishCandidate(CCircuitDef* def, CCircuitU
 	if (FindSame(gather.sames, def, site) != nullptr) {  // turret.same_radius
 		return Reject::SAME;
 	}
-	if (!circuit->GetEconomyManager()->IsGridReachable(def, site)) {  // a grid consumer (Lucifer, Desolator)
+	// A grid consumer (Lucifer, Desolator, Cerberus); a big turret by turret.big_grid_pylons and big_grid_margin
+	const bool isBig = IsBig(def);
+	if (!(isBig ? circuit->GetEconomyManager()->IsGridReachable(def, site, config.bigGridPylons, config.bigGridMargin)
+		: circuit->GetEconomyManager()->IsGridReachable(def, site)))
+	{
 		return Reject::GRID;
 	}
-	// turret.heavy_cover: none while allied cover is off (quota.attack_ally_cover 0), as there is none to read
-	if ((config.heavyCover > 0.f) && IsHeavy(def) && circuit->GetMilitaryManager()->GetAllyCover()->IsOn()
-		&& (GetCoverAt(site) < config.heavyCover))
-	{
+	if (isBig && IsInEnemyArty(gather, site)) {  // turret.big_arty_range
+		return Reject::ARTY;
+	}
+	// turret.heavy_cover, turret.arty_cover: none while allied cover is off (quota.attack_ally_cover 0), as there is
+	// none to read
+	const float needCover = IsHeavy(def) ? config.heavyCover : IsArty(def) ? config.artyCover : 0.f;
+	if ((needCover > 0.f) && circuit->GetMilitaryManager()->GetAllyCover()->IsOn() && (GetCoverAt(site) < needCover)) {
 		return Reject::COVER;
 	}
 	if (!circuit->GetBuilderManager()->IsTurretJobSafe(builder, site)) {
@@ -1023,7 +1086,11 @@ CTurretPicker::SDefResult CTurretPicker::SearchDef(CCircuitDef* def, CCircuitUni
 		return res;
 	}
 	const CSpotScorer* spotScorer = circuit->GetMilitaryManager()->GetSpotScorer();
-	res.search = CTurretValue::Search(candidates, MakeTargets(def, gather), MakeParams(def), spotScorer->MakeClearFn(def),
+	const std::vector<CTurretValue::STarget> targets = MakeTargets(def, gather);
+	res.targetCount = static_cast<int>(std::count_if(targets.begin(), targets.end(), [](const CTurretValue::STarget& t) {
+		return t.kind == CTurretValue::Kind::ENEMY;
+	}));
+	res.search = CTurretValue::Search(candidates, targets, MakeParams(def), spotScorer->MakeClearFn(def),
 			[&](float x, float z, CTurretValue::SCandidate& out) {
 				return (MakeCandidate(builder, gather, x, z, out) == Reject::NONE)
 						&& (FinishCandidate(def, builder, gather, out) == Reject::NONE);
@@ -1046,8 +1113,12 @@ CTurretValue::SParams CTurretPicker::MakeParams(CCircuitDef* def) const
 	p.view = config.view;
 	p.chokeDepth = config.chokeDepth;
 	p.protect = config.protectRange;
-	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue : config.minValue)
-			* def->GetCostM();  // turret.heavy_min_value
+	// turret.heavy_min_value; turret.arty_min_value, held to E alone; the rear ranks higher
+	const bool isArty = IsArty(def);
+	p.isBackLean = isArty;
+	p.minBase = ((IsHeavy(def) && (config.heavyMinValue >= 0.f)) ? config.heavyMinValue
+			: (isArty && (config.artyMinValue >= 0.f)) ? config.artyMinValue : config.minValue) * def->GetCostM();
+	p.isEnemyWorth = isArty;
 	p.refineStep = CELL * 0.25f;
 	return p;
 }
@@ -1079,6 +1150,76 @@ bool CTurretPicker::IsHeavy(const CCircuitDef* def) const
 {
 	// By id: an ally unit's def is its ally team authority's object, not ours (CAllyTeam::UpdateFriendlyUnits)
 	return (def != nullptr) && std::any_of(config.heavy.begin(), config.heavy.end(), [def](const CCircuitDef* d) {
+		return d->GetId() == def->GetId();
+	});
+}
+
+bool CTurretPicker::IsInEnemyArty(const SGather& gather, const AIFloat3& pos) const
+{
+	return std::any_of(gather.enemyArty.begin(), gather.enemyArty.end(), [&pos](const auto& a) {
+		return a.first.SqDistance2D(pos) <= a.second;
+	});
+}
+
+bool CTurretPicker::CanArtyBeWorth(const AIFloat3& centre, const std::vector<CCircuitDef*>& defs, float& outRatio) const
+{
+	outRatio = 0.f;
+	float reach = 0.f;
+	float need = std::numeric_limits<float>::max();
+	for (CCircuitDef* def : defs) {
+		reach = std::max(reach, def->GetMaxRange());
+		need = std::min(need, MakeParams(def).minBase);
+	}
+	if (defs.empty() || (need <= 0.f)) {
+		outRatio = 1.f;
+		return !defs.empty();
+	}
+	// Candidates lie within turret.radius of centre; a cell more for the corner pass and the site search
+	reach += config.radius + CELL;
+	const std::vector<CTurretValue::STarget> targets = GetEnemyTargets(centre, reach, true);
+	float metal = 0.f;
+	for (const CTurretValue::STarget& t : targets) {
+		metal += t.metal * config.enemy;  // as MakeTargets weighs E
+	}
+	outRatio = metal / need;
+	if (metal < need) {
+		return false;
+	}
+	// The same per cell of the search's grid (MakeGrid): what a spot in it could have in range, from its centre with the
+	// range a cell longer, as a spot is well within a cell of it
+	const float sqRange = SQUARE(reach - config.radius);
+	const float sqRadius = SQUARE(config.radius + CELL);
+	float best = 0.f;
+	const int x0 = (int)std::floor((centre.x - config.radius) / CELL);
+	const int x1 = (int)std::floor((centre.x + config.radius) / CELL);
+	const int z0 = (int)std::floor((centre.z - config.radius) / CELL);
+	const int z1 = (int)std::floor((centre.z + config.radius) / CELL);
+	for (int gz = z0; gz <= z1; ++gz) {
+		for (int gx = x0; gx <= x1; ++gx) {
+			const float x = (gx + 0.5f) * CELL;
+			const float z = (gz + 0.5f) * CELL;
+			if (SQUARE(x - centre.x) + SQUARE(z - centre.z) > sqRadius) {
+				continue;
+			}
+			float inRange = 0.f;
+			for (const CTurretValue::STarget& t : targets) {
+				if (SQUARE(x - t.pos.x) + SQUARE(z - t.pos.z) <= sqRange) {
+					inRange += t.metal * config.enemy;
+				}
+			}
+			if (inRange >= need) {
+				return true;
+			}
+			best = std::max(best, inRange);
+		}
+	}
+	outRatio = best / need;
+	return false;
+}
+
+bool CTurretPicker::IsArty(const CCircuitDef* def) const
+{
+	return (def != nullptr) && std::any_of(config.arty.begin(), config.arty.end(), [def](const CCircuitDef* d) {
 		return d->GetId() == def->GetId();
 	});
 }
