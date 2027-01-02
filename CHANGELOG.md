@@ -23,9 +23,9 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
 - **Missile silo picker (behaviour.json `turret.silo`, new; off).** Silos are placed by the Cerberus's sweep
   (`silo_*` keys as its `arty_*`, same values), with their own claim: one at a time for the ally team. E counts only
   known enemy buildings that cost more than `silo_target_cost` (600) or have less health than `silo_target_health`
-  (400), and must reach `silo_min_value` (1.0) x its cost; a spot with F over `silo_max_front` (0.3) is refused, so it
+  (400), and must reach `silo_min_value` (2.5) x its cost; a spot with F over `silo_max_front` (0.3) is refused, so it
   stands behind the turrets; no grid is needed. It is scored with its missiles' range, `silo_range` (3500), in any
-  line, and each silo in range of a target halves it for the next. The list ships empty, as the AI doesn't build or
+  line, and a target in range of a finished silo counts nothing for the next. The list ships empty, as the AI doesn't build or
   launch missiles yet: `["staticmissilesilo"]` turns it on. A silo is charged to the turret account (`silo`), and no
   longer reads as a factory to the economy's choke worth, the allied bases and the zones kept clear around factories.
 

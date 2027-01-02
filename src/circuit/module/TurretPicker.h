@@ -152,13 +152,13 @@ public:
 		};
 		SSweepKind arty = {{}, 1.34f};  // grid-powered artillery (Cerberus)
 		// Missile Silo: unarmed and off the grid, so its range is its missiles', in any line, and no grid rule holds it
-		SSweepKind silo = {{}, 1.f};
+		SSweepKind silo = {{}, 2.5f};
 		float siloRange = 3500.f;  // elmos: Eos, Inferno and Shockley (Quake and Zeno reach 6000)
 		float siloMaxFront = 0.3f;  // no spot with F over this share of the highest about it; >= 1: no limit
 		float siloTargetCost = 600.f;  // its E counts only enemy buildings that cost more than this,
 		float siloTargetHealth = 400.f;  // or with less health than this
-		// Heavy and arty turrets (turret.heavy, turret.arty; not a silo): the grid within this many pylons of the spot (the
-		// economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
+		// Heavy and arty turrets (turret.heavy, turret.arty; not a silo): the grid within this many pylons of the spot
+		// (the economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
 		int bigGridPylons = -1;
 		float bigGridMargin = -1.f;  // < 0: economy grid_link margin
 		// No big turret spot within a known enemy mobile's range + 100 elmos, one seen in the last 60 s with at
@@ -263,7 +263,7 @@ public:
 	// E before its weight: known enemy buildings within reach of centre seen in the last 3 minutes, at cost, an enemy mex
 	// at its income x turret.horizon. Shared with CSpotScorer::FindSpot
 	// KNOWN (turret.arty): every known one, ghosts out of radar and LOS too, each at its cost; SILO (turret.silo): of
-	// those, the ones over silo_target_cost or under silo_target_health
+	// those, the ones over silo_target_cost or under silo_target_health that no finished silo of our ally team reaches
 	enum class EnemySet: char {FRESH, KNOWN, SILO};
 	std::vector<CTurretValue::STarget> GetEnemyTargets(const springai::AIFloat3& centre, float reach,
 			EnemySet set = EnemySet::FRESH) const;
@@ -313,8 +313,8 @@ public:
 	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
 	bool IsArty(const CCircuitDef* def) const;  // one of turret.arty
 	bool IsSilo(const CCircuitDef* def) const;  // one of turret.silo
-	// turret.arty, turret.silo, before a search about centre (within turret.radius): the known enemy buildings within reach of any
-	// candidate, at their full weight (no halving, no line of fire), reach the least minBase of defs. False: no spot
+	// turret.arty, turret.silo, before a search about centre (within turret.radius): the known enemy buildings within
+	// reach of any candidate, at their full weight (no halving, no line of fire), reach the least minBase of defs. False: no spot
 	// can be worth it, so the search is skipped. outRatio: that metal over the least minBase
 	bool CanSweepBeWorth(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs, float& outRatio) const;
 	bool IsBig(const CCircuitDef* def) const { return IsHeavy(def) || IsArty(def) || IsSilo(def); }
@@ -343,7 +343,7 @@ private:
 		// metal), halved per covering tower
 		std::vector<CTurretValue::STarget> raws;
 		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (EnemySet::KNOWN), halved as raws
-		// turret.silo's (EnemySet::SILO), halved as raws and for each silo of our ally team that reaches them
+		// turret.silo's (EnemySet::SILO), halved as raws
 		std::vector<CTurretValue::STarget> siloEnemies;
 		// turret.big_arty_range: known enemy artillery, its position and squared reach (range + 100)
 		std::vector<std::pair<springai::AIFloat3, float>> enemyArty;

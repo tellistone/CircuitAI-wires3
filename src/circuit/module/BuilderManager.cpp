@@ -4503,11 +4503,11 @@ void CBuilderManager::HelpBigTurret(IBuilderTask* task, int helpers, const char*
 			continue;
 		}
 		const float sq = unit->GetPos(frame).SqDistance2D(tpos);
-		// The walk's own rule (CBDefenceTask::IsReachable), or its first update drops the whole job: with the flee on,
-		// reach and its flee zones; otherwise reach with no threat on the way
+		// The walk's own rule (CBDefenceTask::IsReachable), or its first update drops the whole job: an armed turret with
+		// the flee on, reach and its flee zones; otherwise (a silo too) reach with no threat at the spot
 		const float buildDist = cdef->GetBuildDistance();
 		if ((sq > SQUARE(cfg.heavyHelperReach)) || !task->CanAssignTo(unit)
-			|| (IsFleeOn(unit) ? !terrainMgr->CanReachAt(unit, tpos, buildDist) || !IsCommJobSafe(GetCommState(unit), tpos, task)
+			|| ((task->IsFightBack() && IsFleeOn(unit)) ? !terrainMgr->CanReachAt(unit, tpos, buildDist) || !IsCommJobSafe(GetCommState(unit), tpos, task)
 				: !terrainMgr->CanReachAtSafe(unit, tpos, buildDist)))
 		{
 			continue;

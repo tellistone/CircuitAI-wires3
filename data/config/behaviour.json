@@ -724,14 +724,14 @@
 	"arty_min_value": 1.34,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
 	"arty_helpers": 2,  // as heavy_helpers
 	"arty_cover": 40,  // as heavy_cover
-	// Missile silo (the sweep of "arty", with its own claim: one silo at a time for our ally team): every choke of our current line is searched every silo_interval s, and the best spot among them gets one. Unarmed, so a spot is scored with the missiles' range, silo_range, in any line. E alone must reach silo_min_value x its cost, counting only the known enemy buildings (ghosts too) that cost more than silo_target_cost or have less health than silo_target_health, each at its cost, halved for each of our towers already hitting it and each silo of our ally team in range of it. F's lean is inverted and F is held to silo_max_front, so it stands behind the turrets; no grid rule. Missing or [] = off
+	// Missile silo (the sweep of "arty", with its own claim: one silo at a time for our ally team): every choke of our current line is searched every silo_interval s, and the best spot among them gets one. Unarmed, so a spot is scored with the missiles' range, silo_range, in any line. E alone must reach silo_min_value x its cost, counting only the known enemy buildings (ghosts too) that cost more than silo_target_cost or have less health than silo_target_health, each at its cost, halved for each of our towers already hitting it; one in range of a finished silo of our ally team counts nothing. F's lean is inverted and F is held to silo_max_front, so it stands behind the turrets; no grid rule. Missing or [] = off
 	"silo": [],  // off until the AI builds and launches missiles; on: ["staticmissilesilo"]
 	"silo_range": 3500,  // elmos: Eos, Inferno and Shockley (Quake and Zeno reach 6000)
 	"silo_since": 600,  // this and the next six: as arty_
 	"silo_budget": 0.25,
 	"silo_interval": 20,
 	"silo_energy": 50,
-	"silo_min_value": 1.0,
+	"silo_min_value": 2.5,
 	"silo_helpers": 2,
 	"silo_cover": 40,
 	"silo_max_front": 0.3,  // no spot whose enemy building influence is over this share of the highest about the choke (the search only, not on arrival); 1 = no limit

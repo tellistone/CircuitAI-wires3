@@ -452,7 +452,8 @@ private:
 	// account; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
 	// turret.arty or turret.silo (kind; its keys: silo_ for arty_), from UpdateTurrets: every arty_interval s from
-	// arty_since on, with arty_energy of average energy income, while no job of the kind of the ally team is queued or being built (a claim, a live frame), a sweep
+	// arty_since on, with arty_energy of average energy income, while no job of the kind of the ally team is queued or
+	// being built (a claim, a live frame), a sweep
 	// searches every choke of our current line about its gap, one a tick (dry runs), for its nearest free mobile ground
 	// constructor that reaches it; the spot whose E alone reaches arty_min_value x the cost, of the most preferred def
 	// and then the best value, gets the job at HIGH the tick after. Only then is the account asked: each def needs

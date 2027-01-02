@@ -137,8 +137,8 @@ public:
 			escClaims[kind] = {};
 		}
 	}
-	// turret.heavy, turret.arty, turret.silo (CBuilderManager::HoldBigTurret): an AI holds a job of the kind, placed or not, so the
-	// ally team waits until it is done or dropped and the claim runs out (aiId -1: anyone's claim, the asker's own
+	// turret.heavy, turret.arty, turret.silo (CBuilderManager::HoldBigTurret): an AI holds a job of the kind, placed or
+	// not, so the ally team waits until it is done or dropped and the claim runs out (aiId -1: anyone's claim, the asker's own
 	// included). Its owner refreshes the claim
 	enum class BigKind: int {HEAVY = 0, ARTY, SILO, _SIZE_};
 	bool IsBigClaimed(BigKind kind, int frame, int aiId) const {

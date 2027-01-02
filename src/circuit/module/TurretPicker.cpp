@@ -862,22 +862,6 @@ CTurretPicker::SGather CTurretPicker::Gather(const AIFloat3& centre, float radiu
 	spotScorer->HalveCovered(g.raws, towers);
 	spotScorer->HalveCovered(g.artyEnemies, towers);
 	spotScorer->HalveCovered(g.siloEnemies, towers);
-	if (!g.siloEnemies.empty()) {  // a silo is no tower (unarmed), so each that reaches a target halves it here
-		for (const auto& kv : circuit->GetFriendlyUnits()) {
-			if (!IsSilo(kv.second->GetCircuitDef())) {
-				continue;
-			}
-			const AIFloat3& pos = kv.second->GetPos(frame);
-			if (utils::is_valid(skipTower) && (pos.SqDistance2D(skipTower) < SQUARE(SQUARE_SIZE * 2))) {
-				continue;
-			}
-			for (CTurretValue::STarget& t : g.siloEnemies) {
-				if (pos.SqDistance2D(AIFloat3(t.pos.x, 0.f, t.pos.z)) <= SQUARE(config.siloRange)) {
-					t.metal *= 0.5f;
-				}
-			}
-		}
-	}
 	g.raws.insert(g.raws.end(), traffic.begin(), traffic.end());
 	return g;
 }
@@ -888,6 +872,18 @@ std::vector<CTurretValue::STarget> CTurretPicker::GetEnemyTargets(const AIFloat3
 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
 	CMetalManager* metalMgr = circuit->GetMetalManager();
 	std::vector<CTurretValue::STarget> targets;
+	// turret.silo: a target in range of a finished silo of our ally team is that one's, and counts nothing for the next.
+	// Not of one being built: an abandoned frame (ZK frames don't decay) would take its targets for good
+	std::vector<AIFloat3> silos;
+	if (set == EnemySet::SILO) {
+		const int frame = circuit->GetLastFrame();
+		circuit->UpdateFriendlyUnits();
+		for (const auto& kv : circuit->GetFriendlyUnits()) {
+			if (IsSilo(kv.second->GetCircuitDef()) && !kv.second->GetUnit()->IsBeingBuilt()) {
+				silos.push_back(kv.second->GetPos(frame));
+			}
+		}
+	}
 	for (const auto& kv : circuit->GetEnemyInfos()) {
 		const CEnemyInfo* e = kv.second;
 		const AIFloat3& pos = e->GetPos();
@@ -898,6 +894,11 @@ std::vector<CTurretValue::STarget> CTurretPicker::GetEnemyTargets(const AIFloat3
 		if ((set == EnemySet::SILO) && (e->GetCost() <= config.siloTargetCost)
 			&& (e->GetCircuitDef()->GetHealth() >= config.siloTargetHealth))
 		{
+			continue;
+		}
+		if (std::any_of(silos.begin(), silos.end(), [&](const AIFloat3& s) {
+			return s.SqDistance2D(pos) <= SQUARE(config.siloRange);
+		})) {
 			continue;
 		}
 		float amount = e->GetCost();
