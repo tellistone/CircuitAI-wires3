@@ -501,6 +501,7 @@ private:
 		std::vector<int> chokeIds;
 		size_t next = 0;
 		int searched = 0;
+		int skipped = 0;  // no known enemy buildings within reach enough for a search (CTurretPicker::CanArtyBeWorth)
 		int bestChoke = -1;
 		springai::AIFloat3 bestCentre = -RgtVector;
 		size_t bestRank = 0;  // its def's place in turret.arty

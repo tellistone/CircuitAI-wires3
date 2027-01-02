@@ -245,7 +245,7 @@ public:
 	bool IsCreepThreatened(CCircuitUnit* builder, const springai::AIFloat3& pos) const;
 	// A known enemy building: not a fake, a Claw mine or a missile. isFresh: and in radar or sight in the last 3
 	// minutes, so the ghost of one that died out of sight drops out
-	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh) const;  // isFresh: seen in the last 3 minutes
+	bool IsEnemyBuilding(const CEnemyInfo* enemy, bool isFresh) const;
 
 	// Our ally team's share of the map's metal spots, finished mexes only
 	float GetMexShare() const;
@@ -302,6 +302,10 @@ public:
 	}
 	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
 	bool IsArty(const CCircuitDef* def) const;  // one of turret.arty
+	// turret.arty, before a search about centre (within turret.radius): the known enemy buildings within reach of any
+	// candidate, at their full weight (no halving, no line of fire), reach the least minBase of defs. False: no spot
+	// can be worth it, so the search is skipped. outRatio: that metal over the least minBase
+	bool CanArtyBeWorth(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs, float& outRatio) const;
 	bool IsBig(const CCircuitDef* def) const { return IsHeavy(def) || IsArty(def); }
 
 private:
@@ -346,7 +350,8 @@ private:
 	void ReadConfig();
 	std::vector<CCircuitDef*> GetDefs(const STurretOrder& order, const springai::AIFloat3& centre) const;
 	SGather Gather(const springai::AIFloat3& centre, float radius, float maxRange,
-			const springai::AIFloat3& skipTower, bool isTraffic = true) const;
+			const springai::AIFloat3& skipTower, bool isTraffic = true, bool isArty = false, bool isBig = false) const;
+	// isArty: gather turret.arty's E (artyEnemies); isBig: known enemy artillery (enemyArty). Off, they stay empty
 	std::vector<CTurretValue::STarget> MakeTargets(CCircuitDef* def, const SGather& gather) const;
 	SGrid MakeGrid(CCircuitUnit* builder, const SGather& gather) const;
 	// The cheap hard rules at (x, z): NONE and out filled, or the first rule it fails

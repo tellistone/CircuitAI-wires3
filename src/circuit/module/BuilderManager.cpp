@@ -4275,12 +4275,30 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 	}
 	const CRegionGraph& graph = chokeMap->GetGraph();
 	if (artySweep.next < artySweep.chokeIds.size()) {
-		const int chokeId = artySweep.chokeIds[artySweep.next++];
-		const int c = graph.FindChoke(chokeId);
-		if (c < 0) {
-			return;
+		// The next choke worth a search; those where even every known enemy building within reach, at full weight,
+		// falls short of the bar are skipped in the same tick (no search)
+		int chokeId = -1;
+		AIFloat3 centre;
+		while (artySweep.next < artySweep.chokeIds.size()) {
+			const int id = artySweep.chokeIds[artySweep.next++];
+			const int c = graph.FindChoke(id);
+			if (c < 0) {
+				continue;
+			}
+			const AIFloat3 pos = chokeMap->GetCellPos(graph.GetChokes()[c].centre);
+			float ratio;
+			if (!picker->CanArtyBeWorth(pos, available, ratio)) {
+				++artySweep.skipped;
+				circuit->DLOG("TURRET arty: choke %i skipped, known enemy buildings within reach %.2f x the bar", id, ratio);
+				continue;
+			}
+			chokeId = id;
+			centre = pos;
+			break;
 		}
-		const AIFloat3 centre = chokeMap->GetCellPos(graph.GetChokes()[c].centre);
+		if (chokeId < 0) {
+			return;  // the sweep is done: the tick after orders its best
+		}
 		CCircuitUnit* builder = FindBigBuilder(centre, available);
 		if (builder == nullptr) {
 			return;
@@ -4293,21 +4311,24 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 		order.caller = "arty";
 		order.isListOrder = true;
 		order.isDryRun = true;
+		const bool isLog = circuit->IsDebugLog();
+		const auto t0 = isLog ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 		picker->Order(order);
 		++artySweep.searched;
 		const CTurretPicker::SLast& last = picker->GetLast();
-		if (circuit->IsDebugLog()) {  // the dry run's outcome (Order logs none for it)
+		if (isLog) {  // the dry run's outcome (Order logs none for it)
+			const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 			auto count = [&last](CTurretPicker::Reject r) {
 				return last.grid.counts[static_cast<int>(r)] + last.res.counts[static_cast<int>(r)];
 			};
 			const float cost = (last.res.def != nullptr) ? std::max(last.res.def->GetCostM(), 1.f) : 1.f;
-			circuit->DLOG("TURRET arty: choke %i %s, best E %.2f x cost (in range: %.2f; %i enemy targets, front norm %.1f) (%i passed, %i short of allied cover, %i out of grid reach, %i threatened, %i outside our influence, %i in enemy artillery range)",
+			circuit->DLOG("TURRET arty: choke %i %s, best E %.2f x cost (in range: %.2f; %i enemy targets, front norm %.1f) (%i passed, %i short of allied cover, %i out of grid reach, %i threatened, %i outside our influence, %i in enemy artillery range), %.2f ms",
 					chokeId, last.isFound ? "found" : "none", last.res.search.bestBase / cost,
 					last.res.search.boundEnemy / cost, last.res.targetCount,
 					last.res.search.frontNorm, (int)last.grid.passed.size(),
 					count(CTurretPicker::Reject::COVER), count(CTurretPicker::Reject::GRID),
 					count(CTurretPicker::Reject::THREAT), count(CTurretPicker::Reject::INFLUENCE),
-					count(CTurretPicker::Reject::ARTY));
+					count(CTurretPicker::Reject::ARTY), ms);
 		}
 		if (!last.isFound) {
 			return;
@@ -4331,8 +4352,8 @@ void CBuilderManager::UpdateArtyTurret(bool& isOrdered)
 	const SArtySweep sweep = artySweep;
 	artySweep = SArtySweep();
 	if (sweep.bestChoke < 0) {
-		circuit->DLOG("TURRET arty: nothing on our line (%i of %i chokes searched)", sweep.searched,
-				(int)sweep.chokeIds.size());
+		circuit->DLOG("TURRET arty: nothing on our line (%i of %i chokes searched, %i skipped)", sweep.searched,
+				(int)sweep.chokeIds.size(), sweep.skipped);
 		return;
 	}
 	if (HoldBigTurret(CAllyTeam::BigKind::ARTY)) {
