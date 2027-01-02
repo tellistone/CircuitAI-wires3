@@ -47,7 +47,7 @@ struct STurretOrder {
 	// true: defs are tried in the given order and the first with a spot worth its cost wins (turret.heavy, in order of
 	// preference); false: the heaviest tier first, and in it the best value per metal
 	bool isListOrder = false;
-	// true: searched and left in GetLast() (isFound, the best spot and its value), nothing queued (turret.arty compares
+	// true: searched and left in GetLast() (isFound, the best spot and its value), nothing queued (a sweep compares
 	// the chokes of our line before it orders at the best)
 	bool isDryRun = false;
 	bool isCrowdCheck = true;  // false: never refused for turret.crowd_count (a person's test order, the creep's steps)
@@ -137,23 +137,32 @@ public:
 		// Constructors kept on a heavy job besides its own builder (the nearest free mobile ground ones within
 		// heavy_helper_reach elmos, topped up every heavy_interval s until it is finished); 0 = none
 		int heavyHelpers = 0;
-		float heavyHelperReach = 2000.f;  // turret.arty's helpers too
-		// turret.arty (CBuilderManager::UpdateArtyTurret): grid-powered artillery (Cerberus) about the chokes of our
-		// current line, each searched, the best spot winning. A spot is worth it by E alone. An empty list: off
-		std::vector<CCircuitDef*> arty;
-		float artySince = 600.f;  // seconds of game time before the first
-		float artyBudget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
-		float artyInterval = 20.f;  // seconds between searches
-		float artyEnergy = 0.f;  // energy/s of average income needed first; 0 = none
-		float artyMinValue = 1.34f;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
-		float artyCover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
-		int artyHelpers = 0;  // as heavy_helpers
-		// Heavy and arty turrets (turret.heavy, turret.arty): the grid within this many pylons of the spot (the
-		// economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
+		float heavyHelperReach = 2000.f;  // turret.arty's and turret.silo's helpers too
+		// turret.arty, turret.silo (CBuilderManager::UpdateSweep): long-range statics about the chokes of our current
+		// line, each searched, the best spot winning. A spot is worth it by E alone
+		struct SSweepKind {
+			std::vector<CCircuitDef*> defs;  // an empty list: off
+			float minValue;  // E (known enemy buildings in range) must reach this x its cost; < 0: min_value
+			float since = 600.f;  // seconds of game time before the first
+			float budget = 0.25f;  // x the def's cost the account must hold; the full cost is charged
+			float interval = 20.f;  // seconds between searches
+			float energy = 0.f;  // energy/s of average income needed first; 0 = none
+			float cover = 0.f;  // allied cover its spot needs when searched, as heavy_cover; 0 = none
+			int helpers = 0;  // as heavy_helpers
+		};
+		SSweepKind arty = {{}, 1.34f};  // grid-powered artillery (Cerberus)
+		// Missile Silo: unarmed and off the grid, so its range is its missiles', in any line, and no grid rule holds it
+		SSweepKind silo = {{}, 2.5f};
+		float siloRange = 3500.f;  // elmos: Eos, Inferno and Shockley (Quake and Zeno reach 6000)
+		float siloMaxFront = 0.3f;  // no spot with F over this share of the highest about it; >= 1: no limit
+		float siloTargetCost = 600.f;  // its E counts only enemy buildings that cost more than this,
+		float siloTargetHealth = 400.f;  // or with less health than this
+		// Heavy and arty turrets (turret.heavy, turret.arty; not a silo): the grid within this many pylons of the spot
+		// (the economy's grid_link max_pylons at most; < 0: that), with big_grid_margin x its neededlink of capacity
 		int bigGridPylons = -1;
 		float bigGridMargin = -1.f;  // < 0: economy grid_link margin
 		// No big turret spot within a known enemy mobile's range + 100 elmos, one seen in the last 60 s with at
-		// least this range (artillery: Impaler, Lance, Merlin); 0 = none
+		// least this range (artillery: Impaler, Lance, Merlin), a silo included; 0 = none
 		float bigArtyRange = 0.f;
 		std::vector<CCircuitDef*> light;
 		// A light def that would stand within crowdRadius of crowdCount light turrets of the ally team (finished or
@@ -253,10 +262,11 @@ public:
 	float TrafficMetal(float amount, float range, float weight) const;
 	// E before its weight: known enemy buildings within reach of centre seen in the last 3 minutes, at cost, an enemy mex
 	// at its income x turret.horizon. Shared with CSpotScorer::FindSpot
-	// isArty false: seen in the last 3 minutes, a mex at turret.horizon of its income; true (turret.arty): every known
-	// one, ghosts out of radar and LOS too, each at its cost
+	// KNOWN (turret.arty): every known one, ghosts out of radar and LOS too, each at its cost; SILO (turret.silo): of
+	// those, the ones over silo_target_cost or under silo_target_health that no finished silo of our ally team reaches
+	enum class EnemySet: char {FRESH, KNOWN, SILO};
 	std::vector<CTurretValue::STarget> GetEnemyTargets(const springai::AIFloat3& centre, float reach,
-			bool isArty = false) const;
+			EnemySet set = EnemySet::FRESH) const;
 	// A and C for CSpotScorer::FindSpot, as an order counts them for def at a spot within radius of centre (weighed,
 	// line-tested for what def hits, halved for covering towers), and the known enemy buildings F reads there
 	struct SSpotShare {
@@ -298,15 +308,16 @@ public:
 	const SLast& GetLast() const { return last; }
 	bool IsAnyCaller() const {
 		return config.isAfterFlee || config.isNearEnemy || config.isShortChoke || config.isEnemyLine || config.isArtillery
-			|| !config.heavy.empty() || !config.arty.empty();
+			|| !config.heavy.empty() || !config.arty.defs.empty() || !config.silo.defs.empty();
 	}
 	bool IsHeavy(const CCircuitDef* def) const;  // one of turret.heavy
 	bool IsArty(const CCircuitDef* def) const;  // one of turret.arty
-	// turret.arty, before a search about centre (within turret.radius): the known enemy buildings within reach of any
-	// candidate, at their full weight (no halving, no line of fire), reach the least minBase of defs. False: no spot
+	bool IsSilo(const CCircuitDef* def) const;  // one of turret.silo
+	// turret.arty, turret.silo, before a search about centre (within turret.radius): the known enemy buildings within
+	// reach of any candidate, at their full weight (no halving, no line of fire), reach the least minBase of defs. False: no spot
 	// can be worth it, so the search is skipped. outRatio: that metal over the least minBase
-	bool CanArtyBeWorth(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs, float& outRatio) const;
-	bool IsBig(const CCircuitDef* def) const { return IsHeavy(def) || IsArty(def); }
+	bool CanSweepBeWorth(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs, float& outRatio) const;
+	bool IsBig(const CCircuitDef* def) const { return IsHeavy(def) || IsArty(def) || IsSilo(def); }
 
 private:
 	// Light turrets within turret.crowd_radius of pos (ForEachTurretNear)
@@ -331,7 +342,9 @@ private:
 		// Within radius + the longest range, before they are weighed for a def (metal: traffic in metal/s, the rest in
 		// metal), halved per covering tower
 		std::vector<CTurretValue::STarget> raws;
-		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (every known one, at cost), halved as raws
+		std::vector<CTurretValue::STarget> artyEnemies;  // turret.arty's E (EnemySet::KNOWN), halved as raws
+		// turret.silo's (EnemySet::SILO), halved as raws
+		std::vector<CTurretValue::STarget> siloEnemies;
 		// turret.big_arty_range: known enemy artillery, its position and squared reach (range + 100)
 		std::vector<std::pair<springai::AIFloat3, float>> enemyArty;
 		std::vector<springai::AIFloat3> ourBuildings;  // within radius + defence.infl_rad
@@ -349,9 +362,14 @@ private:
 
 	void ReadConfig();
 	std::vector<CCircuitDef*> GetDefs(const STurretOrder& order, const springai::AIFloat3& centre) const;
-	SGather Gather(const springai::AIFloat3& centre, float radius, float maxRange,
-			const springai::AIFloat3& skipTower, bool isTraffic = true, bool isArty = false, bool isBig = false) const;
-	// isArty: gather turret.arty's E (artyEnemies); isBig: known enemy artillery (enemyArty). Off, they stay empty
+	// defs: those searched for, which decide what else is gathered: turret.arty's E (artyEnemies), turret.silo's
+	// (siloEnemies), known enemy artillery for a big one (enemyArty). With none of them, these stay empty
+	SGather Gather(const springai::AIFloat3& centre, float radius, float maxRange, const springai::AIFloat3& skipTower,
+			bool isTraffic, const std::vector<CCircuitDef*>& defs) const;
+	// Its weapon's, a silo's turret.silo_range
+	float GetRange(const CCircuitDef* def) const;
+	// A clear line of fire for def (CSpotScorer::MakeClearFn): any for a silo, whose missiles go up first
+	CTurretValue::ClearFn MakeClearFn(const CCircuitDef* def) const;
 	std::vector<CTurretValue::STarget> MakeTargets(CCircuitDef* def, const SGather& gather) const;
 	SGrid MakeGrid(CCircuitUnit* builder, const SGather& gather) const;
 	// The cheap hard rules at (x, z): NONE and out filled, or the first rule it fails

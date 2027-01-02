@@ -137,10 +137,10 @@ public:
 			escClaims[kind] = {};
 		}
 	}
-	// turret.heavy, turret.arty (CBuilderManager::HoldBigTurret): an AI holds a job of the kind, placed or not, so the
-	// ally team waits until it is done or dropped and the claim runs out (aiId -1: anyone's claim, the asker's own
+	// turret.heavy, turret.arty, turret.silo (CBuilderManager::HoldBigTurret): an AI holds a job of the kind, placed or
+	// not, so the ally team waits until it is done or dropped and the claim runs out (aiId -1: anyone's claim, the asker's own
 	// included). Its owner refreshes the claim
-	enum class BigKind: int {HEAVY = 0, ARTY};
+	enum class BigKind: int {HEAVY = 0, ARTY, SILO, _SIZE_};
 	bool IsBigClaimed(BigKind kind, int frame, int aiId) const {
 		const SEscClaim& c = bigClaims[static_cast<int>(kind)];
 		return (c.aiId >= 0) && (c.aiId != aiId) && (frame < c.untilFrame);
@@ -202,7 +202,7 @@ private:
 		int aiId = -1;
 	};
 	std::array<SEscClaim, ESC_KINDS> escClaims;
-	std::array<SEscClaim, 2> bigClaims;  // turret.heavy, turret.arty (by BigKind)
+	std::array<SEscClaim, static_cast<int>(BigKind::_SIZE_)> bigClaims;  // turret.heavy, turret.arty, turret.silo (by BigKind)
 	bool isTerraSeen = false;
 	std::map<int, SStrategyBoard> strategyBoards;  // by skirmish AI id
 	std::map<int, std::shared_ptr<const CStrategyGrid>> strategyGrids;  // by movement type

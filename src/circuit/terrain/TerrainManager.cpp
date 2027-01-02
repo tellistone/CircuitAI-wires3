@@ -547,7 +547,7 @@ void CTerrainManager::MarkAllyBuildings()
 		if (!building.cdef->IsMex()) {  // mex positions are marked on start and must not change
 			MarkBlocker(building, true);
 		}
-		if (building.cdef->IsBuilder()) {
+		if (building.cdef->IsBuilder() && !building.cdef->IsMissileSilo()) {
 			MarkZoneAlly(building.pos, true);
 		}
 	};
@@ -555,7 +555,7 @@ void CTerrainManager::MarkAllyBuildings()
 		if (!building.cdef->IsMex()) {  // mex positions are marked on start and must not change
 			MarkBlocker(building, false);
 		}
-		if (building.cdef->IsBuilder()) {
+		if (building.cdef->IsBuilder() && !building.cdef->IsMissileSilo()) {
 			MarkZoneAlly(building.pos, false);
 		}
 	};

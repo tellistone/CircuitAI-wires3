@@ -1184,7 +1184,9 @@ std::vector<AIFloat3> CEconomyManager::GetAllyAnchors() const
 	circuit->UpdateFriendlyUnits();
 	for (const auto& kv : circuit->GetFriendlyUnits()) {
 		const CCircuitDef* cdef = kv.second->GetCircuitDef();
-		if ((cdef != nullptr) && !cdef->IsMobile() && cdef->IsBuilder() && (circuit->GetTeamUnit(kv.first) == nullptr)) {
+		if ((cdef != nullptr) && !cdef->IsMobile() && cdef->IsBuilder() && !cdef->IsMissileSilo()
+			&& (circuit->GetTeamUnit(kv.first) == nullptr))
+		{
 			anchors.push_back(kv.second->GetPos(frame));
 		}
 	}

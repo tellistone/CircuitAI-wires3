@@ -712,7 +712,7 @@
 	"heavy_min_value": 1.5,  // min_value for a heavy turret (search and arrival check); < 0 = min_value
 	"heavy_short_value": 1.0,  // S: a heavy turret's spot covering its choke adds min(the turret's threat / the choke's shortfall, 1) x its cost x this: the share of the gap it fills, less the farther it is in range (choke_depth, as C); 0 = none
 	"heavy_helpers": 2,  // constructors sent to help a heavy turret job besides its own builder: the nearest free mobile ground ones within heavy_helper_reach, topped up every heavy_interval s until it is finished; 0 = none
-	"heavy_helper_reach": 2000,  // arty_helpers too
+	"heavy_helper_reach": 2000,  // arty_helpers and silo_helpers too
 	"heavy_cover": 20,  // allied cover a heavy turret's spot needs when searched (allied armed statics, our attack groups and commander, in threat power); 0 = none
 
 	// Artillery that needs a grid link (CBuilderManager::UpdateArtyTurret): every arty_interval s from arty_since on, while no artillery job of our ally team is queued or being built (any AI's claim, or an ally's frame whose progress rose in the last 60 s), every choke of our current line is searched about its gap (radius), one a second, for its nearest free mobile ground constructor that reaches it, and the best spot among them (the most preferred def's, then the best value) gets the job at HIGH; only then is the turret account asked for arty_budget. A spot is worth it when E alone (every known enemy building in range, ghosts out of radar and LOS too, each at its cost, halved for each of our towers already hitting them) reaches arty_min_value x its cost; the hard rules are the picker's, with grid reach and arty_cover allied cover. F's lean is inverted for it (the rear ranks higher). Missing or [] = off
@@ -724,9 +724,22 @@
 	"arty_min_value": 1.34,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
 	"arty_helpers": 2,  // as heavy_helpers
 	"arty_cover": 40,  // as heavy_cover
+	// Missile silo (the sweep of "arty", with its own claim: one silo at a time for our ally team): every choke of our current line is searched every silo_interval s, and the best spot among them gets one. Unarmed, so a spot is scored with the missiles' range, silo_range, in any line. E alone must reach silo_min_value x its cost, counting only the known enemy buildings (ghosts too) that cost more than silo_target_cost or have less health than silo_target_health, each at its cost, halved for each of our towers already hitting it; one in range of a finished silo of our ally team counts nothing. F's lean is inverted and F is held to silo_max_front, so it stands behind the turrets; no grid rule. Missing or [] = off
+	"silo": [],  // off until the AI builds and launches missiles; on: ["staticmissilesilo"]
+	"silo_range": 3500,  // elmos: Eos, Inferno and Shockley (Quake and Zeno reach 6000)
+	"silo_since": 600,  // this and the next six: as arty_
+	"silo_budget": 0.25,
+	"silo_interval": 20,
+	"silo_energy": 50,
+	"silo_min_value": 2.5,
+	"silo_helpers": 2,
+	"silo_cover": 40,
+	"silo_max_front": 0.3,  // no spot whose enemy building influence is over this share of the highest about the choke (the search only, not on arrival); 1 = no limit
+	"silo_target_cost": 600,
+	"silo_target_health": 400,
 	"big_grid_pylons": 1,  // heavy and arty turrets: the grid within this many pylons of the spot (at most economy grid_link max_pylons); < 0 = that
 	"big_grid_margin": 1.5,  // heavy and arty turrets: that grid's capacity at least this x the turret's neededlink (ZK unpowers it while the grid's energy is below neededlink); < 0 = economy grid_link margin
-	"big_arty_range": 850,  // heavy and arty turrets: no spot (searched, or on arrival) within 100 elmos of the range of a known enemy mobile with at least this range, seen in the last 60 s (Impaler, Lance, Merlin, Emissary, Firewalker, Bantha); 0 = none
+	"big_arty_range": 850,  // heavy and arty turrets, and silos: no spot (searched, or on arrival) within 100 elmos of the range of a known enemy mobile with at least this range, seen in the last 60 s (Impaler, Lance, Merlin, Emissary, Firewalker, Bantha); 0 = none
  
 	// The creep: pushers walk our turrets out along our line's chokes, lane by lane, up to just outside the enemy's static range (CCreepPlanner, once a second; doc/chokepoints.md)
 	
