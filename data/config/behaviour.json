@@ -721,7 +721,7 @@
 	"arty_budget": 0.25,  // the turret account must hold this x the def's cost to order; the full cost is charged
 	"arty_interval": 20,  // seconds between searches (each searches every choke of our line)
 	"arty_energy": 50,  // energy/s of this AI's average income needed first; 0 = none
-	"arty_min_value": 1.25,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
+	"arty_min_value": 1.34,  // E alone must reach this x the def's cost (search and arrival check); < 0 = min_value
 	"arty_helpers": 2,  // as heavy_helpers
 	"arty_cover": 40,  // as heavy_cover
 	"big_grid_pylons": 1,  // heavy and arty turrets: the grid within this many pylons of the spot (at most economy grid_link max_pylons); < 0 = that
