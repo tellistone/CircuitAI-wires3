@@ -256,6 +256,8 @@ public:
 	bool IsWaterAVoid() const { return terrainData->waterIsAVoid; }
 	const FloatVec& GetStartHeightMap() const { return terrainData->GetStartHeightMap(); }
 	float GetHeightAt(float x, float z) const;  // the heightmap square under (x, z), clamped to the map
+	// What GetHeightAt reads, by z square x the map's width in squares + x square; swapped by UpdateAreaUsers
+	const FloatVec& GetHeightMap() const { return areaData->heightMap; }
 	void UpdateAreaUsers(int interval);
 	void OnAreaUsersUpdated() { terrainData->OnAreaUsersUpdated(); }
 private:

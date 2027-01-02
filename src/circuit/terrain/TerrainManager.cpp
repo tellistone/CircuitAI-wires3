@@ -1464,16 +1464,37 @@ STerrainMapAreaSector* CTerrainManager::GetClosestSector(STerrainMapArea* source
 		return &TMSectors[destinationSIndex];
 	}
 
-	AIFloat3* destination = &TMSectors[destinationSIndex].S->position;
-	STerrainMapAreaSector* SClosest = nullptr;
-	float sqDisClosest = std::numeric_limits<float>::max();
-	for (auto& iS : sourceArea->sector) {
-		float sqDist = iS.second->S->position.SqDistance2D(*destination);  // TODO: Consider SqDistance() instead of 2D
-		if (sqDist < sqDisClosest) {
-			SClosest = iS.second;
-			sqDisClosest = sqDist;
+	// Square rings of sectors outwards, until the next ring can't be closer: a sector's position is its centre, so
+	// distances compare in sectors. Among equally close ones the lowest index, as a walk over sourceArea->sector
+	const int xSize = GetSectorXSize();
+	const int zSize = GetSectorZSize();
+	const int x0 = destinationSIndex % xSize;
+	const int z0 = destinationSIndex / xSize;
+	int closest = -1;
+	int sqClosest = std::numeric_limits<int>::max();
+	auto test = [&](int x, int z) {
+		if ((x < 0) || (z < 0) || (x >= xSize) || (z >= zSize)) {
+			return;
+		}
+		const int i = z * xSize + x;
+		const int sqDist = SQUARE(x - x0) + SQUARE(z - z0);
+		if ((TMSectors[i].area == sourceArea) && ((sqDist < sqClosest) || ((sqDist == sqClosest) && (i < closest)))) {
+			closest = i;
+			sqClosest = sqDist;
+		}
+	};
+	const int maxRing = std::max(std::max(x0, xSize - 1 - x0), std::max(z0, zSize - 1 - z0));
+	for (int r = 1; (r <= maxRing) && (r * r <= sqClosest); ++r) {
+		for (int x = x0 - r; x <= x0 + r; ++x) {
+			test(x, z0 - r);
+			test(x, z0 + r);
+		}
+		for (int z = z0 - r + 1; z < z0 + r; ++z) {
+			test(x0 - r, z);
+			test(x0 + r, z);
 		}
 	}
+	STerrainMapAreaSector* SClosest = (closest < 0) ? nullptr : &TMSectors[closest];
 	sourceArea->sectorClosest[destinationSIndex] = SClosest;
 	return SClosest;
 }
@@ -1673,7 +1694,7 @@ bool CTerrainManager::CanReachAt(CCircuitUnit* unit, const AIFloat3& destination
 		return true;
 	}
 	const int iS = GetSectorIndex(destination);
-	if (area->sector.find(iS) != area->sector.end()) {
+	if (GetSectorList(area)[iS].area == area) {
 		return true;
 	}
 	return GetClosestSector(area, iS)->S->position.distance2D(destination) < range;
@@ -1693,7 +1714,7 @@ bool CTerrainManager::CanMobileReachAt(STerrainMapArea* area, const AIFloat3& de
 		return true;
 	}
 	const int iS = GetSectorIndex(destination);
-	if (area->sector.find(iS) != area->sector.end()) {
+	if (GetSectorList(area)[iS].area == area) {
 		return true;
 	}
 	return GetClosestSector(area, iS)->S->position.distance2D(destination) < range;

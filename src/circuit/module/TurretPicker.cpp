@@ -1176,12 +1176,45 @@ bool CTurretPicker::CanArtyBeWorth(const AIFloat3& centre, const std::vector<CCi
 	}
 	// Candidates lie within turret.radius of centre; a cell more for the corner pass and the site search
 	reach += config.radius + CELL;
+	const std::vector<CTurretValue::STarget> targets = GetEnemyTargets(centre, reach, true);
 	float metal = 0.f;
-	for (const CTurretValue::STarget& t : GetEnemyTargets(centre, reach, true)) {
+	for (const CTurretValue::STarget& t : targets) {
 		metal += t.metal * config.enemy;  // as MakeTargets weighs E
 	}
 	outRatio = metal / need;
-	return metal >= need;
+	if (metal < need) {
+		return false;
+	}
+	// The same per cell of the search's grid (MakeGrid): what a spot in it could have in range, from its centre with the
+	// range a cell longer, as a spot is well within a cell of it
+	const float sqRange = SQUARE(reach - config.radius);
+	const float sqRadius = SQUARE(config.radius + CELL);
+	float best = 0.f;
+	const int x0 = (int)std::floor((centre.x - config.radius) / CELL);
+	const int x1 = (int)std::floor((centre.x + config.radius) / CELL);
+	const int z0 = (int)std::floor((centre.z - config.radius) / CELL);
+	const int z1 = (int)std::floor((centre.z + config.radius) / CELL);
+	for (int gz = z0; gz <= z1; ++gz) {
+		for (int gx = x0; gx <= x1; ++gx) {
+			const float x = (gx + 0.5f) * CELL;
+			const float z = (gz + 0.5f) * CELL;
+			if (SQUARE(x - centre.x) + SQUARE(z - centre.z) > sqRadius) {
+				continue;
+			}
+			float inRange = 0.f;
+			for (const CTurretValue::STarget& t : targets) {
+				if (SQUARE(x - t.pos.x) + SQUARE(z - t.pos.z) <= sqRange) {
+					inRange += t.metal * config.enemy;
+				}
+			}
+			if (inRange >= need) {
+				return true;
+			}
+			best = std::max(best, inRange);
+		}
+	}
+	outRatio = best / need;
+	return false;
 }
 
 bool CTurretPicker::IsArty(const CCircuitDef* def) const

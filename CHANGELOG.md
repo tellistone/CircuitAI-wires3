@@ -20,6 +20,12 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (was: up to 6 pylons the economy would build, margin 1.1), and stay out of the range + 100 of known enemy mobiles
   with `big_arty_range` (850) or more, in the search and on arrival.
 
+- **Turret searches are faster, with the same results.** The nearest sector a unit can reach
+  (`CTerrainManager::GetClosestSector`, whose cache is dropped every 10 s) is found by rings of sectors outwards, not a
+  walk over the whole area: about 0.25 ms to 1 us a lookup on Comet Catcher, for every caller (turret searches, build
+  sites). A choke is also skipped for the Cerberus when no cell around it has enough known enemy building metal in
+  range for the bar, and the view share (V) reads the heightmap directly.
+
 - **Heavy turrets at the shortest choke (`turret.heavy`, new; shipped Lucifer and Desolator, default off).** A new
   turret picker caller for grid-powered heavy turrets. From `heavy_since` (600 s), every `heavy_interval` (10 s)
   while no heavy job of ours is queued or being built, it takes the live defensible choke of our current line with
