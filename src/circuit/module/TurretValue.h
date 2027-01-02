@@ -57,7 +57,7 @@ public:
 	struct SScored {
 		SCandidate cand;
 		STerms terms;
-		bool isWorth;  // base >= minBase
+		bool isWorth;  // base >= minBase, and F <= maxFront
 	};
 	struct SParams {
 		float range;  // the def's
@@ -69,8 +69,9 @@ public:
 		float protect = 1.f;  // turret.protect_range: A (ALLY, ECON) only within this x range
 		float travel = 1000.f;  // constructor walk that halves a spot's rank
 		float minBase = 0.f;  // turret.min_value x the def's cost
-		bool isEnemyWorth = false;  // turret.arty: a spot's worth (against minBase) is E alone, not its base
-		bool isBackLean = false;  // turret.arty: F's lean inverted, (1 + front x (1 - F)): the rear ranks higher
+		bool isEnemyWorth = false;  // turret.arty, turret.silo: a spot's worth (against minBase) is E alone, not its base
+		float maxFront = 1.f;  // turret.silo: a spot whose F is higher isn't worth it (1: no limit)
+		bool isBackLean = false;  // turret.arty, turret.silo: F's lean inverted, (1 + front x (1 - F)): the rear ranks higher
 		float refineStep = 16.f;  // elmos to each corner of the best few
 	};
 	// A clear line of fire from a spot to a target (always true for a high-arc def)
@@ -87,6 +88,7 @@ public:
 		std::vector<SScored> scored;  // the spots tested, worth ones first, by value
 		int tested = 0;
 		int unfinished = 0;  // failed the costly rules
+		int tooFront = 0;  // would reach minBase, but F is over maxFront
 		float frontNorm = 0.f;  // the highest enemy influence among the candidates
 		float bestBase = 0.f;  // the highest base tested, worth or not
 		float boundEnemy = 0.f;  // the highest E in range of any candidate (before line of fire): for the log

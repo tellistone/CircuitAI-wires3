@@ -451,23 +451,24 @@ private:
 	// nearest free mobile ground constructor that reaches it, at HIGH. Each def needs heavy_budget x its own cost in the
 	// account; the full cost is charged
 	void UpdateHeavyTurret(bool& isOrdered);
-	// turret.arty, from UpdateTurrets: every arty_interval s from arty_since on, with arty_energy of average energy
-	// income, while no artillery job of the ally team is queued or being built (a claim, a live frame), a sweep
+	// turret.arty or turret.silo (kind; its keys: silo_ for arty_), from UpdateTurrets: every arty_interval s from
+	// arty_since on, with arty_energy of average energy income, while no job of the kind of the ally team is queued or being built (a claim, a live frame), a sweep
 	// searches every choke of our current line about its gap, one a tick (dry runs), for its nearest free mobile ground
 	// constructor that reaches it; the spot whose E alone reaches arty_min_value x the cost, of the most preferred def
 	// and then the best value, gets the job at HIGH the tick after. Only then is the account asked: each def needs
 	// arty_budget x its own cost; the full cost is charged
-	void UpdateArtyTurret(bool& isOrdered);
-	// turret.heavy, turret.arty: true while a job or live frame of the kind, or a claim on one, holds the next (a job of
-	// ours has its claim refreshed and its helpers topped up)
+	void UpdateSweep(CAllyTeam::BigKind kind, bool& isOrdered);
+	static const char* GetBigName(CAllyTeam::BigKind kind);  // "heavy", "arty", "silo": the log's and the config's
+	// turret.heavy, turret.arty, turret.silo: true while a job or live frame of the kind, or a claim on one, holds the
+	// next (a job of ours has its claim refreshed and its helpers topped up)
 	bool HoldBigTurret(CAllyTeam::BigKind kind);
 	// The kind's claim for the ally team, and its helpers
 	void ClaimBigTurret(CAllyTeam::BigKind kind, IBuilderTask* task);
 	// Our nearest free mobile ground constructor to centre that reaches it, may build defence (commander.json jobs)
 	// and builds one of defs; nullptr: none
 	CCircuitUnit* FindBigBuilder(const springai::AIFloat3& centre, const std::vector<CCircuitDef*>& defs);
-	// turret.heavy_helpers, turret.arty_helpers: the nearest free mobile ground constructors within heavy_helper_reach
-	// join task until it has that many besides its first builder
+	// turret.heavy_helpers, arty_helpers, silo_helpers: the nearest free mobile ground constructors within
+	// heavy_helper_reach join task until it has that many besides its first builder
 	void HelpBigTurret(IBuilderTask* task, int helpers, const char* caller);
 	// A light def unit can build at centre (canHit: that can hit what it fled from); helping a turret of ours being
 	// built, or a picker job, within turret.radius instead (in the field, not isAfterFlee: of the constructor too);
@@ -496,20 +497,23 @@ private:
 	static bool IsHitFor(const CCircuitDef* def, bool isAir, bool isWater);
 	int turretChokeFrame = -1;  // the first order's frame while the choke analysis isn't ready
 	int heavyFrame = -1;  // turret.heavy: the next search
-	int artyFrame = -1;  // turret.arty: the next sweep
-	struct SArtySweep {  // turret.arty: our line's chokes, searched one a tick, and the best spot so far
+	static constexpr int BIG_KINDS = static_cast<int>(CAllyTeam::BigKind::_SIZE_);
+	struct SSweep {  // turret.arty, turret.silo: our line's chokes, searched one a tick, and the best spot so far
 		std::vector<int> chokeIds;
 		size_t next = 0;
 		int searched = 0;
-		int skipped = 0;  // no known enemy buildings within reach enough for a search (CTurretPicker::CanArtyBeWorth)
+		int skipped = 0;  // no known enemy buildings within reach enough for a search (CTurretPicker::CanSweepBeWorth)
 		int bestChoke = -1;
 		springai::AIFloat3 bestCentre = -RgtVector;
-		size_t bestRank = 0;  // its def's place in turret.arty
+		size_t bestRank = 0;  // its def's place in the list
 		float bestValue = -1.f;
 	};
-	SArtySweep artySweep;
-	// turret.heavy, turret.arty (by CAllyTeam::BigKind): allied frames being built, by unit id: when progress last rose
-	std::array<std::map<int, SEscFrame>, 2> bigFrames;
+	// By CAllyTeam::BigKind (HEAVY's unused): the sweep going on, and the frame the next one may start
+	std::array<SSweep, BIG_KINDS> sweeps;
+	std::array<int, BIG_KINDS> sweepFrames = {};
+	// turret.heavy, turret.arty, turret.silo (by CAllyTeam::BigKind): allied frames being built, by unit id: when
+	// progress last rose
+	std::array<std::map<int, SEscFrame>, BIG_KINDS> bigFrames;
 	static constexpr int BIG_STALE_SEC = 60;  // a frame whose progress hasn't risen this long no longer holds the next
 	std::map<ICoreUnit::Id, int> turretCooldowns;  // unit id -> frame it may order again
 	// (choke id, unit id; -1: any) -> frame an enemy line choke weighs its turret.choke_shield, and goes first with

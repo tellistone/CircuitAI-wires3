@@ -64,10 +64,10 @@ void CFrontline::Update()
 {
 	const CChokeMap* chokeMap = circuit->GetChokeMap();
 	const CChokeMap::SConfig& config = chokeMap->GetConfig();
-	// C feeds the turret picker's short-choke caller, the creep's lanes, turret.heavy and turret.arty too
+	// C feeds the turret picker's short-choke caller, the creep's lanes, turret.heavy, turret.arty and turret.silo too
 	const CTurretPicker::SConfig& turretCfg = circuit->GetMilitaryManager()->GetTurretPicker()->GetConfig();
 	const bool isShortCaller = turretCfg.isShortChoke || turretCfg.isCreep || !turretCfg.heavy.empty()
-		|| !turretCfg.arty.empty();
+		|| !turretCfg.arty.defs.empty() || !turretCfg.silo.defs.empty();
 	if (!chokeMap->IsReady() || !(config.isHold || isShortCaller || chokeMap->GetOverlay()->IsOn())) {
 		holds.clear();
 		return;

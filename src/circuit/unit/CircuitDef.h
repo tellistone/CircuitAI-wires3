@@ -429,6 +429,8 @@ public:
 	// customParams.mobilebuilding: static, but not a building to Zero-K (Claw mines, missiles, terraform points, the
 	// temporary shield)
 	bool IsMobileBuilding() const { return isMobileBuilding; }
+	// A building that builds missiles and launches them (Zero-K's customParams.missile_silo_capacity), not a factory
+	bool IsMissileSilo() const { return isMissileSilo; }
 	bool IsAbleToRepair()  const { return isAbleToRepair; }
 	bool IsRepairable()    const { return isRepairable; }
 	bool IsAbleToReclaim() const { return isAbleToReclaim; }
@@ -642,6 +644,7 @@ private:
 	bool isAbleToCloak : 1;
 	bool isAbleToJump : 1;
 	bool isMobileBuilding : 1;
+	bool isMissileSilo : 1;
 	bool isAbleToRepair : 1;
 	bool isRepairable : 1;  // others can repair it once finished
 	bool isAbleToReclaim : 1;

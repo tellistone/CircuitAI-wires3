@@ -3422,7 +3422,7 @@ void CMilitaryManager::ChargeTurret(CBDefenceTask* task)
 const char* CMilitaryManager::GetSpendName(int spend)
 {
 	static const char* names[] = {"other", "porc", "prevent (free)", "picker", "cornered", "base", "guard", "escort", "hub",
-			"creep", "raid", "heavy", "arty"};
+			"creep", "raid", "heavy", "arty", "silo"};
 	return ((spend >= 0) && (spend < static_cast<int>(TurretSpend::_SIZE_))) ? names[spend] : "?";
 }
 
@@ -5764,7 +5764,8 @@ bool CMilitaryManager::IsAAPickerOn() const
 
 bool CMilitaryManager::IsAccountTurret(const CCircuitDef* def) const
 {
-	return (turretPicker != nullptr) && turretPicker->IsDefence(def) && (def->HasAntiLand() || def->HasAntiWater());
+	return (turretPicker != nullptr) && (turretPicker->IsSilo(def)  // turret.silo: charged as the Cerberus, though unarmed
+			|| (turretPicker->IsDefence(def) && (def->HasAntiLand() || def->HasAntiWater())));
 }
 
 void CMilitaryManager::StartDefend()

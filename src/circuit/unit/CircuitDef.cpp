@@ -315,6 +315,7 @@ CCircuitDef::CCircuitDef(CCircuitAI* circuit, UnitDef* def, std::unordered_set<I
 	}
 
 	isMobileBuilding = customParams.find("mobilebuilding") != customParams.end();  // Zero-K tests it is there
+	isMissileSilo = customParams.find("missile_silo_capacity") != customParams.end();
 	// The AI interface has no UnitDef.repairable. Zero-K sets it false on its drones and on Wolverine mines and the
 	// temporary shield, the dontcount mobile buildings (with terraunit, never repaired: a frame); the engine refuses a
 	// repair order on them. Other dontcount units (teleport beacon) can be repaired

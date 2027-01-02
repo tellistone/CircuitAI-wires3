@@ -20,6 +20,15 @@ Changes in this fork (`tellistone/CircuitAI-wires3`, branch `zk`) on top of upst
   (was: up to 6 pylons the economy would build, margin 1.1), and stay out of the range + 100 of known enemy mobiles
   with `big_arty_range` (850) or more, in the search and on arrival.
 
+- **Missile silo picker (behaviour.json `turret.silo`, new; off).** Silos are placed by the Cerberus's sweep
+  (`silo_*` keys as its `arty_*`, same values), with their own claim: one at a time for the ally team. E counts only
+  known enemy buildings that cost more than `silo_target_cost` (600) or have less health than `silo_target_health`
+  (400), and must reach `silo_min_value` (1.0) x its cost; a spot with F over `silo_max_front` (0.3) is refused, so it
+  stands behind the turrets; no grid is needed. It is scored with its missiles' range, `silo_range` (3500), in any
+  line, and each silo in range of a target halves it for the next. The list ships empty, as the AI doesn't build or
+  launch missiles yet: `["staticmissilesilo"]` turns it on. A silo is charged to the turret account (`silo`), and no
+  longer reads as a factory to the economy's choke worth, the allied bases and the zones kept clear around factories.
+
 - **Turret searches are faster, with the same results.** The nearest sector a unit can reach
   (`CTerrainManager::GetClosestSector`, whose cache is dropped every 10 s) is found by rings of sectors outwards, not a
   walk over the whole area: about 0.25 ms to 1 us a lookup on Comet Catcher, for every caller (turret searches, build
